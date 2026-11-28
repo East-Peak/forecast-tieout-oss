@@ -21,10 +21,23 @@ DEMAND_OUTCOMES = (
     "expired",
     "open",
 )  # terminal outcome of an episode
-REASON_CLASSES = (
-    "fit",
-    "capacity",
-)  # capacity reasons stay distinguishable from fit reasons
+REASON_CLASSES = ("capacity", "fit", "no_response", "budget", "timing", "other")
+# raw Disposition_Reason__c value -> class; capacity reasons stay distinguishable from the others,
+# and a value not listed here is `other` (the evidence engine counts them)
+REASON_CLASS_OF = {
+    "no_capacity": "capacity",
+    "not_a_fit": "fit",
+    "no_response": "no_response",
+    "no_budget": "budget",
+    "timing": "timing",
+}
+OTHER_REASON_CLASS = "other"
+
+
+def reason_class_of(raw: str | None) -> str | None:
+    """The class of a raw disposition reason: None for no reason, `other` for an undeclared one."""
+    return None if raw is None else REASON_CLASS_OF.get(raw, OTHER_REASON_CLASS)
+
 
 DELETED_FIELD = "_deleted"  # pseudo-field of the assertion that records a deletion
 
