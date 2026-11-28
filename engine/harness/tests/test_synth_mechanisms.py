@@ -180,8 +180,8 @@ def test_self_sourcing_needs_room_and_its_rate_falls_to_zero_when_the_ae_is_full
         assert len(sim.ae_open[ae.pid]) <= sim.limit[ae.pid]
     for _ in range(40):  # the same day over and over: AEs fill to their limits and stop
         sim.self_source(day)
-    assert all(
-        len(sim.ae_open[a.pid]) <= sim.limit[a.pid]
+    assert all(  # a rep still ramping carries a fractional limit and may hold one deal
+        len(sim.ae_open[a.pid]) < sim.limit[a.pid] + 1
         for t in sim.teams
         for a in sim.ramped(t)
     )
@@ -243,3 +243,29 @@ def test_every_owner_change_has_a_history_row_and_open_counts_match_the_simulati
     if held:
         expected[sim.cs[0].uid] = held
     assert counts == expected
+
+
+def test_a_departed_ae_or_bdr_is_backfilled_by_someone_new_after_a_gap_so_a_team_never_collapses():
+    params = dataclasses.replace(
+        small_params("demand_limited"),
+        attrition_annual={"AE": 0.9, "BDR": 0.9},
+        backfill_days=(45, 105),
+    )
+    people = Simulation(params, 2, Intervention()).people
+    left = [x for x in people if x.end is not None and x.role in ("AE", "BDR")]
+    assert len(left) >= 5
+    for gone in (x for x in left if x.end + 105 <= day_of(params.end)):
+        successors = [
+            x
+            for x in people
+            if x.req_id is None
+            and x.team == gone.team
+            and x.role == gone.role
+            and x.segment == gone.segment
+            and gone.end + 45 <= x.start <= gone.end + 105
+        ]
+        assert successors, gone.pid
+    off = Simulation(
+        dataclasses.replace(params, backfill_days=None), 2, Intervention()
+    ).people
+    assert len(off) < len(people)

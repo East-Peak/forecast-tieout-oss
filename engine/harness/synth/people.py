@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from math import exp, log
 
-from .params import CompanyParams, Intervention
+from .params import CompanyParams, HireSpec, Intervention
 from .rng import Streams
 
 FIRST = (
@@ -93,10 +93,14 @@ def build_people(
     specs = [(s, None) for s in params.initial_staff] + [
         (s, f"REQ-{i + 1:03d}") for i, s in enumerate(params.hires)
     ]
-    for idx, (spec, req_id) in enumerate(specs):
+    queue = [
+        (spec, req_id, i, f"P-{i + 1:03d}") for i, (spec, req_id) in enumerate(specs)
+    ]
+    next_idx = len(specs)
+    while queue:
+        spec, req_id, idx, pid = queue.pop(0)
         if spec.cancelled:
             continue
-        pid = f"P-{idx + 1:03d}"
         slip = spec.slip_days + (
             intervention.slip_hire[1]
             if intervention.slip_hire and intervention.slip_hire[0] == req_id
@@ -138,6 +142,19 @@ def build_people(
                 float(exp(skill)),
             )
         )
+        if end is not None and params.backfill_days is not None:
+            gap = rng.integers(params.backfill_days[0], params.backfill_days[1] + 1)
+            replace_on = date.fromordinal(end + int(gap))
+            if day_of(replace_on) <= end_day:
+                queue.append(
+                    (
+                        HireSpec(spec.team, spec.role, replace_on, 0, spec.segment),
+                        None,
+                        next_idx,
+                        f"{pid}-B",
+                    )
+                )
+                next_idx += 1
     return people
 
 

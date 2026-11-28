@@ -488,11 +488,7 @@ class Simulation:
                     int(lo + r[5] * (hi - lo)) if r[4] < p.p_mql_arrears else 0
                 )
                 self._row(lead, recorded, T_MQL, "MQL_Date__c", iso(day), self.mkt.uid)
-                self.offer(
-                    lead,
-                    day,
-                    rejected=r[2] < p.reject_fit.get(self.lane_defs[lane][1], 0.0),
-                )
+                self.offer(lead, day, rejected=self.turned_down(lane, r[2], True))
 
     def outbound(self, day: int) -> None:
         for b in self.bdrs:
@@ -506,7 +502,7 @@ class Simulation:
                 lead = self._new_lead(
                     key, lane, "outbound", day, None, "Outbound", b, r, bdr=b
                 )
-                self.offer(lead, day, rejected=r[2] < self.p.reject_fit["Outbound"])
+                self.offer(lead, day, rejected=self.turned_down(lane, r[2], False))
 
     def partners(self, day: int) -> None:
         """Partner referrals are leads offered to sales like any other demand (no MQL date)."""
@@ -522,7 +518,15 @@ class Simulation:
                 lead = self._new_lead(
                     key, lane, "partner", day, None, "Partner", self.mkt, r
                 )
-                self.offer(lead, day, rejected=r[2] < p.reject_fit["Partner"])
+                self.offer(lead, day, rejected=self.turned_down(lane, r[2], False))
+
+    def turned_down(self, lane: int, u: float, marketing: bool) -> bool:
+        """Does sales turn this lead down at the acceptance step? Marketing leads are scaled by segment."""
+        seg, source = self.lane_defs[lane]
+        accept = 1.0 - self.p.reject_fit.get(source, 0.0)
+        if marketing:
+            accept = min(1.0, accept * self.p.segment_accept.get(seg, 1.0))
+        return u >= accept
 
     def offer(self, lead: Lead, day: int, rejected: bool) -> None:
         """One offer of a lead to sales: a demand episode. A fit rejection leaves at once."""
@@ -544,7 +548,8 @@ class Simulation:
             return
         by = self.aes[team][0].uid
         self._row(lead, day, T_ADV, "Disposition__c", "Rejected", by)
-        self._row(lead, day, T_ADV + 1, "Disposition_Reason__c", "not_a_fit", by)
+        reason = pick(self.p.reject_reasons, lead.r[1])
+        self._row(lead, day, T_ADV + 1, "Disposition_Reason__c", reason, by)
         self.exits[lead.lane, mi, 0] += 1
         if lead.offers == 1 and lead.r[6] < self.p.p_reoffer:
             lo, hi = self.p.reoffer_days

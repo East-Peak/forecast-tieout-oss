@@ -16,6 +16,7 @@ from datetime import date
 from pathlib import Path
 
 from .cases import named_cases
+from .funnel import realized_funnel
 from .observable import build_observable
 from .params import VARIANTS, CompanyParams, Intervention
 from .people import day_of
@@ -27,6 +28,8 @@ MECHANISM_NOTES = [
     "Partner referrals are leads offered to sales as demand episodes, queued with every other source (routing_priority).",
     "AE self-sourcing is not queued demand: it happens only when the AE has room, after the day's queued demand is routed; its rate falls to zero as the AE fills.",
     "A departing AE's open deals wait with a manager for handoff_days, some are lost to the gap, then pass to the teammate with the fewest deals even beyond their ceiling; the team admits nothing while over capacity.",
+    "Sales acceptance turns most MQLs down (no_response, not_a_fit, no_budget or timing: Rejected dispositions); capacity expiry is a separate disposition (Expired, no_capacity).",
+    "A departed AE or BDR is backfilled by a new hire after backfill_days; backfills carry no requisition.",
     "carrying_capacity is the peak daily capacity in the month; carrying ramp is tenure-based and separate from the sourcing ramp.",
 ]
 HELD_OUT_SEEDS = range(101, 121)  # reserved for later scoring: development uses 1 to 20
@@ -63,6 +66,11 @@ def generate(
         "named_cases": named_cases(company),
         "observable": notes,
         "mechanism_notes": MECHANISM_NOTES,
+        "funnel_rates": {
+            f"FY{str(fy)[2:]}": realized_funnel(company, fy)
+            for fy in (2024, 2025)
+            if params.start <= date(fy - 1, 2, 1) and date(fy + 1, 1, 31) <= params.end
+        },
         "notes": "Truth for judging only. omniscient_snapshot.json is everything the simulation did; "
         "observable_snapshot.json is what a perfect reader of the extracts knows at the final extract. "
         "Lanes use the attribution the business recorded.",

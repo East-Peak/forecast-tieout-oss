@@ -154,22 +154,22 @@ class CompanyParams:
                 "Unknown": 0.15,
             },
             "Mid-Market": {
-                "Paid": 0.20,
-                "Events": 0.25,
-                "Inbound": 0.30,
-                "ABM": 0.34,
+                "Paid": 0.23,
+                "Events": 0.28,
+                "Inbound": 0.32,
+                "ABM": 0.35,
                 "Outbound": 0.18,
                 "SelfSourced": 0.30,
                 "Partner": 0.38,
                 "Unknown": 0.15,
             },
             "Enterprise": {
-                "Events": 0.25,
-                "ABM": 0.32,
-                "Outbound": 0.20,
-                "SelfSourced": 0.30,
-                "Partner": 0.36,
-                "Unknown": 0.15,
+                "Events": 0.17,
+                "ABM": 0.20,
+                "Outbound": 0.135,
+                "SelfSourced": 0.19,
+                "Partner": 0.215,
+                "Unknown": 0.10,
             },
         }
     )
@@ -218,26 +218,41 @@ class CompanyParams:
         0.8  # won deals spawn a Renewal opportunity (not new business)
     )
     p_tier_change: float = 0.04  # account tier edited later (a field with no history)
+    # Sales acceptance. The chance sales turns an offered lead down, by source: most MQLs never become
+    # opportunities. A marketing lead's acceptance is further scaled by its segment (`segment_accept`).
     reject_fit: dict[str, float] = field(
         default_factory=lambda: {
-            "Paid": 0.35,
-            "Events": 0.25,
-            "Inbound": 0.20,
-            "ABM": 0.10,
-            "Outbound": 0.25,
+            "Paid": 0.90,
+            "Events": 0.847,
+            "Inbound": 0.872,
+            "ABM": 0.72,
+            "Outbound": 0.30,
             "Partner": 0.15,
-            "Unknown": 0.40,
+            "Unknown": 0.923,
         }
     )
-    p_reoffer: float = 0.30  # a fit-rejected lead is offered again later
+    segment_accept: dict[str, float] = field(
+        default_factory=lambda: {"SMB": 0.9, "Mid-Market": 1.05, "Enterprise": 1.15}
+    )
+    # Why a lead is turned down (weights): the disposition reason sales records. Capacity expiry is
+    # a separate disposition (Expired, no_capacity) and never one of these.
+    reject_reasons: dict[str, float] = field(
+        default_factory=lambda: {
+            "no_response": 0.35,
+            "not_a_fit": 0.25,
+            "no_budget": 0.20,
+            "timing": 0.20,
+        }
+    )
+    p_reoffer: float = 0.20  # a turned-down lead is offered again later
     reoffer_days: tuple[int, int] = (30, 120)
-    p_reoffer_fit: float = 0.6
+    p_reoffer_fit: float = 0.70  # a re-offer is turned down again with this probability
     p_unattributed: float = (
         0.05  # marketing leads that lose their campaign: lane Unknown
     )
     p_mql_arrears: float = 0.12  # MQL date entered in arrears
     mql_arrears_days: tuple[int, int] = (3, 25)
-    clutter_lead_share: float = 0.25  # extra leads that never become MQLs
+    clutter_lead_share: float = 2.0  # extra leads that never become MQLs, per MQL
     p_hubspot_mirror: float = (
         0.85  # marketing-sourced opportunities mirrored as HubSpot deals
     )
@@ -248,7 +263,7 @@ class CompanyParams:
             "Paid",
             {"SMB": 0.85, "Mid-Market": 0.15},
             14000,
-            2.2,
+            8.2,
         ),
         CampaignSpec(
             "Paid Search MM",
@@ -256,7 +271,7 @@ class CompanyParams:
             "Paid",
             {"Mid-Market": 0.9, "SMB": 0.1},
             9000,
-            0.9,
+            4.3,
         ),
         CampaignSpec(
             "Paid Social",
@@ -264,7 +279,7 @@ class CompanyParams:
             "Paid",
             {"SMB": 0.9, "Mid-Market": 0.1},
             6000,
-            2.2,
+            8.2,
             launch=date(2022, 9, 1),
         ),
         CampaignSpec(
@@ -273,7 +288,7 @@ class CompanyParams:
             "Events",
             {"Mid-Market": 0.55, "SMB": 0.3, "Enterprise": 0.15},
             12000,
-            1.0,
+            2.7,
         ),
         CampaignSpec(
             "Webinar Series",
@@ -281,7 +296,7 @@ class CompanyParams:
             "Events",
             {"SMB": 0.6, "Mid-Market": 0.4},
             4000,
-            2.2,
+            6.0,
         ),
         CampaignSpec(
             "Organic Web SMB",
@@ -289,8 +304,8 @@ class CompanyParams:
             "Inbound",
             {"SMB": 1.0},
             1500,
-            0.6,
-            base=7.0,
+            2.05,
+            base=24.0,
             growth=0.30,
             plateau=date(2024, 3, 1),
         ),
@@ -300,8 +315,8 @@ class CompanyParams:
             "Inbound",
             {"Mid-Market": 1.0},
             2500,
-            0.6,
-            base=2.5,
+            2.05,
+            base=8.4,
             growth=0.25,
         ),
         CampaignSpec(
@@ -310,7 +325,7 @@ class CompanyParams:
             "ABM",
             {"Mid-Market": 1.0},
             8000,
-            0.7,
+            1.6,
             alpha=0.7,
             launch=date(2022, 8, 1),
         ),
@@ -320,7 +335,7 @@ class CompanyParams:
             "ABM",
             {"Enterprise": 1.0},
             10000,
-            0.12,
+            0.4,
             alpha=0.7,
             launch=date(2022, 8, 1),
         ),
@@ -367,7 +382,7 @@ class CompanyParams:
     )  # how strongly a given spend turns into MQLs by calendar month
     spend_steps: tuple[SpendStep, ...] = ()
     bdr_leads_per_day: dict[str, float] = field(
-        default_factory=lambda: {"SMB": 0.30, "Mid-Market": 0.10, "Enterprise": 0.04}
+        default_factory=lambda: {"SMB": 0.40, "Mid-Market": 0.13, "Enterprise": 0.05}
     )  # offered outbound leads per fully ramped BDR-day, by the segment the BDR covers
     ae_self_per_day: float = (
         0.022  # opportunities a ramped AE sources per day (when not full)
@@ -377,6 +392,9 @@ class CompanyParams:
     )
     ramp_days: tuple[int, int] = (60, 180)  # individual sourcing ramp, drawn per person
     skill_sigma: float = 0.12  # individual AE win-rate multiplier spread
+    # A departed AE or BDR is replaced by a new hire (no requisition: a backfill) starting this many
+    # days after the last day; None switches backfilling off.
+    backfill_days: tuple[int, int] | None = (45, 105)
     attrition_annual: dict[str, float] = field(
         default_factory=lambda: {"AE": 0.12, "BDR": 0.20}
     )
@@ -473,8 +491,8 @@ class CompanyParams:
                 for s in base.segments
             )
             steps = (
-                SpendStep(date(2024, 5, 1), 1.25),
-                SpendStep(date(2025, 3, 1), 1.25),
+                SpendStep(date(2024, 5, 1), 1.2),
+                SpendStep(date(2025, 3, 1), 1.2),
             )
             base = dataclasses.replace(base, segments=segments, spend_steps=steps)
         return dataclasses.replace(base, **overrides)
