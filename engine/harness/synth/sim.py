@@ -28,6 +28,9 @@ from .rng import Streams, poisson_quantile
 from .workload import RoutingQueue
 
 HOUR = 3600
+LIFTED_CEILING = (
+    10**6
+)  # "effectively infinite" carrying ceiling for the lifted-ceilings regime
 T_MQL, T_OFFER, T_ADMIT, T_ADV, T_CLOSE, T_EXPIRE, T_SHED, T_EDIT = (
     9 * HOUR,
     9 * HOUR + 60,
@@ -198,6 +201,8 @@ class Simulation:
         self.pix = {x.pid: i for i, x in enumerate(self.people)}
         self.seg_spec = {s.name: s for s in params.segments}
         self.ceiling = {s.team: s.ceiling for s in params.segments}
+        rd = params.regime.from_date
+        self.regime_day = day_of(rd) if rd else self.d0
         self.lane_defs = [
             (s, src)
             for s in SEGMENTS
@@ -316,16 +321,18 @@ class Simulation:
         """Carrying capacity today: each AE's ceiling scaled by their tenure-based carrying ramp."""
         p, m = self.p, self.mon(day)
         self.limit = {}
+        lifted = p.regime.lift_ceilings and day >= self.regime_day
         for ti, team in enumerate(self.teams):
+            ceiling = LIFTED_CEILING if lifted else self.ceiling[team]
             eff, emp = 0.0, 0
             for ae in self.aes[team]:
                 if ae.start <= day < ae.leave_day:
                     emp += 1
                     c = ae.carry_factor(day, p.carry_ramp_start, p.carry_ramp_days)
                     if c > 0:
-                        self.limit[ae.pid] = self.ceiling[team] * c
+                        self.limit[ae.pid] = ceiling * c
                         eff += c
-            self.cap[team] = floor(self.ceiling[team] * eff + 1e-9)
+            self.cap[team] = floor(ceiling * eff + 1e-9)
             self.cap_max[ti, m] = max(self.cap_max[ti, m], self.cap[team])
             self.emp_max[ti, m] = max(self.emp_max[ti, m], emp)
             self.eff_max[ti, m] = max(self.eff_max[ti, m], eff)
@@ -761,8 +768,9 @@ class Simulation:
         """Enter the current stage; its length is stretched when the owner is overloaded."""
         p = self.p
         spec = self.seg_spec[opp.seg]
-        load = len(self.ae_open[opp.owner.pid]) / self.ceiling[spec.team]
-        stretch = 1 + p.overload_stretch * max(
+        load = min(1.0, len(self.ae_open[opp.owner.pid]) / self.ceiling[spec.team])
+        off = p.regime.stretch_off and day >= self.regime_day
+        stretch = 1 + (0.0 if off else p.overload_stretch) * max(
             0.0, (load - p.overload_threshold) / (1 - p.overload_threshold)
         )
         if opp.orphaned:

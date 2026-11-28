@@ -105,6 +105,21 @@ class Intervention:
     spend_change: tuple[str, date, float] | None = None
 
 
+@dataclass(frozen=True)
+class Regime:
+    """Mechanism switches for the split hiring benchmark. Each takes effect from `from_date` (the
+    benchmark's fork date; None: from the start), so the company is identical before it.
+
+    stretch_off:   overload no longer lengthens stage durations.
+    lift_ceilings: carrying ceilings are effectively infinite: nothing is turned away or expires
+                   for capacity, and a rep's self-sourcing no longer slows as they fill. Overload
+                   stretch still reads load against the ORIGINAL ceiling, so load still matters."""
+
+    stretch_off: bool = False
+    lift_ceilings: bool = False
+    from_date: date | None = None
+
+
 def _t(*rows):
     return tuple(rows)
 
@@ -200,9 +215,8 @@ class CompanyParams:
     overload_threshold: float = (
         0.7  # owner utilization above this stretches stage durations
     )
-    overload_stretch: float = (
-        0.6  # at full utilization a stage takes (1 + this) times as long
-    )
+    overload_stretch: float = 0.6  # at full utilization a stage takes (1 + this) times as long; load is capped at 1
+    regime: Regime = Regime()
     discount_max: float = 0.20  # wins close at list less U(0, discount_max)
     p_discount: float = 0.7
     p_amend: float = 0.06  # won amount amended after close

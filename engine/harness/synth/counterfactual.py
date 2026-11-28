@@ -10,13 +10,14 @@ campaign-day, which is monotone in the rate. What differs is what the mechanism
 makes of them (who has room, how long a queue waits, which deals are admitted).
 """
 
+import dataclasses
 from dataclasses import dataclass
 from datetime import date
 
 import numpy as np
 
 from ..contract.snapshot import Snapshot
-from .params import CompanyParams, Intervention
+from .params import CompanyParams, Intervention, Regime
 from .people import day_of
 from .run import Company, run_company
 
@@ -74,18 +75,58 @@ class Effect:
     fiscal_year: int
 
 
+# The regimes of the split hiring benchmark. "total" is the company as it is; "ceiling_only" switches
+# overload stretch off; "stretch_only" lifts the carrying ceilings; "neither" does both (a check).
+REGIMES = {
+    "total": Regime(),
+    "ceiling_only": Regime(stretch_off=True),
+    "stretch_only": Regime(lift_ceilings=True),
+    "neither": Regime(stretch_off=True, lift_ceilings=True),
+}
+
+
 def _replicate(args):
-    params, seed, interventions, fork_day, r, measure, fy = args
-    base = fiscal_year_total(
-        run_company(params, seed, None, r, fork_day).truth, measure, fy
-    )
-    return {
-        name: fiscal_year_total(
-            run_company(params, seed, iv, r, fork_day).truth, measure, fy
+    params, seed, interventions, fork_day, r, measure, fy, regimes = args
+    out = {}
+    for regime, switches in regimes.items():
+        p = dataclasses.replace(
+            params,
+            regime=dataclasses.replace(switches, from_date=date.fromordinal(fork_day)),
         )
-        - base
-        for name, iv in interventions.items()
-    }
+        base = fiscal_year_total(
+            run_company(p, seed, None, r, fork_day).truth, measure, fy
+        )
+        out[regime] = {
+            name: fiscal_year_total(
+                run_company(p, seed, iv, r, fork_day).truth, measure, fy
+            )
+            - base
+            for name, iv in interventions.items()
+        }
+    return out
+
+
+def _rows(params, seed, interventions, fork, replicates, measure, fy, regimes, workers):
+    jobs = [
+        (params, seed, interventions, day_of(fork), r, measure, fy, regimes)
+        for r in range(replicates)
+    ]
+    if workers > 1:
+        import multiprocessing
+
+        with multiprocessing.get_context("fork").Pool(workers) as pool:
+            return pool.map(_replicate, jobs)
+    return [_replicate(j) for j in jobs]
+
+
+def _effect(diffs, fork, measure, fy) -> "Effect":
+    diffs = np.array(diffs, dtype=float)
+    se = (
+        float(diffs.std(ddof=1) / np.sqrt(len(diffs)))
+        if len(diffs) > 1
+        else float("nan")
+    )
+    return Effect(float(diffs.mean()), se, tuple(diffs), len(diffs), fork, measure, fy)
 
 
 def expected_effects(
@@ -107,33 +148,90 @@ def expected_effects(
     keep the latent fates they were drawn with, so the answer is conditional on them.
     The mean over replicates estimates the expected change, `se` its standard error."""
     fork = fork_date or params.plan_date
-    jobs = [
-        (params, seed, interventions, day_of(fork), r, measure, fiscal_year)
-        for r in range(replicates)
-    ]
-    if workers > 1:
-        import multiprocessing
+    rows = _rows(
+        params,
+        seed,
+        interventions,
+        fork,
+        replicates,
+        measure,
+        fiscal_year,
+        {"as_configured": params.regime},
+        workers,
+    )
+    return {
+        name: _effect(
+            [row["as_configured"][name] for row in rows], fork, measure, fiscal_year
+        )
+        for name in interventions
+    }
 
-        with multiprocessing.get_context("fork").Pool(workers) as pool:
-            rows = pool.map(_replicate, jobs)
-    else:
-        rows = [_replicate(j) for j in jobs]
+
+@dataclass(frozen=True)
+class RegimeEffects:
+    """The expected effect of one intervention under each mechanism regime, and what the two
+    mechanisms do jointly beyond their sum: interaction = total - ceiling_only - stretch_only,
+    computed replicate by replicate (the regimes share every random draw)."""
+
+    total: Effect
+    ceiling_only: Effect
+    stretch_only: Effect
+    interaction: float
+    interaction_se: float
+    interaction_diffs: tuple[float, ...]
+    neither: Effect | None = None
+
+
+def expected_regime_effects(
+    params: CompanyParams,
+    seed: int,
+    interventions: dict[str, Intervention],
+    fork_date: date | None = None,
+    replicates: int = 40,
+    measure: str = "bookings_cents",
+    fiscal_year: int = 2025,
+    workers: int = 1,
+    include_neither: bool = False,
+) -> dict[str, RegimeEffects]:
+    """`expected_effects` under the three regimes (total, ceiling_only, stretch_only). The switches
+    take effect on the fork date, so the company is identical up to it in every regime. `total`
+    equals `expected_effects` when `params` carries no regime of its own."""
+    fork = fork_date or params.plan_date
+    names = ["total", "ceiling_only", "stretch_only"] + (
+        ["neither"] if include_neither else []
+    )
+    rows = _rows(
+        params,
+        seed,
+        interventions,
+        fork,
+        replicates,
+        measure,
+        fiscal_year,
+        {n: REGIMES[n] for n in names},
+        workers,
+    )
     out = {}
     for name in interventions:
-        diffs = np.array([row[name] for row in rows], dtype=float)
-        se = (
-            float(diffs.std(ddof=1) / np.sqrt(len(diffs)))
-            if len(diffs) > 1
-            else float("nan")
+        eff = {
+            n: _effect([row[n][name] for row in rows], fork, measure, fiscal_year)
+            for n in names
+        }
+        parts = (
+            np.array(eff["total"].diffs)
+            - np.array(eff["ceiling_only"].diffs)
+            - np.array(eff["stretch_only"].diffs)
         )
-        out[name] = Effect(
-            float(diffs.mean()),
-            se,
-            tuple(diffs),
-            replicates,
-            fork,
-            measure,
-            fiscal_year,
+        out[name] = RegimeEffects(
+            eff["total"],
+            eff["ceiling_only"],
+            eff["stretch_only"],
+            float(parts.mean()),
+            float(parts.std(ddof=1) / np.sqrt(len(parts)))
+            if len(parts) > 1
+            else float("nan"),
+            tuple(parts),
+            eff.get("neither"),
         )
     return out
 
