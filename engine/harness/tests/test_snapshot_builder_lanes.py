@@ -1,47 +1,52 @@
-"""Lane attribution: where the catalog and the generator's truth place a deal differently.
+"""`lane_overrides`: an analyst says a lead or opportunity belongs in another lane."""
 
-The truth gives a deal the segment of its account tier as first observed, but falls back to the
-lane the deal was created in when that segment and source are not a generator lane. That lane
-shows in no extract. The builder follows the catalog (attribute time `at_creation`, the account as
-first observed); the named records below are the only difference, shown by correcting exactly them.
-"""
+import numpy as np
 
-import pytest
-
+from engine.harness.contract.snapshot import flow_check
+from engine.harness.evidence.lanes import make_asof, record_lanes
 from engine.harness.evidence.snapshot_builder import build_snapshot
 from engine.harness.tests.test_snapshot_builder_support import (
     catalog,
     company,
-    compare,
     end_of,
-    unseen_lane_records,
 )
 
-CASES = [("demand_limited", 2, True)]
 
-
-@pytest.mark.parametrize("variant,seed,small", CASES)
-def test_naming_the_records_the_truth_places_by_hidden_lanes_removes_every_difference(
-    variant, seed, small
-):
-    co = company(variant, seed, small)
-    hidden = unseen_lane_records(co)
-    mine = build_snapshot(
-        co.store, catalog(), end_of(co), mode="reconstructed", lane_overrides=hidden
+def test_an_overridden_deal_moves_with_its_creation_win_and_booking():
+    co = company("demand_limited", 1, True)
+    end = end_of(co)
+    base = build_snapshot(co.store, catalog(), end, mode="reconstructed")
+    asof = make_asof(co.store, end, None, "reconstructed")
+    lanes = record_lanes(co.store, catalog(), asof, "opportunities_created")
+    won = {
+        r[0]
+        for r in asof._rows(
+            "SELECT opportunity_id FROM asof_opportunity(?, ?) WHERE stage = 'Closed Won' AND type = 'New Business'",
+            asof.t,
+            asof.k,
+        )
+    }
+    opp = next(o for o in sorted(won) if o in lanes)
+    old = lanes[opp]
+    new = next(
+        l for l in base.lanes if l != old and l.split(";")[0] == old.split(";")[0]
     )
-    assert {k: v for k, v in compare(mine, co.truth).items() if v} == {}
-
-
-@pytest.mark.parametrize("variant,seed,small", CASES)
-def test_those_records_are_deals_whose_account_was_retiered_before_the_first_sighting(
-    variant, seed, small
-):
-    co = company(variant, seed, small)
-    hidden = unseen_lane_records(co)
-    sim = co.sim
-    from engine.harness.synth.sim import sfid
-
-    by_id = {sfid("opp", o.n): o for o in sim.opps}
-    assert hidden, "this seed should exercise the case"
-    for opp in hidden:
-        assert by_id[opp].account.tier_changes, opp
+    moved = build_snapshot(
+        co.store, catalog(), end, mode="reconstructed", lane_overrides={opp: new}
+    )
+    a, b = base.lanes.index(old), base.lanes.index(new)
+    for name in (
+        "opportunities_created",
+        "bookings_cents",
+        "admissions",
+        "wins",
+        "open_end",
+    ):
+        x, y = getattr(base, name).values, getattr(moved, name).values
+        assert x.sum() == y.sum(), name  # nothing is created or lost
+        diff = y - x
+        assert np.array_equal(diff[a], -diff[b]), name
+        assert diff[a].any(), name
+        diff[[a, b]] = 0
+        assert not diff.any(), name  # no other lane moves
+    assert flow_check(moved).violations == []

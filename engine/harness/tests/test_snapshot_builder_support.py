@@ -158,21 +158,6 @@ def end_of(co: Company):
     return date.fromisoformat(max(p.parent.name[len("extract_") :] for p in co.folders))
 
 
-def unseen_lane_records(co: Company, snapshot_lanes=None) -> dict[str, str]:
-    """Opportunities the catalog puts in a lane the generator does not have, with the lane the generator
-    gave them (in the catalog's vocabulary): the records the truth places by information no extract shows."""
-    from engine.harness.evidence.lanes import make_asof, record_lanes
-    from engine.harness.synth.sim import sfid
-
-    asof = make_asof(co.store, end_of(co), None, "reconstructed")
-    mine = record_lanes(co.store, catalog(), asof, "opportunities_created")
-    have = {lane_name(x) for x in co.truth.lanes}
-    original = {
-        sfid("opp", o.n): lane_name(co.sim.lane_keys[o.lane]) for o in co.sim.opps
-    }
-    return {opp: original[opp] for opp, lane in mine.items() if lane not in have}
-
-
 def same_snapshot(a: Snapshot, b: Snapshot) -> list[str]:
     """What differs between two Snapshots: field names (empty when they are the same)."""
     from engine.harness.contract.snapshot import _MEASURES

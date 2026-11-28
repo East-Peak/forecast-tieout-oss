@@ -32,14 +32,18 @@ def built(request):
 
 def test_the_people_with_sourcing_counts_are_the_trutys(built):
     mine, truth = built
-    assert mine.persons == truth.persons
+    assert set(mine.persons) == set(
+        truth.persons
+    )  # the order is the generator's, not evidence
+    assert len(mine.persons) == len(truth.persons)
 
 
 def test_sourcing_counts_by_person_and_month_equal_the_truth(built):
     mine, truth = built
     cols = [mine.months.index(m) for m in truth.months]
+    rows = [mine.persons.index(p) for p in truth.persons]
     assert np.array_equal(
-        mine.sourced_by_person.values[:, cols], truth.sourced_by_person.values
+        mine.sourced_by_person.values[rows][:, cols], truth.sourced_by_person.values
     )
 
 
