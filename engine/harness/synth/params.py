@@ -266,7 +266,7 @@ class CompanyParams:
     )
     p_mql_arrears: float = 0.12  # MQL date entered in arrears
     mql_arrears_days: tuple[int, int] = (3, 25)
-    clutter_lead_share: float = 2.0  # extra leads that never become MQLs, per MQL
+    clutter_lead_share: float = 1.2  # extra leads that never become MQLs, per MQL
     p_hubspot_mirror: float = (
         0.85  # marketing-sourced opportunities mirrored as HubSpot deals
     )

@@ -103,6 +103,7 @@ def inherited_run(**over):
     params = dataclasses.replace(
         small_params("capacity_constrained"),
         attrition_annual={"AE": 0.9, "BDR": 0.2},
+        backfill_days=None,  # these tests are about what a departure does before anyone replaces it
         **over,
     )
     return run_company(params, 2)
