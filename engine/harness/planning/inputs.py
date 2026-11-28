@@ -40,6 +40,9 @@ class Prepared:
     mql_level: dict[
         int, tuple[np.ndarray | None, str]
     ]  # lane -> (monthly MQLs by period, how or why not)
+    offer_ratio: dict[int, tuple[float | None, str]] = field(
+        default_factory=dict
+    )  # lane -> (offers per admission, how or why not)
     capacity_reasons: list[int] = field(default_factory=list)
     other_reasons: list[int] = field(default_factory=list)
     flags: list[Flag] = field(default_factory=list)
@@ -69,6 +72,43 @@ def _screen(snapshot, ended, window, other):
                     float(snapshot.exits.values[i][np.ix_(idx, [r])].sum()) / arrivals
                 )
         out[i] = (shares, None)
+    return out
+
+
+THIN_ADMISSIONS = 20.0  # fewer admissions than this in the window: pool to the team
+
+
+def _offer_ratio(snapshot, ended, window):
+    """Offers per admission over the trailing window: arrivals (the offers) over admissions, so a
+    rate measured on created opportunities can be raised to offers. Thin lanes use their team's
+    ratio; masked or empty evidence gives None."""
+    idx = ended[-window:]
+    out = {}
+    if not idx:
+        return {
+            i: (None, "no closed month in the window")
+            for i in range(len(snapshot.lanes))
+        }
+    arr, adm = snapshot.arrivals, snapshot.admissions
+    for i in range(len(snapshot.lanes)):
+        team = [
+            j for j, t in enumerate(snapshot.lane_team) if t == snapshot.lane_team[i]
+        ]
+        for group, how in (([i], "the lane"), (team, "its team")):
+            if arr.missing[group][:, idx].any() or adm.missing[group][:, idx].any():
+                continue
+            a, d = (
+                float(arr.values[group][:, idx].sum()),
+                float(adm.values[group][:, idx].sum()),
+            )
+            if d >= THIN_ADMISSIONS or (how == "its team" and d > 0):
+                out[i] = (
+                    max(a / d, 1.0),
+                    f"{how}'s arrivals over admissions, trailing {len(idx)} months",
+                )
+                break
+        else:
+            out[i] = (None, "arrivals or admissions are masked or empty in the window")
     return out
 
 
@@ -171,5 +211,6 @@ def prepare(snapshot, deals, roster, as_of, known_at, periods, options) -> Prepa
         np.array([teams[x] for x in snapshot.lane_team]),
         _queue0(snapshot, options.queue_max_wait, flags), hist,
         _screen(snapshot, ended, options.recent_months, other),
-        _seasonal_levels(snapshot, ended, options, periods), capacity, other, flags,
+        _seasonal_levels(snapshot, ended, options, periods),
+        _offer_ratio(snapshot, ended, options.recent_months), capacity, other, flags,
     )  # fmt: skip

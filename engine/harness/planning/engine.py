@@ -240,6 +240,27 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                 return _combine(kind, found), source, why
         return None, None, why
 
+    def _offers_from_created(i, lane):
+        """Opportunities created were what survived admission: scale to offers so capacity is not applied twice."""
+        ratio, how = prep.offer_ratio.get(i, (None, "not computed"))
+        if ratio is None:
+            flags.append(
+                (
+                    "offers_not_grossed_up",
+                    lane,
+                    f"rate measured on created opportunities is used as offers: {how}",
+                )
+            )
+            return 1.0
+        flags.append(
+            (
+                "offers_grossed_up",
+                lane,
+                f"rate measured on created opportunities was multiplied by {ratio:.2f} to offers ({how})",
+            )
+        )
+        return ratio
+
     winp, size, lane_fill = {}, {}, {lane: [] for lane in snap.lanes}
     filled_open = np.zeros(L, dtype=bool)
     for i, lane in enumerate(snap.lanes):
@@ -451,7 +472,9 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                 if src != "lane":
                     fill("run_rate", lane, src, why)
                     lane_fill[lane].append(src)
-                demand[lane] = np.full(P, rr.per_month) * shares
+                demand[lane] = (
+                    np.full(P, rr.per_month) * _offers_from_created(i, lane) * shares
+                )
             else:
                 kind = "bdr_output" if role == "bdr" else "ae_self_sourcing"
                 rate, src, why = resolved(
@@ -478,7 +501,19 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                 for k in keys:
                     if k in proj.filled:
                         filled_new[i] |= proj.filled[k]
-                demand[lane] = rate.rate * exposure
+                demand[lane] = (
+                    rate.rate
+                    * exposure
+                    * (_offers_from_created(i, lane) if role == "bdr" else 1.0)
+                )
+                if role == "ae_self":
+                    flags.append(
+                        (
+                            "self_sourcing_creation",
+                            lane,
+                            "AE self-sourcing is creation when there is room: its rate was observed under historical load and is held flat (no load response is identified)",
+                        )
+                    )
         if lane in demand and role_of[lane] == "mql":
             share = prep.screen[i][0]
             if share is None:
