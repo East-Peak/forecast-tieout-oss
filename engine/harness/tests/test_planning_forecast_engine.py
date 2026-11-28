@@ -370,3 +370,13 @@ def test_conditional_hazards_stay_probabilities_when_a_fitted_curve_is_not_monot
         [0.3 / 0.7, 0.35 / 0.7, 0.4, 0.0]
     )  # the third: 0.9 and 0.6 scaled to sum to 1
     assert (hw + hl <= 1 + 1e-12).all()
+
+
+def test_the_default_mql_level_ends_at_the_month_before_the_newest_not_two_back():
+    rising = np.array([[m * 10 for m in range(1, 13)], [0] * 12])
+    from engine.harness.contract.snapshot import Measure
+
+    w = world(mqls=Measure(("lane", "month"), rising))
+    fc = run(w, horizon=1)
+    # months 1..11 of 12 (the newest month's MQL dates are still arriving): mean 60 MQLs x 0.6 offers
+    assert fc.arrivals[0, 0] == pytest.approx(60 * 0.6)

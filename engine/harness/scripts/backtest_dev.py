@@ -426,7 +426,6 @@ def main(argv=None) -> int:
 
     # ---- scoring: the truth is read from here on -------------------------------------------------
     scored: dict[str, list[Row]] = {v: [] for v in args.variants}
-    effects: dict[str, dict] = {}
     for f in forecasted:
         root = workdir / f"{f.variant}_{f.seed}"
         truth = load_truth(root / "truth" / "observable_snapshot.json")

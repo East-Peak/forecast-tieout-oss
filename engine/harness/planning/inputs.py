@@ -75,8 +75,8 @@ def _screen(snapshot, ended, window, other):
 def _seasonal_levels(snapshot, ended, options, periods):
     """Monthly MQLs by period per lane: the trailing level times a seasonal factor when two full
     years show one. The level is the mean of the last `recent_months` months that are mature
-    (the newest `mature_months` are left out: MQL dates arrive late)."""
-    mature = ended[: max(0, len(ended) - options.mature_months)]
+    (the newest `level_lag_months` are left out: MQL dates arrive late)."""
+    mature = ended[: max(0, len(ended) - options.level_lag_months)]
     window = mature[-options.recent_months :]
     out = {}
     total = snapshot.mqls.values.sum(axis=0).astype(float)
