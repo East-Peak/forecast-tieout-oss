@@ -3,7 +3,6 @@
 import hashlib
 from dataclasses import asdict, dataclass, field
 from datetime import date
-from functools import cached_property
 
 from .calendar import Calendar
 
@@ -134,10 +133,16 @@ class Catalog:
     verified_queries: tuple[VerifiedQuery, ...]
     calendar: Calendar = field(default_factory=Calendar)
 
-    @cached_property  # the catalog is immutable: hash it once per instance
+    @property
     def content_hash(self) -> str:
         """A hash of what the catalog says (not of its comments or layout), pinned by every cell's lineage."""
-        return hashlib.sha256(repr(asdict(self)).encode()).hexdigest()[:16]
+        cached = self.__dict__.get(
+            "_content_hash"
+        )  # the catalog is immutable: hash it once
+        if cached is None:
+            cached = hashlib.sha256(repr(asdict(self)).encode()).hexdigest()[:16]
+            object.__setattr__(self, "_content_hash", cached)
+        return cached
 
     def metric(self, metric_id: str, version: str | None = None) -> Metric:
         found = [
