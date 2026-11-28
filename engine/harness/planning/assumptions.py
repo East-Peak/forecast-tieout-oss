@@ -29,10 +29,12 @@ STATUSES = ("unavailable", "unidentified", "not_estimated")
 
 @dataclass(frozen=True)
 class Unestimated:
-    """The honest payload when no number can be given, and why."""
+    """The honest payload when no number can be given, and why. `lower_bound` is what the
+    evidence does support (for a probability asked beyond its support)."""
 
     status: str
     reason: str
+    lower_bound: float | None = None
 
     def __post_init__(self):
         if self.status not in STATUSES:
@@ -41,19 +43,26 @@ class Unestimated:
 
 @dataclass(frozen=True)
 class TimingDistribution:
-    """Days from a start to a win: `pmf[d]` is the share landing on day d (0..horizon),
-    `tail` the share landing after the horizon. Together they sum to 1."""
+    """Days from a start to a win, among the wins the evidence identifies.
+
+    `pmf[d]` is the share of identified wins landing on day d (0..horizon); `tail` the share
+    landing after the horizon but inside the support. They sum to 1. `identified_win_mass` is
+    the absolute win incidence they were normalized by, and `unidentified_mass` the absolute
+    share of deals still unresolved at the support limit: they may yet win or lose and nothing
+    here says which. Wins beyond `support_end` are not in this distribution."""
 
     pmf: tuple[float, ...]
     tail: float
     horizon_days: int
-    win_mass: float  # the curve's total win incidence the shares were normalized by
+    identified_win_mass: float
+    unidentified_mass: float = 0.0
+    support_end: int = 0
 
     def cdf(self, day: int) -> float:
         return float(sum(self.pmf[: max(0, day + 1)]))
 
     def quantile(self, q: float) -> int | None:
-        """First day by which a share `q` of wins has landed; None if it falls in the tail."""
+        """First day by which a share `q` of identified wins has landed; None if in the tail."""
         total = 0.0
         for day, share in enumerate(self.pmf):
             total += share
@@ -62,24 +71,67 @@ class TimingDistribution:
         return None
 
     def cycle_days(self) -> int | None:
-        """The 'cycle' statistic: the median day of a win (None if beyond the horizon)."""
+        """The 'cycle' statistic: the median day of an identified win (None if beyond the horizon)."""
         return self.quantile(0.5)
+
+
+@dataclass(frozen=True)
+class CumulativeIncidence:
+    """Jointly consistent competing-risk curves by day since the start, 0..support_end:
+    win + loss + survival = 1 on every day. Past `support_end` nothing is identified."""
+
+    win: tuple[float, ...]
+    loss: tuple[float, ...]
+    survival: tuple[float, ...]
+    support_end: int
+    horizon_days: int
+
+    def _at(self, curve, day: int, bound: bool):
+        if day < 0:
+            return 0.0 if bound else 1.0
+        if day <= self.support_end:
+            return curve[day]
+        if (
+            self.survival[self.support_end] <= 1e-12
+        ):  # everything resolved: the curves are flat
+            return curve[self.support_end]
+        return Unestimated(
+            "unidentified",
+            f"day {day} is beyond the support (day {self.support_end}); too few deals remain at risk",
+            curve[self.support_end] if bound else None,
+        )
+
+    def win_by(self, day: int):
+        return self._at(self.win, day, True)
+
+    def loss_by(self, day: int):
+        return self._at(self.loss, day, True)
+
+    def survival_by(self, day: int):
+        return self._at(self.survival, day, False)
 
 
 @dataclass(frozen=True)
 class WinCell:
     stage: str | None  # None for the creation cohort
     age_group: str | None
-    p_win: float  # incidence over the whole observed support
-    p_win_horizon: float  # incidence by the horizon
+    p_win: float | None  # win incidence at the support limit (None: nothing supported)
+    p_win_horizon: (
+        float | None
+    )  # ... by the horizon, None when the horizon is beyond the support
     horizon_days: int
     timing: TimingDistribution | None
     wins: int
     losses: int
     censored: int
-    n: int
-    effective_n: float
+    n: int  # the cell's own observations (rows)
+    effective_n: float  # the cell's own, after censoring and clustering; never inflated by pooling
     weight: float | None = None  # weight on the parent the cell was pooled toward
+    p_loss: float | None = None
+    survival_at_support: float | None = None
+    support_end: int = -1
+    incidence: CumulativeIncidence | None = None
+    n_deals: int = 0
 
 
 @dataclass(frozen=True)

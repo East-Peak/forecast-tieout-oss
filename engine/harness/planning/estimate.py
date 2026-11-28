@@ -172,28 +172,32 @@ def _interval(value: float, sd: float) -> tuple[float, float]:
 # ---- win probability and timing --------------------------------------------------------
 
 
-def _cell(table_est, pe, stage, age) -> WinCell:
-    own = table_est
+def _cell(own, pe, stage, age) -> WinCell:
     est = pe.estimate
     return WinCell(
         stage,
         age,
-        est.p_win,
+        est.p_win if est.supported else None,
         est.p_win_horizon,
         est.horizon_days,
         est.timing,
         round(own.wins) if own else 0,
         round(own.losses) if own else 0,
         round(own.censored) if own else 0,
-        round(own.n) if own else 0,
+        round(est.n),
         est.effective_n,
         pe.weight,
+        est.p_loss if est.supported else None,
+        est.survival_at_support if est.supported else None,
+        est.support_end,
+        est.incidence,
+        round(est.n_deals),
     )
 
 
 def _informative(own, pe) -> bool:
     """A cell with no data of its own and no supported curve above it says nothing, not zero."""
-    return own is not None or pe.estimate.support_end > 0
+    return own is not None or pe.estimate.supported
 
 
 def _win_and_timing(ctx: _Ctx, deals: DealObservations | None) -> list[Assumption]:
@@ -212,24 +216,27 @@ def _win_and_timing(ctx: _Ctx, deals: DealObservations | None) -> list[Assumptio
     inc = ctx.opt.incidence
     table = estimate_incidence(deals, ctx.T, ctx.K, inc)
 
-    def pool(samples):
+    def pool(estimates):
         return pool_incidence(
-            samples, ctx.h, inc.horizon_days, inc.min_at_risk, ctx.opt.pool
+            {ln: e.sample for ln, e in estimates.items()},
+            ctx.h,
+            inc.horizon_days,
+            inc.min_at_risk,
+            ctx.opt.pool,
+            {ln: e.n_deals for ln, e in estimates.items()},
         )
 
     cells = sorted({(st, ag) for _, st, ag in table.cells})
     stages = sorted({st for _, st in table.stages})
     cell_pool = {
-        c: pool(
-            {ln: e.sample for (ln, st, ag), e in table.cells.items() if (st, ag) == c}
-        )
+        c: pool({ln: e for (ln, st, ag), e in table.cells.items() if (st, ag) == c})
         for c in cells
     }
     stage_pool = {
-        s: pool({ln: e.sample for (ln, st), e in table.stages.items() if st == s})
+        s: pool({ln: e for (ln, st), e in table.stages.items() if st == s})
         for s in stages
     }
-    creation = pool({ln: e.sample for ln, e in table.creation.items()})
+    creation = pool(table.creation)
     complete = bool(np.all(deals.stage_history_complete))
     note = "" if complete else "some deals have incomplete stage history"
     out = []

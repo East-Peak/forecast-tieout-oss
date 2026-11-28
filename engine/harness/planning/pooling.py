@@ -23,7 +23,7 @@ child that is negligible and for a thick one the weight on the parent is small.
 """
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -498,15 +498,20 @@ def pool_normal_mean(
 
 @dataclass(frozen=True, eq=False)
 class PooledIncidence:
+    """A node's incidence after shrinkage toward its parent. `estimate` is the curve of the
+    combined risk set, with its `n`, `effective_n` and `variance` replaced by the node's own:
+    the parent's pseudo-observations are a shrinkage device, not information."""
+
     node: str
-    estimate: IncidenceEstimate  # the curve of the combined risk set
+    estimate: IncidenceEstimate
     count: float  # the node's own wins
-    exposure: float  # the node's own observations
+    exposure: float  # the node's own observations (rows)
     parent: str | None
-    weight: float | None  # weight on the parent: m / (n + m)
+    weight: float | None  # weight on the parent: m / (own units + m)
     prior_strength: float | None
     prior_source: str
     sample: Sample = field(repr=False, default=None)
+    own_deals: float = 0.0
 
 
 @dataclass(frozen=True, eq=False)
@@ -521,16 +526,35 @@ def pool_incidence(
     horizon_days: int = 365,
     min_at_risk: int = 5,
     options: PoolOptions = PoolOptions(),
+    deals: dict[str, float] | None = None,
 ) -> PooledIncidenceSet:
-    """Pool censored incidence: add the parent's risk set (total weight m) to the child's."""
+    """Shrink censored incidence toward the parent: add the parent's risk set, scaled to total
+    weight m, to the child's, and take the Aalen-Johansen curve of the combination. `deals` gives
+    each leaf's distinct-deal count (the cluster size), used for the weight and the prior strength."""
     h = hierarchy
     empty = Sample(np.zeros(0, int), np.zeros(0, int))
     total = _totals({k: v.aggregate() for k, v in samples.items()}, h, empty)
+    n_deals = _totals(dict(deals or {}), h, 0.0) if deals else None
 
-    def fit(s: Sample) -> IncidenceEstimate:
-        return aalen_johansen(s, horizon_days, min_at_risk)
+    def units(node: str) -> float:
+        return float(n_deals[node]) if n_deals else total[node].total
 
-    own = {n: fit(s) for n, s in total.items() if s.total > 0}
+    own = {
+        n: aalen_johansen(s, horizon_days, min_at_risk, units(n) if n_deals else None)
+        for n, s in total.items()
+        if s.total > 0
+    }
+
+    def shown(pooled: IncidenceEstimate, node: str) -> IncidenceEstimate:
+        mine = own.get(node)
+        return replace(
+            pooled,
+            variance=None,
+            n=mine.n if mine else 0.0,
+            effective_n=mine.effective_n if mine else 0.0,
+            n_deals=units(node) if mine else 0.0,
+        )
+
     out: dict[str, PooledIncidence] = {}
     for node in h.topdown():
         s, p = total[node], h.parent[node]
@@ -538,33 +562,29 @@ def pool_incidence(
             continue
         if p is None:
             out[node] = PooledIncidence(
-                node, own[node], own[node].wins, s.total, None, None, None, "none", s
-            )
+                node, shown(own[node], node), own[node].wins, s.total, None, None, None, "none", s, units(node)
+            )  # fmt: skip
             continue
         if p not in out:
             continue
         up = out[p]
         if s.total <= 0:
             out[node] = PooledIncidence(
-                node, up.estimate, 0.0, 0.0, p, 1.0, None, "none", up.sample
-            )
+                node, shown(up.estimate, node), 0.0, 0.0, p, 1.0, None, "none", up.sample, 0.0
+            )  # fmt: skip
             continue
         mu = up.estimate.p_win
-        sibs = [own[c].effective_n and Counts(own[c].p_win * own[c].effective_n, own[c].effective_n)
-                for c in h.children(p) if c in own and own[c].effective_n > 0]  # fmt: skip
+        sibs = [
+            Counts(own[c].p_win * own[c].effective_n, own[c].effective_n)
+            for c in h.children(p)
+            if c in own and own[c].effective_n > 0
+        ]
         m, source = _strength(
             _Beta.loglik(sibs, mu), len(sibs), options.fallback_strength, options
         )
         pooled = s.plus(up.sample.scaled(m))
+        fit = aalen_johansen(pooled, horizon_days, min_at_risk)
         out[node] = PooledIncidence(
-            node,
-            fit(pooled),
-            own[node].wins,
-            s.total,
-            p,
-            m / (s.total + m),
-            m,
-            source,
-            pooled,
-        )
+            node, shown(fit, node), own[node].wins, s.total, p, m / (units(node) + m), m, source, pooled, units(node)
+        )  # fmt: skip
     return PooledIncidenceSet(h, out)

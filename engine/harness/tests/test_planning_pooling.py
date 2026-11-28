@@ -308,5 +308,11 @@ def test_fixed_strength_adds_exactly_that_much_parent_weight_to_the_risk_set():
     samples = {f"l{i}": lane_sample(rng, 300, 0.4) for i in range(4)}
     parent = {k: "*" for k in samples} | {"*": None}
     out = pool_incidence(samples, Hierarchy(parent), 365, 5, PoolOptions(strength=50.0))
-    assert out.estimates["l1"].estimate.n == pytest.approx(300 + 50.0)
+    assert out.estimates["l1"].sample.total == pytest.approx(
+        300 + 50.0
+    )  # the risk set that was combined
+    assert (
+        out.estimates["l1"].estimate.n == 300
+    )  # but only the node's own is reported as its n
+    assert out.estimates["l1"].estimate.variance is None
     assert out.estimates["l1"].weight == pytest.approx(50 / 350, rel=0.05)

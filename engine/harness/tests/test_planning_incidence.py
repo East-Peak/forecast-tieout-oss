@@ -68,7 +68,7 @@ def test_timing_is_the_normalized_increments_with_an_explicit_tail():
     assert t.pmf[1] == pytest.approx(0.25 / 0.75)  # day-1 win, as a share of all wins
     assert t.tail == pytest.approx(0.5 / 0.75)  # the day-4 win lies beyond the horizon
     assert sum(t.pmf) + t.tail == pytest.approx(1.0)
-    assert t.win_mass == pytest.approx(0.75)
+    assert t.identified_win_mass == pytest.approx(0.75)
     assert t.quantile(0.5) is None  # the median is in the tail, and it says so
     assert est.p_win_horizon == pytest.approx(0.25)
 
@@ -232,7 +232,7 @@ def test_the_creation_incidence_recovers_the_true_curve_and_timing():
     in_window = created > np.datetime64("2023-06-30")
     w, l_ = win[in_window], loss[in_window]
     for day in (30, 60, 120, 240):
-        assert est.timing.cdf(day) * est.timing.win_mass == pytest.approx(
+        assert est.timing.cdf(day) * est.timing.identified_win_mass == pytest.approx(
             truth_f(w, l_, day), abs=0.02
         ), day  # tolerance 0.02: about eight standard errors at n = 24,000
     assert est.p_win == pytest.approx(float(np.mean(w < l_)), abs=0.02)
@@ -375,10 +375,192 @@ def test_stage_cells_recover_stage_specific_incidence_and_timing():
     assert early.p_win == pytest.approx(p_early, abs=0.03)  # 0.579
     for day in (20, 60, 120):
         want = p_late * (1 - np.exp(-(a2 + b2) * day))
-        assert late.timing.cdf(day) * late.timing.win_mass == pytest.approx(
+        assert late.timing.cdf(day) * late.timing.identified_win_mass == pytest.approx(
             want, abs=0.03
         )
     # a cell inherits its stage's truth: age adds nothing when hazards are memoryless
     young = table.cells[("A", "Early", "0-90d")]
     assert young.p_win == pytest.approx(p_early, abs=0.04)
     assert late.n > 500 and early.effective_n > 500
+
+
+# ---- review round: joint incidence, stock sampling, clocks, support ----------------------
+
+
+def test_losses_timing_is_part_of_the_payload_not_one_minus_p_win():
+    """Same win incidence, same loss count; losses on day 10 versus day 300."""
+    wins = [(20, WIN)] * 100
+    early = aalen_johansen(sample(wins + [(10, LOSS)] * 100), 365, 5)
+    late = aalen_johansen(sample(wins + [(300, LOSS)] * 100), 365, 5)
+    assert early.p_win == pytest.approx(late.p_win)
+    assert early.losses == late.losses
+    assert early.incidence.loss_by(30) == pytest.approx(
+        1.0 - early.incidence.win_by(30) - early.incidence.survival_by(30)
+    )
+    assert early.incidence.loss_by(30) == pytest.approx(0.5)
+    assert late.incidence.loss_by(30) == pytest.approx(0.0)
+    assert early.incidence != late.incidence or not np.allclose(
+        early.incidence.loss, late.incidence.loss
+    )
+    for est in (early, late):  # jointly consistent on every supported day
+        inc = est.incidence
+        total = np.asarray(inc.win) + np.asarray(inc.loss) + np.asarray(inc.survival)
+        assert np.allclose(total, 1.0)
+
+
+def test_incidence_beyond_the_support_is_unidentified_with_the_supported_lower_bound():
+    from engine.harness.planning.assumptions import Unestimated
+
+    rows = [(5, WIN)] * 30 + [(8, LOSS)] * 30 + [(50, WIN)] * 3
+    est = aalen_johansen(sample(rows), horizon_days=100, min_at_risk=5)
+    assert est.support_end == 8
+    assert est.survival_at_support == pytest.approx(3 / 63)
+    assert est.timing.identified_win_mass == pytest.approx(30 / 63)
+    assert est.timing.unidentified_mass == pytest.approx(3 / 63)
+    assert est.incidence.win_by(8) == pytest.approx(30 / 63)
+    beyond = est.incidence.win_by(60)
+    assert isinstance(beyond, Unestimated) and beyond.status == "unidentified"
+    assert beyond.lower_bound == pytest.approx(30 / 63)
+    assert est.p_win_horizon is None  # the horizon (100) lies beyond the support
+
+
+def test_ten_deals_all_censored_at_day_ten_identify_nothing_past_day_ten():
+    from engine.harness.planning.assumptions import Unestimated
+
+    est = aalen_johansen(sample([(10, CENS)] * 10), horizon_days=365, min_at_risk=5)
+    assert est.support_end == 10
+    assert est.incidence.win_by(10) == 0.0  # nothing happened in the days observed
+    got = est.incidence.win_by(100)
+    assert isinstance(got, Unestimated) and got.lower_bound == 0.0
+    assert est.timing is None  # no wins identified, so no timing
+    assert est.p_win_horizon is None
+
+
+def test_the_stock_in_a_cell_is_what_is_estimated_not_one_row_per_deal():
+    """Equal monthly inflows of 30-day winners and 90-day losers: the open stock holds about three
+    long deals per short one, so a deal open in the cell wins about a quarter of the time."""
+    rng = np.random.default_rng(31)
+    n = 20_000
+    short = rng.random(n) < 0.5
+    created = np.datetime64("2023-01-01") + rng.integers(0, 900, n) * D
+    win = np.where(short, 30.0, 1e9)
+    loss = np.where(short, 1e9, 90.0)
+    deals = make_deals(
+        created=created,
+        lane=np.zeros(n, dtype=int),
+        win_t=win,
+        loss_t=loss,
+        world_end=T,
+    )
+    est = estimate_incidence(deals, T, K, IncidenceOptions()).stages[("A", "Early")]
+    assert est.p_win == pytest.approx(
+        0.25, abs=0.03
+    )  # first-landmark sampling gives about 0.5
+
+
+def test_event_time_is_the_effective_close_date_not_the_observed_transition():
+    import dataclasses
+
+    deals = tiny()
+    # deal 0 is recorded closed (observed transition) on 2026-01-05 but its CloseDate is 2025-12-20
+    spell_end = deals.spell_end.copy()
+    close = deals.spell_close_date.copy()
+    rec = deals.spell_end_recorded_at.copy()
+    spell_end[0] = np.datetime64("2026-01-05")
+    close[0] = np.datetime64("2025-12-20")
+    rec[0] = np.datetime64("2026-01-05T00:00:00")
+    deals = dataclasses.replace(
+        deals, spell_end=spell_end, spell_close_date=close, spell_end_recorded_at=rec,
+        spell_outcome=np.array([1, 0, 2], dtype=np.int8),
+        observed_to=np.full(3, np.datetime64("2026-01-10")),
+    )  # fmt: skip
+    obs = observe(
+        deals,
+        np.datetime64("2026-01-01"),
+        "2026-01-10T00:00:00Z",
+        IncidenceOptions(recency_months=12),
+    )
+    assert by_deal(obs, "2025-12-01")[0][1:] == (
+        19,
+        WIN,
+    )  # to the effective close, not 35 days to the transition
+    assert by_deal(obs, "2025-11-01")[0][1:] == (49, WIN)
+
+
+def test_a_closing_not_recorded_by_k_is_not_known_whatever_its_effective_date():
+    import dataclasses
+
+    deals = tiny()
+    rec = deals.spell_end_recorded_at.copy()
+    rec[0] = np.datetime64("2026-03-01T00:00:00")
+    late = dataclasses.replace(deals, spell_end_recorded_at=rec)
+    obs = observe(late, TT, "2025-07-01T00:00:00Z", opts())
+    assert by_deal(obs, "2025-03-01")[0][2] == CENS
+
+
+def test_the_newest_days_before_k_are_censored_by_the_recording_lag():
+    rng = np.random.default_rng(2)
+    n = 6000
+    win, loss = gamma_exp_latents(rng, n, win_mean=40.0, loss_mean=40.0)
+    created = np.datetime64("2024-01-01") + rng.integers(0, 500, n) * D
+    deals = make_deals(
+        created=created,
+        lane=np.zeros(n, dtype=int),
+        win_t=win,
+        loss_t=loss,
+        world_end=T,
+        close_lag=20,
+    )
+    table = estimate_incidence(deals, T, K, IncidenceOptions(recency_months=12))
+    assert table.recording_lag_days == pytest.approx(
+        20.0
+    )  # the declared 95th percentile of recorded minus effective
+    assert table.censor_date == np.datetime64("2025-06-30") - 20 * D
+    off = estimate_incidence(
+        deals, T, K, IncidenceOptions(recency_months=12, lag_quantile=None)
+    )
+    assert off.recording_lag_days is None and off.censor_date == T
+
+
+def test_the_creation_lane_is_the_lane_known_at_creation_never_a_later_correction():
+    import dataclasses
+
+    deals = tiny()
+    lane_deal = np.array([0, 0, 1, 2])
+    deals = dataclasses.replace(
+        deals,
+        lane_deal=lane_deal,
+        lane_index=np.array([0, 1, 0, 1]),  # deal 0: A at creation, corrected to B in March
+        lane_valid_from=np.array(["2025-01-01", "2025-01-01", "2025-01-01", "2025-01-01"], dtype="datetime64[D]"),
+        lane_recorded_at=np.array(["2025-01-01", "2025-03-01", "2025-01-01", "2025-01-01"], dtype="datetime64[s]"),
+    )  # fmt: skip
+    table = estimate_incidence(
+        deals,
+        TT,
+        "2025-07-01T00:00:00Z",
+        IncidenceOptions(recency_months=7, lag_quantile=None),
+    )
+    assert (
+        table.creation["A"].n == 2 and table.creation["B"].n == 1
+    )  # deal 0 stays in A
+    assert table.creation_lane_fallbacks == 0
+
+
+def test_a_creation_lane_known_only_after_creation_falls_back_to_the_first_known_and_says_so():
+    import dataclasses
+
+    deals = tiny()
+    deals = dataclasses.replace(
+        deals,
+        lane_recorded_at=np.array(
+            ["2025-02-01", "2025-01-01", "2025-01-01"], dtype="datetime64[s]"
+        ),
+    )
+    table = estimate_incidence(
+        deals,
+        TT,
+        "2025-07-01T00:00:00Z",
+        IncidenceOptions(recency_months=7, lag_quantile=None),
+    )
+    assert table.creation["A"].n == 2
+    assert table.creation_lane_fallbacks == 1
