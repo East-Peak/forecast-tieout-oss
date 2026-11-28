@@ -359,27 +359,21 @@ def test_the_reverse_check_changes_at_least_the_measures(original, tmp_path):
 
 
 def test_the_reference_cache_never_answers_for_a_different_store(monkeypatch):
-    """CI flake: the cache was keyed by id(store); a freed store's address is reused by the next one."""
-    import gc
+    """CI flake: the cache was keyed by id(store); a freed store's address is reused by the next one.
+
+    Address reuse cannot be arranged reliably, so the collision is forced: every object is given
+    the same id() inside this module. A cache keyed by id() then confuses the two estates; a cache
+    keyed by the store itself does not.
+    """
 
     class Estate:
         def __init__(self, tag):
             self.tag = tag
 
-    monkeypatch.setattr(
-        sys.modules[__name__], "fingerprint", lambda store, *rest: store.tag
-    )
+    module = sys.modules[__name__]
+    monkeypatch.setattr(module, "fingerprint", lambda store, *rest: store.tag)
+    monkeypatch.setattr(module, "id", lambda obj: 1, raising=False)
     t, k = date(2025, 6, 2), datetime(2025, 6, 2)
-    first = Estate("first")
-    address = id(first)
+    first, second = Estate("first"), Estate("second")
     assert reference_fingerprint(first, t, k, {}) == "first"
-    del first
-    gc.collect()
-    keep = []
-    while True:  # allocate until an estate lands where the first one was
-        second = Estate("second")
-        if id(second) == address:
-            break
-        keep.append(second)
-        assert len(keep) < 10_000, "no address reuse; the premise cannot be set up"
     assert reference_fingerprint(second, t, k, {}) == "second"
