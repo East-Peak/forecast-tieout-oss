@@ -6,9 +6,8 @@ keeps a deal in the lane it had when it was created, whatever the account become
 module only asks. Nothing here reads raw rows.
 """
 
-from dataclasses import dataclass, fields
+from dataclasses import dataclass
 from datetime import date, datetime
-from functools import cached_property
 
 import numpy as np
 
@@ -18,22 +17,6 @@ from ..query import query, records
 from .asof import AsOf
 
 LONG_AGO = date(1900, 1, 1)
-
-
-class _HashedOnce(Catalog):
-    """A catalog whose content hash is computed once: every cell of a query pins it, and the
-    plain property re-hashes the whole catalog (about 3 ms) for each cell."""
-
-    @cached_property
-    def content_hash(self) -> str:  # type: ignore[override]
-        return Catalog.content_hash.fget(self)
-
-
-def hashed_once(catalog: Catalog) -> Catalog:
-    """The same catalog (same fields, same hash) that a query can pin cheaply."""
-    if isinstance(catalog, _HashedOnce):
-        return catalog
-    return _HashedOnce(**{f.name: getattr(catalog, f.name) for f in fields(catalog)})
 
 
 @dataclass(frozen=True)

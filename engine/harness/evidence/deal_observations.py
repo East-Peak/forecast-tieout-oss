@@ -14,7 +14,7 @@ import numpy as np
 from ..catalog import Catalog
 from ..contract.snapshot import DELETED, LOST, OPEN, WON, DealObservations
 from . import spells as sp
-from .lanes import MetricNames, hashed_once, lane_order, make_asof, record_lanes
+from .lanes import MetricNames, lane_order, make_asof, record_lanes
 from .store import Store
 
 OUTCOME = {sp.OPEN: OPEN, sp.WON: WON, sp.LOST: LOST, sp.DELETED: DELETED}
@@ -58,7 +58,7 @@ def build_deal_observations(
     lane_overrides: dict[str, str] | None = None,
 ) -> DealObservations:
     """Deals as known at K and observed to T. `lanes` fixes the lane axis (a Snapshot's, say)."""
-    catalog, metrics = hashed_once(catalog), metrics or MetricNames()
+    metrics = metrics or MetricNames()
     asof = make_asof(store, as_of, known_at, mode)
     opp_lane = record_lanes(store, catalog, asof, metrics.opportunities)
     opp_lane.update({r: v for r, v in (lane_overrides or {}).items() if r in opp_lane})

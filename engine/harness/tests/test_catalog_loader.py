@@ -175,3 +175,21 @@ def test_injection_in_a_name_is_rejected_at_load():
     text = broken("bookings_cents: {entity", "bookings_cents; DROP: {entity")
     with pytest.raises(ConfigError):
         load_catalog(text)
+
+
+def test_the_content_hash_is_unchanged_and_computed_once_per_catalog(cat, monkeypatch):
+    import hashlib
+    from dataclasses import asdict
+
+    from engine.harness.catalog import model
+
+    expected = hashlib.sha256(repr(asdict(cat)).encode()).hexdigest()[:16]
+    calls = []
+    real = model.asdict
+    monkeypatch.setattr(model, "asdict", lambda x: calls.append(1) or real(x))
+    first = cat.content_hash
+    assert first == expected
+    assert [cat.content_hash for _ in range(50)] == [expected] * 50
+    assert len(calls) <= 1  # once (zero if an earlier read already cached it)
+    cat2 = type(cat)(**{f: getattr(cat, f) for f in cat.__dataclass_fields__})
+    assert cat2.content_hash == expected and len(calls) <= 2

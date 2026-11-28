@@ -32,7 +32,6 @@ from .asof import AsOf
 from .lanes import (
     MetricNames,
     grid,
-    hashed_once,
     lane_order,
     make_asof,
     month_index,
@@ -320,7 +319,7 @@ def build_snapshot(
     month of the earliest new-business opportunity. `lane_overrides` maps a lead or opportunity id
     to the lane key an analyst says it belongs in, replacing the catalog's attribution for it.
     """
-    catalog, metrics = hashed_once(catalog), metrics or MetricNames()
+    metrics = metrics or MetricNames()
     asof = make_asof(store, as_of, known_at, mode)
     last = as_of.isoformat()[:7]
     labels = tuple(months) if months else month_labels(default_first_month(asof), last)

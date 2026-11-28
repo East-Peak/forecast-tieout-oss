@@ -18,7 +18,7 @@ from ..contract.snapshot import (
     RosterObservations,
 )
 from .asof import AsOf
-from .lanes import LONG_AGO, hashed_once, make_asof
+from .lanes import LONG_AGO, make_asof
 from .store import Store
 
 SOURCING_METRIC = "opportunities_created"
@@ -220,5 +220,5 @@ def build_sourcing_counts(
     return (
         persons,
         labels,
-        sourced_by_person(store, hashed_once(catalog), asof, persons, labels),
+        sourced_by_person(store, catalog, asof, persons, labels),
     )
