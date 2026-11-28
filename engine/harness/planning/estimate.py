@@ -54,6 +54,7 @@ from .assumptions import (
     WinProbability,
 )
 from .clock import add_months, check_clocks, iso_instant
+from .demand import exit_shares, fit_demand
 from .incidence import IncidenceOptions, estimate_incidence
 from .pooling import (
     Counts,
@@ -148,6 +149,10 @@ class _Ctx:
         ]
         self.recent_fixed = recent
         self.recent, self.mature, self.ceiling_months = recent, mature, None
+        self.rng = rng
+        # the months of a demand history: every closed month but the newest, whose counts still arrive
+        self.history = self.ended[: max(0, len(self.ended) - options.mature_months)]
+        self.history_draw = self.history
         if (
             rng is not None
         ):  # a replicate: monthly-flow quantities see a block resample of their months
@@ -156,6 +161,7 @@ class _Ctx:
             self.ceiling_months = np.array(
                 _blocks(self.ended, rng, options.block_months), dtype=int
             )
+            self.history_draw = _blocks(self.history, rng, options.block_months)
 
     def want(self, *kinds: str) -> bool:
         return self.opt.kinds is None or any(k in self.opt.kinds for k in kinds)
@@ -552,6 +558,78 @@ def _mql(ctx: _Ctx) -> list[Assumption]:
     return out
 
 
+def _demand(ctx: _Ctx) -> list[Assumption]:
+    """Each MQL-driven lane's future volume: a damped trend or the trailing level, times month-of-year
+    factors (see `demand`). A replicate refits the factors on block-resampled months."""
+    s = ctx.snap
+    mql = [i for i, lane in enumerate(s.lanes) if ctx.role(lane) == "mql"]
+    out: list[Assumption] = []
+    for i, lane in enumerate(s.lanes):
+        if i not in mql:
+            out.append(
+                ctx.unestimated(
+                    "demand_trend",
+                    lane,
+                    f"{lane} is not MQL-driven (its source has no MQL step)",
+                )
+            )
+    if not mql:
+        return out
+    if not ctx.history:
+        return out + [
+            ctx.unestimated(
+                "demand_trend", s.lanes[i], "no closed month in the history"
+            )
+            for i in mql
+        ]
+    teams = {t: k for k, t in enumerate(s.teams)}
+    fits = fit_demand(
+        s.mqls.values[mql].astype(float),
+        ~s.mqls.missing[mql],
+        s.months,
+        [teams[s.lane_team[i]] for i in mql],
+        ctx.history,
+        s.months[ctx.ended[-1]],
+        ctx.history_draw if ctx.rng is not None else None,
+        ctx.rng,
+    )
+    lower = s.mqls.bound == "lower_bound"
+    for i, fit in zip(mql, fits, strict=True):
+        lane = s.lanes[i]
+        if isinstance(fit, str):
+            out.append(ctx.unestimated("demand_trend", lane, fit))
+            continue
+        fit = dataclasses.replace(fit, exit_share=exit_shares(s, i, ctx.recent))
+        usable = [j for j in ctx.history if not s.mqls.missing[i, j]]
+        pooled = {"lane": None, "team": s.lane_team[i], "all lanes": "*"}[fit.source]
+        errors = (
+            f"rolling-origin error of the trend {fit.err_trend:.1%} against {fit.err_level:.1%} for the "
+            f"trailing level over {fit.n_origins} origins ({fit.choice_source})"
+            if fit.err_trend is not None
+            else "too few rolling origins on any series: the trailing level"
+        )
+        out.append(
+            ctx.make(
+                "demand_trend",
+                lane,
+                fit,
+                ctx.prov(
+                    s.mqls.values[i, usable].sum(),
+                    len(usable),
+                    pooled,
+                    1.0
+                    if pooled
+                    else None,  # the slope and the factors are the pool's, the level the lane's
+                    not lower,
+                    "poisson log-linear trend times month-of-year factors, or the trailing level",
+                    f"{fit.model} model, annual growth {np.expm1(fit.growth):+.1%}; {errors}"
+                    + (f"; {fit.source} series carries the slope" if pooled else ""),
+                ),
+            )
+        )
+    return out
+
+
 def _spend(ctx: _Ctx) -> list[Assumption]:
     s, idx = ctx.snap, ctx.recent_fixed
     out = []
@@ -925,6 +1003,8 @@ def _assemble(
         parts.append(_people(ctx))
     if ctx.want("load_stretch"):
         parts.append(_stretch(ctx, deals))
+    if ctx.want("demand_trend"):
+        parts.append(_demand(ctx))
     return AssumptionSet("evidence", tuple(a for part in parts for a in part))
 
 

@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 KINDS = (
     "win_probability", "timing", "deal_size", "mql_conversion", "offers_per_mql", "mql_lag",
     "spend", "spend_response", "bdr_output", "ae_self_sourcing", "run_rate",
-    "carrying_ceiling", "ramp", "heads", "attrition", "load_stretch",
+    "carrying_ceiling", "ramp", "heads", "attrition", "load_stretch", "demand_trend",
 )  # fmt: skip
 BASES = ("plan", "evidence", "scenario")
 COMPLETENESS = ("complete", "incomplete")
@@ -342,6 +342,35 @@ class Attrition:
     high95: float
 
 
+@dataclass(frozen=True)
+class DemandTrend:
+    """The monthly demand level of a lane: a log-linear trend times month-of-year factors, or the
+    trailing level times the same factors (`model`). `level` is the deseasonalized monthly volume at
+    the reference month `ref` (a month ordinal, year x 12 + month - 1). Growth is the fitted annual
+    log growth: it applies in full until `full_until` (an ordinal) and at `damping` of itself
+    after. `shock_sigma` is the log scale of the shared yearly demand shock. The model choice and
+    its rolling-origin errors are kept so the run can say why."""
+
+    model: str  # "trend" | "level"
+    level: float
+    growth: float
+    ref: int
+    full_until: int
+    damping: float
+    seasonal: tuple[float, ...]  # 12 factors, January first, mean 1
+    shock_sigma: float
+    source: str  # the series the trend was fitted on: "lane", "team" or "all lanes"
+    choice_source: str  # where the model choice came from: "lane", "team", "all lanes" or "default"
+    err_trend: (
+        float | None
+    )  # mean one-year-ahead absolute percentage error over the origins
+    err_level: float | None
+    n_origins: int
+    exit_share: tuple[float, ...] | None = (
+        None  # share of arrivals by exit reason (NaN: masked)
+    )
+
+
 PAYLOADS: dict[str, type] = {
     "win_probability": WinProbability,
     "timing": Timing,
@@ -359,6 +388,7 @@ PAYLOADS: dict[str, type] = {
     "ramp": Ramp,
     "heads": Heads,
     "attrition": Attrition,
+    "demand_trend": DemandTrend,
 }
 
 

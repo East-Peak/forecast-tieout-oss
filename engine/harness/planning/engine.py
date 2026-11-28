@@ -25,6 +25,7 @@ from .assumptions import (
     BdrOutput,
     CarryingCeiling,
     DealSize,
+    DemandTrend,
     Heads,
     LoadStretch,
     OffersPerMql,
@@ -34,6 +35,7 @@ from .assumptions import (
     StartDelay,
     WinProbability,
 )
+from .demand import demand_path, draw_shocks
 from .inputs import Prepared
 from .pipeline import creation_curves, pipeline_curves
 from .priors import (
@@ -163,6 +165,20 @@ def _role(res, lane: str) -> str:
         if (kind, lane) in res.assumptions:
             return role
     return "mql"
+
+
+def _demand_message(t: DemandTrend) -> str:
+    if t.err_trend is None:
+        how = "no rolling-origin check was possible on any series"
+    else:
+        how = (
+            f"rolling-origin one-year error {t.err_trend:.1%} for the trend against {t.err_level:.1%} "
+            f"for the trailing level over {t.n_origins} origins ({t.choice_source})"
+        )
+    return (
+        f"MQLs follow the {t.model} model ({t.source} series, annual growth {np.expm1(t.growth):+.1%}"
+        f", damped to {t.damping:.0%} after the first year): {how}"
+    )
 
 
 def _resolve_in_period(counts, hz, cohort_w, cohort_l, rng) -> float:
@@ -423,6 +439,21 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
     shares_known = {
         j: prep.screen[j][0] for j in range(L) if prep.screen[j][0] is not None
     }
+    # one demand shock per future fiscal year, drawn once and shared by every lane that has a trend
+    trends = {
+        lane: q
+        for lane in snap.lanes
+        if isinstance(q := _payload(res, "demand_trend", lane), DemandTrend)
+    }
+    shock = np.ones(P)
+    if sim and trends:
+        first_month = opt.fiscal_year_start_month
+        fy = [int(x.label[:4]) - (int(x.label[5:7]) < first_month) for x in periods]
+        drawn = draw_shocks(
+            next(iter(trends.values())).shock_sigma, sorted(set(fy)), rng
+        )
+        shock = np.array([drawn[y] for y in fy])
+    labels = [x.label for x in periods]
     for i, lane in enumerate(snap.lanes):
         team = snap.lane_team[i]
         override = (opt.arrivals or {}).get(lane)
@@ -449,6 +480,9 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                 level, how = (opt.mql_schedule or {}).get(lane), "given"
                 if level is not None:
                     monthly = np.asarray(level, dtype=float)[:P]
+                elif lane in trends:
+                    monthly = demand_path(trends[lane], labels, shock)
+                    flags.append(("demand_model", lane, _demand_message(trends[lane])))
                 else:
                     monthly, how = prep.mql_level[i]
                     if monthly is None:
@@ -516,6 +550,14 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                     )
         if lane in demand and role_of[lane] == "mql":
             share = prep.screen[i][0]
+            if lane in trends and trends[lane].exit_share is not None:
+                drawn_share = np.array(trends[lane].exit_share)
+                keep = np.zeros(R, dtype=bool)
+                keep[prep.other_reasons] = True
+                if not np.isnan(
+                    drawn_share[keep]
+                ).any():  # the replicate's own screening share
+                    share = np.where(keep, drawn_share, 0.0)
             if share is None:
                 if shares_known:
                     share, src = np.mean(list(shares_known.values()), axis=0), "role"

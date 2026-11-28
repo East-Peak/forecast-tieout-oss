@@ -25,3 +25,39 @@ FALLBACK_SIGMA = {"parent": 0.25, "role": 0.35, "prior": 0.5}
 
 # Fallback order for any lane-level driver the evidence could not estimate.
 FALLBACK_ORDER = ("lane", "parent", "role", "prior")
+
+# ---- demand trend (item: damped trend times seasonality, chosen by rolling origin) ----------------
+
+# After the first forecast year the fitted annual growth continues at this fraction of itself. A
+# growth rate seen over a few years rarely holds for a further one; half is the least arbitrary
+# point between constant growth (1) and an abrupt stop (0).
+DEMAND_DAMPING = 0.5
+
+# A lane with fewer months of history or fewer events than this takes the trend, seasonality and
+# model choice of its team's lanes pooled (then of all lanes). 150 events over two years is about
+# 75 a year: Poisson noise on a year's total is then about 12%, as large as the trends sought.
+DEMAND_MIN_LANE_MONTHS = 24
+DEMAND_MIN_LANE_EVENTS = 150
+
+# Month-of-year factors need two full years to be told from noise.
+DEMAND_SEASONAL_MIN_MONTHS = 24
+
+# The rolling-origin check trains on at least this many months (a trend needs a year and a half to
+# be told from a level) and needs at least this many origins; with fewer, the pooled choice is used.
+DEMAND_MIN_TRAIN_MONTHS = 18
+DEMAND_MIN_ORIGINS = 6
+
+# A fitted annual log growth is held within this (doubling a year): a short history can fit a
+# slope that no business sustains, and the forecast must not extrapolate it.
+DEMAND_MAX_ANNUAL_LOG_GROWTH = 0.7
+
+# Log scale of the shared yearly demand shock when the history cannot supply it (under three years
+# of whole-year residuals): a year's volume misses its trend by about a tenth, the order of
+# year-over-year surprise in marketing-sourced volume.
+DEMAND_SHOCK_SIGMA_PRIOR = 0.10
+DEMAND_MIN_SHOCK_YEARS = 3
+
+# The estimated yearly shock scale is combined with the prior above as this many pseudo-years of
+# scatter: a line through three or four years leaves one or two degrees of freedom, and an
+# estimate that small is as likely to say "no shock" as the truth.
+DEMAND_SHOCK_PRIOR_YEARS = 2
