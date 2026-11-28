@@ -7,10 +7,22 @@
   close date, stage, MQL date), so a late correction restates a closed period for K at or after it.
 """
 
-from ..contract.keys import DELETED_FIELD
+from ..contract.keys import DELETED_FIELD, OTHER_REASON_CLASS, REASON_CLASS_OF
 from ..contract.schemas import SCHEMAS
 from .sql import ISO, created_field, ident, lit
 
+
+def _quoted(text: str) -> str:
+    return "'" + text.replace("'", "''") + "'"
+
+
+REASON_CASE = (
+    " ".join(
+        f"WHEN o.reason = {_quoted(raw)} THEN {_quoted(cls)}"
+        for raw, cls in REASON_CLASS_OF.items()
+    )
+    + f" ELSE {_quoted(OTHER_REASON_CLASS)}"
+)
 CLOSED = "('Closed Won', 'Closed Lost')"
 TS = f"strptime({{x}}, '{ISO}')"
 
@@ -412,7 +424,7 @@ OTHER = [
                COALESCE(lower(o.disposition), 'open') AS outcome, o.outcome_at,
                CASE WHEN o.disposition IS NULL THEN NULL ELSE o.reason END AS reason,
                CASE WHEN o.disposition IS NULL OR o.reason IS NULL THEN NULL
-                    WHEN o.reason = 'no_capacity' THEN 'capacity' ELSE 'fit' END AS reason_class,
+                    {REASON_CASE} END AS reason_class,
                list_distinct([w.source] || COALESCE(o.osrc, [])) AS source_record_ids, [w.extract_id] AS extract_ids
         FROM w LEFT JOIN o ON o.lead_id = w.lead_id AND o.offer_seq = w.offer_seq LEFT JOIN m ON m.id = w.lead_id
         WHERE CAST(w.offered_on AS DATE) <= t""",

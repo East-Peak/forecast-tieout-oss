@@ -57,7 +57,7 @@ class Episode:
     mql_linked: bool
     outcome: str  # admitted, rejected, expired or open
     reason: str | None
-    reason_class: str | None  # fit or capacity
+    reason_class: str | None  # one of the contract's REASON_CLASSES
 
 
 @dataclass(frozen=True)
@@ -320,3 +320,15 @@ def demand_outcomes(asof: AsOf, offered_month: str) -> DemandOutcomes:
         if reason_class:
             classes[reason_class] = classes.get(reason_class, 0) + n
     return DemandOutcomes(counts, classes)
+
+
+def unmapped_reasons(asof: AsOf) -> dict[str, int]:
+    """Raw disposition reasons with no declared class (they are classed `other`), with their counts."""
+    from ..contract.keys import REASON_CLASS_OF
+
+    rows = asof._rows(
+        "SELECT reason, count(*) FROM asof_demand_episode(?, ?) WHERE reason IS NOT NULL GROUP BY 1",
+        asof.t,
+        asof.k,
+    )
+    return {r: n for r, n in rows if r not in REASON_CLASS_OF}
