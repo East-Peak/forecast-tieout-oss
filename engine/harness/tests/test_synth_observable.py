@@ -75,7 +75,9 @@ def test_observable_and_omniscient_truths_differ_only_where_the_extracts_cannot_
     assert (
         omni.months[:n] == obs.months and len(omni.months) > n
     )  # the simulation ran on past the last extract
-    assert (obs.leads.values == omni.leads.values[:, :n]).all()
+    k = len(omni.lanes)  # the observable truth may add lanes the generator has none of
+    assert obs.lanes[:k] == omni.lanes and (obs.leads.values[k:] == 0).all()
+    assert (obs.leads.values[:k] == omni.leads.values[:, :n]).all()
     for name in (
         "arrivals",
         "admissions",
@@ -153,3 +155,39 @@ def test_program_spend_is_kept_by_campaign_beside_the_masked_lane_spend():
     sheet = sum(r["amount_cents"] for r in read(out, last, "spend_sheet", "spend"))
     assert sum(v for months in table.values() for v in months.values()) == sheet
     assert np.isfinite(sheet) and "Paid Search SMB" in table
+
+
+def test_a_deal_re_tiered_into_a_combination_the_generator_has_no_lane_for_sits_in_its_first_observed_lane():
+    import copy
+
+    from engine.harness.synth.observable import build_observable
+    from engine.harness.synth.sim import ts
+    from engine.harness.tests.test_synth_company import small_company
+
+    sim = copy.deepcopy(small_company("demand_limited").sim)
+    day = sim.d1
+    base, _, _ = build_observable(sim, [day])
+    smb_paid = sim.lane_ix[("SMB", "Inbound")]
+    assert ("Enterprise", "Inbound") not in sim.lane_ix
+    opp = next(
+        o
+        for o in sim.opps
+        if o.lane == smb_paid
+        and o.status == "won"
+        and o.dead is None
+        and not o.account.tier_changes
+        and o.created < ts(day, 0)
+    )
+    opp.account.tier_changes = [(opp.created[:10] + "T16:00:00Z", "Tier 1")]
+    snap, _, _ = build_observable(sim, [day])
+    lane = "segment=Enterprise;source=Inbound"
+    assert lane in snap.lanes and lane not in base.lanes
+    i = snap.lanes.index(lane)
+    assert snap.lane_team[i] == "AE-Enterprise"
+    assert snap.wins.values[i].sum() == 1 and snap.admissions.values[i].sum() == 1
+    assert snap.bookings_cents.values[i].sum() == opp.cents
+    report = flow_check(snap)
+    assert report.violations == []
+    for name in ("arrivals", "admissions", "wins", "losses", "bookings_cents"):
+        got = getattr(snap, name).values.sum(axis=0)
+        assert (got == getattr(base, name).values.sum(axis=0)).all(), name

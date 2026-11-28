@@ -24,6 +24,7 @@ BDR exposure, carrying capacity and ramped heads.
 
 import numpy as np
 
+from ..contract.keys import lane_key
 from ..contract.snapshot import (
     Measure,
     OutstandingEpisode,
@@ -51,7 +52,29 @@ def build_observable(sim: Simulation, extract_days: list[int]):
     E = [ts(d, 23 * 3600) for d in sorted(extract_days)]
     K, kday = E[-1], day_of_ts(E[-1])
     n = sim.mon(kday) + 1
-    L = len(sim.lane_defs)
+    seg_of_tier = {sp.tier: sp.name for sp in sim.p.segments}
+    lane_defs = list(
+        sim.lane_defs
+    )  # lanes are whatever the evidence shows, not only the configured ones
+
+    def first_observed_lane(o):
+        """Lane index of the segment of the account tier as first observed (None: never observed);
+        a combination the generator has no lane of its own for becomes a lane here."""
+        seen = next(
+            (e for e in E if e >= o.created and (o.dead is None or o.dead > e)), None
+        )
+        if seen is None:
+            return None
+        tier = ([o.account.tier] + [t for w, t in o.account.tier_changes if w <= seen])[
+            -1
+        ]
+        combo = (seg_of_tier[tier], o.source)
+        if combo not in lane_defs:
+            lane_defs.append(combo)
+        return lane_defs.index(combo)
+
+    opp_lane = {o.n: first_observed_lane(o) for o in sim.opps if o.created <= K}
+    L = len(lane_defs)
     z = lambda: np.zeros((L, n), dtype=np.int64)
     a = {
         k: z()
@@ -87,21 +110,6 @@ def build_observable(sim: Simulation, extract_days: list[int]):
     def month(stamp: str) -> int:
         return (int(stamp[:4]) * 12 + int(stamp[5:7]) - 1) - sim.m0
 
-    seg_of_tier = {sp.tier: sp.name for sp in sim.p.segments}
-
-    def first_observed_lane(o):
-        """Lane with the segment of the account tier as first observed (None: never observed)."""
-        seen = next(
-            (e for e in E if e >= o.created and (o.dead is None or o.dead > e)), None
-        )
-        if seen is None:
-            return None
-        tier = ([o.account.tier] + [t for w, t in o.account.tier_changes if w <= seen])[
-            -1
-        ]
-        return sim.lane_ix.get((seg_of_tier[tier], o.source), o.lane)
-
-    opp_lane = {o.n: first_observed_lane(o) for o in sim.opps if o.created <= K}
     # episodes: (lead, seq, offered month, outcome, outcome month); the lane of an admitted
     # episode is the lane of the opportunity it became, otherwise the lead's own
     episodes, outstanding = [], []
@@ -267,7 +275,15 @@ def build_observable(sim: Simulation, extract_days: list[int]):
     last = n - 1
     episodes = [
         OutstandingEpisode(
-            sim.lane_keys[outstanding_lane[lead.n]],
+            lane_key(
+                dict(
+                    zip(
+                        ("segment", "source"),
+                        lane_defs[outstanding_lane[lead.n]],
+                        strict=True,
+                    )
+                )
+            ),
             sfid("lead", lead.n),
             seq,
             on,
@@ -276,11 +292,11 @@ def build_observable(sim: Simulation, extract_days: list[int]):
         for lead, (seq, on) in outstanding
     ]
     snapshot = Snapshot(
-        lanes=tuple(sim.lane_keys),
+        lanes=tuple(lane_key({"segment": g, "source": r}) for g, r in lane_defs),
         teams=tuple(sim.teams),
         months=tuple(month_label(sim, i) for i in range(n)),
         exit_reasons=EXIT_REASONS,
-        lane_team=tuple(sim.seg_spec[s].team for s, _ in sim.lane_defs),
+        lane_team=tuple(sim.seg_spec[g].team for g, _ in lane_defs),
         persons=tuple(x.pid for x in persons),
         roster=RosterObservations(tuple(rows)),
         outstanding_episodes=tuple(episodes),
