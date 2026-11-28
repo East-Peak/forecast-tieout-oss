@@ -2,10 +2,6 @@
 
 import calendar
 import dataclasses
-import json
-import tempfile
-from functools import cache
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -13,10 +9,8 @@ import pytest
 from engine.harness.contract.snapshot import Measure
 from engine.harness.contract.workload import load_workload_b
 from engine.harness.planning.workload import CeilingOptions, estimate_ceilings
-from engine.harness.synth.cli import generate
 from engine.harness.synth.params import CompanyParams
-from engine.harness.synth.truth import load_truth
-from engine.harness.tests.planning_support import make_snapshot, person_rows
+from engine.harness.tests.planning_support import make_snapshot, observable, person_rows
 
 K = "2030-01-01T00:00:00Z"
 
@@ -170,15 +164,6 @@ def test_a_team_with_few_months_is_pooled_toward_the_other_teams():
 
 
 # ---- the generator's observable truth, seed 1 ----------------------------------------
-
-
-@cache
-def observable(variant):
-    out = Path(tempfile.mkdtemp(prefix="plan_ceiling_"))
-    generate(CompanyParams.for_variant(variant), 1, out)
-    return load_truth(out / "truth" / "observable_snapshot.json"), json.loads(
-        (out / "truth" / "manifest.json").read_text()
-    )
 
 
 def true_ceilings(variant):

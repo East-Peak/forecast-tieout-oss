@@ -6,6 +6,11 @@ been recorded. Transitions and closings are recorded `rec_lag` / `close_lag`
 days after they take effect.
 """
 
+import json
+import tempfile
+from functools import cache
+from pathlib import Path
+
 import numpy as np
 
 from engine.harness.contract.snapshot import (
@@ -19,6 +24,9 @@ from engine.harness.contract.snapshot import (
     RosterObservations,
     Snapshot,
 )
+from engine.harness.synth.cli import generate
+from engine.harness.synth.params import CompanyParams
+from engine.harness.synth.truth import load_truth
 
 STAGES = ("Early", "Late", "Closed Won", "Closed Lost")
 D = np.timedelta64(1, "D")
@@ -36,6 +44,7 @@ def make_deals(
     lanes=("A", "B"),
     rec_lag=0,
     close_lag=0,
+    amount_cents=None,
 ):
     """DealObservations as the world stood on `world_end`."""
     created = np.asarray(created, dtype="datetime64[D]")
@@ -92,7 +101,11 @@ def make_deals(
             "datetime64[s]"
         ),
         amount_deal=np.arange(n),
-        amount_cents=np.full(n, 1_000_000, dtype=np.int64),
+        amount_cents=(
+            np.full(n, 1_000_000, dtype=np.int64)
+            if amount_cents is None
+            else np.asarray(amount_cents, dtype=np.int64)
+        ),
         amount_effective=created.astype("datetime64[s]"),
         amount_recorded=created.astype("datetime64[s]"),
         spell_deal=np.arange(n),
@@ -184,3 +197,12 @@ LANE_MEASURES = [
     "bdr_exposure",
 ]
 TEAM_MEASURES = ["heads", "ramped_heads", "ramp_exposure", "carrying_capacity"]
+
+
+@cache
+def observable(variant, seed=1):
+    """(observable Snapshot, manifest) of the generated company, built once per process."""
+    out = Path(tempfile.mkdtemp(prefix="planning_obs_"))
+    generate(CompanyParams.for_variant(variant), seed, out)
+    manifest = json.loads((out / "truth" / "manifest.json").read_text())
+    return load_truth(out / "truth" / "observable_snapshot.json"), manifest

@@ -50,13 +50,13 @@ class Person:
     planned_start: date | None
 
 
-def _day(x) -> date:
+def to_day(x) -> date:
     return date.fromisoformat(str(as_date(x)))
 
 
 def people_at(roster: RosterObservations, as_of, known_at) -> tuple[Person, ...]:
     """Who was on the roster at T as the system knew it at K."""
-    T, K = _day(as_of), iso_instant(known_at)
+    T, K = to_day(as_of), iso_instant(known_at)
     latest: dict[str, object] = {}
     for r in roster.rows:
         if r.recorded_at > K or date.fromisoformat(r.effective_at[:10]) > T:
@@ -110,7 +110,7 @@ class RampCurve:
         return self.weights[tenure - 1] if tenure <= len(self.weights) else 1.0
 
 
-def _month_bounds(label: str) -> tuple[date, date]:
+def month_bounds(label: str) -> tuple[date, date]:
     y, m = int(label[:4]), int(label[5:7])
     return date(y, m, 1), date(y, m, calendar.monthrange(y, m)[1])
 
@@ -124,7 +124,7 @@ class Exposure:
     heads_at_month_end: np.ndarray
 
     def _days(self) -> np.ndarray:
-        return np.array([_month_bounds(m)[1].day for m in self.months], dtype=float)
+        return np.array([month_bounds(m)[1].day for m in self.months], dtype=float)
 
     def ramped_months(self) -> np.ndarray:
         """Ramp-weighted person-months, a full month fully ramped counting 1 (a Snapshot's ramp_exposure)."""
@@ -141,7 +141,7 @@ def exposure(people, ramp: RampCurve, teams, months, role: str = "AE") -> Exposu
         np.zeros(shape),
         np.zeros(shape, dtype=np.int64),
     )
-    spans = [_month_bounds(m) for m in months]
+    spans = [month_bounds(m) for m in months]
     for p in people:
         if p.role != role or p.team not in teams:
             continue
@@ -193,7 +193,7 @@ def fit_attrition(
     roster, as_of, known_at, since, role: str = "AE", team: str | None = None
 ) -> AttritionFit:
     """Departures dated within [since, T] over person-months employed in it, as known at K."""
-    T, first = _day(as_of), _day(since)
+    T, first = to_day(as_of), to_day(since)
     chosen = [
         p
         for p in people_at(roster, as_of, known_at)
@@ -239,7 +239,7 @@ def requisition_starts(
     reqs: tuple[PendingRequisition, ...], slip: SlipFit | None, as_of
 ) -> tuple[RequisitionStart, ...]:
     """Expected start = planned + mean slip, never before the day after T."""
-    earliest = _day(as_of) + DAY
+    earliest = to_day(as_of) + DAY
     shift = timedelta(days=round(slip.mean_days)) if slip else timedelta(0)
     return tuple(
         RequisitionStart(
@@ -280,33 +280,53 @@ class RampFit:
     reason: str = ""
 
 
-def fit_ramp(
-    snapshot: Snapshot, as_of, known_at, options: RampOptions = RampOptions()
-) -> RampFit:
-    T, _ = check_clocks(as_of, known_at)
-    T = _day(T)
-    ten, ref = (
-        options.tenured_after,
-        options.tenured_after - 1,
-    )  # classes 0..ref-1 are months 1..ref; ref is tenured
+class MaskedSourcing(ValueError):
+    """`sourced_by_person` is masked for people who would be used."""
+
+
+@dataclass(frozen=True, eq=False)
+class SourcingTable:
+    """Person-days and sourced counts by month and tenure class: classes 0..ref-1 are tenure
+    months 1..ref (month 12, `ref`, is skipped), class `ref` is tenured (month 13 on)."""
+
+    people: list
+    window: list  # (month index, first day, last day) of the months ended by T
+    days: np.ndarray  # (month, class)
+    made: (
+        np.ndarray
+    )  # (month, class): a person's monthly count split by days in each class
+    per_person: dict
+    ref: int
+
+
+def sourcing_table(
+    snapshot: Snapshot,
+    as_of,
+    known_at,
+    role: str,
+    tenured_after: int = 12,
+    segment=None,
+):
+    T = to_day(check_clocks(as_of, known_at)[0])
+    ref = tenured_after - 1
     sourced = snapshot.sourced_by_person
     row_of = {p: i for i, p in enumerate(snapshot.persons)}
     people = [
         p for p in people_at(snapshot.roster, as_of, known_at)
-        if p.role == options.role and p.person_id in row_of
+        if p.role == role and p.person_id in row_of and segment in (None, p.segment)
     ]  # fmt: skip
     if any(sourced.missing[row_of[p.person_id]].any() for p in people):
-        return RampFit(None, (), "unavailable", 0, 0, "sourced_by_person is masked")
+        raise MaskedSourcing("sourced_by_person is masked")
     window = [
-        (i, *_month_bounds(m))
+        (i, *month_bounds(m))
         for i, m in enumerate(snapshot.months)
-        if _month_bounds(m)[1] <= T
+        if month_bounds(m)[1] <= T
     ]
-    days = np.zeros((len(snapshot.months), ref + 1))  # (month, class): person-days
+    days = np.zeros((len(snapshot.months), ref + 1))
     made = np.zeros_like(days)
     per_person: dict[str, dict[int, set]] = {}
     for p in people:
-        bounds = [add_months_date(p.start, k) for k in range(ten + 1)]
+        bounds = [add_months_date(p.start, k) for k in range(tenured_after + 1)]
         for mi, first, last in window:
             a, b = max(first, p.start), last if p.end is None else min(last, p.end)
             if a > b:
@@ -322,6 +342,29 @@ def fit_ramp(
                     days[mi, cls] += n
                     made[mi, cls] += sourced.values[row_of[p.person_id], mi] * n / total
                     per_person[p.person_id][mi].add(cls)
+    return SourcingTable(people, window, days, made, per_person, ref)
+
+
+def tenured_rate(table: SourcingTable, months: slice) -> tuple[float, float]:
+    """(sourced, tenured person-months) over the table's months in `months`."""
+    return float(table.made[months, table.ref].sum()), float(
+        table.days[months, table.ref].sum()
+    ) / DAYS_PER_MONTH
+
+
+def fit_ramp(
+    snapshot: Snapshot, as_of, known_at, options: RampOptions = RampOptions()
+) -> RampFit:
+    T = to_day(check_clocks(as_of, known_at)[0])
+    try:
+        table = sourcing_table(
+            snapshot, as_of, known_at, options.role, options.tenured_after
+        )
+    except MaskedSourcing as masked:
+        return RampFit(None, (), "unavailable", 0, 0, str(masked))
+    people, window, days, made, per_person, ref = (
+        table.people, table.window, table.days, table.made, table.per_person, table.ref,
+    )  # fmt: skip
     first_month = window[0][1] if window else T
     tenured_months = {mi for mi in range(len(days)) if days[mi, ref] > 0}
     ramping = {mi for mi in range(len(days)) if days[mi, :ref].sum() > 0}
@@ -375,6 +418,6 @@ def fit_ramp(
             low, high = w * math.exp(-Z95 * sd), w * math.exp(Z95 * sd)
         else:
             low, high = 0.0, 3 / expected
-        weights.append(min(w, 1.0))
-        ranges.append((max(0.0, min(low, 1.0)), min(1.0, high)))
+        weights.append(float(min(w, 1.0)))
+        ranges.append((float(max(0.0, min(low, 1.0))), float(min(1.0, high))))
     return RampFit(tuple(weights), tuple(ranges), "fitted", observed, len(tenured_ids))

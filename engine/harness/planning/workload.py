@@ -26,7 +26,7 @@ from engine.harness.contract.snapshot import Snapshot
 
 from .assumptions import CarryingCeiling
 from .clock import check_clocks
-from .roster import RampCurve, _day, _month_bounds, exposure, people_at
+from .roster import RampCurve, exposure, month_bounds, people_at, to_day
 
 DEFAULT_CARRY_RAMP = RampCurve((0.0, 0.5))
 
@@ -88,7 +88,7 @@ def _estimate_team(snap: Snapshot, t: int, people, T, options: CeilingOptions):
     heads, source = _ramped_heads(snap, t, team, people, options)
     if heads is None:
         return _unavailable(team, source)
-    ended = np.array([_month_bounds(m)[1] <= T for m in snap.months])
+    ended = np.array([month_bounds(m)[1] <= T for m in snap.months])
     usable = ended & ~stock.missing[t] & (heads >= options.min_ramped_heads)
     if not usable.any():
         return _unavailable(
@@ -165,7 +165,7 @@ def estimate_ceilings(
     snapshot: Snapshot, as_of, known_at, options: CeilingOptions = CeilingOptions()
 ) -> dict[str, CeilingResult]:
     """One result per team, with teams of few months pooled toward the identified others."""
-    T = _day(check_clocks(as_of, known_at)[0])
+    T = to_day(check_clocks(as_of, known_at)[0])
     people = people_at(snapshot.roster, as_of, known_at)
     out = {
         team: _estimate_team(snapshot, t, people, T, options)

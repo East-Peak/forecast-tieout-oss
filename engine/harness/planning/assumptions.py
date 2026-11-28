@@ -79,6 +79,7 @@ class WinCell:
     censored: int
     n: int
     effective_n: float
+    weight: float | None = None  # weight on the parent the cell was pooled toward
 
 
 @dataclass(frozen=True)
@@ -114,7 +115,10 @@ class DealSize:
 
 @dataclass(frozen=True)
 class MqlConversion:
-    p: float  # share of MQLs offered to sales as demand
+    p: float  # demand episodes offered to sales per MQL
+    basis: str = (
+        "probability"  # probability (arrivals never exceed MQLs) or offers_per_mql
+    )
 
 
 @dataclass(frozen=True)
