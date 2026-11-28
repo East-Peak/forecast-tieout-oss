@@ -27,7 +27,6 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from .assumptions import LargeDeals
 from .incidence import IncidenceEstimate, Sample, aalen_johansen
 
 ROOT_PRIOR = 0.5  # Jeffreys prior at a root, which has no parent above it
@@ -111,6 +110,12 @@ class PoolOptions:
     strength: float | None = None  # force the prior strength
     strength_bounds: tuple[float, float] = (0.5, 1e5)
     min_n_variance: int = 5  # a node needs this many deals for its own variance
+    min_cv: float = (
+        0.05  # floor on a mean's relative spread: identical amounts are not exact
+    )
+    jeffreys_root: bool = (
+        True  # False: the root is the raw ratio (so totals reproduce exactly)
+    )
 
 
 @dataclass(frozen=True)
@@ -231,8 +236,15 @@ class _Beta:
     name = "beta_binomial"
 
     @staticmethod
-    def root_value(c: Counts) -> float:
+    def root_value(c: Counts, jeffreys: bool = True) -> float:
+        if not jeffreys:
+            return c.count / c.exposure
         return (c.count + ROOT_PRIOR) / (c.exposure + 2 * ROOT_PRIOR)
+
+    @staticmethod
+    def root_sd(c: Counts) -> float:
+        a, b = c.count + ROOT_PRIOR, c.exposure - c.count + ROOT_PRIOR
+        return math.sqrt(a * b / ((a + b) ** 2 * (a + b + 1)))
 
     @staticmethod
     def loglik(sibs: list[Counts], mu: float):
@@ -274,8 +286,12 @@ class _Gamma:
     name = "gamma_poisson"
 
     @staticmethod
-    def root_value(c: Counts) -> float:
-        return (c.count + ROOT_PRIOR) / c.exposure
+    def root_value(c: Counts, jeffreys: bool = True) -> float:
+        return ((c.count + ROOT_PRIOR) if jeffreys else c.count) / c.exposure
+
+    @staticmethod
+    def root_sd(c: Counts) -> float:
+        return math.sqrt(c.count + ROOT_PRIOR) / c.exposure
 
     @staticmethod
     def loglik(sibs: list[Counts], mu: float):
@@ -318,9 +334,18 @@ def _pool_counts(
         if c.exposure <= 0 and p is None:
             continue
         if p is None:
-            v = model.root_value(c)
+            v = model.root_value(c, options.jeffreys_root)
             est[node] = Pooled(
-                node, v, c.count, c.exposure, None, None, None, None, "none", 0.0
+                node,
+                v,
+                c.count,
+                c.exposure,
+                None,
+                None,
+                None,
+                None,
+                "none",
+                model.root_sd(c),
             )
             continue
         if p not in est:
@@ -375,37 +400,44 @@ def pool_gamma_poisson(
 
 @dataclass(frozen=True)
 class LargeDealRule:
-    """A deal is large above `multiple` times the median amount of all the deals given.
-    Large deals are always counted and reported; `treatment` says what the mean does with them:
-    include (as they are), cap (at the threshold) or exclude (the mean is of the others)."""
+    """A deal is large above `multiple` times the median win of its own segment, when that segment
+    has at least `min_count` wins to define a median; otherwise nothing there is called large."""
 
     multiple: float = 8.0
-    treatment: str = "cap"
-
-    def __post_init__(self):
-        if self.treatment not in ("include", "cap", "exclude"):
-            raise ValueError("treatment is include, cap or exclude")
+    min_count: int = 20
 
 
-def prepare_amounts(
-    values: dict[str, np.ndarray], rule: LargeDealRule
-) -> tuple[dict[str, Moments], dict[str, LargeDeals], dict[str, float]]:
-    """(moments under the rule, large-deal report, uncapped mean) per node, amounts in dollars."""
-    everything = np.concatenate(
-        [np.asarray(v, float) for v in values.values() if len(v)]
-    )
-    threshold = rule.multiple * float(np.median(everything)) if len(everything) else 0.0
-    moments, report, uncapped = {}, {}, {}
-    for node, raw in values.items():
-        v = np.asarray(raw, dtype=float)
-        large = v > threshold
-        report[node] = LargeDeals(
-            rule.treatment, threshold, int(large.sum()), float(v[large].sum())
+@dataclass(frozen=True)
+class SizeParts:
+    ordinary: Moments
+    large: Moments
+    threshold: float | None
+    segment: str
+
+
+def split_large(
+    values: dict[str, np.ndarray], segment_of, rule: LargeDealRule = LargeDealRule()
+) -> dict[str, SizeParts]:
+    """Split each lane's won amounts (dollars) into ordinary and large, by its segment's median.
+    Together the parts hold every win: nothing is dropped or capped."""
+    by_segment: dict[str, list[np.ndarray]] = {}
+    for lane, v in values.items():
+        by_segment.setdefault(segment_of(lane), []).append(np.asarray(v, float))
+    threshold = {}
+    for seg, parts in by_segment.items():
+        everything = np.concatenate(parts) if parts else np.zeros(0)
+        threshold[seg] = (
+            rule.multiple * float(np.median(everything))
+            if len(everything) >= rule.min_count
+            else None
         )
-        uncapped[node] = float(v.mean()) if len(v) else float("nan")
-        shown = {"include": v, "cap": np.minimum(v, threshold), "exclude": v[~large]}
-        moments[node] = Moments.of(shown[rule.treatment])
-    return moments, report, uncapped
+    out = {}
+    for lane, raw in values.items():
+        v, seg = np.asarray(raw, float), segment_of(lane)
+        cut = threshold[seg]
+        big = v > cut if cut is not None else np.zeros(len(v), dtype=bool)
+        out[lane] = SizeParts(Moments.of(v[~big]), Moments.of(v[big]), cut, seg)
+    return out
 
 
 def pool_normal_mean(
@@ -424,7 +456,8 @@ def pool_normal_mean(
 
     def se2(m: Moments) -> float:
         own = m.var if m.n >= options.min_n_variance else None
-        return (own if own is not None else cv2 * m.mean**2) / m.n
+        var = own if own is not None else cv2 * m.mean**2
+        return max(var, (options.min_cv * m.mean) ** 2) / m.n
 
     est: dict[str, Pooled] = {}
     post: dict[str, tuple] = {}  # node -> (data precision, mean, tau2)
@@ -479,10 +512,13 @@ def pool_normal_mean(
             if node not in est:
                 continue
             p = h.parent[node]
+            if p is not None and total[node].n == 0:
+                out[node] = out[p]
+                continue
             precision, ybar, tau2 = post[node]
             if p is None:
                 out[node] = rng.normal(ybar, 1 / math.sqrt(precision), size)
-            elif total[node].n == 0 or not tau2:
+            elif not tau2:
                 out[node] = out[p]
             else:
                 prior = 1 / tau2
@@ -584,6 +620,12 @@ def pool_incidence(
         )
         pooled = s.plus(up.sample.scaled(m))
         fit = aalen_johansen(pooled, horizon_days, min_at_risk)
+        if not fit.supported and up.estimate.supported:
+            # too little weight to support any day even with the prior: take the parent whole
+            out[node] = PooledIncidence(
+                node, shown(up.estimate, node), own[node].wins, s.total, p, 1.0, m, "parent", up.sample, units(node)
+            )  # fmt: skip
+            continue
         out[node] = PooledIncidence(
             node, shown(fit, node), own[node].wins, s.total, p, m / (units(node) + m), m, source, pooled, units(node)
         )  # fmt: skip

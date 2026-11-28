@@ -15,9 +15,9 @@ may change values but never structure.
 from dataclasses import dataclass, field
 
 KINDS = (
-    "win_probability", "timing", "deal_size", "mql_conversion", "mql_lag",
+    "win_probability", "timing", "deal_size", "mql_conversion", "offers_per_mql", "mql_lag",
     "spend", "spend_response", "bdr_output", "ae_self_sourcing", "run_rate",
-    "carrying_ceiling", "ramp", "heads", "attrition",
+    "carrying_ceiling", "ramp", "heads", "attrition", "load_stretch",
 )  # fmt: skip
 BASES = ("plan", "evidence", "scenario")
 COMPLETENESS = ("complete", "incomplete")
@@ -148,29 +148,47 @@ class Timing:
 
 @dataclass(frozen=True)
 class LargeDeals:
-    """How large deals were treated, never silently: counted and reported."""
+    """Large deals are a separate component, counted and reported (never dropped or capped).
+    A deal is large above `threshold_dollars`, a declared multiple of its segment's median win;
+    the threshold is None where the segment had too few wins to define a median."""
 
-    treatment: str  # include | cap | exclude
-    threshold_dollars: float
+    threshold_dollars: float | None
     count: int
     total_dollars: float
+    segment: str = ""
 
 
 @dataclass(frozen=True)
 class DealSize:
-    mean_dollars: float  # arithmetic mean, in dollars
-    sd_dollars: float  # spread of the deal sizes
-    se_dollars: float  # uncertainty of the mean
-    mean_uncapped_dollars: float  # the same mean with every large deal included
+    """Expected booked dollars per win = (1 - large_share) x ordinary_mean + large_share x large_mean,
+    each part pooled along the lane hierarchy. Applied to a count of wins at the level where it was
+    fitted it reproduces the dollars won."""
+
+    expected_dollars: float
+    ordinary_mean_dollars: float
+    ordinary_sd_dollars: float
+    ordinary_se_dollars: float
+    large_share: float  # of wins
+    large_mean_dollars: float | None  # None when no large deal was seen here or above
     large: LargeDeals
+    n_wins: int
 
 
 @dataclass(frozen=True)
 class MqlConversion:
-    p: float  # demand episodes offered to sales per MQL
-    basis: str = (
-        "probability"  # probability (arrivals never exceed MQLs) or offers_per_mql
-    )
+    """A cohort probability that an MQL becomes demand. Not estimable from monthly totals; the
+    estimator returns Unestimated for it (see OffersPerMql for the flow ratio it can measure)."""
+
+    p: float
+
+
+@dataclass(frozen=True)
+class OffersPerMql:
+    """Demand episodes offered to sales per MQL: a historical flow ratio over a trailing window
+    (arrivals over MQLs of the same months). It assumes stationarity and a short MQL-to-offer
+    lag, and counts re-offers of the same lead, so it can exceed 1."""
+
+    per_mql: float
 
 
 @dataclass(frozen=True)
@@ -194,16 +212,44 @@ class SpendResponse:
 
 @dataclass(frozen=True)
 class BdrOutput:
-    rate: float  # opportunities per ramped person-month
+    """Opportunities per tenured person-month, for the lane: the role x segment aggregate rate
+    times the lane's share of that segment's sourced opportunities (lanes sum to the aggregate)."""
+
+    rate: float  # lane rate = aggregate_rate x share
     low95: float
     high95: float
+    aggregate_rate: float = 0.0
+    share: float = 1.0
+    segment: str | None = None
 
 
 @dataclass(frozen=True)
 class AeSelfSourcing:
+    """Realized self-sourcing per tenured AE-month under the capacity actually experienced (an AE
+    sources when there is room), allocated to lanes like BdrOutput."""
+
     rate: float
     low95: float
     high95: float
+    aggregate_rate: float = 0.0
+    share: float = 1.0
+    segment: str | None = None
+
+
+@dataclass(frozen=True)
+class LoadStretch:
+    """Cycle stretch under load, from stage sojourn times: log(duration) rises by `slope` per unit of
+    team load above the team's knot (load = open deals per ramped head at the month a stage was
+    entered, excluding the deal itself). One slope is pooled across teams; each team has its knot,
+    with how it was set. Exponential accelerated-time model (Poisson on exposure days)."""
+
+    knots: tuple[tuple[str, float, str], ...]  # (team, knot, how it was set)
+    slope: float
+    slope_low95: float
+    slope_high95: float
+    n_sojourns: int
+    n_above_knot: int
+    status: str = "identified"
 
 
 @dataclass(frozen=True)
@@ -215,29 +261,63 @@ class RunRate:
 
 @dataclass(frozen=True)
 class CarryingCeiling:
-    ceiling: float | None  # open deals per ramped AE; None unless identified
+    """Open deals one ramped AE carries when capacity binds, from admission-constrained months.
+    `ceiling_low` is the median stock at month end per ramped head (a lower bound: the cap may
+    have bound earlier in the month), `ceiling_high` the median stock after admissions, before the
+    month's exits. `ceiling` is the declared upper-middle quantile of the lower bounds, kept
+    within that interval."""
+
+    ceiling: float | None  # None unless identified
     status: str = "estimated"  # estimated | unidentified | unavailable
     reason: str = ""
-    quantile: float = 0.9
+    ceiling_low: float | None = None
+    ceiling_high: float | None = None
+    quantile: float = 0.75
     months_used: int = 0
-    months_at_ceiling: int = 0  # months within `near` of the estimate
-    binding_months: int = 0  # months in which capacity turned demand away
+    constrained_months: int = 0
+    excluded_overhang_months: int = 0
     observed_upper_tail: float | None = (
-        None  # what the stock reached, whether or not it is a ceiling
+        None  # what the stock reached, a floor when unidentified
     )
 
 
 @dataclass(frozen=True)
 class Ramp:
+    """Sourcing ramp: ratios of a tenure bin's per-day rate to the tenured rate, not clipped
+    (a ratio above 1 is noise or a real overshoot). `weights` repeats each bin's ratio over its
+    tenure months 1..12 (1 beyond). `ranges` come from a person bootstrap."""
+
     role: str
-    weights: tuple[
-        float, ...
-    ]  # share of a tenured person's output, tenure month 1, 2, ...
+    bins: tuple[tuple[int, int], ...]  # (first, last) tenure month of each bin
+    ratios: tuple[float, ...]
     ranges: tuple[tuple[float, float], ...]
-    source: str  # fitted | fallback
-    reps_observed: int
-    reps_tenured: int
+    weights: tuple[float, ...]
+    person_months: tuple[float, ...]  # information behind each bin
+    tenured_person_months: float
+    source: str  # fitted | entered
     reason: str = ""
+
+
+@dataclass(frozen=True)
+class StartDelay:
+    """Time from a requisition's planned start to its hire's start, Kaplan-Meier with
+    still-open requisitions censored at their elapsed wait. `survival[i]` is the share of
+    requisitions still unfilled just after day `days[i]`; beyond `max_followup` nothing is known."""
+
+    days: tuple[int, ...]
+    survival: tuple[float, ...]
+    n_completed: int
+    n_open: int
+    source: str  # the role, or "all roles" when the role had too few completed hires
+    max_followup: int
+
+    def survival_at(self, day: int) -> float:
+        value = 1.0
+        for d, s in zip(self.days, self.survival, strict=True):
+            if d > day:
+                break
+            value = s
+        return value
 
 
 @dataclass(frozen=True)
@@ -246,22 +326,13 @@ class RequisitionStart:
     team: str
     role: str
     planned_start: str  # YYYY-MM-DD
-    expected_start: str  # planned start plus the mean fitted slip
-
-
-@dataclass(frozen=True)
-class SlipFit:
-    """Historical start minus planned start, in days, as known at K."""
-
-    samples: tuple[int, ...]  # sorted
-    mean_days: float
-    sd_days: float
+    elapsed_days: int  # days past the planned start so far (0 if not yet due)
+    delay: StartDelay  # the distribution the start date is drawn from, conditioned on the wait
 
 
 @dataclass(frozen=True)
 class Heads:
     requisitions: tuple[RequisitionStart, ...]
-    slip: SlipFit | None  # None when there is too little history to fit one
 
 
 @dataclass(frozen=True)
@@ -276,6 +347,8 @@ PAYLOADS: dict[str, type] = {
     "timing": Timing,
     "deal_size": DealSize,
     "mql_conversion": MqlConversion,
+    "offers_per_mql": OffersPerMql,
+    "load_stretch": LoadStretch,
     "mql_lag": MqlLag,
     "spend": Spend,
     "spend_response": SpendResponse,

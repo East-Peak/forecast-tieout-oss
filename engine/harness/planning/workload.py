@@ -1,21 +1,27 @@
 """The carrying ceiling: concurrent open deals one ramped AE can carry.
 
-Estimated from the workload stock of a Snapshot, per team: open deals at month
-end over ramped AE heads, and the upper tail of that ratio across the team's
-months (a declared quantile). A stock only reveals a ceiling if demand pressed
-against it, so the estimator also needs months in which demand was waiting on, or
-turned away by, capacity (a non-empty queue at month end or a capacity exit), and
-those months must sit at the tail. Without that it says `unidentified`, and what
-the stock reached; it never reports the tail of a stock that was never tested as a
-ceiling. With a masked or lower-bound stock, or no way to count ramped heads, it
-says `unavailable` and why.
+A stock of open deals only reveals the ceiling in months where the ceiling bound admissions.
+A month is **admission-constrained** when demand was waiting or expired for capacity (a
+non-empty queue at month end, or a capacity exit) AND admissions were positive: a team that
+admitted nothing may simply be over its ceiling after a departure. Departure-overhang months
+(the team's heads fell in this month or either of the two before) are excluded; a month with
+no admissions is never constrained, which also drops months where the stock sits above the
+running estimate while admissions have stopped. A team with no waiting demand and no capacity
+exits is `unidentified` whatever its stock: congestion that only stretches durations is not a
+ceiling.
 
-Ramped heads come from the snapshot when it carries them, otherwise from the
-roster with a carrying-ramp curve (separate from the sourcing ramp; the
-default counts a new AE 0 in tenure month 1, half in month 2 and fully after).
+In a constrained month the stock when the cap bound lies between the stock at month end
+(`open_end`: a lower bound, the cap may have bound earlier) and the stock after admissions and
+reopenings, before the month's exits (`open_start + admissions + reopened`: an upper bound).
+Per ramped head, the medians of those two series over the constrained months are reported as
+the interval, and the estimate is a declared upper-middle quantile of the lower-bound series
+(the month-end stock is the cap whenever demand kept pressing to the end of the month), kept
+inside the interval. With fewer than `min_constrained` such months the result is
+`unidentified` and carries the highest stock per head seen (an observed floor).
 
-A team with few usable months is shrunk toward the other identified teams'
-month-weighted ceiling, with the declared strength `min_months`.
+Convention: ramped heads are counted at month end, like `Snapshot.heads` and `open_end`; from
+the roster the weight of each AE at the last day of the month by a carry-ramp curve (separate
+from the sourcing ramp). Teams are estimated alone, never shrunk toward one another.
 """
 
 from dataclasses import dataclass
@@ -29,17 +35,17 @@ from .clock import check_clocks
 from .roster import RampCurve, exposure, month_bounds, people_at, to_day
 
 DEFAULT_CARRY_RAMP = RampCurve((0.0, 0.5))
+NEEDED = ("open_end", "open_start", "admissions", "reopened")
 
 
 @dataclass(frozen=True)
 class CeilingOptions:
-    quantile: float = 0.9
-    near: float = 0.8  # "at the ceiling": within this share of the estimate
-    min_binding: int = (
-        3  # months of demand pressing on capacity needed to identify a ceiling
+    quantile: float = 0.75  # of the lower-bound series, for the point estimate
+    min_constrained: int = (
+        3  # admission-constrained months needed to identify a ceiling
     )
-    min_months: int = (
-        12  # fewer usable months than this are pooled toward the other teams
+    overhang_months: int = (
+        2  # a fall in heads this many months back (or now) excludes a month
     )
     min_ramped_heads: float = 1.0
     capacity_reasons: tuple[str, ...] = ("capacity",)  # substrings of the exit reasons
@@ -51,52 +57,56 @@ class CeilingOptions:
 class CeilingResult:
     team: str
     payload: CarryingCeiling
-    parent: str | None
-    weight: float | None  # weight on the parent when pooled
     ramped_source: str  # snapshot | roster | none
     completeness: str
+    parent: str | None = None  # kept for provenance; teams are never pooled
+    weight: float | None = None
 
 
 def _unavailable(team: str, why: str, source: str = "none") -> CeilingResult:
-    payload = CarryingCeiling(None, "unavailable", why)
-    return CeilingResult(team, payload, None, None, source, "incomplete")
+    return CeilingResult(
+        team, CarryingCeiling(None, "unavailable", why), source, "incomplete"
+    )
 
 
-def _ramped_heads(snap: Snapshot, t: int, team: str, people, options: CeilingOptions):
-    """(array by month, source) or (None, reason)."""
-    m = snap.ramped_heads
-    if not m.missing[t].any() and m.bound == "exact":
-        return m.values[t].astype(float), "snapshot"
+def ramped_heads_by_month(
+    snap: Snapshot, t: int, team: str, people, options: CeilingOptions
+):
+    """(ramped heads, all heads, source) by month at month end, or (None, None, reason)."""
+    rm, hm = snap.ramped_heads, snap.heads
+    if not rm.missing[t].any() and rm.bound == "exact" and not hm.missing[t].any():
+        return rm.values[t].astype(float), hm.values[t].astype(float), "snapshot"
     if not any(p.role == options.role and p.team == team for p in people):
         return (
+            None,
             None,
             f"ramped_heads is masked and the roster has no {options.role} on {team}",
         )
     ex = exposure(people, options.carry_ramp, (team,), snap.months, options.role)
-    return ex.ramped_months()[0], "roster"
+    return ex.ramped_at_month_end[0], ex.heads()[0].astype(float), "roster"
 
 
-def _estimate_team(snap: Snapshot, t: int, people, T, options: CeilingOptions):
+def _estimate_team(snap: Snapshot, t: int, people, T, options: CeilingOptions, months):
     team = snap.teams[t]
-    stock = snap.by_team(snap.open_end)
-    if snap.open_end.bound == "lower_bound":
+    if any(getattr(snap, n).bound == "lower_bound" for n in NEEDED):
         return _unavailable(
-            team, "open_end is a lower_bound, which cannot show an upper tail"
+            team, "the workload stock is a lower_bound, which cannot show a ceiling"
         )
-    if stock.missing[t].all():
-        return _unavailable(team, "open_end is masked: no workload stock")
-    heads, source = _ramped_heads(snap, t, team, people, options)
-    if heads is None:
+    team_of = {n: snap.by_team(getattr(snap, n)) for n in NEEDED}
+    gone = [n for n, m in team_of.items() if m.missing[t].all()]
+    if gone:
+        return _unavailable(team, f"{', '.join(gone)} masked: no workload stock")
+    ramped, heads, source = ramped_heads_by_month(snap, t, team, people, options)
+    if ramped is None:
         return _unavailable(team, source)
+    n_months = len(snap.months)
     ended = np.array([month_bounds(m)[1] <= T for m in snap.months])
-    usable = ended & ~stock.missing[t] & (heads >= options.min_ramped_heads)
+    known = ~np.any([team_of[n].missing[t] for n in NEEDED], axis=0)
+    usable = ended & known & (ramped >= options.min_ramped_heads)
     if not usable.any():
         return _unavailable(
             team, "no month with ramped heads and a known stock", source
         )
-    ratio = stock.values[t][usable] / heads[usable]
-    tail = float(np.quantile(ratio, options.quantile))
-    used = int(usable.sum())
 
     queue = snap.by_team(snap.queue_end)
     lanes = [i for i, x in enumerate(snap.lane_team) if x == team]
@@ -105,91 +115,112 @@ def _estimate_team(snap: Snapshot, t: int, people, T, options: CeilingOptions):
         for i, r in enumerate(snap.exit_reasons)
         if any(s in r for s in options.capacity_reasons)
     ]
-    exits = snap.exits
-    exits_known = (
-        bool(reasons)
-        and not exits.missing[np.ix_(lanes, range(len(snap.months)), reasons)].any()
-    )
+    cut = np.ix_(lanes, range(n_months), reasons)
+    exits_known = bool(reasons) and not snap.exits.missing[cut].any()
     queue_known = not queue.missing[t].any()
+    floor = _floor(team_of["open_end"].values[t], ramped, heads, usable, options)
     if not (exits_known or queue_known):
         why = "queue_end and exits are masked: cannot tell whether demand pressed on capacity"
         return CeilingResult(
             team,
             CarryingCeiling(
-                None, "unidentified", why, options.quantile, used, 0, 0, tail
+                None,
+                "unidentified",
+                why,
+                months_used=int(usable.sum()),
+                observed_upper_tail=floor,
             ),
-            None,
-            None,
             source,
             "incomplete",
         )
-    pressed = np.zeros(len(snap.months), dtype=bool)
+    pressed = np.zeros(n_months, dtype=bool)
     if queue_known:
         pressed |= queue.values[t] > 0
     if exits_known:
-        pressed |= (
-            exits.values[np.ix_(lanes, range(len(snap.months)), reasons)].sum(
-                axis=(0, 2)
-            )
-            > 0
+        pressed |= snap.exits.values[cut].sum(axis=(0, 2)) > 0
+    fell = np.zeros(n_months, dtype=bool)
+    for k in range(1, n_months):
+        if heads[k] < heads[k - 1]:
+            fell[k : k + options.overhang_months + 1] = True
+    admitted = (team_of["admissions"].values[t] + team_of["reopened"].values[t]) > 0
+    constrained = usable & pressed & admitted & ~fell
+    chosen = np.flatnonzero(constrained)
+    if (
+        months is not None
+    ):  # a resample of months (with repeats): the same rule on those months
+        chosen = np.array([m for m in months if constrained[m]], dtype=int)
+    overhang = int((usable & pressed & fell).sum())
+    used = int(usable.sum())
+    if len(chosen) < options.min_constrained:
+        why = (
+            f"{len(chosen)} admission-constrained months ({options.min_constrained} needed): demand waiting or expired "
+            f"for capacity while admissions were positive and no departure overhang; the stock reached {floor:.1f} per ramped AE, "
+            "which may be below the ceiling or above it"
         )
-    binding = int((pressed & usable).sum())
-    near = int((ratio >= options.near * tail).sum())
-
-    def unidentified(why: str) -> CeilingResult:
-        payload = CarryingCeiling(
-            None, "unidentified", why, options.quantile, used, near, binding, tail
+        return CeilingResult(
+            team,
+            CarryingCeiling(
+                None,
+                "unidentified",
+                why,
+                months_used=used,
+                constrained_months=len(chosen),
+                excluded_overhang_months=overhang,
+                observed_upper_tail=floor,
+            ),
+            source,
+            "complete",
         )
-        return CeilingResult(team, payload, None, None, source, "complete")
-
-    if binding < options.min_binding:
-        return unidentified(
-            f"demand never pressed on capacity ({binding} months with a waiting queue or capacity exits, "
-            f"{options.min_binding} needed): the stock reached {tail:.1f} per ramped AE but that may be below any ceiling"
-        )
-    at_pressure = float(
-        np.median(stock.values[t][pressed & usable] / heads[pressed & usable])
+    low_series = team_of["open_end"].values[t][chosen] / ramped[chosen]
+    stock_after = (
+        team_of["open_start"].values[t]
+        + team_of["admissions"].values[t]
+        + team_of["reopened"].values[t]
+    )[chosen]
+    low, high = (
+        float(np.median(low_series)),
+        float(np.median(stock_after / ramped[chosen])),
     )
-    if at_pressure < options.near * tail:
-        return unidentified(
-            f"demand pressed on capacity while the stock sat at {at_pressure:.1f} per ramped AE, "
-            f"well under its own {options.quantile:.0%} tail of {tail:.1f}: the tail is not a ceiling"
-        )
+    point = float(
+        np.clip(np.quantile(low_series, options.quantile), low, max(low, high))
+    )
     payload = CarryingCeiling(
-        tail, "estimated", "", options.quantile, used, near, binding, tail
+        point,
+        "estimated",
+        "",
+        low,
+        high,
+        options.quantile,
+        used,
+        len(chosen),
+        overhang,
+        floor,
     )
-    return CeilingResult(team, payload, None, None, source, "complete")
+    return CeilingResult(team, payload, source, "complete")
+
+
+def _floor(stock, ramped, heads, usable, options) -> float | None:
+    """The highest month-end stock per ramped head seen outside a departure overhang."""
+    fell = np.zeros(len(stock), dtype=bool)
+    for k in range(1, len(stock)):
+        if heads[k] < heads[k - 1]:
+            fell[k : k + options.overhang_months + 1] = True
+    ok = usable & ~fell
+    return float((stock[ok] / ramped[ok]).max()) if ok.any() else None
 
 
 def estimate_ceilings(
-    snapshot: Snapshot, as_of, known_at, options: CeilingOptions = CeilingOptions()
+    snapshot: Snapshot,
+    as_of,
+    known_at,
+    options: CeilingOptions = CeilingOptions(),
+    months=None,
 ) -> dict[str, CeilingResult]:
-    """One result per team, with teams of few months pooled toward the identified others."""
+    """One result per team, each from its own months. `months` (indices, repeats allowed) restricts
+    the constrained months to a resample, for the bootstrap."""
     T = to_day(check_clocks(as_of, known_at)[0])
     people = people_at(snapshot.roster, as_of, known_at)
-    out = {
-        team: _estimate_team(snapshot, t, people, T, options)
+    return {
+        team: _estimate_team(snapshot, t, people, T, options, months)
         for t, team in enumerate(snapshot.teams)
     }
-    for team, res in list(out.items()):
-        p = res.payload
-        if p.status != "estimated" or p.months_used >= options.min_months:
-            continue
-        others = [
-            r for k, r in out.items() if k != team and r.payload.status == "estimated"
-        ]
-        if not others:
-            continue
-        months = np.array([r.payload.months_used for r in others], dtype=float)
-        pooled = float(np.average([r.payload.ceiling for r in others], weights=months))
-        w = options.min_months / (p.months_used + options.min_months)
-        shrunk = (1 - w) * p.ceiling + w * pooled
-        parent = others[0].team if len(others) == 1 else "other teams"
-        payload = CarryingCeiling(
-            shrunk, "estimated", f"{p.months_used} months: pooled toward {parent}",
-            p.quantile, p.months_used, p.months_at_ceiling, p.binding_months, p.observed_upper_tail,
-        )  # fmt: skip
-        out[team] = CeilingResult(
-            team, payload, parent, w, res.ramped_source, res.completeness
-        )
-    return out

@@ -14,7 +14,7 @@ from engine.harness.planning.pooling import (
     pool_gamma_poisson,
     pool_incidence,
     pool_normal_mean,
-    prepare_amounts,
+    split_large,
 )
 
 
@@ -205,7 +205,8 @@ def lognormal_lanes(seed, mu=10.0, sigma=0.6, sizes=(400, 400, 25)):
 
 def test_the_estimate_is_of_dollars_not_exp_of_a_mean_of_logs():
     values = lognormal_lanes(5)
-    moments, large, _ = prepare_amounts(values, LargeDealRule())
+    parts = split_large(values, lambda lane: "all", LargeDealRule())
+    moments = {k: v.ordinary for k, v in parts.items()}
     parent = {k: "*" for k in values} | {"*": None}
     out = pool_normal_mean(moments, Hierarchy(parent))
     arithmetic = float(np.exp(10.0 + 0.6**2 / 2))
@@ -220,30 +221,38 @@ def test_the_estimate_is_of_dollars_not_exp_of_a_mean_of_logs():
     assert (
         out.estimates["l2"].weight > out.estimates["l0"].weight
     )  # the thin lane leans on its parent
-    assert all(r.count == 0 for r in large.values())
+    assert all(v.large.n == 0 for v in parts.values())
 
 
-def test_large_deals_are_counted_reported_and_treated_as_declared():
+def test_large_deals_are_a_separate_component_defined_by_their_own_segment():
+    """100 SMB wins at $10k and five Enterprise wins at $1m: a company-wide cap at 8x the median
+    ($80k) would have removed $4.6m of the $6m won. By segment, Enterprise has too few wins to
+    define a median, so nothing is called large there and nothing is lost."""
+    values = {"smb": np.full(100, 10_000.0), "ent": np.full(5, 1_000_000.0)}
+    seg = lambda lane: lane
+    parts = split_large(values, seg, LargeDealRule(multiple=8.0, min_count=20))
+    assert parts["ent"].threshold is None and parts["ent"].large.n == 0
+    total = sum(p.ordinary.total + p.large.total for p in parts.values())
+    assert total == 6_000_000.0  # every dollar is in one component or the other
+
+
+def test_a_whale_in_a_segment_with_a_median_is_counted_and_kept_apart_not_dropped():
     rng = np.random.default_rng(1)
     values = {
         "a": np.append(np.exp(rng.normal(10, 0.4, 120)), 3_000_000.0),
         "b": np.exp(rng.normal(10, 0.4, 120)),
     }
+    parts = split_large(
+        values, lambda lane: "seg", LargeDealRule(multiple=8.0, min_count=20)
+    )
     median = float(np.median(np.concatenate(list(values.values()))))
-    means = {}
-    for treatment in ("include", "cap", "exclude"):
-        rule = LargeDealRule(multiple=8.0, treatment=treatment)
-        moments, large, uncapped = prepare_amounts(values, rule)
-        means[treatment] = moments["a"].mean
-        assert large["a"].count == 1 and large["a"].total_dollars == 3_000_000.0
-        assert large["a"].treatment == treatment
-        assert large["a"].threshold_dollars == pytest.approx(8.0 * median)
-        assert uncapped["a"] == pytest.approx(values["a"].mean())  # always reported
-        assert large["b"].count == 0
-    assert means["include"] == pytest.approx(values["a"].mean())
-    assert means["include"] > means["cap"] > means["exclude"]
-    assert means["cap"] == pytest.approx(np.minimum(values["a"], 8.0 * median).mean())
-    assert prepare_amounts(values, LargeDealRule(treatment="exclude"))[0]["a"].n == 120
+    assert parts["a"].threshold == pytest.approx(8.0 * median)
+    assert parts["a"].large.n == 1 and parts["a"].large.total == 3_000_000.0
+    assert parts["b"].large.n == 0
+    assert parts["a"].ordinary.n == 120
+    assert parts["a"].ordinary.total + parts["a"].large.total == pytest.approx(
+        values["a"].sum()
+    )
 
 
 def test_normal_pooling_returns_weight_count_and_correlated_draws():
@@ -316,3 +325,59 @@ def test_fixed_strength_adds_exactly_that_much_parent_weight_to_the_risk_set():
     )  # but only the node's own is reported as its n
     assert out.estimates["l1"].estimate.variance is None
     assert out.estimates["l1"].weight == pytest.approx(50 / 350, rel=0.05)
+
+
+# ---- review round: degenerate inputs -------------------------------------------------------------
+
+
+def test_a_root_estimate_has_a_posterior_spread_not_zero():
+    out = pool_beta_binomial(
+        {"a": Counts(3.0, 10.0), "b": Counts(5.0, 20.0)}, flat(["a", "b"])
+    )
+    assert out.estimates["*"].sd > 0.0
+    rates = pool_gamma_poisson(
+        {"a": Counts(3.0, 10.0), "b": Counts(5.0, 20.0)}, flat(["a", "b"])
+    )
+    assert rates.estimates["*"].sd > 0.0
+    means = pool_normal_mean(
+        {
+            "a": Moments.of(np.array([10.0, 12.0])),
+            "b": Moments.of(np.array([20.0, 21.0])),
+        },
+        flat(["a", "b"]),
+    )
+    assert means.estimates["*"].sd > 0.0
+
+
+def test_a_child_with_no_data_draws_from_its_parent_without_error():
+    h = Hierarchy({"a": "*", "b": "*", "empty": "*", "*": None})
+    for out in (
+        pool_beta_binomial({"a": Counts(3.0, 10.0), "b": Counts(5.0, 20.0)}, h),
+        pool_gamma_poisson({"a": Counts(3.0, 10.0), "b": Counts(5.0, 20.0)}, h),
+        pool_normal_mean(
+            {
+                "a": Moments.of(np.array([10.0, 12.0, 11.0])),
+                "b": Moments.of(np.array([20.0, 21.0, 19.0])),
+            },
+            h,
+        ),
+    ):
+        d = out.draw(np.random.default_rng(0), 50)
+        assert np.array_equal(d["empty"], d["*"])
+
+
+def test_one_observation_or_five_identical_amounts_do_not_divide_by_zero():
+    h = flat(["one", "same", "many"])
+    data = {
+        "one": Moments.of(np.array([5000.0])),
+        "same": Moments.of(np.array([7000.0] * 5)),
+        "many": Moments.of(np.array([4000.0, 6000.0, 5500.0, 6500.0, 5000.0, 7000.0])),
+    }
+    out = pool_normal_mean(data, h)
+    for node in ("one", "same", "many"):
+        assert np.isfinite(out.estimates[node].value) and np.isfinite(
+            out.estimates[node].sd
+        )
+    assert np.isfinite(out.draw(np.random.default_rng(0), 20)["same"]).all()
+    only = pool_normal_mean({"one": Moments.of(np.array([5000.0]))}, flat(["one"]))
+    assert only.estimates["one"].sd > 0.0

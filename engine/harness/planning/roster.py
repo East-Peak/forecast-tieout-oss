@@ -1,26 +1,25 @@
-"""People and their capacity: exposure arithmetic, sourcing ramp, attrition, requisition slip.
+"""People and their capacity: assignments, exposure, sourcing ramp, attrition, start delay.
 
-Everything is read off `RosterObservations` as known at K and as of T: a person
-counts from their start date; a departure counts through its end date, and only
-once it had happened by T and been recorded by K.
+Everything is read off `RosterObservations` as known at K and as of T. A person is not
+collapsed to their latest role: observations are turned into assignment intervals (a row
+holds from its effective date until the next observation of that person), consecutive rows
+with the same role, team and segment merge, and a departure ends the assignment held at the
+time. Exposure, sourcing and attrition then intersect these intervals with each window, so a
+BDR promoted to AE contributes BDR exposure and sourcing before the promotion and AE after.
+Tenure for a ramp is measured from the start of the assignment.
 
-Exposure takes any ramp curve (weights by tenure month, 1 after the last) and
-returns person-days and ramped person-days by team and calendar month. A tenure
-month is an anniversary month, so a mid-month start ramps by tenure, not by
-calendar month.
-
-The sourcing ramp is fitted from `sourced_by_person`: creation is credited to the
-person who sourced it, not to whoever owns the deal at booking. It is the ratio
-of what people in tenure month k sourced to what tenured people sourced in the
-same calendar month (so company growth is not mistaken for ramp). A person's
-monthly count is split over their tenure classes in proportion to the days spent
-in each. Attrition is departures over person-months with an exact-style Poisson
-interval. Slip is actual start minus planned start for past hires.
+Sourcing ramp (`fit_ramp`): person-month counts are fitted directly, not split by days. The
+expected count of a person-month is the sum over tenure bins of (days in the bin that month) x
+(rate of the bin), Poisson, with a segment effect on the level and a few declared tenure bins
+plus the tenured rate; a weak ridge pulls each bin's log rate toward its neighbor. Ratios to
+the tenured rate are not clipped. Months in which a person held two assignments are left out
+and counted. Ranges come from a bootstrap of persons.
 """
 
 import calendar
 import math
-from dataclasses import dataclass
+from collections import defaultdict
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 import numpy as np
@@ -31,7 +30,7 @@ from engine.harness.contract.snapshot import (
     Snapshot,
 )
 
-from .assumptions import RequisitionStart, SlipFit
+from .assumptions import RequisitionStart, StartDelay
 from .clock import add_months_date, as_date, check_clocks, iso_instant
 
 DAYS_PER_MONTH = 30.4375
@@ -39,53 +38,85 @@ Z95 = 1.959964
 DAY = timedelta(days=1)
 
 
+def to_day(x) -> date:
+    return date.fromisoformat(str(as_date(x)))
+
+
+def month_bounds(label: str) -> tuple[date, date]:
+    y, m = int(label[:4]), int(label[5:7])
+    return date(y, m, 1), date(y, m, calendar.monthrange(y, m)[1])
+
+
+# ---- assignments -------------------------------------------------------------------------
+
+
 @dataclass(frozen=True)
-class Person:
+class Assignment:
+    """One person in one role and team over [start, end]; end None while it holds."""
+
     person_id: str
     role: str
     team: str
     segment: str | None
     start: date
     end: date | None
-    planned_start: date | None
+    employed_since: date
+    departed: bool  # the end is a departure, not a move
+    planned_start: (
+        date | None
+    )  # of the requisition behind the hire, on the first assignment
 
 
-def to_day(x) -> date:
-    return date.fromisoformat(str(as_date(x)))
+Person = Assignment  # the old name: an assignment is what a person is, at a time
 
 
-def people_at(roster: RosterObservations, as_of, known_at) -> tuple[Person, ...]:
-    """Who was on the roster at T as the system knew it at K."""
+def assignments_at(
+    roster: RosterObservations, as_of, known_at
+) -> tuple[Assignment, ...]:
+    """Assignment intervals as the system knew them at K, up to T."""
     T, K = to_day(as_of), iso_instant(known_at)
-    latest: dict[str, object] = {}
+    rows_of = defaultdict(list)
     for r in roster.rows:
-        if r.recorded_at > K or date.fromisoformat(r.effective_at[:10]) > T:
-            continue
-        cur = latest.get(r.person_id)
-        if cur is None or (r.effective_at, r.recorded_at) > (
-            cur.effective_at,
-            cur.recorded_at,
-        ):
-            latest[r.person_id] = r
+        if r.recorded_at <= K and date.fromisoformat(r.effective_at[:10]) <= T:
+            rows_of[r.person_id].append(r)
     out = []
-    for r in latest.values():
-        start = date.fromisoformat(r.start_date)
-        if start > T:
+    for pid, rows in rows_of.items():
+        rows.sort(key=lambda r: (r.effective_at, r.recorded_at))
+        latest = {}
+        for r in rows:  # the later recording of the same effective date wins
+            latest[r.effective_at] = r
+        rows = list(latest.values())
+        since = date.fromisoformat(rows[0].start_date)
+        if since > T:
             continue
-        end = date.fromisoformat(r.end_date) if r.end_date else None
-        planned = date.fromisoformat(r.planned_start) if r.planned_start else None
-        out.append(
-            Person(
-                r.person_id,
-                r.role,
-                r.team,
-                r.segment,
-                start,
-                end if end and end <= T else None,
-                planned,
+        runs = []  # merged (key, first row date, last row)
+        for r in rows:
+            key = (r.role, r.team, r.segment)
+            begin = max(date.fromisoformat(r.effective_at[:10]), since)
+            if runs and runs[-1][0] == key:
+                runs[-1][2] = r
+            else:
+                runs.append([key, begin, r])
+        for i, (key, begin, last) in enumerate(runs):
+            if i + 1 < len(runs):
+                end, departed = runs[i + 1][1] - DAY, False
+            else:
+                gone = date.fromisoformat(last.end_date) if last.end_date else None
+                end, departed = (gone, True) if gone and gone <= T else (None, False)
+            planned = (
+                date.fromisoformat(rows[0].planned_start)
+                if rows[0].planned_start and i == 0
+                else None
             )
-        )
+            out.append(
+                Assignment(
+                    pid, key[0], key[1], key[2], begin, end, since, departed, planned
+                )
+            )
     return tuple(out)
+
+
+people_at = assignments_at
 
 
 def tenure_month(start: date, on: date) -> int:
@@ -96,6 +127,9 @@ def tenure_month(start: date, on: date) -> int:
     if add_months_date(start, k) > on:
         k -= 1
     return k + 1
+
+
+# ---- exposure ----------------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -110,11 +144,6 @@ class RampCurve:
         return self.weights[tenure - 1] if tenure <= len(self.weights) else 1.0
 
 
-def month_bounds(label: str) -> tuple[date, date]:
-    y, m = int(label[:4]), int(label[5:7])
-    return date(y, m, 1), date(y, m, calendar.monthrange(y, m)[1])
-
-
 @dataclass(frozen=True, eq=False)
 class Exposure:
     teams: tuple[str, ...]
@@ -122,6 +151,9 @@ class Exposure:
     person_days: np.ndarray  # (team, month): days employed
     ramped_days: np.ndarray  # (team, month): days weighted by the ramp curve
     heads_at_month_end: np.ndarray
+    ramped_at_month_end: (
+        np.ndarray
+    )  # ramp weight at the last day, summed: the month-end convention
 
     def _days(self) -> np.ndarray:
         return np.array([month_bounds(m)[1].day for m in self.months], dtype=float)
@@ -141,6 +173,7 @@ def exposure(people, ramp: RampCurve, teams, months, role: str = "AE") -> Exposu
         np.zeros(shape),
         np.zeros(shape, dtype=np.int64),
     )
+    at_end = np.zeros(shape)
     spans = [month_bounds(m) for m in months]
     for p in people:
         if p.role != role or p.team not in teams:
@@ -161,10 +194,11 @@ def exposure(people, ramp: RampCurve, teams, months, role: str = "AE") -> Exposu
                 ramped[t, mi] += (b - lo).days + 1
             if p.start <= last and (p.end is None or p.end >= last):
                 heads[t, mi] += 1
-    return Exposure(tuple(teams), tuple(months), person_days, ramped, heads)
+                at_end[t, mi] += ramp.weight(tenure_month(p.start, last))
+    return Exposure(tuple(teams), tuple(months), person_days, ramped, heads, at_end)
 
 
-# ---- attrition --------------------------------------------------------------------------
+# ---- attrition ---------------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -189,20 +223,27 @@ def poisson_interval(count: int, z: float = Z95) -> tuple[float, float]:
     return max(0.0, low), n * (1 - 1 / (9 * n) + z / (3 * math.sqrt(n))) ** 3
 
 
+def departure_probability(hazard: float, exposure_months: float) -> float:
+    """Chance of leaving over an exposure: 1 - exp(-hazard x exposure)."""
+    return 1.0 - math.exp(-hazard * exposure_months)
+
+
 def fit_attrition(
     roster, as_of, known_at, since, role: str = "AE", team: str | None = None
 ) -> AttritionFit:
-    """Departures dated within [since, T] over person-months employed in it, as known at K."""
+    """Departures from `role` assignments dated within [since, T] over their person-months."""
     T, first = to_day(as_of), to_day(since)
     chosen = [
-        p
-        for p in people_at(roster, as_of, known_at)
-        if p.role == role and team in (None, p.team)
+        a
+        for a in assignments_at(roster, as_of, known_at)
+        if a.role == role and team in (None, a.team)
     ]
-    departures = sum(1 for p in chosen if p.end is not None and first <= p.end <= T)
+    departures = sum(
+        1 for a in chosen if a.departed and a.end is not None and first <= a.end <= T
+    )
     days = 0
-    for p in chosen:
-        lo, hi = max(p.start, first), min(p.end or T, T)
+    for a in chosen:
+        lo, hi = max(a.start, first), min(a.end or T, T)
         days += max(0, (hi - lo).days + 1)
     months = days / DAYS_PER_MONTH
     if months == 0:
@@ -219,205 +260,379 @@ def fit_attrition(
     )
 
 
-# ---- requisition slip --------------------------------------------------------------------
+# ---- time to start from the planned start -------------------------------------------------------
 
 
-def fit_slip(roster, as_of, known_at, min_n: int = 3) -> SlipFit | None:
-    """Actual start minus planned start (days) of past hires with a requisition; None below `min_n`."""
-    slips = sorted(
-        (p.start - p.planned_start).days
-        for p in people_at(roster, as_of, known_at)
-        if p.planned_start is not None
+def _km(
+    done: list[int], open_: list[int]
+) -> tuple[tuple[int, ...], tuple[float, ...], int]:
+    times = sorted(set(done))
+    s, days, surv = 1.0, [], []
+    for t in times:
+        at_risk = sum(1 for d in done if d >= t) + sum(1 for e in open_ if e >= t)
+        s *= 1.0 - sum(1 for d in done if d == t) / at_risk
+        days.append(t)
+        surv.append(s)
+    return tuple(days), tuple(surv), max([*done, *open_], default=0)
+
+
+def fit_start_delay(
+    roster,
+    pending: tuple[PendingRequisition, ...],
+    as_of,
+    known_at,
+    role: str | None = None,
+    min_completed: int = 5,
+) -> StartDelay | None:
+    """Kaplan-Meier of start minus planned start (completed hires), with requisitions still open
+    censored at their wait so far. By role when the role has `min_completed` hires, else all roles;
+    None when even all roles have fewer."""
+    T = to_day(as_of)
+    done_by: dict[str, list[int]] = defaultdict(list)
+    for a in assignments_at(roster, as_of, known_at):
+        if a.planned_start is not None and a.start == a.employed_since:
+            done_by[a.role].append(max(0, (a.start - a.planned_start).days))
+    open_by: dict[str, list[int]] = defaultdict(list)
+    for r in pending:
+        elapsed = (T - date.fromisoformat(r.planned_start)).days
+        if elapsed >= 0:
+            open_by[r.role].append(elapsed)
+    pools = []
+    if role is not None:
+        pools.append((role, done_by[role], open_by[role]))
+    pools.append(
+        (
+            "all roles",
+            [d for v in done_by.values() for d in v],
+            [e for v in open_by.values() for e in v],
+        )
     )
-    if len(slips) < min_n:
-        return None
-    sd = float(np.std(slips, ddof=1))
-    return SlipFit(tuple(slips), float(np.mean(slips)), sd)
+    for name, done, open_ in pools:
+        if len(done) >= min_completed:
+            days, surv, follow = _km(done, open_)
+            return StartDelay(days, surv, len(done), len(open_), name, follow)
+    return None
 
 
 def requisition_starts(
-    reqs: tuple[PendingRequisition, ...], slip: SlipFit | None, as_of
-) -> tuple[RequisitionStart, ...]:
-    """Expected start = planned + mean slip, never before the day after T."""
-    earliest = to_day(as_of) + DAY
-    shift = timedelta(days=round(slip.mean_days)) if slip else timedelta(0)
-    return tuple(
-        RequisitionStart(
-            r.req_id, r.team, r.role, r.planned_start,
-            str(max(date.fromisoformat(r.planned_start) + shift, earliest)),
+    reqs: tuple[PendingRequisition, ...],
+    roster,
+    as_of,
+    known_at,
+    min_completed: int = 5,
+) -> tuple[RequisitionStart, ...] | None:
+    """Each requisition with the delay distribution for its role; None below the minimum of completed hires."""
+    T = to_day(as_of)
+    out = []
+    for r in reqs:
+        delay = fit_start_delay(roster, reqs, as_of, known_at, r.role, min_completed)
+        if delay is None:
+            return None
+        elapsed = max(0, (T - date.fromisoformat(r.planned_start)).days)
+        out.append(
+            RequisitionStart(r.req_id, r.team, r.role, r.planned_start, elapsed, delay)
         )
-        for r in reqs
-    )  # fmt: skip
+    return tuple(out)
 
 
-def draw_slips(slip: SlipFit, rng: np.random.Generator, n: int) -> np.ndarray:
-    """Bootstrap draws of slip days from the fitted history."""
-    return rng.choice(np.array(slip.samples), size=n)
+def draw_starts(
+    req: RequisitionStart, rng: np.random.Generator, n: int, as_of
+) -> np.ndarray:
+    """Start dates given the wait so far: the delay is drawn from its distribution conditioned on
+    exceeding `elapsed_days`. A draw beyond the supported follow-up is NaT (not knowable)."""
+    delay = req.delay
+    s_now = delay.survival_at(req.elapsed_days) if req.elapsed_days > 0 else 1.0
+    out = np.full(n, np.datetime64("NaT", "D"))
+    if s_now <= 0:
+        return out
+    target = rng.random(n) * s_now
+    days = np.array(delay.days)
+    surv = np.array(delay.survival)
+    for i, u in enumerate(target):
+        ok = np.flatnonzero((surv <= u) & (days > req.elapsed_days))
+        if len(ok):
+            out[i] = np.datetime64(
+                date.fromisoformat(req.planned_start)
+                + timedelta(days=int(days[ok[0]])),
+                "D",
+            )
+    return out
 
 
-# ---- sourcing ramp -----------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class RampOptions:
-    role: str = "AE"
-    min_reps: int = 8  # people observed from hire through their sixth month
-    min_tenured: int = 3
-    eligible_months: int = 6
-    tenured_after: int = 12  # tenure months 1..11 are fitted; month 12 is neither
-    entered: tuple[float, ...] | None = (
-        None  # a curve entered by hand, used if the fit is not supported
-    )
-
-
-@dataclass(frozen=True)
-class RampFit:
-    weights: tuple[float, ...] | None  # None when there is no honest curve
-    ranges: tuple[tuple[float, float], ...]
-    source: str  # fitted | entered | unavailable
-    reps_observed: int
-    reps_tenured: int
-    reason: str = ""
+# ---- sourcing person-months and the ramp ----------------------------------------------------------
 
 
 class MaskedSourcing(ValueError):
     """`sourced_by_person` is masked for people who would be used."""
 
 
+DEFAULT_BINS = (
+    (1, 1),
+    (2, 3),
+    (4, 6),
+    (7, 12),
+)  # tenure months; the tenured rate is month 13 on
+
+
 @dataclass(frozen=True, eq=False)
-class SourcingTable:
-    """Person-days and sourced counts by month and tenure class: classes 0..ref-1 are tenure
-    months 1..ref (month 12, `ref`, is skipped), class `ref` is tenured (month 13 on)."""
+class PersonMonths:
+    """One row per person-month of one role: count, days in each tenure bin (last column: tenured)."""
 
-    people: list
-    window: list  # (month index, first day, last day) of the months ended by T
-    days: np.ndarray  # (month, class)
-    made: (
-        np.ndarray
-    )  # (month, class): a person's monthly count split by days in each class
-    per_person: dict
-    ref: int
+    person: np.ndarray  # index of the person
+    month: np.ndarray
+    y: np.ndarray
+    days: np.ndarray  # (rows, bins + 1)
+    group: np.ndarray  # segment (or team) code
+    groups: tuple[str, ...]
+    bins: tuple[tuple[int, int], ...]
+    mixed_months: int
+    n_persons: int
 
 
-def sourcing_table(
+def person_months(
     snapshot: Snapshot,
     as_of,
     known_at,
     role: str,
-    tenured_after: int = 12,
-    segment=None,
-):
+    bins=DEFAULT_BINS,
+    segment: str | None = None,
+) -> PersonMonths:
     T = to_day(check_clocks(as_of, known_at)[0])
-    ref = tenured_after - 1
     sourced = snapshot.sourced_by_person
     row_of = {p: i for i, p in enumerate(snapshot.persons)}
-    people = [
-        p for p in people_at(snapshot.roster, as_of, known_at)
-        if p.role == role and p.person_id in row_of and segment in (None, p.segment)
-    ]  # fmt: skip
-    if any(sourced.missing[row_of[p.person_id]].any() for p in people):
-        raise MaskedSourcing("sourced_by_person is masked")
+    mine = defaultdict(list)
+    for a in assignments_at(snapshot.roster, as_of, known_at):
+        if a.person_id in row_of:
+            mine[a.person_id].append(a)
     window = [
         (i, *month_bounds(m))
         for i, m in enumerate(snapshot.months)
         if month_bounds(m)[1] <= T
     ]
-    days = np.zeros((len(snapshot.months), ref + 1))
-    made = np.zeros_like(days)
-    per_person: dict[str, dict[int, set]] = {}
-    for p in people:
-        bounds = [add_months_date(p.start, k) for k in range(tenured_after + 1)]
+    rows, groups, mixed = [], [], 0
+    persons = sorted(
+        pid for pid, asg in mine.items() if any(a.role == role for a in asg)
+    )
+    for pi, pid in enumerate(persons):
+        if sourced.missing[row_of[pid]].any():
+            raise MaskedSourcing("sourced_by_person is masked")
         for mi, first, last in window:
-            a, b = max(first, p.start), last if p.end is None else min(last, p.end)
-            if a > b:
-                continue
-            total = (b - a).days + 1
-            per_person.setdefault(p.person_id, {})[mi] = set()
-            runs = [(k, bounds[k], bounds[k + 1] - DAY) for k in range(ref)] + [
-                (ref, bounds[-1], date.max)
+            held = [
+                a
+                for a in mine[pid]
+                if a.start <= last and (a.end is None or a.end >= first)
             ]
-            for cls, lo, hi in runs:
-                n = (min(b, hi) - max(a, lo)).days + 1
-                if n > 0:
-                    days[mi, cls] += n
-                    made[mi, cls] += sourced.values[row_of[p.person_id], mi] * n / total
-                    per_person[p.person_id][mi].add(cls)
-    return SourcingTable(people, window, days, made, per_person, ref)
+            if not held:
+                continue
+            if len(held) > 1:
+                mixed += any(a.role == role for a in held)
+                continue
+            a = held[0]
+            if a.role != role or segment not in (None, a.segment):
+                continue
+            lo, hi = max(first, a.start), last if a.end is None else min(last, a.end)
+            bounds = [add_months_date(a.start, k) for k in range(14)]
+            d = [
+                max(0, (min(hi, bounds[b1] - DAY) - max(lo, bounds[b0 - 1])).days + 1)
+                for b0, b1 in bins
+            ]
+            d.append(max(0, (hi - max(lo, bounds[12])).days + 1))
+            if sum(d) == 0:
+                continue
+            label = a.segment or a.team
+            if label not in groups:
+                groups.append(label)
+            rows.append(
+                (pi, mi, float(sourced.values[row_of[pid], mi]), d, groups.index(label))
+            )
+    if not rows:
+        return PersonMonths(
+            *(np.zeros(0) for _ in range(3)),
+            np.zeros((0, len(bins) + 1)),
+            np.zeros(0, int),
+            (),
+            tuple(bins),
+            mixed,
+            len(persons),
+        )
+    person, month, y, days, group = zip(*rows, strict=True)
+    return PersonMonths(
+        np.array(person), np.array(month), np.array(y), np.array(days, float), np.array(group),
+        tuple(groups), tuple(bins), mixed, len(persons),
+    )  # fmt: skip
 
 
-def tenured_rate(table: SourcingTable, months: slice) -> tuple[float, float]:
-    """(sourced, tenured person-months) over the table's months in `months`."""
-    return float(table.made[months, table.ref].sum()), float(
-        table.days[months, table.ref].sum()
+def tenured_rate(
+    pm: PersonMonths, months: list[int] | None = None
+) -> tuple[float, float]:
+    """(sourced, person-months) over rows lying wholly in the tenured state (every day tenured).
+    `months` may repeat a month (a bootstrap resample): it then counts that many times."""
+    if not len(pm.y):
+        return 0.0, 0.0
+    whole = (pm.days[:, :-1].sum(axis=1) == 0) & (pm.days[:, -1] > 0)
+    w = np.ones(len(pm.y))
+    if months is not None:
+        w = np.bincount(
+            np.asarray(months, dtype=int), minlength=int(pm.month.max()) + 1
+        )[pm.month].astype(float)
+    return float((pm.y * w)[whole].sum()), float(
+        (pm.days[:, -1] * w)[whole].sum()
     ) / DAYS_PER_MONTH
+
+
+def _profile(gamma, pm: PersonMonths, w: np.ndarray, lam: float) -> float:
+    rho = np.append(np.exp(gamma), 1.0)
+    base = pm.days @ rho
+    num = np.bincount(pm.group, w * pm.y, minlength=len(pm.groups))
+    den = np.bincount(pm.group, w * base, minlength=len(pm.groups))
+    alpha = np.where(den > 0, num / np.where(den > 0, den, 1.0), 0.0)
+    mu = alpha[pm.group] * base
+    ll = float(
+        np.sum(w * np.where(pm.y > 0, pm.y * np.log(np.where(mu > 0, mu, 1.0)), 0.0))
+        - np.sum(w * mu)
+    )
+    return ll - 0.5 * lam * float(np.sum((gamma - np.append(gamma[1:], 0.0)) ** 2))
+
+
+def _newton(f, x0: np.ndarray, lo=-10.0, hi=5.0, iters=60) -> np.ndarray:
+    x, h = x0.copy(), 1e-4
+    n = len(x)
+    for _ in range(iters):
+        fx = f(x)
+        g = np.zeros(n)
+        H = np.zeros((n, n))
+        for i in range(n):
+            e = np.zeros(n)
+            e[i] = h
+            g[i] = (f(x + e) - f(x - e)) / (2 * h)
+            H[i, i] = (f(x + e) - 2 * fx + f(x - e)) / h**2
+            for j in range(i):
+                e2 = np.zeros(n)
+                e2[j] = h
+                H[i, j] = H[j, i] = (
+                    f(x + e + e2) - f(x + e - e2) - f(x - e + e2) + f(x - e - e2)
+                ) / (4 * h * h)
+        step = (
+            np.linalg.solve(H - 1e-6 * np.eye(n), -g) if np.all(np.isfinite(H)) else g
+        )
+        if not np.all(np.isfinite(step)) or g @ step < 0 and False:
+            step = g
+        t = 1.0
+        while t > 1e-6 and f(np.clip(x + t * step, lo, hi)) < fx - 1e-12:
+            t /= 2
+        new = np.clip(x + t * step, lo, hi)
+        if np.max(np.abs(new - x)) < 1e-7:
+            return new
+        x = new
+    return x
+
+
+def fit_ratios(
+    pm: PersonMonths, weights: np.ndarray | None = None, ridge: float = 1.0
+) -> np.ndarray:
+    """Ratios of each bin's per-day rate to the tenured rate (Poisson, segment effect, ridge)."""
+    w = np.ones(len(pm.y)) if weights is None else weights
+    gamma = _newton(lambda g: _profile(g, pm, w, ridge), np.zeros(len(pm.bins)))
+    return np.exp(gamma)
+
+
+@dataclass(frozen=True)
+class RampOptions:
+    role: str = "AE"
+    bins: tuple[tuple[int, int], ...] = DEFAULT_BINS
+    min_person_months: float = 6.0  # of information needed in every bin
+    min_tenured_person_months: float = 20.0
+    ridge: float = 1.0
+    boot: int = 100  # person-bootstrap replicates for the ranges (0: none)
+    seed: int = 0
+    entered: tuple[float, ...] | None = (
+        None  # per-month weights entered by hand, if the fit is not supported
+    )
+
+
+@dataclass(frozen=True)
+class RampFit:
+    bins: tuple[tuple[int, int], ...]
+    ratios: tuple[float, ...] | None  # None when there is no honest curve
+    ranges: tuple[tuple[float, float], ...]
+    weights: (
+        tuple[float, ...] | None
+    )  # each bin's ratio repeated over its tenure months 1..12
+    source: str  # fitted | entered | unavailable
+    person_months: tuple[float, ...] = ()
+    tenured_person_months: float = 0.0
+    reason: str = ""
+    mixed_months: int = 0
+    groups: tuple[str, ...] = field(default=())
+
+
+def expand_weights(bins, ratios) -> tuple[float, ...]:
+    out = [1.0] * 12
+    for (lo, hi), r in zip(bins, ratios, strict=True):
+        for m in range(lo, hi + 1):
+            out[m - 1] = float(r)
+    return tuple(out)
 
 
 def fit_ramp(
     snapshot: Snapshot, as_of, known_at, options: RampOptions = RampOptions()
 ) -> RampFit:
-    T = to_day(check_clocks(as_of, known_at)[0])
+    bins = options.bins
     try:
-        table = sourcing_table(
-            snapshot, as_of, known_at, options.role, options.tenured_after
-        )
+        pm = person_months(snapshot, as_of, known_at, options.role, bins)
     except MaskedSourcing as masked:
-        return RampFit(None, (), "unavailable", 0, 0, str(masked))
-    people, window, days, made, per_person, ref = (
-        table.people, table.window, table.days, table.made, table.per_person, table.ref,
-    )  # fmt: skip
-    first_month = window[0][1] if window else T
-    tenured_months = {mi for mi in range(len(days)) if days[mi, ref] > 0}
-    ramping = {mi for mi in range(len(days)) if days[mi, :ref].sum() > 0}
-    tenured_ids = {
-        pid
-        for pid, ms in per_person.items()
-        if any(ref in c and mi in ramping for mi, c in ms.items())
-    }
-    observed = 0
-    for p in people:
-        sixth = add_months_date(p.start, options.eligible_months) - DAY
-        if p.start < first_month or sixth > T or (p.end is not None and p.end < sixth):
-            continue
-        touched = {
-            mi
-            for mi, f, _ in window
-            if f <= sixth and mi in per_person.get(p.person_id, {})
-        }
-        if touched and touched <= tenured_months:
-            observed += 1
-    problems = []
-    if observed < options.min_reps:
-        problems.append(
-            f"{observed} reps observed from hire through month {options.eligible_months}; {options.min_reps} are needed"
+        return RampFit(bins, None, (), None, "unavailable", reason=str(masked))
+    info = (
+        pm.days.sum(axis=0) / DAYS_PER_MONTH if len(pm.y) else np.zeros(len(bins) + 1)
+    )
+    thin = [
+        f"months {lo}-{hi}: {info[i]:.1f}"
+        for i, (lo, hi) in enumerate(bins)
+        if info[i] < options.min_person_months
+    ]
+    if info[-1] < options.min_tenured_person_months:
+        thin.append(f"tenured: {info[-1]:.1f}")
+    if thin:
+        why = (
+            f"too few person-months to fit the ramp ({'; '.join(thin)}; "
+            f"{options.min_person_months:g} needed per bin, {options.min_tenured_person_months:g} tenured)"
         )
-    if len(tenured_ids) < options.min_tenured:
-        problems.append(
-            f"{len(tenured_ids)} tenured reps alongside; {options.min_tenured} are needed"
-        )
-    if problems:
-        why = "; ".join(problems)
         if options.entered:
             return RampFit(
-                tuple(options.entered), (), "entered", observed, len(tenured_ids), why
+                bins,
+                None,
+                (),
+                tuple(options.entered),
+                "entered",
+                tuple(info[:-1]),
+                float(info[-1]),
+                why,
+                pm.mixed_months,
             )
-        return RampFit(None, (), "unavailable", observed, len(tenured_ids), why)
-    weights, ranges = [], []
-    for k in range(ref):
-        expected = var_ref = got = 0.0
-        for mi in range(len(days)):
-            x_ten, x_k = days[mi, ref], days[mi, k]
-            if x_ten and x_k:
-                expected += x_k * made[mi, ref] / x_ten
-                var_ref += x_k * x_k * made[mi, ref] / (x_ten * x_ten)
-                got += made[mi, k]
-        if not expected:
-            break
-        w = got / expected
-        if got:
-            sd = math.sqrt(1 / got + var_ref / (expected * expected))
-            low, high = w * math.exp(-Z95 * sd), w * math.exp(Z95 * sd)
-        else:
-            low, high = 0.0, 3 / expected
-        weights.append(float(min(w, 1.0)))
-        ranges.append((float(max(0.0, min(low, 1.0))), float(min(1.0, high))))
-    return RampFit(tuple(weights), tuple(ranges), "fitted", observed, len(tenured_ids))
+        return RampFit(
+            bins,
+            None,
+            (),
+            None,
+            "unavailable",
+            tuple(info[:-1]),
+            float(info[-1]),
+            why,
+            pm.mixed_months,
+        )
+    ratios = fit_ratios(pm, None, options.ridge)
+    ranges: tuple = ()
+    if options.boot:
+        rng = np.random.default_rng(options.seed)
+        draws = []
+        for _ in range(options.boot):
+            mult = rng.multinomial(
+                pm.n_persons, np.full(pm.n_persons, 1 / pm.n_persons)
+            )
+            draws.append(fit_ratios(pm, mult[pm.person].astype(float), options.ridge))
+        lo, hi = np.percentile(draws, [2.5, 97.5], axis=0)
+        ranges = tuple((float(a), float(b)) for a, b in zip(lo, hi, strict=True))
+    return RampFit(
+        bins, tuple(float(r) for r in ratios), ranges, expand_weights(bins, ratios), "fitted",
+        tuple(float(x) for x in info[:-1]), float(info[-1]), "", pm.mixed_months, pm.groups,
+    )  # fmt: skip

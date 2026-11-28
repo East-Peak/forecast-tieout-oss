@@ -46,9 +46,9 @@ def evidence(kind, lane, payload, **kw):
     return Assumption(**{**fields, **kw})
 
 
-def test_the_design_table_lists_fourteen_kinds():
+def test_the_design_table_lists_its_kinds():
     assert set(KINDS) == {
-        "win_probability", "timing", "deal_size", "mql_conversion", "mql_lag",
+        "win_probability", "timing", "deal_size", "mql_conversion", "offers_per_mql", "mql_lag", "load_stretch",
         "spend", "spend_response", "bdr_output", "ae_self_sourcing", "run_rate",
         "carrying_ceiling", "ramp", "heads", "attrition",
     }  # fmt: skip
@@ -164,9 +164,8 @@ def test_resolving_a_scenario_of_a_scenario_is_not_allowed():
 
 def test_win_probability_and_ceiling_payloads_carry_their_structure():
     c = CarryingCeiling(
-        ceiling=None, status="unidentified", reason="never pressed",
-        quantile=0.9, months_used=40, months_at_ceiling=0, binding_months=0,
-        observed_upper_tail=12.0,
+        ceiling=None, status="unidentified", reason="too few constrained months",
+        months_used=40, constrained_months=0, observed_upper_tail=12.0,
     )  # fmt: skip
     assert c.ceiling is None and c.status == "unidentified"
     assert WinProbability(cells=(), creation=None).cells == ()
