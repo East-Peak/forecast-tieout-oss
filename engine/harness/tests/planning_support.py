@@ -14,6 +14,10 @@ from engine.harness.contract.snapshot import (
     OPEN,
     WON,
     DealObservations,
+    Measure,
+    RosterObservation,
+    RosterObservations,
+    Snapshot,
 )
 
 STAGES = ("Early", "Late", "Closed Won", "Closed Lost")
@@ -108,3 +112,75 @@ def gamma_exp_latents(rng, n, win_mean=90.0, win_shape=3.0, loss_mean=40.0):
     win = rng.gamma(win_shape, win_mean / win_shape, n)
     loss = rng.exponential(loss_mean, n)
     return win, loss
+
+
+# ---- snapshots ------------------------------------------------------------------------
+
+
+def person_rows(
+    pid, role, team, start, end=None, planned=None, segment="SMB", learned=None
+):
+    """The roster observations of one person: the start, and the departure once it has happened.
+
+    `learned` is when the departure was recorded, if later than it took effect."""
+    at = f"{start}T00:00:00Z"
+    rows = [RosterObservation(pid, role, team, segment, start, None, planned, at, at)]
+    if end:
+        done = f"{end}T00:00:00Z"
+        known = f"{learned}T00:00:00Z" if learned else done
+        rows.append(
+            RosterObservation(
+                pid, role, team, segment, start, end, planned, done, known
+            )
+        )
+    return rows
+
+
+def make_snapshot(
+    months, rows, persons=(), sourced=None, lanes=("lane",), teams=("AE-X",), lane_team=None,
+    pending=(), **measures,
+):  # fmt: skip
+    """A Snapshot with every measure zero unless overridden (a Measure per name)."""
+    n_l, n_t, n_m, n_p = len(lanes), len(teams), len(months), len(persons)
+    zeros = {
+        name: Measure(axes, np.zeros(shape, dtype=np.float64 if name in FLOATS else np.int64))
+        for name, axes, shape in (
+            *((m, ("lane", "month"), (n_l, n_m)) for m in LANE_MEASURES),
+            ("exits", ("lane", "month", "reason"), (n_l, n_m, 1)),
+            ("sourced_by_person", ("person", "month"), (n_p, n_m)),
+            *((m, ("team", "month"), (n_t, n_m)) for m in TEAM_MEASURES),
+        )
+    }  # fmt: skip
+    if sourced is not None:
+        zeros["sourced_by_person"] = Measure(
+            ("person", "month"), np.asarray(sourced, dtype=np.int64)
+        )
+    zeros.update(measures)
+    return Snapshot(
+        lanes=tuple(lanes), teams=tuple(teams), months=tuple(months), exit_reasons=("expired_no_capacity",),
+        lane_team=tuple(lane_team or (teams[0],) * n_l), persons=tuple(persons),
+        roster=RosterObservations(tuple(rows)), outstanding_episodes=(),
+        pending_requisitions=tuple(pending), **zeros,
+    )  # fmt: skip
+
+
+FLOATS = ("bdr_exposure", "ramp_exposure")
+LANE_MEASURES = [
+    "leads",
+    "mqls",
+    "arrivals",
+    "queue_start",
+    "admissions",
+    "reopened",
+    "queue_end",
+    "opportunities_created",
+    "open_start",
+    "wins",
+    "losses",
+    "deleted",
+    "open_end",
+    "bookings_cents",
+    "spend_cents",
+    "bdr_exposure",
+]
+TEAM_MEASURES = ["heads", "ramped_heads", "ramp_exposure", "carrying_capacity"]

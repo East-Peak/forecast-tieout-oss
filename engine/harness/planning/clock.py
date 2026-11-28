@@ -29,10 +29,12 @@ def check_clocks(as_of, known_at) -> tuple[np.datetime64, np.datetime64]:
     return t, k
 
 
-def add_months(day: np.datetime64, months: int) -> np.datetime64:
-    d = day.astype(object)
-    index = d.year * 12 + d.month - 1 + months
-    year, month = divmod(index, 12)
+def add_months_date(d: date, months: int) -> date:
+    """`d` plus whole months, the day clipped to the month's end."""
+    year, month = divmod(d.year * 12 + d.month - 1 + months, 12)
     month += 1
-    clipped = min(d.day, calendar.monthrange(year, month)[1])
-    return np.datetime64(date(year, month, clipped), "D")
+    return date(year, month, min(d.day, calendar.monthrange(year, month)[1]))
+
+
+def add_months(day: np.datetime64, months: int) -> np.datetime64:
+    return np.datetime64(add_months_date(day.astype(object), months), "D")
