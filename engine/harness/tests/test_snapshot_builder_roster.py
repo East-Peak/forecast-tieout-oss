@@ -7,7 +7,10 @@ import numpy as np
 import pytest
 
 from engine.harness.contract.snapshot import flow_check
-from engine.harness.evidence.roster_builder import build_roster_observations
+from engine.harness.evidence.roster_builder import (
+    build_roster_observations,
+    build_sourcing_counts,
+)
 from engine.harness.evidence.snapshot_builder import MASK_REASONS, build_snapshot
 from engine.harness.tests.test_snapshot_builder_support import (
     MASKED,
@@ -130,3 +133,13 @@ def test_roster_observations_alone_match_the_snapshots_roster():
     alone = build_roster_observations(co.store, catalog(), END, mode="reconstructed")
     snap = build_snapshot(co.store, catalog(), END, mode="reconstructed")
     assert alone.rows == snap.roster.rows
+
+
+def test_sourcing_counts_alone_match_the_snapshots():
+    co, snap = snapshot_for("demand_limited", 1, True)
+    persons, months, counts = build_sourcing_counts(
+        co.store, catalog(), END, mode="reconstructed"
+    )
+    assert (persons, months) == (snap.persons, snap.months)
+    assert np.array_equal(counts.values, snap.sourced_by_person.values)
+    assert counts.values.sum() > 0

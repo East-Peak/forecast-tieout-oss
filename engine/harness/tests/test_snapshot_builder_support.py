@@ -171,3 +171,33 @@ def unseen_lane_records(co: Company, snapshot_lanes=None) -> dict[str, str]:
         sfid("opp", o.n): lane_name(co.sim.lane_keys[o.lane]) for o in co.sim.opps
     }
     return {opp: original[opp] for opp, lane in mine.items() if lane not in have}
+
+
+def same_snapshot(a: Snapshot, b: Snapshot) -> list[str]:
+    """What differs between two Snapshots: field names (empty when they are the same)."""
+    from engine.harness.contract.snapshot import _MEASURES
+
+    out = [
+        name
+        for name in (
+            "lanes",
+            "teams",
+            "months",
+            "exit_reasons",
+            "lane_team",
+            "persons",
+            "roster",
+            "outstanding_episodes",
+            "pending_requisitions",
+        )
+        if getattr(a, name) != getattr(b, name)
+    ]
+    for name in _MEASURES:
+        x, y = getattr(a, name), getattr(b, name)
+        if not (
+            np.array_equal(x.values, y.values)
+            and np.array_equal(x.missing, y.missing)
+            and x.bound == y.bound
+        ):
+            out.append(name)
+    return out

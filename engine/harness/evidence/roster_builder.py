@@ -18,7 +18,7 @@ from ..contract.snapshot import (
     RosterObservations,
 )
 from .asof import AsOf
-from .lanes import LONG_AGO, make_asof
+from .lanes import LONG_AGO, hashed_once, make_asof
 from .store import Store
 
 SOURCING_METRIC = "opportunities_created"
@@ -193,3 +193,32 @@ def sourced_by_person(
         if c.value and user.get(who) in pix and month in mix:
             values[pix[user[who]], mix[month]] += int(c.value)
     return Measure(("person", "month"), values)
+
+
+def build_sourcing_counts(
+    store: Store,
+    catalog: Catalog,
+    as_of: date,
+    known_at: datetime | None = None,
+    mode: str | None = None,
+    months: tuple[str, ...] | None = None,
+) -> tuple[tuple[str, ...], tuple[str, ...], Measure]:
+    """(persons, months, opportunities each person sourced by creation month) as of T and K.
+
+    `months` default to the first month with a new-business opportunity through T's month, as in the Snapshot.
+    """
+    from .lanes import month_labels
+    from .snapshot_builder import default_first_month
+
+    asof = make_asof(store, as_of, known_at, mode)
+    labels = (
+        tuple(months)
+        if months
+        else month_labels(default_first_month(asof), as_of.isoformat()[:7])
+    )
+    persons = sourcing_persons(asof)
+    return (
+        persons,
+        labels,
+        sourced_by_person(store, hashed_once(catalog), asof, persons, labels),
+    )

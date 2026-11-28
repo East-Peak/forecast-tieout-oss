@@ -65,7 +65,16 @@ GOVERNED = {  # Snapshot measure -> the MetricNames attribute whose governed met
     "opportunities_created": "opportunities",
     "bookings_cents": "bookings",
 }
-DEMAND_MEASURES = ("arrivals", "admissions", "queue_start", "queue_end")
+DEMAND_MEASURES = (
+    "arrivals",
+    "queue_start",
+    "queue_end",
+)  # masked when demand is unavailable
+LEAD_DEPENDENT = (
+    "admissions",
+    "opportunities_created",
+    "deleted",
+)  # ghosts are known only from leads
 
 
 def _masked(axes, shape, dtype=np.int64) -> Measure:
@@ -135,6 +144,19 @@ def _demand_status(asof: AsOf, episodes) -> tuple[str, str | None]:
     return "exact", None
 
 
+def _creations(asof: AsOf, ax: _Axes, lane_of_opp):
+    """New-business deals by creation month (and those created before the first month, by lane)."""
+    created, opening = ax.zeros(), dict.fromkeys(ax.lanes, 0)
+    for opp, at in asof._rows(
+        "SELECT opportunity_id, created_at FROM asof_opportunity(?, ?) WHERE type = 'New Business'",
+        asof.t,
+        asof.k,
+    ):
+        if opp in lane_of_opp and not ax.add(created, lane_of_opp[opp], at):
+            opening[lane_of_opp[opp]] += 1
+    return created, opening
+
+
 class _Demand:
     """Demand episodes on the lane and month axes: arrivals, admissions, exits, the queue and its ghosts."""
 
@@ -164,7 +186,11 @@ class _Demand:
         self.outstanding: list[OutstandingEpisode] = []
         self.opening_queue = dict.fromkeys(ax.lanes, 0)
         self.opening_open = dict.fromkeys(ax.lanes, 0)
-        if self.bound == "unavailable":
+        created, opening = _creations(asof, ax, lane_of_opp)
+        if (
+            self.bound == "unavailable"
+        ):  # no leads to read: the stock still follows the deals
+            self.admissions, self.opening_open = created, opening
             return
         known = {
             r[0]
@@ -183,15 +209,15 @@ class _Demand:
         }
         last = ax.shape[1] - 1
         # a deal no lead converted into was created straight into the pipeline: arrival and admission at once
-        for opp, created in asof._rows(
+        for opp, made in asof._rows(
             "SELECT opportunity_id, created_at FROM asof_opportunity(?, ?) WHERE type = 'New Business'",
             asof.t,
             asof.k,
         ):
             if opp in lane_of_opp and opp not in converted:
                 lane = lane_of_opp[opp]
-                ax.add(self.arrivals, lane, created)
-                if not ax.add(self.admissions, lane, created):
+                ax.add(self.arrivals, lane, made)
+                if not ax.add(self.admissions, lane, made):
                     self.opening_open[lane] += 1  # created before the first month
         for lead, seq, offered, outcome, at, reason_class, opp in episodes:
             lane = lane_of_lead.get(lead)
@@ -210,12 +236,26 @@ class _Demand:
                 if not ax.add(self.admissions, lane, at):
                     self.opening_queue[lane] -= 1
                     self.opening_open[lane] += 1
-                if opp is not None and opp not in known:
-                    ax.add(self.ghosts, lane, at)
+                if (
+                    opp is not None
+                    and opp not in known
+                    and not ax.add(self.ghosts, lane, at)
+                ):
+                    self.opening_open[lane] -= (
+                        1  # admitted and deleted before the first month
+                    )
             else:
                 column = self.reasons.index(_exit_reason(outcome, reason_class))
                 if not ax.add(self.exits, lane, at, 1, column):
                     self.opening_queue[lane] -= 1
+        if (
+            self.bound == "lower_bound"
+        ):  # outcomes are not dated: the stock follows the deals
+            self.admissions, self.opening_open, self.ghosts = (
+                created,
+                opening,
+                ax.zeros(),
+            )
 
 
 class _Stock:
@@ -324,7 +364,7 @@ def build_snapshot(
         "queue_end": (queue_end, None, demand.bound),
         "queue_start": (queue_end - net_queue, None, demand.bound),
         "arrivals": (demand.arrivals, None, demand.bound),
-        "admissions": (demand.admissions, None, demand.bound),
+        "admissions": (demand.admissions, None, "exact"),
         "open_end": (open_end, None, "exact"),
         "open_start": (open_end - net_open, None, "exact"),
         "reopened": (stock.reopened, None, "exact"),
@@ -375,6 +415,8 @@ def _assemble(asof, catalog, store, ax, flows, demand: _Demand) -> Snapshot:
         values, missing, bound = flows[name]
         if name in DEMAND_MEASURES and demand.bound == "unavailable":
             return _masked(("lane", "month"), (L, M))
+        if name in LEAD_DEPENDENT and demand.bound != "exact":
+            bound = "lower_bound"
         return Measure(("lane", "month"), values, missing, bound)
 
     teams, lane_team = _lane_teams(asof, ax.lanes)
