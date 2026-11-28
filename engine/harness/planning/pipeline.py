@@ -29,7 +29,9 @@ class OpenBook:
     age_group: tuple[str, ...]
     amount: np.ndarray  # dollars; NaN where no amount is known
     deal_id: tuple[str, ...]
-    dropped_lane: int = 0  # open deals whose lane is unknown to the snapshot or not yet known
+    dropped_lane: int = (
+        0  # open deals whose lane is unknown to the snapshot or not yet known
+    )
 
     def __len__(self) -> int:
         return len(self.deal_id)
@@ -97,13 +99,17 @@ def open_book(
     stage_of = np.full(n, -1, dtype=np.int64)
     stage_of[td[trows]] = deals.transition_stage[trows]
     stage_of[np.isin(stage_of, closed)] = -1
-    lane_ok = (deals.lane_valid_from <= T) & (deals.lane_recorded_at <= K) & (
-        deals.lane_recorded_at < end_of_day
+    lane_ok = (
+        (deals.lane_valid_from <= T)
+        & (deals.lane_recorded_at <= K)
+        & (deals.lane_recorded_at < end_of_day)
     )
     lrows = np.flatnonzero(lane_ok)
     lrows = lrows[_last_per_row(deals.lane_deal[lrows])]
     lane_name = np.full(n, "", dtype=object)
-    lane_name[deals.lane_deal[lrows]] = [deals.lanes[i] for i in deals.lane_index[lrows]]
+    lane_name[deals.lane_deal[lrows]] = [
+        deals.lanes[i] for i in deals.lane_index[lrows]
+    ]
     where = {lane: i for i, lane in enumerate(lanes)}
     lane_ix = np.array([where.get(lane_name[x], -1) for x in d], dtype=np.int64)
     arows = np.flatnonzero(
@@ -116,9 +122,7 @@ def open_book(
     d, lane_ix = d[keep], lane_ix[keep]
     age = ((T - deals.created[d]) // DAY).astype(np.int64)
     group = options.age_group(age)
-    stages = tuple(
-        deals.stages[s] if s >= 0 else UNKNOWN_STAGE for s in stage_of[d]
-    )
+    stages = tuple(deals.stages[s] if s >= 0 else UNKNOWN_STAGE for s in stage_of[d])
     return OpenBook(
         lane_ix,
         stages,
@@ -163,7 +167,10 @@ def _pack(rows: list) -> Curves:
         if r is None:
             continue
         w, lo, end, s = r
-        win[i], loss[i] = np.pad(w, (0, width - len(w)), "edge"), np.pad(lo, (0, width - len(lo)), "edge")
+        win[i], loss[i] = (
+            np.pad(w, (0, width - len(w)), "edge"),
+            np.pad(lo, (0, width - len(lo)), "edge"),
+        )
         support[i], surv[i] = end, s
     return Curves(win, loss, support, surv)
 
@@ -189,7 +196,9 @@ def pipeline_curves(book: OpenBook, win_by_lane, lanes) -> tuple[Curves, np.ndar
             continue
         cond = (
             _conditional(wp.creation.incidence, int(book.age_days[i]))
-            if wp is not None and wp.creation is not None and _usable(wp.creation.incidence)
+            if wp is not None
+            and wp.creation is not None
+            and _usable(wp.creation.incidence)
             else None
         )
         rows.append(cond)
@@ -202,6 +211,10 @@ def creation_curves(win_by_lane, lanes) -> Curves:
     rows = []
     for lane in lanes:
         wp = win_by_lane.get(lane)
-        ok = wp is not None and wp.creation is not None and _usable(wp.creation.incidence)
+        ok = (
+            wp is not None
+            and wp.creation is not None
+            and _usable(wp.creation.incidence)
+        )
         rows.append(_arrays(wp.creation.incidence) if ok else None)
     return _pack(rows)

@@ -43,7 +43,9 @@ def make_periods(as_of: date, horizon_months: int) -> tuple[Period, ...]:
     """The rest of T's month (if T is not a month end), then `horizon_months` whole months."""
     out = []
     y, m = as_of.year, as_of.month
-    for k in range(-1 if as_of != month_bounds(f"{y:04d}-{m:02d}")[1] else 0, horizon_months):
+    for k in range(
+        -1 if as_of != month_bounds(f"{y:04d}-{m:02d}")[1] else 0, horizon_months
+    ):
         yy, mm = divmod(y * 12 + m - 1 + k + 1, 12)
         label = f"{yy:04d}-{mm + 1:02d}"
         first, last = month_bounds(label)
@@ -67,11 +69,15 @@ class Projection:
     periods: tuple[Period, ...]
     ramped: dict[str, np.ndarray]  # team -> carrying-ramped heads at period end
     heads: dict[str, np.ndarray]  # team -> heads at period end
-    sourcing: dict[tuple[str, str | None], np.ndarray]  # (role, segment) -> ramp-weighted person-months
+    sourcing: dict[
+        tuple[str, str | None], np.ndarray
+    ]  # (role, segment) -> ramp-weighted person-months
     flags: tuple[str, ...] = field(default=())
 
 
-def requisition_atoms(req: RequisitionStart, as_of: date) -> tuple[tuple[tuple[date, float], ...], str | None]:
+def requisition_atoms(
+    req: RequisitionStart, as_of: date
+) -> tuple[tuple[tuple[date, float], ...], str | None]:
     """Possible start dates and their probabilities given the wait so far, and a note if it cannot say."""
     planned = date.fromisoformat(req.planned_start)
     elapsed = max(0, (as_of - planned).days)
@@ -104,7 +110,13 @@ def positions_at(
         if a.role == "AE" and a.segment and a.end is None:
             team_segment.setdefault(a.team, a.segment)
     out = [
-        Position(a.role, a.team, a.segment or team_segment.get(a.team), ((a.start, 1.0),), as_of)
+        Position(
+            a.role,
+            a.team,
+            a.segment or team_segment.get(a.team),
+            ((a.start, 1.0),),
+            as_of,
+        )
         for a in people
         if a.end is None and a.start <= as_of
     ]
@@ -113,7 +125,9 @@ def positions_at(
         atoms, note = requisition_atoms(r, as_of)
         if note:
             flags.append(note)
-        out.append(Position(r.role, r.team, team_segment.get(r.team), atoms, None, r.req_id))
+        out.append(
+            Position(r.role, r.team, team_segment.get(r.team), atoms, None, r.req_id)
+        )
     return tuple(out), tuple(flags)
 
 
@@ -137,7 +151,9 @@ def project(
     for pos in positions:
         h = attrition[pos.role] / DAYS_PER_MONTH
         atoms = pos.atoms
-        if rng is not None:  # one start (or none) per requisition, one departure per position
+        if (
+            rng is not None
+        ):  # one start (or none) per requisition, one departure per position
             u, chosen = rng.random(), ()
             for atom in atoms:
                 if u < atom[1]:
@@ -149,14 +165,24 @@ def project(
             origin = pos.origin or start
             gone = None
             if rng is not None:
-                gone = origin + timedelta(days=int(rng.exponential(1.0 / h))) if h > 0 else None
+                gone = (
+                    origin + timedelta(days=int(rng.exponential(1.0 / h)))
+                    if h > 0
+                    else None
+                )
             for p, per in enumerate(periods):
                 if per.end < start or (gone is not None and per.end >= gone):
                     continue
-                alive = prob if rng is not None else prob * float(np.exp(-h * max(0, (per.end - origin).days)))
+                alive = (
+                    prob
+                    if rng is not None
+                    else prob * float(np.exp(-h * max(0, (per.end - origin).days)))
+                )
                 tenure = tenure_month(start, per.end)
                 heads.setdefault(pos.team, np.zeros(P))[p] += alive
-                ramped.setdefault(pos.team, np.zeros(P))[p] += alive * carry_ramp.weight(tenure)
+                ramped.setdefault(pos.team, np.zeros(P))[p] += (
+                    alive * carry_ramp.weight(tenure)
+                )
                 key = (pos.role, pos.segment)
                 arr = sourcing.setdefault(key, np.zeros(P))
                 curve = source_ramps.get(pos.role)
@@ -167,6 +193,11 @@ def project(
                 else:
                     weight = curve.weight(tenure)
                 arr[p] += alive * weight * per.share
-    for (key, p) in blind:  # the ramp is needed here and is not estimated: the exposure is not known
+    for (
+        key,
+        p,
+    ) in (
+        blind
+    ):  # the ramp is needed here and is not estimated: the exposure is not known
         sourcing[key][p:] = np.nan
     return Projection(tuple(periods), ramped, heads, sourcing)
