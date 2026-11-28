@@ -229,7 +229,8 @@ def build_plan(
     last_actual = sum(seg_actual.values())
     if last_actual <= 0:
         return None
-    by_month = rd.metric("bookings", ["month"], last)
+    # seasonality is read from won-deal counts, so one very large deal does not set a month
+    by_month = rd.metric("won_deals", ["month"], last)
     month_weights = [
         int(_val(by_month.get((m.strftime("%Y-%m"),))) or 0) for m in pre_months
     ]

@@ -192,7 +192,7 @@ def test_the_target_is_last_years_actual_times_the_recorded_ambition_split_exact
     assert all(isinstance(x["value"], int) for x in targets)
     assert sum(x["value"] for x in targets) == expected_total == plan["target_cents"]
     seg_totals = exact_split(expected_total, seg_actual)
-    by_month = ask(out, "bookings", ["month"])
+    by_month = ask(out, "won_deals", ["month"])
     weights = [
         int(by_month[(m[:7],)].value)
         for m in [f"{2024 + (n > 12)}-{(n - 1) % 12 + 1:02d}-01" for n in range(2, 14)]
