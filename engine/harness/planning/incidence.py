@@ -92,6 +92,9 @@ class Sample:
         """The same shape with weights summing to `total`."""
         return Sample(self.time, self.event, self.weight * (total / self.total))
 
+    def __add__(self, other: "Sample") -> "Sample":
+        return self.plus(other)
+
     def plus(self, other: "Sample") -> "Sample":
         return Sample(
             np.concatenate([self.time, other.time]),

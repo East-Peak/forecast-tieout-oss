@@ -1,0 +1,312 @@
+"""Pooling along the hierarchy: beta-binomial, gamma-Poisson, normal mean, censored incidence."""
+
+import numpy as np
+import pytest
+
+from engine.harness.planning.incidence import Sample, aalen_johansen
+from engine.harness.planning.pooling import (
+    Counts,
+    Hierarchy,
+    LargeDealRule,
+    Moments,
+    PoolOptions,
+    pool_beta_binomial,
+    pool_gamma_poisson,
+    pool_incidence,
+    pool_normal_mean,
+    prepare_amounts,
+)
+
+
+def flat(lanes, parent="*"):
+    return Hierarchy({lane: parent for lane in lanes} | {parent: None})
+
+
+# ---- the hierarchy ------------------------------------------------------------------
+
+
+def test_the_hierarchy_is_passed_in_child_to_parent_to_company():
+    h = Hierarchy(
+        {"a": "seg1", "b": "seg1", "c": "seg2", "seg1": "*", "seg2": "*", "*": None}
+    )
+    assert h.chain("a") == ("a", "seg1", "*")
+    assert h.children("seg1") == ("a", "b")
+    assert h.roots() == ("*",)
+    assert h.topdown().index("*") < h.topdown().index("seg1") < h.topdown().index("a")
+
+
+def test_a_cycle_is_rejected():
+    with pytest.raises(ValueError, match="cycle"):
+        Hierarchy({"a": "b", "b": "a"})
+
+
+def test_a_hierarchy_can_be_built_from_lane_keys_by_dropping_dimensions():
+    lanes = [
+        "segment=SMB;source=Paid",
+        "segment=SMB;source=Events",
+        "segment=MM;source=Paid",
+    ]
+    h = Hierarchy.by_dimensions(lanes, drop_order=("source", "segment"))
+    assert h.chain(lanes[0]) == (lanes[0], "segment=SMB", "*")
+    assert h.parent["segment=MM"] == "*"
+
+
+# ---- beta-binomial -----------------------------------------------------------------
+
+
+def simulate_probabilities(seed, groups=4, per_group=8, m_true=40.0, root_p=0.3):
+    rng = np.random.default_rng(seed)
+    parent, data, truth = {"*": None}, {}, {}
+    for g in range(groups):
+        seg_p = float(rng.beta(100 * root_p, 100 * (1 - root_p)))
+        parent[f"seg{g}"] = "*"
+        for i in range(per_group):
+            name = f"seg{g}-lane{i}"
+            p = float(rng.beta(m_true * seg_p, m_true * (1 - seg_p)))
+            n = int(rng.integers(40, 400))
+            parent[name] = f"seg{g}"
+            data[name] = Counts(float(rng.binomial(n, p)), float(n))
+            truth[name] = p
+    return Hierarchy(parent), data, truth
+
+
+def test_pooled_probabilities_beat_the_raw_ones_and_return_their_evidence():
+    h, data, truth = simulate_probabilities(seed=1)
+    pooled = pool_beta_binomial(data, h)
+    raw_err = [(data[n].count / data[n].exposure - truth[n]) ** 2 for n in truth]
+    pool_err = [(pooled.estimates[n].value - truth[n]) ** 2 for n in truth]
+    assert np.mean(pool_err) < np.mean(raw_err)
+    e = pooled.estimates["seg0-lane0"]
+    assert (e.count, e.exposure) == (
+        data["seg0-lane0"].count,
+        data["seg0-lane0"].exposure,
+    )
+    assert e.parent == "seg0" and 0 < e.weight < 1
+    assert e.prior_source == "empirical_bayes" and e.prior_strength > 0
+    assert pooled.estimates["*"].parent is None and pooled.estimates["*"].weight is None
+
+
+def test_the_prior_strength_is_estimated_from_the_siblings():
+    rng = np.random.default_rng(4)
+    m_true, p0, lanes = 30.0, 0.35, 60
+    parent = {f"l{i}": "*" for i in range(lanes)} | {"*": None}
+    data = {}
+    for i in range(lanes):
+        p = rng.beta(m_true * p0, m_true * (1 - p0))
+        n = 300
+        data[f"l{i}"] = Counts(float(rng.binomial(n, p)), float(n))
+    pooled = pool_beta_binomial(data, Hierarchy(parent))
+    m_hat = pooled.estimates["l0"].prior_strength
+    assert (
+        m_true / 1.6 < m_hat < m_true * 1.6
+    )  # 60 siblings: stated tolerance a factor of 1.6
+    print("beta m_true", m_true, "m_hat", round(m_hat, 1))
+
+
+def test_a_thin_lane_is_pulled_most_of_the_way_to_its_parent_a_thick_lane_barely():
+    rng = np.random.default_rng(6)
+    parent = {f"l{i}": "*" for i in range(12)} | {"*": None, "thin": "*"}
+    data = {f"l{i}": Counts(float(rng.binomial(400, 0.3)), 400.0) for i in range(12)}
+    data["l0"] = Counts(200.0, 400.0)  # a thick lane at 50%
+    data["thin"] = Counts(6.0, 6.0)  # a thin lane at 100%
+    out = pool_beta_binomial(data, Hierarchy(parent), PoolOptions())
+    root = out.estimates["*"].value
+    thin, thick = out.estimates["thin"], out.estimates["l0"]
+    assert thin.weight > 0.7 and abs(thin.value - root) < 0.3 * abs(1.0 - root)
+    assert thick.weight < 0.25 and abs(thick.value - 0.5) < 0.05
+
+
+def test_with_too_few_siblings_a_stated_fallback_strength_is_used():
+    parent = {"a": "*", "b": "*", "*": None}
+    data = {"a": Counts(3.0, 10.0), "b": Counts(30.0, 100.0)}
+    out = pool_beta_binomial(
+        data, Hierarchy(parent), PoolOptions(fallback_strength=20.0)
+    )
+    assert out.estimates["a"].prior_source == "fallback"
+    assert out.estimates["a"].prior_strength == 20.0
+    assert out.estimates["a"].weight == pytest.approx(20 / 30)
+    forced = pool_beta_binomial(data, Hierarchy(parent), PoolOptions(strength=5.0))
+    assert forced.estimates["a"].prior_source == "given"
+
+
+def test_a_lane_with_no_data_takes_its_parent():
+    parent = {"a": "*", "b": "*", "c": "*", "*": None}
+    data = {"a": Counts(10.0, 100.0), "b": Counts(20.0, 100.0)}
+    out = pool_beta_binomial(data, Hierarchy(parent))
+    assert out.estimates["c"].value == pytest.approx(out.estimates["*"].value)
+    assert out.estimates["c"].weight == 1.0 and out.estimates["c"].exposure == 0.0
+
+
+def test_sibling_draws_are_positively_correlated_because_the_parent_is_drawn_once():
+    rng = np.random.default_rng(8)
+    names = [f"l{i}" for i in range(5)]
+    data = {n: Counts(float(rng.binomial(8, 0.3)), 8.0) for n in names}  # all thin
+    out = pool_beta_binomial(data, flat(names), PoolOptions(strength=30.0))
+    draws = out.draw(np.random.default_rng(0), 4000)
+    assert draws["l0"].shape == (4000,)
+    corr = np.corrcoef(draws["l0"], draws["l1"])[0, 1]
+    assert corr > 0.3
+    # independent draws of the same posteriors would be uncorrelated
+    assert (
+        abs(
+            np.corrcoef(np.random.default_rng(1).permutation(draws["l0"]), draws["l1"])[
+                0, 1
+            ]
+        )
+        < 0.1
+    )
+    # the same seed gives the same draws
+    again = out.draw(np.random.default_rng(0), 4000)
+    assert np.array_equal(draws["l0"], again["l0"])
+
+
+# ---- gamma-Poisson -----------------------------------------------------------------
+
+
+def test_rates_with_exposure_recover_the_truth_and_pool_thin_lanes():
+    rng = np.random.default_rng(2)
+    lanes = 30
+    parent = {f"l{i}": "*" for i in range(lanes)} | {"*": None}
+    rates = rng.gamma(20.0, 0.5 / 20.0, lanes)  # mean 0.5 per person-month, cv 0.22
+    expo = rng.uniform(5, 60, lanes)
+    data = {
+        f"l{i}": Counts(float(rng.poisson(rates[i] * expo[i])), float(expo[i]))
+        for i in range(lanes)
+    }
+    out = pool_gamma_poisson(data, Hierarchy(parent))
+    raw = np.array([data[f"l{i}"].count / data[f"l{i}"].exposure for i in range(lanes)])
+    pooled = np.array([out.estimates[f"l{i}"].value for i in range(lanes)])
+    assert np.mean((pooled - rates) ** 2) < np.mean((raw - rates) ** 2)
+    assert out.estimates["*"].value == pytest.approx(rates.mean(), abs=0.08)
+    e = out.estimates["l3"]
+    assert (e.count, e.exposure, e.parent) == (
+        data["l3"].count,
+        data["l3"].exposure,
+        "*",
+    )
+
+
+def test_rate_draws_share_the_parent_across_siblings():
+    parent = {"a": "*", "b": "*", "c": "*", "*": None}
+    data = {"a": Counts(2.0, 4.0), "b": Counts(3.0, 5.0), "c": Counts(1.0, 3.0)}
+    out = pool_gamma_poisson(data, Hierarchy(parent), PoolOptions(strength=10.0))
+    d = out.draw(np.random.default_rng(3), 5000)
+    assert np.corrcoef(d["a"], d["b"])[0, 1] > 0.2
+    assert d["a"].mean() == pytest.approx(out.estimates["a"].value, rel=0.05)
+
+
+# ---- normal on the mean (deal size) ------------------------------------------------
+
+
+def lognormal_lanes(seed, mu=10.0, sigma=0.6, sizes=(400, 400, 25)):
+    rng = np.random.default_rng(seed)
+    return {f"l{i}": np.exp(rng.normal(mu, sigma, n)) for i, n in enumerate(sizes)}
+
+
+def test_the_estimate_is_of_dollars_not_exp_of_a_mean_of_logs():
+    values = lognormal_lanes(5)
+    moments, large, _ = prepare_amounts(values, LargeDealRule())
+    parent = {k: "*" for k in values} | {"*": None}
+    out = pool_normal_mean(moments, Hierarchy(parent))
+    arithmetic = float(np.exp(10.0 + 0.6**2 / 2))
+    geometric = float(np.exp(10.0))
+    for lane in ("l0", "l1"):
+        e = out.estimates[lane]
+        assert e.value == pytest.approx(arithmetic, rel=0.06)
+        assert (
+            abs(e.value - geometric) / geometric > 0.1
+        )  # the log-mean would be 18% low
+    assert out.estimates["l2"].value == pytest.approx(arithmetic, rel=0.15)
+    assert (
+        out.estimates["l2"].weight > out.estimates["l0"].weight
+    )  # the thin lane leans on its parent
+    assert all(r.count == 0 for r in large.values())
+
+
+def test_large_deals_are_counted_reported_and_treated_as_declared():
+    rng = np.random.default_rng(1)
+    values = {
+        "a": np.append(np.exp(rng.normal(10, 0.4, 120)), 3_000_000.0),
+        "b": np.exp(rng.normal(10, 0.4, 120)),
+    }
+    median = float(np.median(np.concatenate(list(values.values()))))
+    means = {}
+    for treatment in ("include", "cap", "exclude"):
+        rule = LargeDealRule(multiple=8.0, treatment=treatment)
+        moments, large, uncapped = prepare_amounts(values, rule)
+        means[treatment] = moments["a"].mean
+        assert large["a"].count == 1 and large["a"].total_dollars == 3_000_000.0
+        assert large["a"].treatment == treatment
+        assert large["a"].threshold_dollars == pytest.approx(8.0 * median)
+        assert uncapped["a"] == pytest.approx(values["a"].mean())  # always reported
+        assert large["b"].count == 0
+    assert means["include"] == pytest.approx(values["a"].mean())
+    assert means["include"] > means["cap"] > means["exclude"]
+    assert means["cap"] == pytest.approx(np.minimum(values["a"], 8.0 * median).mean())
+    assert prepare_amounts(values, LargeDealRule(treatment="exclude"))[0]["a"].n == 120
+
+
+def test_normal_pooling_returns_weight_count_and_correlated_draws():
+    moments = {
+        "a": Moments.of(np.array([10.0, 12.0, 11.0, 13.0, 9.0, 12.0, 10.0, 11.0])),
+        "b": Moments.of(np.array([20.0, 22.0, 18.0, 21.0, 19.0, 20.0, 23.0, 20.0])),
+        "c": Moments.of(np.array([15.0, 30.0])),
+        "d": Moments.of(np.array([12.0, 25.0])),
+    }
+    out = pool_normal_mean(moments, flat(["a", "b", "c", "d"]))
+    c = out.estimates["c"]
+    assert c.count == 2 and c.exposure == 2 and c.parent == "*"
+    assert (
+        c.weight > out.estimates["a"].weight
+    )  # two deals say little: it leans on the company
+    d = out.draw(np.random.default_rng(1), 40_000)
+    # the parent is well known here, so the shared part is small, but it is there and positive
+    assert np.corrcoef(d["c"], d["d"])[0, 1] > 0.01
+
+
+# ---- censored incidence ------------------------------------------------------------
+
+
+def lane_sample(rng, n, p_win, rate=1 / 60, censor_after=150):
+    """Exponential hazards with a win share of p_win; administrative censoring."""
+    t = np.ceil(rng.exponential(1 / rate, n)).astype(int)
+    won = rng.random(n) < p_win
+    cens = rng.integers(20, censor_after, n)
+    event = np.where(t <= cens, np.where(won, 1, 2), 0)
+    return Sample(np.minimum(t, cens), event)
+
+
+def test_a_thin_lane_curve_is_pulled_toward_its_parents_by_combining_risk_sets():
+    rng = np.random.default_rng(12)
+    shares = [
+        0.2,
+        0.25,
+        0.3,
+        0.35,
+        0.4,
+        0.45,
+    ]  # lanes differ, so the siblings justify a finite prior
+    samples = {f"l{i}": lane_sample(rng, 800, shares[i]) for i in range(6)}
+    samples["thin"] = Sample(
+        np.array([10] * 8), np.array([1] * 8)
+    )  # eight wins, no losses
+    parent = {k: "*" for k in samples} | {"*": None}
+    out = pool_incidence(samples, Hierarchy(parent), horizon_days=365, min_at_risk=5)
+    thin, thick = out.estimates["thin"], out.estimates["l0"]
+    own_thin = aalen_johansen(samples["thin"], 365, 5)
+    assert own_thin.p_win == pytest.approx(1.0)
+    assert thin.weight > 0.6 and thin.estimate.p_win < 0.7
+    assert thick.weight < 0.15
+    own_thick = aalen_johansen(samples["l0"], 365, 5)
+    assert thick.estimate.p_win == pytest.approx(own_thick.p_win, abs=0.03)
+    assert thin.count == 8 and thin.parent == "*"
+    assert thin.estimate.timing is not None  # the curve's increments, pooled too
+
+
+def test_fixed_strength_adds_exactly_that_much_parent_weight_to_the_risk_set():
+    rng = np.random.default_rng(13)
+    samples = {f"l{i}": lane_sample(rng, 300, 0.4) for i in range(4)}
+    parent = {k: "*" for k in samples} | {"*": None}
+    out = pool_incidence(samples, Hierarchy(parent), 365, 5, PoolOptions(strength=50.0))
+    assert out.estimates["l1"].estimate.n == pytest.approx(300 + 50.0)
+    assert out.estimates["l1"].weight == pytest.approx(50 / 350, rel=0.05)
