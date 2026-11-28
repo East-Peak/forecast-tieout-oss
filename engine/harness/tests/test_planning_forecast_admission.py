@@ -9,9 +9,15 @@ from engine.harness.planning.admission import split_slots, step_queue
 
 def test_largest_remainder_gives_leftovers_to_the_largest_fractions_ties_to_the_earlier():
     assert split_slots(4, [4, 2], True).tolist() == [3, 1]  # fixture B, month 1
-    assert split_slots(1, [2, 2], True).tolist() == [1, 0]  # a tie goes to the earlier lane
+    assert split_slots(1, [2, 2], True).tolist() == [
+        1,
+        0,
+    ]  # a tie goes to the earlier lane
     assert split_slots(5, [3, 3], True).tolist() == [3, 2]
-    assert split_slots(9, [3, 4], True).tolist() == [3, 4]  # room for all: everyone takes all
+    assert split_slots(9, [3, 4], True).tolist() == [
+        3,
+        4,
+    ]  # room for all: everyone takes all
 
 
 def test_fractional_split_is_proportional_and_never_exceeds_a_lane_or_the_room():
@@ -25,7 +31,10 @@ def test_fractional_split_is_proportional_and_never_exceeds_a_lane_or_the_room()
 def test_oldest_demand_goes_first_and_the_unadmitted_expire_after_the_wait():
     queue = np.array([[3, 2]])  # arrived last period: this is their one retry
     step = step_queue(4, queue, np.array([5, 5]), 1, True)
-    assert step.admitted.tolist() == [2, 2]  # 4 slots over 3:2 -> 2.4 / 1.6 -> 2, 2 (largest remainder)
+    assert step.admitted.tolist() == [
+        2,
+        2,
+    ]  # 4 slots over 3:2 -> 2.4 / 1.6 -> 2, 2 (largest remainder)
     assert step.expired.tolist() == [1, 0]
     assert step.queue_end.tolist() == [[5, 5]]  # new demand finds no room and waits
 
@@ -57,7 +66,9 @@ def test_fractional_mode_conserves_demand_exactly():
 
 def reference_closings(inputs, lane, m, admitted):
     """Fixture B's lifetime rule: the initial closings, plus what was admitted two months earlier."""
-    return inputs["lane_inputs"][lane]["initial_closings"][m] + (admitted[m - 2] if m >= 2 else 0)
+    return inputs["lane_inputs"][lane]["initial_closings"][m] + (
+        admitted[m - 2] if m >= 2 else 0
+    )
 
 
 def test_fixture_b_admissions_queue_and_expiry_are_reproduced_exactly():
@@ -66,16 +77,21 @@ def test_fixture_b_admissions_queue_and_expiry_are_reproduced_exactly():
     ceiling = inputs["carrying_ceiling"]
     capacity = expected["team_tables"][inputs["team"]]["carrying_capacity"]
     open_now = np.array([inputs["lane_inputs"][k]["initial_open"] for k in lanes])
-    queue = np.zeros((1, len(lanes)), dtype=np.int64)  # one retry age: demand waits one month
+    queue = np.zeros(
+        (1, len(lanes)), dtype=np.int64
+    )  # one retry age: demand waits one month
     admitted = {k: [] for k in lanes}
     got = {k: {"expired": [], "queue_end": []} for k in lanes}
     assert capacity[0] == 2 * ceiling
     for m in range(n):
-        closings = np.array([reference_closings(inputs, k, m, admitted[k]) for k in lanes])
+        closings = np.array(
+            [reference_closings(inputs, k, m, admitted[k]) for k in lanes]
+        )
         room = int(capacity[m] - open_now.sum() + closings.sum())
         new = np.array(
             [
-                inputs["lane_inputs"][k]["arrivals"][m] - inputs["lane_inputs"][k]["rejected_fit"][m]
+                inputs["lane_inputs"][k]["arrivals"][m]
+                - inputs["lane_inputs"][k]["rejected_fit"][m]
                 for k in lanes
             ]
         )

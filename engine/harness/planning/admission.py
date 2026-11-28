@@ -41,8 +41,8 @@ def split_slots(slots, sizes, integer: bool) -> np.ndarray:
     return out
 
 
-def step_queue(room, queue, new, max_wait: int, integer: bool) -> QueueStep:
-    """One period: serve the queue oldest first, then `new`, within `room`."""
+def serve(room, queue, new, integer: bool):
+    """Serve the queue oldest first, then `new`, within `room`: (admitted, queue left, new left)."""
     dtype = np.int64 if integer else float
     queue, new = np.asarray(queue, dtype=dtype), np.asarray(new, dtype=dtype)
     admitted = np.zeros(new.shape, dtype=dtype)
@@ -54,18 +54,28 @@ def step_queue(room, queue, new, max_wait: int, integer: bool) -> QueueStep:
         admitted += take
         remaining -= take.sum()
     take = split_slots(remaining, new, integer)
-    admitted += take
-    new_left = new - take
-    expired = np.zeros(new.shape, dtype=dtype)
-    queue_end = np.zeros((max_wait, new.size), dtype=dtype)
+    return admitted + take, left, new - take
+
+
+def age(left, new_left, max_wait: int) -> tuple[np.ndarray, np.ndarray]:
+    """End of the period: what is still unserved waits one more period, or expires after `max_wait`."""
+    expired = np.zeros(new_left.shape, dtype=new_left.dtype)
+    queue_end = np.zeros((max_wait, new_left.size), dtype=new_left.dtype)
     if max_wait > 0:
         queue_end[0] = new_left
-        for age in range(len(left)):
-            if age + 1 < max_wait:
-                queue_end[age + 1] = left[age]
+        for a in range(len(left)):
+            if a + 1 < max_wait:
+                queue_end[a + 1] = left[a]
             else:
-                expired += left[age]
+                expired += left[a]
     else:
         expired += new_left
         expired += left.sum(axis=0) if len(left) else 0
+    return expired, queue_end
+
+
+def step_queue(room, queue, new, max_wait: int, integer: bool) -> QueueStep:
+    """One period: serve the queue oldest first, then `new`, within `room`, then age what is left."""
+    admitted, left, new_left = serve(room, queue, new, integer)
+    expired, queue_end = age(left, new_left, max_wait)
     return QueueStep(admitted, expired, queue_end)

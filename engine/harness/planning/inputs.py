@@ -1,0 +1,175 @@
+"""What the forecast reads from the snapshot, the roster and the deals that no assumption carries.
+
+Everything here is history at (T, K): the open deals, the queue as it stands, the share of arrivals
+that left for fit, the load the baseline was fitted at, and the trailing seasonal level of MQLs.
+`prepare` computes it once so that a simulation's replicates do not repeat it.
+"""
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from engine.harness.contract.snapshot import DealObservations, Snapshot
+
+from .pipeline import OpenBook, open_book
+from .projection import Period
+from .roster import assignments_at, month_bounds
+from .workload import CeilingOptions, ramped_heads_by_month
+
+Flag = tuple[str, str, str]  # (code, scope, message)
+
+
+@dataclass
+class Prepared:
+    snapshot: Snapshot
+    deals: DealObservations
+    as_of: object  # date
+    known_at: str
+    periods: tuple[Period, ...]
+    options: object
+    book: OpenBook
+    people: tuple
+    lane_team: np.ndarray  # team index of each lane
+    queue0: np.ndarray  # (wait, lane): outstanding demand by age
+    hist_load: dict[
+        str, np.ndarray
+    ]  # team -> month-end load (open deals per ramped head) in the window
+    screen: dict[
+        int, tuple[np.ndarray, str | None]
+    ]  # lane -> (share by exit reason, why unknown)
+    mql_level: dict[
+        int, tuple[np.ndarray | None, str]
+    ]  # lane -> (monthly MQLs by period, how or why not)
+    capacity_reasons: list[int] = field(default_factory=list)
+    other_reasons: list[int] = field(default_factory=list)
+    flags: list[Flag] = field(default_factory=list)
+
+
+def _ended(snapshot: Snapshot, as_of) -> list[int]:
+    return [i for i, m in enumerate(snapshot.months) if month_bounds(m)[1] <= as_of]
+
+
+def _screen(snapshot, ended, window, other):
+    """Share of arrivals that left by each non-capacity exit reason, over the trailing window."""
+    idx = ended[-window:]
+    out = {}
+    for i in range(len(snapshot.lanes)):
+        if not idx:
+            out[i] = (None, "no closed month in the window")
+            continue
+        exits = snapshot.exits.missing[i][np.ix_(idx, other)].any() if other else False
+        if snapshot.arrivals.missing[i, idx].any() or exits:
+            out[i] = (None, "arrivals or exits are masked in the window")
+            continue
+        arrivals = float(snapshot.arrivals.values[i, idx].sum())
+        shares = np.zeros(len(snapshot.exit_reasons))
+        if arrivals > 0:
+            for r in other:
+                shares[r] = (
+                    float(snapshot.exits.values[i][np.ix_(idx, [r])].sum()) / arrivals
+                )
+        out[i] = (shares, None)
+    return out
+
+
+def _seasonal_levels(snapshot, ended, options, periods):
+    """Monthly MQLs by period per lane: the trailing level times a seasonal factor when two full
+    years show one. The level is the mean of the last `recent_months` months that are mature
+    (the newest `mature_months` are left out: MQL dates arrive late)."""
+    mature = ended[: max(0, len(ended) - options.mature_months)]
+    window = mature[-options.recent_months :]
+    out = {}
+    total = snapshot.mqls.values.sum(axis=0).astype(float)
+    factor = np.ones(12)
+    note = "trailing level, no seasonal factor (fewer than two full years)"
+    if len(mature) >= 24:
+        blocks = [
+            mature[len(mature) - 12 * (k + 1) : len(mature) - 12 * k]
+            for k in range(len(mature) // 12)
+        ]
+        sums = np.zeros(12)
+        for b in blocks:
+            mean = total[b].mean()
+            if mean <= 0:
+                continue
+            for i in b:
+                sums[int(snapshot.months[i][5:7]) - 1] += total[i] / mean
+        factor = sums / len(blocks)
+        factor = factor / factor.mean() if factor.mean() > 0 else np.ones(12)
+        note = "trailing level times a seasonal factor from the full years of history; no growth trend"
+    for i in range(len(snapshot.lanes)):
+        if not window or snapshot.mqls.missing[i, window].any():
+            out[i] = (None, "mqls are masked in the window")
+            continue
+        level = float(snapshot.mqls.values[i, window].mean())
+        # the factor is relative to the level of the window's own seasonal mix
+        base = np.mean([factor[int(snapshot.months[j][5:7]) - 1] for j in window])
+        monthly = np.array(
+            [level * factor[int(p.label[5:7]) - 1] / base for p in periods]
+        )
+        out[i] = (monthly, note)
+    return out
+
+
+def _queue0(snapshot, wait, flags):
+    queue = np.zeros((max(wait, 0), len(snapshot.lanes)))
+    clipped = 0
+    for ep in snapshot.outstanding_episodes:
+        age = min(ep.age_months, wait - 1) if wait > 0 else 0
+        clipped += ep.age_months > age
+        if wait > 0:
+            queue[age, snapshot.lanes.index(ep.lane)] += 1
+    if clipped:
+        flags.append(
+            (
+                "queue_older_than_wait",
+                "*",
+                f"{clipped} outstanding demand episodes are older than the configured wait; treated as on their last retry",
+            )
+        )
+    return queue
+
+
+def prepare(snapshot, deals, roster, as_of, known_at, periods, options) -> Prepared:
+    from .clock import check_clocks
+
+    T, _ = check_clocks(as_of, known_at)
+    flags: list[Flag] = []
+    ended = _ended(snapshot, as_of)
+    people = assignments_at(
+        roster if roster is not None else snapshot.roster, as_of, known_at
+    )
+    capacity = [
+        i
+        for i, r in enumerate(snapshot.exit_reasons)
+        if any(s in r for s in options.capacity_reasons)
+    ]
+    other = [i for i in range(len(snapshot.exit_reasons)) if i not in capacity]
+    teams = {t: i for i, t in enumerate(snapshot.teams)}
+    hist: dict[str, np.ndarray] = {}
+    stock = snapshot.by_team(snapshot.open_end)
+    ceiling_opt = CeilingOptions(carry_ramp=options.carry_ramp)
+    for t, team in enumerate(snapshot.teams):
+        ramped, _, _ = ramped_heads_by_month(snapshot, t, team, people, ceiling_opt)
+        if ramped is None or stock.missing[t].any():
+            continue
+        ok = np.zeros(len(snapshot.months), dtype=bool)
+        ok[ended[-options.incidence.recency_months :]] = True
+        ok &= ramped >= 1.0
+        hist[team] = stock.values[t][ok] / ramped[ok]
+    book = open_book(deals, as_of, known_at, snapshot.lanes, options.incidence)
+    if book.dropped_lane:
+        flags.append(
+            (
+                "open_deals_without_lane",
+                "*",
+                f"{book.dropped_lane} open deals have no lane the snapshot knows and are not forecast",
+            )
+        )
+    return Prepared(
+        snapshot, deals, T.astype(object), known_at, periods, options, book, people,
+        np.array([teams[x] for x in snapshot.lane_team]),
+        _queue0(snapshot, options.queue_max_wait, flags), hist,
+        _screen(snapshot, ended, options.recent_months, other),
+        _seasonal_levels(snapshot, ended, options, periods), capacity, other, flags,
+    )  # fmt: skip
