@@ -65,7 +65,9 @@ class ForecastOptions:
     mql_schedule: dict | None = None
     arrivals: dict | None = None
     recent_months: int = 12
-    level_lag_months: int = 1  # newest months left out of the default MQL level (dates arrive late)
+    level_lag_months: int = (
+        1  # newest months left out of the default MQL level (dates arrive late)
+    )
     capacity_reasons: tuple[str, ...] = ("capacity",)
     known_at: str | None = None
     seed: int | None = None
