@@ -53,3 +53,23 @@ def test_an_unavailable_ceiling_falls_back_to_unconstrained_and_says_so():
         for f in fc.flags
     )
     assert np.isfinite(fc.bookings_new).all() and fc.bookings_new.sum() > 0
+
+
+def test_an_unidentified_ceiling_is_unconstrained_by_default_and_the_floor_is_reported():
+    free = CarryingCeiling(None, "unidentified", "demand never waited", observed_upper_tail=7.5)
+    ev = with_assumptions(evidence(), **{"carrying_ceiling|AE-X": free})
+    opts = ForecastOptions(mql_schedule={"Paid": [1000.0] * 6})
+    fc = run(ev, 6, opts)
+    assert np.isinf(fc.capacity).all()
+    assert fc.ceiling_floor == {"AE-X": 7.5}
+
+
+def test_the_labeled_sensitivity_run_puts_the_ceiling_at_the_observed_floor():
+    free = CarryingCeiling(None, "unidentified", "demand never waited", observed_upper_tail=7.5)
+    ev = with_assumptions(evidence(), **{"carrying_ceiling|AE-X": free})
+    opts = ForecastOptions(mql_schedule={"Paid": [1000.0] * 6}, ceiling_at_floor=True)
+    fc = run(ev, 6, opts)
+    assert np.isfinite(fc.capacity).all()
+    assert fc.capacity[0].tolist() == pytest.approx((7.5 * fc.ramped_heads[0]).tolist())
+    assert any(f.code == "ceiling_sensitivity" and "at the observed floor" in f.message for f in fc.flags)
+    assert fc.ceiling_floor == {"AE-X": 7.5}

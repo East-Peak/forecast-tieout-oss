@@ -87,6 +87,7 @@ class Run:
     heads: np.ndarray
     unavailable: dict[str, str] = field(default_factory=dict)
     flags: list = field(default_factory=list)
+    floors: dict = field(default_factory=dict)
     fills: list = field(default_factory=list)
     filled_new: np.ndarray | None = (
         None  # (lane, period): new production rests on a fallback
@@ -263,6 +264,7 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
         {},
     )  # team -> capacity ceiling (None: unconstrained) / why the team is unavailable
     team_fill: dict[str, str] = {}
+    floors: dict[str, float] = {}
     for team in snap.teams:
         c = _payload(res, "carrying_ceiling", team)
         if (
@@ -273,6 +275,17 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
             ceilings[team] = c.ceiling
         elif isinstance(c, CarryingCeiling) and c.status == "unidentified":
             ceilings[team] = None
+            if c.observed_upper_tail is not None:
+                floors[team] = float(c.observed_upper_tail)
+                if opt.ceiling_at_floor:
+                    ceilings[team] = floors[team]
+                    flags.append(
+                        (
+                            "ceiling_sensitivity",
+                            team,
+                            f"sensitivity run: the ceiling for {team} is set at the observed floor of {floors[team]:.2f} per ramped AE, not estimated",
+                        )
+                    )
             floor = (
                 f"; the stock reached {c.observed_upper_tail:.2f} per ramped AE (a floor)"
                 if c.observed_upper_tail is not None
@@ -813,6 +826,7 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
     out.unavailable = unavailable
     out.flags = flags
     out.fills = fills
+    out.floors = floors
     out.filled_new = filled_new
     out.filled_open = filled_open
     return out
