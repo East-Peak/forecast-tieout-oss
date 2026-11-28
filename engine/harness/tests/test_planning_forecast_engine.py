@@ -12,6 +12,7 @@ from engine.harness.planning.assumptions import (
     LoadStretch,
     Unestimated,
 )
+from engine.harness.planning.engine import hazards
 from engine.harness.planning.forecast import (
     ForecastOptions,
     check_flow,
@@ -357,3 +358,15 @@ def test_the_default_horizon_runs_to_the_fiscal_year_end_plus_four_quarters():
         default_horizon_months(date(2025, 7, 31)) == 6 + 12
     )  # Aug 2025 .. Jan 2026, then 12 more
     assert default_horizon_months(date(2025, 12, 31)) == 1 + 12
+
+
+def test_conditional_hazards_stay_probabilities_when_a_fitted_curve_is_not_monotone():
+    # a bootstrap or pooled curve can dip: a negative increment is read as no event, never a negative chance
+    w0, l0 = np.array([0.2, 0.2, 0.0, 0.5]), np.array([0.1, 0.1, 0.0, 0.5])
+    w1, l1 = np.array([0.19, 0.5, 0.9, 0.5]), np.array([0.4, 0.45, 0.6, 0.5])
+    hw, hl = hazards(w0, l0, w1, l1)
+    assert hw.tolist() == pytest.approx([0.0, 0.3 / 0.7, 0.6, 0.0])
+    assert hl.tolist() == pytest.approx(
+        [0.3 / 0.7, 0.35 / 0.7, 0.4, 0.0]
+    )  # the third: 0.9 and 0.6 scaled to sum to 1
+    assert (hw + hl <= 1 + 1e-12).all()

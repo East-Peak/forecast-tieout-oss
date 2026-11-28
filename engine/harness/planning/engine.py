@@ -95,6 +95,19 @@ def _draw_dollars(n, size: DealSize, rng) -> float:
     return total
 
 
+def hazards(w0, l0, w1, l1):
+    """Chance of a win and of a loss over a step for deals unresolved at its start, from the
+    incidence curves at both ends. A dip in a fitted curve is no event; together they cannot pass 1."""
+    w0, l0, w1, l1 = (np.asarray(x, dtype=float) for x in (w0, l0, w1, l1))
+    surv = 1.0 - w0 - l0
+    live = surv > EPS
+    hw = np.where(live, np.maximum(w1 - w0, 0.0) / np.maximum(surv, EPS), 0.0)
+    hl = np.where(live, np.maximum(l1 - l0, 0.0) / np.maximum(surv, EPS), 0.0)
+    total = hw + hl
+    scale = np.where(total > 1.0, 1.0 / np.maximum(total, EPS), 1.0)
+    return hw * scale, hl * scale
+
+
 def _role(res, lane: str) -> str:
     """What drives a lane's demand, from the kinds the assumption set holds for it."""
     for kind, role in (
@@ -179,11 +192,11 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
             )
         else:
             blocked[team] = _why("carrying_ceiling", team, c)
-    hazards, roles_blind = {}, {}
+    attrition_of, roles_blind = {}, {}
     for role in ("AE", "BDR"):
         a = _payload(res, "attrition", f"role={role}")
         if isinstance(a, Attrition):
-            hazards[role] = a.monthly_hazard
+            attrition_of[role] = a.monthly_hazard
         else:
             roles_blind[role] = _why("attrition", f"role={role}", a)
     ramps = {}
@@ -209,12 +222,14 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                 blocked.setdefault(team, why)
 
     positions, pflags = positions_at(
-        [a for a in prep.people if a.role in hazards],
-        [r for r in reqs if r.role in hazards],
+        [a for a in prep.people if a.role in attrition_of],
+        [r for r in reqs if r.role in attrition_of],
         prep.as_of,
     )
     flags += [("requisition", "*", m) for m in pflags]
-    proj = project(positions, periods, hazards, prep.options.carry_ramp, ramps, rng)
+    proj = project(
+        positions, periods, attrition_of, prep.options.carry_ramp, ramps, rng
+    )
 
     # ---- stretch ------------------------------------------------------------------------------------
     ls = _payload(res, "load_stretch", "*")
@@ -410,9 +425,7 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                 idx = rows[has_curve]
                 w0, l0 = curves.at(idx, np.full(len(idx), cs))
                 w1, l1 = curves.at(idx, np.full(len(idx), ce))
-                surv0 = 1.0 - w0 - l0
-                hw = np.where(surv0 > EPS, (w1 - w0) / np.maximum(surv0, EPS), 0.0)
-                hl = np.where(surv0 > EPS, (l1 - l0) / np.maximum(surv0, EPS), 0.0)
+                hw, hl = hazards(w0, l0, w1, l1)
                 m = mass[has_curve]
                 if sim:
                     u = rng.random(len(idx))
@@ -458,9 +471,7 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                 age1 = clock[p + 1] - mid[cohorts]
                 w0, l0 = ccurves.at(row, age0)
                 w1, l1 = ccurves.at(row, age1)
-                surv0 = 1.0 - w0 - l0
-                hw = np.where(surv0 > EPS, (w1 - w0) / np.maximum(surv0, EPS), 0.0)
-                hl = np.where(surv0 > EPS, (l1 - l0) / np.maximum(surv0, EPS), 0.0)
+                hw, hl = hazards(w0, l0, w1, l1)
                 n = alive[i, cohorts]
                 if sim:
                     dw = np.array(
@@ -541,8 +552,8 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
             for k, i in enumerate(qlanes + slanes):
                 w0, l0 = ccurves.at(np.array([i]), np.array([0.0]))
                 w1, l1 = ccurves.at(np.array([i]), np.array([ce - mid[p]]))
-                s0 = max(1.0 - w0[0] - l0[0], EPS)
-                hz[i] = ((w1[0] - w0[0]) / s0, (l1[0] - l0[0]) / s0)
+                hw, hl = hazards(w0, l0, w1, l1)
+                hz[i] = (float(hw[0]), float(hl[0]))
             admitted = np.zeros(L)
             cohort_w, cohort_l = np.zeros(L), np.zeros(L)
 
