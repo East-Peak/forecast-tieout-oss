@@ -10,6 +10,8 @@ changes an answer.
 
 import json
 import shutil
+import sys
+import weakref
 from datetime import date, datetime
 from pathlib import Path
 
@@ -195,15 +197,20 @@ MASKED_VIEWS = (
 )
 
 
-_CACHE: dict = {}
+_CACHE: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()
 
 
 def reference_fingerprint(store, t, k, ask, masked=False):
-    """The original estate's fingerprint, computed once per (T, K)."""
-    key = (id(store), t, k, masked)
-    if key not in _CACHE:
-        _CACHE[key] = fingerprint(store, t, k, ask, masked)
-    return _CACHE[key]
+    """The original estate's fingerprint, computed once per (T, K).
+
+    Keyed by the store itself, weakly: id(store) is reused once a store is freed, which let one
+    estate's answers stand in for another's.
+    """
+    answers = _CACHE.setdefault(store, {})
+    key = (t, k, masked)
+    if key not in answers:
+        answers[key] = fingerprint(store, t, k, ask, masked)
+    return answers[key]
 
 
 def fingerprint(store, t: date, k: datetime, ask: dict, masked: bool = False) -> dict:
@@ -349,3 +356,30 @@ def test_the_reverse_check_changes_at_least_the_measures(original, tmp_path):
         fingerprint(mutated, t, k, ask)["measures"]
         != fingerprint(original, t, k, ask)["measures"]
     )
+
+
+def test_the_reference_cache_never_answers_for_a_different_store(monkeypatch):
+    """CI flake: the cache was keyed by id(store); a freed store's address is reused by the next one."""
+    import gc
+
+    class Estate:
+        def __init__(self, tag):
+            self.tag = tag
+
+    monkeypatch.setattr(
+        sys.modules[__name__], "fingerprint", lambda store, *rest: store.tag
+    )
+    t, k = date(2025, 6, 2), datetime(2025, 6, 2)
+    first = Estate("first")
+    address = id(first)
+    assert reference_fingerprint(first, t, k, {}) == "first"
+    del first
+    gc.collect()
+    keep = []
+    while True:  # allocate until an estate lands where the first one was
+        second = Estate("second")
+        if id(second) == address:
+            break
+        keep.append(second)
+        assert len(keep) < 10_000, "no address reuse; the premise cannot be set up"
+    assert reference_fingerprint(second, t, k, {}) == "second"
