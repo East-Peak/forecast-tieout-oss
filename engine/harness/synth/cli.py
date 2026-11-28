@@ -20,6 +20,7 @@ from .funnel import realized_funnel
 from .observable import build_observable
 from .params import VARIANTS, CompanyParams, Intervention
 from .people import day_of
+from .plan import build_plan, plan_extract_folders, write_plan_files
 from .records import default_extract_dates, write_extracts
 from .run import Company, run_company
 from .truth import save_truth
@@ -41,11 +42,24 @@ def generate(
     out: Path,
     dates: list[date] | None = None,
     intervention: Intervention | None = None,
+    plan: bool = True,
+    replicate: int = 0,
+    fork_day: int | None = None,
 ) -> Company:
+    """Write one company's extracts and truth. With `plan`, the planning team's frozen plan is written
+    into the plan file of every extract on or after the plan date, read from the extracts at or before
+    it. `replicate` and `fork_day` re-draw the future after the fork (the plan must not change)."""
     out = Path(out)
     dates = default_extract_dates(params) if dates is None else dates
-    company = run_company(params, seed, intervention)
+    company = run_company(params, seed, intervention, replicate, fork_day)
     write_extracts(company, out, dates)
+    built = None
+    if plan and any(d <= params.plan_date for d in dates):
+        built = build_plan(
+            plan_extract_folders(out, dates, params.plan_date), params.plan_date, seed
+        )
+        if built:
+            write_plan_files(out, dates, params.plan_date, built.lines)
     truth = out / "truth"
     truth.mkdir(parents=True, exist_ok=True)
     save_truth(company.truth, truth / "omniscient_snapshot.json")
@@ -65,6 +79,7 @@ def generate(
         "params": params.to_dict(),
         "named_cases": named_cases(company),
         "observable": notes,
+        "plan": built.manifest if built else None,
         "mechanism_notes": MECHANISM_NOTES,
         "funnel_rates": {
             f"FY{str(fy)[2:]}": realized_funnel(company, fy)
@@ -76,6 +91,8 @@ def generate(
         "Lanes use the attribution the business recorded.",
     }
     (truth / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    if built:
+        (truth / "plan_summary.md").write_text(built.summary)
     return company
 
 
