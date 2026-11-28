@@ -7,9 +7,7 @@ days after they take effect.
 """
 
 import json
-import tempfile
 from functools import cache
-from pathlib import Path
 
 import numpy as np
 
@@ -24,9 +22,9 @@ from engine.harness.contract.snapshot import (
     RosterObservations,
     Snapshot,
 )
-from engine.harness.synth.cli import generate
 from engine.harness.synth.params import CompanyParams
 from engine.harness.synth.truth import load_truth
+from engine.harness.tests.generated_support import generated_dir
 
 STAGES = ("Early", "Late", "Closed Won", "Closed Lost")
 D = np.timedelta64(1, "D")
@@ -202,7 +200,6 @@ TEAM_MEASURES = ["heads", "ramped_heads", "ramp_exposure", "carrying_capacity"]
 @cache
 def observable(variant, seed=1):
     """(observable Snapshot, manifest) of the generated company, built once per process."""
-    out = Path(tempfile.mkdtemp(prefix="planning_obs_"))
-    generate(CompanyParams.for_variant(variant), seed, out)
+    out = generated_dir(CompanyParams.for_variant(variant), seed)
     manifest = json.loads((out / "truth" / "manifest.json").read_text())
     return load_truth(out / "truth" / "observable_snapshot.json"), manifest

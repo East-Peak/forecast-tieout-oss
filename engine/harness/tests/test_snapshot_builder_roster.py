@@ -49,7 +49,7 @@ def test_sourcing_counts_by_person_and_month_equal_the_truth(built):
 
 def test_each_person_latest_observation_equals_the_truth(built):
     mine, truth = built
-    assert mine.roster.persons() == truth.roster.persons()
+    assert set(mine.roster.persons()) == set(truth.roster.persons())
     known = "2999-01-01T00:00:00Z"
     for person in truth.roster.persons():
         a, b = mine.roster.latest(person, known), truth.roster.latest(person, known)

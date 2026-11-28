@@ -11,6 +11,7 @@ from engine.harness.tests.test_snapshot_builder_support import (
     catalog,
     company,
     end_of,
+    snapshot_for,
 )
 
 
@@ -45,9 +46,8 @@ def test_the_number_of_queries_does_not_depend_on_the_number_of_months(query_cal
 
 
 def test_a_shorter_window_carries_its_opening_stocks_and_matches_the_longer_one():
-    co = company("capacity_constrained", 1, True)
+    co, full = snapshot_for("capacity_constrained", 2, True)
     end = end_of(co)
-    full = build_snapshot(co.store, catalog(), end, mode="reconstructed")
     short = build_snapshot(
         co.store, catalog(), end, mode="reconstructed", months=full.months[-4:]
     )

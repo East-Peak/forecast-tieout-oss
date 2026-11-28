@@ -10,6 +10,7 @@ import pytest
 from engine.harness.synth.funnel import realized_funnel
 from engine.harness.synth.params import VARIANTS, CompanyParams
 from engine.harness.synth.run import run_company
+from engine.harness.tests.generated_support import shared_value
 
 BANDS = {
     "lead_to_mql": (0.15, 0.49),  # a minority of leads
@@ -41,7 +42,11 @@ FIT_REASONS = {"no_response", "not_a_fit", "no_budget", "timing"}
 
 @cache
 def funnel(variant: str, seed: int) -> dict:
-    return realized_funnel(run_company(CompanyParams.for_variant(variant), seed))
+    return shared_value(
+        "funnel",
+        (variant, seed),
+        lambda: realized_funnel(run_company(CompanyParams.for_variant(variant), seed)),
+    )
 
 
 CASES = [(v, s) for v in VARIANTS for s in (1, 2, 3)]
@@ -127,16 +132,16 @@ def test_enterprise_wins_less_often_than_the_other_segments_across_seeds_1_to_3(
         assert pooled("Enterprise") < min(pooled("SMB"), pooled("Mid-Market")), variant
 
 
-def test_the_manifest_notes_carry_the_realized_funnel_rates(tmp_path):
+def test_the_manifest_notes_carry_the_realized_funnel_rates():
     import json
     from datetime import date
 
-    from engine.harness.synth.cli import generate
+    from engine.harness.tests.generated_support import generated_dir
 
-    generate(
-        CompanyParams.for_variant("demand_limited"), 1, tmp_path, [date(2025, 1, 24)]
+    out = generated_dir(
+        CompanyParams.for_variant("demand_limited"), 1, [date(2025, 1, 24)]
     )
-    manifest = json.loads((tmp_path / "truth" / "manifest.json").read_text())
+    manifest = json.loads((out / "truth" / "manifest.json").read_text())
     rates = manifest["funnel_rates"]
     assert set(rates) == {"FY24", "FY25"}
     f = funnel("demand_limited", 1)

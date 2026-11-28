@@ -9,7 +9,8 @@ import pytest
 
 from engine.harness.evidence import load
 from engine.harness.query import query
-from engine.harness.synth.cli import generate, small_params
+from engine.harness.synth.cli import small_params
+from engine.harness.tests.generated_support import generated_dir
 from engine.harness.tests.test_query_support import D, catalog_text
 
 FY24 = (
@@ -21,9 +22,8 @@ PARAMS = small_params("demand_limited")
 
 
 @pytest.fixture(scope="module")
-def company(tmp_path_factory):
-    out = tmp_path_factory.mktemp("generated")
-    generate(PARAMS, 1, out, EXTRACTS)
+def company():
+    out = generated_dir(PARAMS, 1, EXTRACTS)
     folders = sorted(p for p in (out / "extracts").glob("extract_*/*") if p.is_dir())
     return load(folders), out / "extracts" / f"extract_{EXTRACTS[-1]}"
 

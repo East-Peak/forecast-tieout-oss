@@ -22,7 +22,7 @@ from engine.harness.tests.test_snapshot_builder_support import (
     same_snapshot,
 )
 
-CASES = [("demand_limited", 2), ("capacity_constrained", 3)]
+CASES = [("demand_limited", 1), ("capacity_constrained", 2)]
 EXTRACT_DAYS = [date(2025, 1, 24), date(2025, 2, 28), date(2025, 3, 31)]
 RESTATED = {"mqls", "bookings_cents"}
 
@@ -31,12 +31,18 @@ def day_of(folder) -> date:
     return date.fromisoformat(folder.parent.name[len("extract_") :])
 
 
+_BUILT: dict = {}
+
+
 def contemporaneous(co, t):
-    return build_snapshot(co.store, catalog(), t, mode="contemporaneous")
+    key = (co.variant, co.seed, t)
+    if key not in _BUILT:
+        _BUILT[key] = build_snapshot(co.store, catalog(), t, mode="contemporaneous")
+    return _BUILT[key]
 
 
 def test_removing_every_extract_after_k_changes_nothing_at_an_extract_date():
-    co = company("capacity_constrained", 3, True)
+    co = company("capacity_constrained", 2, True)
     for t in EXTRACT_DAYS[1:]:
         until = load([f for f in co.folders if day_of(f) <= t])
         full, cut = (
@@ -48,7 +54,7 @@ def test_removing_every_extract_after_k_changes_nothing_at_an_extract_date():
 
 def test_the_leakage_test_would_notice_a_leak():
     """A read that used the later extracts (K = the last one, "reconstructed") is not the cut store's."""
-    co = company("demand_limited", 2, True)
+    co = company("capacity_constrained", 2, True)
     t = EXTRACT_DAYS[1]
     until = load([f for f in co.folders if day_of(f) <= t])
     leaky = build_snapshot(co.store, catalog(), t, mode="reconstructed")
@@ -125,7 +131,7 @@ def test_closed_months_restate_only_through_named_arrears_and_amendments(variant
 
 
 def test_off_an_extract_date_the_difference_is_records_the_earlier_k_could_not_see():
-    co = company("demand_limited", 2, True)
+    co = company("capacity_constrained", 2, True)
     early, late = date(2025, 1, 31), EXTRACT_DAYS[1]
     a, b = contemporaneous(co, early), contemporaneous(co, late)
     months = closed_months(a, early, late)
@@ -148,7 +154,7 @@ def test_off_an_extract_date_the_difference_is_records_the_earlier_k_could_not_s
 def test_a_known_at_instant_is_the_same_as_the_end_of_the_day_in_contemporaneous_mode():
     from datetime import datetime
 
-    co = company("demand_limited", 2, True)
+    co = company("demand_limited", 1, True)
     t = EXTRACT_DAYS[1]
     by_mode = contemporaneous(co, t)
     by_instant = build_snapshot(

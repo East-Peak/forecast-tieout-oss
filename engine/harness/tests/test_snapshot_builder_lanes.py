@@ -7,15 +7,14 @@ from engine.harness.evidence.lanes import make_asof, record_lanes
 from engine.harness.evidence.snapshot_builder import build_snapshot
 from engine.harness.tests.test_snapshot_builder_support import (
     catalog,
-    company,
     end_of,
+    snapshot_for,
 )
 
 
 def test_an_overridden_deal_moves_with_its_creation_win_and_booking():
-    co = company("demand_limited", 1, True)
+    co, base = snapshot_for("demand_limited", 1, True)
     end = end_of(co)
-    base = build_snapshot(co.store, catalog(), end, mode="reconstructed")
     asof = make_asof(co.store, end, None, "reconstructed")
     lanes = record_lanes(co.store, catalog(), asof, "opportunities_created")
     won = {

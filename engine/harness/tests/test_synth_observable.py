@@ -1,25 +1,21 @@
 """The observable truth: what a perfect reader of the extracts knows at the final extract."""
 
 import json
-import tempfile
 from collections import defaultdict
 from functools import cache
-from pathlib import Path
 
 import numpy as np
 
 from engine.harness.contract.snapshot import flow_check
-from engine.harness.synth.cli import generate
 from engine.harness.synth.params import CompanyParams
 from engine.harness.synth.records import default_extract_dates, extract_folder
 from engine.harness.synth.truth import load_truth
+from engine.harness.tests.generated_support import generated_dir
 
 
 @cache
 def default_company(variant="capacity_constrained", seed=1):
-    out = Path(tempfile.mkdtemp(prefix="synth_obs_"))
-    params = CompanyParams.for_variant(variant)
-    generate(params, seed, out)
+    out = generated_dir(CompanyParams.for_variant(variant), seed)
     return out, json.loads((out / "truth" / "manifest.json").read_text())
 
 

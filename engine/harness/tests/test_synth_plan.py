@@ -14,7 +14,6 @@ from engine.harness.contract.keys import parse_lane_key
 from engine.harness.contract.manifest import validate_extract
 from engine.harness.evidence import load
 from engine.harness.query import query
-from engine.harness.synth.cli import generate
 from engine.harness.synth.params import CompanyParams
 from engine.harness.synth.people import day_of
 from engine.harness.synth.plan import (
@@ -26,6 +25,7 @@ from engine.harness.synth.plan import (
     split_exact,
 )
 from engine.harness.synth.records import extract_folder
+from engine.harness.tests.generated_support import generated_dir
 from engine.harness.tests.test_query_support import CATALOG_PATH
 
 PLAN_DATE = date(2025, 1, 24)
@@ -42,10 +42,10 @@ def params(variant="capacity_constrained"):
 
 @cache
 def company(variant="capacity_constrained", seed=1, replicate=0):
-    out = Path(__import__("tempfile").mkdtemp(prefix="synth_plan_"))
     fork = day_of(PLAN_DATE) + 1 if replicate else None
-    generate(params(variant), seed, out, DATES, replicate=replicate, fork_day=fork)
-    return out
+    return generated_dir(
+        params(variant), seed, DATES, replicate=replicate, fork_day=fork
+    )
 
 
 def plan_lines(out: Path, when: date = PLAN_DATE) -> list[dict]:

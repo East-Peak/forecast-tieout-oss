@@ -41,7 +41,7 @@ def test_each_raw_reason_has_a_declared_class():
 
 
 def test_the_view_classes_every_episode_by_the_mapping_and_counts_unknown_values():
-    co = company("demand_limited", 2, True)
+    co = company("demand_limited", 1, True)
     asof = AsOf.at(co.store, end_of(co), "reconstructed")
     got = Counter(
         (r, c)
@@ -83,7 +83,7 @@ def test_an_unknown_raw_reason_is_other_and_counted():
 def test_snapshot_exits_follow_outcome_and_class_and_sum_to_the_truths_two_reasons(
     variant,
 ):
-    co, snap = snapshot_for(variant, 2, True)
+    co, snap = snapshot_for(variant, 1, True)
     names = set(snap.exit_reasons)
     assert {"rejected_fit", "expired_no_capacity"} <= names
     assert {"rejected_no_response", "rejected_budget", "rejected_timing"} <= names

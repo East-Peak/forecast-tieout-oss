@@ -1,18 +1,16 @@
 """Named cases hold in the observable data (extracts and observable truth), on seeds 1 to 3."""
 
 import json
-import tempfile
 from collections import defaultdict
 from functools import cache
-from pathlib import Path
 
 import numpy as np
 import pytest
 
-from engine.harness.synth.cli import generate
 from engine.harness.synth.params import CompanyParams
 from engine.harness.synth.records import extract_folder
 from engine.harness.synth.truth import load_truth
+from engine.harness.tests.generated_support import generated_dir
 
 PARAMS = CompanyParams.for_variant("demand_limited")
 PLAN, FINAL = PARAMS.plan_date, __import__("datetime").date(2026, 1, 31)
@@ -21,8 +19,7 @@ SEEDS = (1, 2, 3)
 
 @cache
 def estate(seed):
-    out = Path(tempfile.mkdtemp(prefix="synth_cases_"))
-    generate(PARAMS, seed, out, [PLAN, FINAL])
+    out = generated_dir(PARAMS, seed, [PLAN, FINAL])
     return out, json.loads((out / "truth" / "manifest.json").read_text())
 
 

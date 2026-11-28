@@ -10,6 +10,7 @@ from engine.harness.contract.snapshot import Snapshot, flow_check
 from engine.harness.synth.params import CompanyParams
 from engine.harness.synth.run import run_company
 from engine.harness.synth.truth import load_truth, save_truth
+from engine.harness.tests.generated_support import shared_value
 
 SMALL_START, SMALL_END = date(2024, 2, 1), date(2025, 7, 31)
 
@@ -112,6 +113,14 @@ def test_synth_depends_only_on_the_standard_library_numpy_and_the_contract():
 
 def capacity_expiry_share(variant: str, seed: int) -> float:
     """Share of FY25 team-months in which some demand expired for lack of capacity."""
+    return shared_value(
+        "capacity_expiry_share",
+        (variant, seed),
+        lambda: _capacity_expiry_share(variant, seed),
+    )
+
+
+def _capacity_expiry_share(variant: str, seed: int) -> float:
     truth = run_company(CompanyParams.for_variant(variant), seed).truth
     first, last = truth.months.index("2025-02"), truth.months.index("2026-01") + 1
     expired = truth.exits.values[

@@ -5,7 +5,6 @@ extract folders and its observable truth are cached by (variant, seed, small). T
 loaded only to compare: no builder code reads it.
 """
 
-import tempfile
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -15,9 +14,10 @@ import numpy as np
 from engine.harness.catalog import load_catalog
 from engine.harness.contract.snapshot import Snapshot
 from engine.harness.evidence import load
-from engine.harness.synth.cli import generate, small_params
+from engine.harness.synth.cli import small_params
 from engine.harness.synth.params import CompanyParams
 from engine.harness.synth.truth import load_truth
+from engine.harness.tests.generated_support import generated_dir
 from engine.harness.tests.test_query_support import CATALOG_PATH
 
 # the generator names two lanes' sources differently from the catalog's members
@@ -56,10 +56,6 @@ class Company:
     root: Path
     seed: int
     variant: str
-    sim: object = None
-
-
-_ROOT = Path(tempfile.mkdtemp(prefix="snapshot_builder_"))
 
 
 @cache
@@ -69,12 +65,11 @@ def catalog():
 
 @cache
 def company(variant: str, seed: int, small: bool) -> Company:
-    out = _ROOT / f"{variant}_{seed}_{'small' if small else 'default'}"
     params = small_params(variant) if small else CompanyParams.for_variant(variant)
-    made = generate(params, seed, out)
+    out = generated_dir(params, seed)
     folders = sorted(p for p in (out / "extracts").glob("extract_*/*") if p.is_dir())
     truth = load_truth(out / "truth" / "observable_snapshot.json")
-    return Company(load(folders), folders, truth, out, seed, variant, made.sim)
+    return Company(load(folders), folders, truth, out, seed, variant)
 
 
 @cache
@@ -94,20 +89,34 @@ def lane_name(truth_lane: str) -> str:
 
 
 def _fill(snapshot: Snapshot, measure: str, truth_lanes, months, reasons=None):
-    """`measure` of `snapshot` on the truth's lanes and months (zeros where absent); exits by `reasons`."""
+    """`measure` of `snapshot` on the truth's lanes and months (zeros where absent).
+
+    Exits are summed into the truth's reasons: it keeps every rejection under `rejected_fit` and
+    every expiry under `expired_no_capacity`, where the snapshot says why (`rejected_budget`, ...).
+    """
     m = getattr(snapshot, measure)
     mine_lanes = {lane: i for i, lane in enumerate(snapshot.lanes)}
     mine_months = {mo: i for i, mo in enumerate(snapshot.months)}
     shape = (len(truth_lanes), len(months)) + ((len(reasons),) if reasons else ())
     out = np.zeros(shape, dtype=m.values.dtype)
+    groups = (
+        [
+            [
+                i
+                for i, r in enumerate(snapshot.exit_reasons)
+                if r.startswith(t.split("_")[0] + "_")
+            ]
+            for t in reasons
+        ]
+        if reasons
+        else None
+    )
     for i, lane in enumerate(truth_lanes):
         for j, month in enumerate(months):
             if lane in mine_lanes and month in mine_months:
                 cell = m.values[mine_lanes[lane], mine_months[month]]
                 out[i, j] = (
-                    [cell[snapshot.exit_reasons.index(r)] for r in reasons]
-                    if reasons
-                    else cell
+                    [sum(cell[k] for k in g) for g in groups] if groups else cell
                 )
     return out
 

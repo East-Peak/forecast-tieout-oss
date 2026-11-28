@@ -7,24 +7,22 @@ import pytest
 
 from engine.harness.contract.snapshot import flow_check
 from engine.harness.synth.cases import named_cases
-from engine.harness.synth.cli import generate
 from engine.harness.synth.params import CompanyParams
 from engine.harness.synth.run import run_company
 from engine.harness.synth.truth import load_truth
+from engine.harness.tests.generated_support import generated_dir
 from engine.harness.tests.test_synth_company import SMALL_END, SMALL_START
 
 DATES = [date(2024, 12, 18), date(2025, 1, 31), SMALL_END]
 
 
 @pytest.fixture(scope="module")
-def output(tmp_path_factory):
-    out = tmp_path_factory.mktemp("company")
-    generate(
+def output():
+    out = generated_dir(
         CompanyParams.for_variant(
             "capacity_constrained", start=SMALL_START, end=SMALL_END
         ),
         2,
-        out,
         DATES,
     )
     return out, json.loads((out / "truth" / "manifest.json").read_text())
