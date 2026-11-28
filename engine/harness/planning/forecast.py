@@ -20,7 +20,7 @@ from datetime import date
 
 import numpy as np
 
-from .engine import Run, run, stretch_factor
+from .engine import Fill, Run, run, stretch_factor
 from .incidence import IncidenceOptions
 from .inputs import Prepared, prepare
 from .manifest import MODEL_VERSION, RunManifest, fingerprint, options_fingerprint
@@ -29,6 +29,7 @@ from .roster import RampCurve
 from .workload import DEFAULT_CARRY_RAMP
 
 __all__ = [
+    "Fill",
     "FiscalYear",
     "Flag",
     "Forecast",
@@ -109,6 +110,18 @@ class Forecast:
     period_days: tuple[int, ...] = ()
     open_book_deals: int = 0
     lane_team: tuple[str, ...] = ()
+    fills: tuple[Fill, ...] = ()  # every input a fallback stood in for
+    filled_new: np.ndarray | None = (
+        None  # (lane, period) new production resting on a fallback
+    )
+    filled_open: np.ndarray | None = None  # (lane,) open pipeline resting on a fallback
+    complete: bool = True  # every lane has a future; False names `unavailable` lanes missing from totals
+
+    @property
+    def supported_bookings(self) -> np.ndarray:
+        """Bookings of the lanes and months resting on evidence alone (no fallback anywhere)."""
+        new = np.where(self.filled_new, 0.0, np.nan_to_num(self.bookings_new))
+        return np.where(self.filled_open[:, None], 0.0, self.bookings_open) + new
 
 
 def default_horizon_months(as_of, fiscal_year_start_month: int = 2) -> int:
@@ -167,6 +180,7 @@ def assemble(prep: Prepared, r: Run, manifest: RunManifest, snapshot) -> Forecas
         r.unidentified, r.unidentified_dollars, r.capacity, r.ramped, r.heads, util,
         dict(r.unavailable), snapshot.months, snapshot.bookings_cents.values.copy(), tuple(flags),
         manifest, tuple(p.days for p in prep.periods), len(prep.book), snapshot.lane_team,
+        tuple(r.fills), r.filled_new, r.filled_open, not r.unavailable,
     )  # fmt: skip
 
 
@@ -198,7 +212,10 @@ class FiscalYear:
     forecast: float
     open_pipeline: float
     new_production: float
-    unavailable_lanes: tuple[str, ...]  # their new production is not in the total
+    unavailable_lanes: tuple[
+        str, ...
+    ]  # no fallback existed: their new production is not in the total
+    supported: float = 0.0  # the evidence-supported subtotal: actuals plus lanes and months with no fallback
 
 
 def fiscal_year_bookings(
@@ -219,6 +236,7 @@ def fiscal_year_bookings(
         open_p,
         new_p,
         tuple(fc.unavailable),
+        actual + float(fc.supported_bookings[:, idx].sum()),
     )
 
 

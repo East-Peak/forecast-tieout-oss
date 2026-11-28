@@ -103,10 +103,13 @@ def test_a_deal_follows_its_cells_curve_and_flat_beyond_the_support():
     assert win[0] == pytest.approx(
         (inc.win[10] + inc.win[11]) / 2
     )  # linear between days
+    # past the support (and past the parent's) the root's constant tail hazard resolves the rest
     far_win, far_loss = curves.at(np.array([0]), np.array([900.0]))
-    assert far_win[0] == pytest.approx(inc.win[120]) and far_loss[0] == pytest.approx(
-        inc.loss[120]
-    )
+    assert far_win[0] > inc.win[120] and far_loss[0] > inc.loss[120]
+    assert (
+        far_win[0] + far_loss[0] > 0.99
+    )  # a 3% daily hazard has resolved nearly all by day 900
+    assert far_win[0] / (far_win[0] + far_loss[0]) == pytest.approx(1 / 3, abs=0.01)
     assert curves.survival_end[0] == pytest.approx(inc.survival[120])
     assert curves.support[0] == 120
 
@@ -120,7 +123,7 @@ def test_the_creation_curve_conditioned_on_age_is_the_fallback_and_is_the_same_f
     assert curves.support[1] == 300 - 181  # the evidence reaches that far past its age
 
 
-def test_a_deal_older_than_the_creation_support_is_unidentified_not_assumed_to_resolve():
+def test_a_deal_older_than_the_creation_support_follows_only_the_roots_constant_tail():
     old = {
         "A": WinProbability(
             cells=(), creation=cell(None, None, incidence(0.004, 0.006, 100))
@@ -129,7 +132,12 @@ def test_a_deal_older_than_the_creation_support_is_unidentified_not_assumed_to_r
     }
     book = open_book(world(), T, K, LANES, IncidenceOptions())
     _curves, source = pipeline_curves(book, old, LANES)
-    assert source.tolist()[1] == "none"  # 181 days old, support ends at day 100
+    assert source.tolist()[1] == "creation"  # 181 days old, support ends at day 100
+    curves, _ = pipeline_curves(book, old, LANES)
+    win, loss = curves.at(np.array([1]), np.array([30.0]))
+    h = 0.01  # the root's own constant hazard (4 + 6 per thousand a day)
+    assert win[0] + loss[0] == pytest.approx(1 - np.exp(-h * 30), rel=0.01)
+    assert win[0] / (win[0] + loss[0]) == pytest.approx(0.4, abs=0.01)
 
 
 def test_creation_curves_are_one_per_lane_and_none_where_a_lane_has_no_estimate():

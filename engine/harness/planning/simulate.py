@@ -47,6 +47,11 @@ class ForecastDistribution:
     flags: tuple[Flag, ...]
     manifest: RunManifest
     runs: tuple[Forecast, ...] = field(default=())
+    fy_supported: np.ndarray = field(
+        default_factory=lambda: np.zeros(0)
+    )  # per replicate, no fallback
+    fills: tuple = ()  # every input a fallback stood in for, in any replicate
+    complete: bool = True  # False when some lane had no future in any replicate
 
     def monthly_quantiles(self, q: float, lane: int | None = None) -> np.ndarray:
         arr = self.bookings if lane is None else self.bookings[:, lane : lane + 1]
@@ -91,7 +96,8 @@ def simulate(
     )  # fmt: skip
     prep = prepare(snapshot, deals, roster, T, known, periods, options)
     totals, opened, new, books, kept = [], [], [], [], []
-    last = None
+    last, supported, flag_seen, fills_seen = None, [], {}, {}
+    unavailable_all: dict[str, str] = {}
     for assumptions in draws:
         fc = assemble(prep, run(prep, assumptions, rng), manifest, snapshot)
         fy = fiscal_year_bookings(fc, fiscal_year, options.fiscal_year_start_month)
@@ -99,6 +105,14 @@ def simulate(
         opened.append(fy.open_pipeline)
         new.append(fy.new_production)
         books.append(fc.bookings)
+        supported.append(fy.supported)
+        for f in fc.flags:
+            key = (f.code, f.scope)
+            n, first = flag_seen.get(key, (0, f))
+            flag_seen[key] = (n + 1, first)
+        for x in fc.fills:
+            fills_seen.setdefault((x.kind, x.lane, x.source), x)
+        unavailable_all.update(fc.unavailable)
         if keep_runs:
             kept.append(fc)
         last = fc
@@ -106,6 +120,10 @@ def simulate(
     return ForecastDistribution(
         fiscal_year, fy_bookings, np.array(opened), np.array(new),
         {q: float(np.quantile(fy_bookings, q)) for q in QUANTILES}, float(fy_bookings.mean()),
-        snapshot.lanes, last.months, np.stack(books), dict(last.unavailable), last.flags,
-        manifest, tuple(kept),
+        snapshot.lanes, last.months, np.stack(books), unavailable_all,
+        tuple(
+            Flag(f.code, f.scope, f.message + (f" [in {n} of {len(draws)} replicates]" if n < len(draws) else ""))
+            for n, f in flag_seen.values()
+        ),
+        manifest, tuple(kept), np.array(supported), tuple(fills_seen.values()), not unavailable_all,
     )  # fmt: skip

@@ -156,13 +156,27 @@ def test_sampled_deal_sizes_include_the_large_component_and_average_to_the_expec
     assert _draw_dollars(0, size, rng) == 0.0
 
 
-def test_unavailable_lanes_stay_out_of_the_range_and_are_reported():
+def test_a_lane_with_no_fallback_stays_unavailable_and_is_reported():
     from engine.harness.planning.assumptions import Unestimated
 
     w = world()
-    ev = with_assumptions(
-        w[3], **{"deal_size|Paid": Unestimated("unavailable", "no wins")}
-    )
+    gone = Unestimated("unavailable", "no wins")
+    ev = with_assumptions(w[3], **{"deal_size|Paid": gone, "deal_size|Partner": gone})
     dist = sim([ev] * 6, keep=True)
     assert "Paid" in dist.unavailable and np.isnan(dist.runs[0].arrivals[0]).all()
     assert any(f.code == "future_unavailable" for f in dist.flags)
+    assert not dist.complete
+
+
+def test_flags_and_fills_are_collected_over_every_replicate_not_the_last():
+    from engine.harness.planning.assumptions import Unestimated
+
+    w = world()
+    odd = with_assumptions(
+        w[3], **{"deal_size|Paid": Unestimated("unavailable", "no wins")}
+    )
+    dist = sim([odd, w[3], w[3], w[3]], keep=True)
+    assert any(f.code == "fallback_input" and f.scope == "Paid" for f in dist.flags)
+    assert any(x.kind == "deal_size" for x in dist.fills)
+    assert dist.fy_supported.shape == dist.fy_bookings.shape
+    assert dist.fy_supported[0] < dist.fy_bookings[0]  # replicate 0 leans on the fill

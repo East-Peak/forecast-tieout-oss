@@ -1,6 +1,6 @@
 """The projected roster: periods, requisition start distributions, attrition, carrying and sourcing exposure."""
 
-from datetime import date
+from datetime import date, timedelta
 
 import numpy as np
 import pytest
@@ -122,7 +122,7 @@ def test_simulated_departures_and_starts_are_whole_people_and_average_to_the_exp
     assert np.abs(draws.mean(axis=0) - expected).max() < 0.12
 
 
-def test_sourcing_exposure_is_ramp_weighted_by_role_and_segment_and_a_missing_ramp_is_not_guessed():
+def test_sourcing_exposure_is_ramp_weighted_by_role_and_segment_and_a_missing_ramp_takes_the_stated_prior():
     from engine.harness.contract.snapshot import RosterObservation, RosterObservations
 
     rows = RosterObservations(
@@ -154,9 +154,9 @@ def test_sourcing_exposure_is_ramp_weighted_by_role_and_segment_and_a_missing_ra
     blind = project(pos, periods, NO_ATTRITION, STEP, {"BDR": None}).sourcing[
         ("BDR", "SMB")
     ]
-    assert np.isnan(
-        blind
-    ).all()  # someone is still in the ramp and the ramp is not estimated
+    assert blind.tolist() == pytest.approx(
+        [1 + 2 / 6, 1.5]
+    )  # the new hire is in tenure months 1 and 2 of the prior ramp, marked as filled
     only_old, _ = positions_at(
         [a for a in people if a.person_id == "old"], [], date(2025, 1, 31)
     )
@@ -164,3 +164,48 @@ def test_sourcing_exposure_is_ramp_weighted_by_role_and_segment_and_a_missing_ra
         ("BDR", "SMB")
     ]
     assert tenured.tolist() == [1.0, 1.0]  # a fully tenured team needs no ramp
+
+
+def _bdr_people(start, as_of):
+    from engine.harness.contract.snapshot import RosterObservation, RosterObservations
+
+    rows = RosterObservations(
+        (
+            RosterObservation(
+                "x", "BDR", "BDR", "SMB", start, None, None,
+                f"{start}T00:00:00Z", f"{start}T00:00:00Z",
+            ),
+        )
+    )  # fmt: skip
+    return people_at(rows, as_of, K)
+
+
+def test_an_unknown_ramp_is_filled_by_the_prior_only_in_the_months_it_touches():
+    """A BDR in tenure month 11 at T: months with tenure <= 12 use the prior ramp and are marked
+    filled; later months are known (weight 1) and unmarked. Nothing becomes NaN (review item 2)."""
+    people = _bdr_people("2024-02-01", date(2024, 12, 31))  # tenure month 11 on Dec 31
+    pos, _ = positions_at(people, [], date(2024, 12, 31))
+    periods = make_periods(
+        date(2024, 12, 31), 4
+    )  # Jan..Apr 2025: tenure 12, 13, 14, 15
+    proj = project(pos, periods, NO_ATTRITION, STEP, {"BDR": None})
+    got = proj.sourcing[("BDR", "SMB")]
+    assert np.isfinite(got).all()
+    assert got.tolist() == pytest.approx([1.0, 1.0, 1.0, 1.0])
+    assert proj.filled[("BDR", "SMB")].tolist() == [True, False, False, False]
+
+
+def test_unresolved_start_delay_mass_continues_on_the_last_supported_hazard_not_never():
+    """30% of comparable requisitions still unfilled at 90 days: in a two-year projection the
+    start is not lost. The mass continues at the constant hazard of the last supported quarter, flagged."""
+    from engine.harness.planning.projection import requisition_atoms
+
+    d = delay((30, 0.6), (60, 0.45), (90, 0.3))
+    atoms, note = requisition_atoms(req("2025-02-01", d), date(2025, 2, 1))
+    assert sum(p for _, p in atoms) > 0.99
+    assert "constant hazard" in note
+    late = [a for a, _ in atoms if (a - date(2025, 2, 1)).days > 90]
+    assert late and max(late) <= date(2025, 2, 1) + timedelta(days=1100)
+    # the observed part is untouched: 40% start by day 30
+    early = sum(p for a, p in atoms if (a - date(2025, 2, 1)).days <= 30)
+    assert early == pytest.approx(0.4)

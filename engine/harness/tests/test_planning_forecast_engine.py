@@ -10,7 +10,6 @@ from engine.harness.planning.assumptions import (
     CarryingCeiling,
     Heads,
     LoadStretch,
-    Unestimated,
 )
 from engine.harness.planning.engine import hazards
 from engine.harness.planning.forecast import (
@@ -28,7 +27,6 @@ from engine.harness.tests.forecast_support import (
     evidence,
     requisition,
     scenario,
-    win_probability,
     with_assumptions,
     world,
 )
@@ -80,30 +78,6 @@ def test_with_no_new_demand_the_open_pipeline_follows_its_cells_curve_month_by_m
     assert fc.open_start[:, 0].tolist() == [6, 6]  # the deals open at T, by lane
 
 
-def test_mass_unresolved_at_the_support_limit_is_carried_on_its_own_line_never_a_loss():
-    thin = win_probability(0.002, 0.002, support=100)
-    ev = with_assumptions(
-        evidence(), **{"win_probability|Paid": thin, "win_probability|Partner": thin}
-    )
-    fc = run(horizon=6, options=zero_demand(6), assumptions=ev)
-    survive = np.exp(-0.004 * 100)
-    assert fc.unidentified[:, :3].sum() == 0  # inside the support the mass is just open
-    assert fc.unidentified[:, 3:].sum(axis=0).tolist() == pytest.approx(
-        [12 * survive] * 3
-    )
-    resolved = fc.wins.sum() + fc.losses.sum()
-    assert resolved == pytest.approx(
-        12 * (1 - survive)
-    )  # what the evidence resolves, no more
-    assert fc.losses.sum() == pytest.approx(
-        fc.wins.sum()
-    )  # equal win and loss rates: nothing assigned to a side
-    assert fc.open_end[:, -1].sum() == pytest.approx(12 * survive)
-    assert fc.unidentified_dollars.sum(axis=0)[-1] == pytest.approx(
-        12 * survive * 10_000
-    )
-
-
 def test_both_identities_and_the_capacity_inequality_hold_every_month():
     fc = run(horizon=18)
     report = check_flow(fc)
@@ -140,44 +114,6 @@ def test_a_ceiling_that_is_unidentified_means_no_constraint_and_says_so_with_the
     flag = next(f for f in fc.flags if f.code == "ceiling_unidentified")
     assert flag.scope == "AE-X" and "7.5" in flag.message
     assert fc.exits[:, :, 1].sum() == 0  # nothing expires for want of room
-
-
-def test_a_ceiling_that_is_unavailable_makes_the_teams_lanes_unavailable_not_unconstrained():
-    gone = CarryingCeiling(None, "unavailable", "the workload stock is masked")
-    fc = run(
-        assumptions=with_assumptions(evidence(), **{"carrying_ceiling|AE-X": gone}),
-        horizon=3,
-    )
-    assert set(fc.unavailable) == {"Paid", "Partner"}
-    assert (
-        "carrying_ceiling" in fc.unavailable["Paid"]
-        and "masked" in fc.unavailable["Paid"]
-    )
-    assert np.isnan(fc.admissions).all() and np.isnan(fc.bookings_new).all()
-    assert np.isfinite(fc.wins_open).all()  # the open pipeline is still forecast
-
-
-def test_an_unestimated_input_makes_only_its_lane_unavailable_and_never_a_zero():
-    ev = with_assumptions(
-        evidence(),
-        **{"deal_size|Paid": Unestimated("unavailable", "no wins in the window")},
-    )
-    fc = run(assumptions=ev, horizon=6)
-    assert list(fc.unavailable) == ["Paid"]
-    assert (
-        "deal_size" in fc.unavailable["Paid"]
-        and "no wins in the window" in fc.unavailable["Paid"]
-    )
-    assert np.isnan(fc.arrivals[0]).all() and np.isnan(fc.bookings_new[0]).all()
-    assert (
-        np.isfinite(fc.arrivals[1]).all() and fc.bookings_new[1].sum() > 0
-    )  # the other lane goes on
-    assert np.isfinite(
-        fc.bookings_open[0]
-    ).all()  # Paid's open deals have their own amounts
-    assert (
-        check_flow(fc)["open"] < 1e-9
-    )  # the identity holds on the lanes that are forecast
 
 
 def test_the_mql_schedule_defaults_to_the_trailing_level_and_is_flagged_and_an_override_wins():

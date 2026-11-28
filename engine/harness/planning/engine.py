@@ -13,6 +13,7 @@ a whole number drawn from the same probabilities (Poisson arrivals, binomial scr
 categorical outcome for each open deal and each admitted cohort, largest-remainder admission).
 """
 
+import dataclasses
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -28,11 +29,18 @@ from .assumptions import (
     LoadStretch,
     OffersPerMql,
     Ramp,
+    RequisitionStart,
     RunRate,
+    StartDelay,
     WinProbability,
 )
 from .inputs import Prepared
 from .pipeline import creation_curves, pipeline_curves
+from .priors import (
+    ATTRITION_PRIOR_MONTHLY,
+    FALLBACK_SIGMA,
+    REQUISITION_DELAY_PRIOR_DAYS,
+)
 from .projection import positions_at, project
 from .roster import RampCurve
 
@@ -43,6 +51,17 @@ def stretch_factor(load, knot, slope, reference_excess):
     """How fast stages move relative to the fitted baseline: exp(-slope x (excess - baseline excess)),
     excess = max(0, load - knot). One at the baseline's own excess; below one when the team is busier."""
     return float(np.exp(-slope * (max(0.0, load - knot) - reference_excess)))
+
+
+@dataclass(frozen=True)
+class Fill:
+    """An input the evidence could not estimate and what stood in for it: where it came from
+    (`parent`: sibling lanes of the team, `role`: every lane or team, `prior`: priors.py) and why."""
+
+    kind: str
+    lane: str  # a lane, a team, or role=...
+    source: str
+    reason: str
 
 
 @dataclass
@@ -68,11 +87,36 @@ class Run:
     heads: np.ndarray
     unavailable: dict[str, str] = field(default_factory=dict)
     flags: list = field(default_factory=list)
+    fills: list = field(default_factory=list)
+    filled_new: np.ndarray | None = (
+        None  # (lane, period): new production rests on a fallback
+    )
+    filled_open: np.ndarray | None = (
+        None  # (lane,): the open pipeline's curves or sizes do
+    )
 
 
 def _payload(res, kind, lane):
     a = res.assumptions.get((kind, lane))
     return None if a is None else a.payload
+
+
+AVERAGED = {"deal_size", "offers_per_mql", "run_rate", "bdr_output", "ae_self_sourcing"}
+
+
+def _combine(kind, found):
+    """The stand-in for several peers' payloads: the mean of their numeric fields for rates and
+    sizes, the first peer's whole payload for curves (a mean of cells is not a cell)."""
+    if len(found) == 1 or kind not in AVERAGED:
+        return found[0]
+    changes = {}
+    for f in dataclasses.fields(found[0]):
+        vals = [getattr(x, f.name) for x in found]
+        if all(isinstance(v, int | float) and not isinstance(v, bool) for v in vals):
+            changes[f.name] = (
+                type(vals[0])(np.mean(vals)) if isinstance(vals[0], float) else vals[0]
+            )
+    return dataclasses.replace(found[0], **changes)
 
 
 def _why(kind, lane, payload):
@@ -158,16 +202,67 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
         np.zeros((L, P)), np.zeros((T_n, P)), np.zeros((T_n, P)), np.zeros((T_n, P)),
     )  # fmt: skip
 
-    # ---- what each lane's future production needs, lane by lane -------------------------------------
-    winp = {}
+    # ---- what each lane's future production needs, lane by lane: estimated, else filled ------------
+    fills: list[Fill] = []
+    team_of = dict(zip(snap.lanes, snap.lane_team, strict=True))
+
+    def fill(kind, lane, source, reason):
+        fills.append(Fill(kind, lane, source, reason))
+        flags.append(
+            (
+                "fallback_input",
+                lane,
+                f"{kind} for {lane} was not estimated ({reason}); filled from the {source}"
+                + (
+                    " (priors.py)"
+                    if source == "prior"
+                    else " and carries wider uncertainty"
+                ),
+            )
+        )
+
+    def resolved(kind, lane, accept):
+        """The payload for a lane: its own, else the sibling lanes' of its team (the parent), else
+        every lane's (the role across teams). Returns (payload, source, why the lane's own failed)."""
+        own = _payload(res, kind, lane)
+        if accept(own):
+            return own, "lane", None
+        why = _why(kind, lane, own)
+        for source, group in (
+            ("parent", [x for x in snap.lanes if team_of[x] == team_of[lane]]),
+            ("role", list(snap.lanes)),
+        ):
+            found = [
+                q for x in group if x != lane and accept(q := _payload(res, kind, x))
+            ]
+            if found:
+                return _combine(kind, found), source, why
+        return None, None, why
+
+    winp, size, lane_fill = {}, {}, {lane: [] for lane in snap.lanes}
+    filled_open = np.zeros(L, dtype=bool)
     for i, lane in enumerate(snap.lanes):
-        p = _payload(res, "win_probability", lane)
-        winp[lane] = p if isinstance(p, WinProbability) else None
-    size = {lane: _payload(res, "deal_size", lane) for lane in snap.lanes}
+        p, src, why = resolved(
+            "win_probability",
+            lane,
+            lambda q: isinstance(q, WinProbability) and q.creation is not None,
+        )
+        winp[lane] = p
+        if p is not None and src != "lane":
+            fill("win_probability", lane, src, why)
+            lane_fill[lane].append(src)
+            filled_open[i] = True
+        d, src, why = resolved("deal_size", lane, lambda q: isinstance(q, DealSize))
+        size[lane] = d if d is not None else _payload(res, "deal_size", lane)
+        if d is not None and src != "lane":
+            fill("deal_size", lane, src, why)
+            lane_fill[lane].append(src)
+            filled_open[i] = True
     ceilings, blocked = (
         {},
         {},
     )  # team -> capacity ceiling (None: unconstrained) / why the team is unavailable
+    team_fill: dict[str, str] = {}
     for team in snap.teams:
         c = _payload(res, "carrying_ceiling", team)
         if (
@@ -191,35 +286,74 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                 )
             )
         else:
-            blocked[team] = _why("carrying_ceiling", team, c)
-    attrition_of, roles_blind = {}, {}
+            others = [
+                q.ceiling
+                for t2 in snap.teams
+                if t2 != team
+                and isinstance(
+                    q := _payload(res, "carrying_ceiling", t2), CarryingCeiling
+                )
+                and q.status == "estimated"
+                and q.ceiling is not None
+            ]
+            why = _why("carrying_ceiling", team, c)
+            if others:
+                ceilings[team] = float(np.mean(others))
+                team_fill[team] = "role"
+            else:
+                ceilings[team] = None
+                team_fill[team] = "prior"
+            fill("carrying_ceiling", team, team_fill[team], why)
+    attrition_of, role_fill = {}, {}
     for role in ("AE", "BDR"):
         a = _payload(res, "attrition", f"role={role}")
         if isinstance(a, Attrition):
             attrition_of[role] = a.monthly_hazard
-        else:
-            roles_blind[role] = _why("attrition", f"role={role}", a)
-    ramps = {}
+    has_bdr = any(("bdr_output", lane) in res.assumptions for lane in snap.lanes)
+    for role in ("AE", "BDR"):
+        if role not in attrition_of and (role == "AE" or has_bdr):
+            why = _why(
+                "attrition", f"role={role}", _payload(res, "attrition", f"role={role}")
+            )
+            if attrition_of:
+                attrition_of[role], src = (
+                    float(np.mean(list(attrition_of.values()))),
+                    "role",
+                )
+            else:
+                attrition_of[role], src = ATTRITION_PRIOR_MONTHLY, "prior"
+            role_fill[role] = src
+            fill("attrition", f"role={role}", src, why)
+    ramps, ramp_fill = {}, set()
     for role in ("AE", "BDR"):
         r = _payload(res, "ramp", f"role={role}")
         ramps[role] = RampCurve(r.weights) if isinstance(r, Ramp) else None
+        if ramps[role] is None and (role == "AE" or has_bdr):
+            ramp_fill.add(role)
+            fill("ramp", f"role={role}", "prior", _why("ramp", f"role={role}", r))
     heads_payload = _payload(res, "heads", "*")
-    reqs = heads_payload.requisitions if isinstance(heads_payload, Heads) else ()
-    reqs_unknown = (
-        None if isinstance(heads_payload, Heads) else _why("heads", "*", heads_payload)
-    )
-    team_set = set(snap.teams)
-    if reqs_unknown and snap.pending_requisitions:
-        for r in snap.pending_requisitions:
-            if r.team in team_set:
-                blocked.setdefault(
-                    r.team,
-                    f"{reqs_unknown}: pending requisition {r.req_id} has no start distribution",
-                )
-    for role, why in roles_blind.items():
-        if role == "AE":
-            for team in snap.teams:
-                blocked.setdefault(team, why)
+    if isinstance(heads_payload, Heads):
+        reqs = heads_payload.requisitions
+    else:
+        why = _why("heads", "*", heads_payload)
+        reqs = ()
+        if snap.pending_requisitions:
+            prior = StartDelay(
+                (REQUISITION_DELAY_PRIOR_DAYS,),
+                (0.0,),
+                0,
+                0,
+                "prior",
+                REQUISITION_DELAY_PRIOR_DAYS,
+            )
+            reqs = tuple(
+                RequisitionStart(r.req_id, r.team, r.role, r.planned_start, 0, prior)
+                for r in snap.pending_requisitions
+                if r.team in set(snap.teams)
+            )
+            fill("heads", "*", "prior", why)
+            for r in reqs:
+                team_fill.setdefault(r.team, "prior")
 
     positions, pflags = positions_at(
         [a for a in prep.people if a.role in attrition_of],
@@ -250,13 +384,15 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
     demand = {}  # lane -> arrivals per period (before screening)
     screen_share = {}
     lane_why: dict[str, str] = {}
+    filled_new = np.zeros((L, P), dtype=bool)
+    shares = np.array([p.share for p in periods])
+    shares_known = {
+        j: prep.screen[j][0] for j in range(L) if prep.screen[j][0] is not None
+    }
     for i, lane in enumerate(snap.lanes):
         team = snap.lane_team[i]
-        shares = np.array([p.share for p in periods])
         override = (opt.arrivals or {}).get(lane)
-        if team in blocked:
-            lane_why[lane] = blocked[team]
-        elif winp[lane] is None or winp[lane].creation is None:
+        if winp[lane] is None:
             lane_why[lane] = _why(
                 "win_probability", lane, _payload(res, "win_probability", lane)
             )
@@ -267,10 +403,15 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
         else:
             role = role_of[lane]
             if role == "mql":
-                opm = _payload(res, "offers_per_mql", lane)
-                if not isinstance(opm, OffersPerMql):
-                    lane_why[lane] = _why("offers_per_mql", lane, opm)
+                opm, src, why = resolved(
+                    "offers_per_mql", lane, lambda q: isinstance(q, OffersPerMql)
+                )
+                if opm is None:
+                    lane_why[lane] = why
                     continue
+                if src != "lane":
+                    fill("offers_per_mql", lane, src, why)
+                    lane_fill[lane].append(src)
                 level, how = (opt.mql_schedule or {}).get(lane), "given"
                 if level is not None:
                     monthly = np.asarray(level, dtype=float)[:P]
@@ -288,41 +429,71 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                     )
                 demand[lane] = monthly * opm.per_mql * shares
             elif role == "run_rate":
-                rr = _payload(res, "run_rate", lane)
-                if not isinstance(rr, RunRate):
-                    lane_why[lane] = _why("run_rate", lane, rr)
+                rr, src, why = resolved(
+                    "run_rate", lane, lambda q: isinstance(q, RunRate)
+                )
+                if rr is None:
+                    lane_why[lane] = why
                     continue
+                if src != "lane":
+                    fill("run_rate", lane, src, why)
+                    lane_fill[lane].append(src)
                 demand[lane] = np.full(P, rr.per_month) * shares
             else:
                 kind = "bdr_output" if role == "bdr" else "ae_self_sourcing"
-                rate = _payload(res, kind, lane)
-                if not isinstance(rate, BdrOutput | AeSelfSourcing):
-                    lane_why[lane] = _why(kind, lane, rate)
+                rate, src, why = resolved(
+                    kind, lane, lambda q: isinstance(q, BdrOutput | AeSelfSourcing)
+                )
+                if rate is None:
+                    lane_why[lane] = why
                     continue
+                if src != "lane":
+                    fill(kind, lane, src, why)
+                    lane_fill[lane].append(src)
                 person = "BDR" if role == "bdr" else "AE"
-                if person in roles_blind:
-                    lane_why[lane] = roles_blind[person]
-                    continue
                 seg = rate.segment
-                arrs = [
-                    v
-                    for (r, s), v in proj.sourcing.items()
-                    if r == person and (seg in (None, "*") or s == seg)
+                keys = [
+                    k
+                    for k in proj.sourcing
+                    if k[0] == person and (seg in (None, "*") or k[1] == seg)
                 ]
-                exposure = np.sum(arrs, axis=0) if arrs else np.zeros(P)
-                if np.isnan(exposure).any():
-                    lane_why[lane] = (
-                        f"the {person} ramp is not estimated and hires still ramping are projected: sourcing exposure is not known"
-                    )
-                    continue
+                exposure = (
+                    np.sum([proj.sourcing[k] for k in keys], axis=0)
+                    if keys
+                    else np.zeros(P)
+                )
+                for k in keys:
+                    if k in proj.filled:
+                        filled_new[i] |= proj.filled[k]
                 demand[lane] = rate.rate * exposure
         if lane in demand and role_of[lane] == "mql":
-            share, why = prep.screen[i]
+            share = prep.screen[i][0]
             if share is None:
-                lane_why[lane] = f"screening share: {why}"
-                demand.pop(lane, None)
-            else:
-                screen_share[lane] = share
+                if shares_known:
+                    share, src = np.mean(list(shares_known.values()), axis=0), "role"
+                else:
+                    share, src = np.zeros(R), "prior"
+                fill("screening_share", lane, src, prep.screen[i][1] or "masked")
+                lane_fill[lane].append(src)
+            screen_share[lane] = share
+        if lane in demand:
+            person = {"bdr": "BDR", "ae_self": "AE"}.get(role_of[lane])
+            if (
+                lane_fill[lane]
+                or team in team_fill
+                or "AE" in role_fill
+                or person in role_fill
+            ):
+                filled_new[i] = True
+            # one shared lognormal factor per lane on its new production when a simulation draws
+            sig2 = sum(FALLBACK_SIGMA[x] ** 2 for x in lane_fill[lane])
+            if team in team_fill:
+                sig2 += FALLBACK_SIGMA[team_fill[team]] ** 2
+            if sim and sig2 > 0:
+                sd = float(np.sqrt(sig2))
+                demand[lane] = demand[lane] * float(
+                    np.exp(sd * rng.standard_normal() - sig2 / 2)
+                )
     unavailable.update(lane_why)
 
     # ---- the loop, team by team ---------------------------------------------------------------------
@@ -631,6 +802,17 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
         for i in lanes:
             if snap.lanes[i] not in demand:
                 out.bookings_new[i] = np.nan
+    if out.unidentified.sum() > 0:
+        flags.append(
+            (
+                "assumed_tail",
+                "*",
+                f"{out.unidentified.sum():.1f} deal-months were past the evidence: they followed the parent curve's conditional hazards, then a constant hazard equal to the mean over the root curve's last supported quarter (assumed, not estimated)",
+            )
+        )
     out.unavailable = unavailable
     out.flags = flags
+    out.fills = fills
+    out.filled_new = filled_new
+    out.filled_open = filled_open
     return out
