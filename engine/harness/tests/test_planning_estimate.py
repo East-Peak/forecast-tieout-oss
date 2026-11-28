@@ -13,7 +13,7 @@ from engine.harness.planning.assumptions import (
     CarryingCeiling,
     DealSize,
     Heads,
-    MqlConversion,
+    OffersPerMql,
     Ramp,
     RunRate,
     Unestimated,
@@ -25,7 +25,9 @@ from engine.harness.tests.planning_support import (
     D,
     gamma_exp_latents,
     make_deals,
+    make_snapshot,
     observable,
+    person_rows,
 )
 
 AS_OF = "2026-01-31"
@@ -108,7 +110,12 @@ def test_masked_and_unmeasured_kinds_come_back_with_a_status_and_a_reason_never_
     assert out.get("spend_response", snap.lanes[0]).payload.status == "not_estimated"
     lag = out.get("mql_lag", snap.lanes[0]).payload
     assert isinstance(lag, Unestimated) and "linked" in lag.reason
-    outbound = out.get("mql_conversion", "segment=SMB;source=Outbound").payload
+    conversion = out.get("mql_conversion", "segment=SMB;source=Paid").payload
+    assert (
+        isinstance(conversion, Unestimated)
+        and "no linked lead-level pairs" in conversion.reason
+    )
+    outbound = out.get("offers_per_mql", "segment=SMB;source=Outbound").payload
     assert (
         isinstance(outbound, Unestimated) and "MQL" in outbound.reason
     )  # no MQLs behind an outbound lane
@@ -126,7 +133,7 @@ def test_estimates_land_in_the_right_kinds_for_each_lane_role():
     )
     assert isinstance(out.get("deal_size", snap.lanes[0]).payload, DealSize)
     assert isinstance(
-        out.get("mql_conversion", "segment=SMB;source=Paid").payload, MqlConversion
+        out.get("offers_per_mql", "segment=SMB;source=Paid").payload, OffersPerMql
     )
     for role in ("AE", "BDR"):
         got = out.get("ramp", f"role={role}").payload
@@ -142,9 +149,9 @@ def test_lower_bound_demand_makes_demand_based_estimates_incomplete_not_absent()
     )
     out = run(bound, None)
     lane = "segment=SMB;source=Paid"
-    assert base.get("mql_conversion", lane).provenance.completeness == "complete"
-    got = out.get("mql_conversion", lane)
-    assert isinstance(got.payload, MqlConversion)
+    assert base.get("offers_per_mql", lane).provenance.completeness == "complete"
+    got = out.get("offers_per_mql", lane)
+    assert isinstance(got.payload, OffersPerMql)
     assert (
         got.provenance.completeness == "incomplete"
         and "lower_bound" in got.provenance.note
@@ -166,13 +173,13 @@ def test_masked_inputs_name_the_masked_measure():
         ),
     )
     out = run(nothing, None)
-    got = out.get("mql_conversion", "segment=SMB;source=Paid").payload
+    got = out.get("offers_per_mql", "segment=SMB;source=Paid").payload
     assert isinstance(got, Unestimated) and "mqls" in got.reason
     no_deals = out.get("win_probability", snap.lanes[0]).payload
     assert isinstance(no_deals, Unestimated) and "deal observations" in no_deals.reason
 
 
-def test_a_conversion_probability_is_beta_binomial_when_arrivals_never_exceed_mqls():
+def test_offers_per_mql_is_a_labelled_flow_ratio_on_the_workload_fixture():
     snap, _, _ = load_workload_b()
     h = Hierarchy({"source=Paid": "*", "source=Outbound": "*", "*": None})
     out = estimate(
@@ -184,16 +191,33 @@ def test_a_conversion_probability_is_beta_binomial_when_arrivals_never_exceed_mq
         "2025-09-30T00:00:00Z",
         EstimateOptions(),
     )
-    got = out.get("mql_conversion", "source=Paid")
-    assert got.payload.basis == "probability" and 0.5 < got.payload.p <= 1.0
+    got = out.get("offers_per_mql", "source=Paid")
+    assert got.payload.per_mql == pytest.approx(1.0, abs=0.05)
     assert (
         got.provenance.exposure == 21 and got.provenance.count == 21
-    )  # Feb to July, as August and September are immature
-    outbound = out.get("mql_conversion", "source=Outbound").payload
+    )  # Feb to July: August and September are immature
+    assert "stationarity" in got.provenance.note and "re-offers" in got.provenance.note
+    outbound = out.get("offers_per_mql", "source=Outbound").payload
     assert isinstance(outbound, Unestimated)
     spend = out.get("spend", "source=Paid").payload
     assert dict(spend.schedule)["2025-02"] == 4_000_000
     assert out.get("carrying_ceiling", "AE-SMB").payload.ceiling == pytest.approx(4.0)
+
+
+def test_an_unknown_source_label_is_an_error_naming_the_lane_not_a_silent_default():
+    snap, _ = observable("capacity_constrained")
+    odd = dataclasses.replace(
+        EstimateOptions(),
+        source_roles={
+            k: v for k, v in EstimateOptions().source_roles.items() if k != "Partner"
+        },
+    )
+    with pytest.raises(ValueError, match="segment=SMB;source=Partner"):
+        run(snap, None, options=odd)
+    mapped = dataclasses.replace(
+        odd, lane_roles={lane: "run_rate" for lane in snap.lanes if "Partner" in lane}
+    )
+    assert run(snap, None, options=mapped).get("run_rate", "segment=SMB;source=Partner")
 
 
 def test_deal_size_is_the_arithmetic_mean_in_dollars_with_large_deals_counted():
@@ -207,26 +231,124 @@ def test_deal_size_is_the_arithmetic_mean_in_dollars_with_large_deals_counted():
     )  # lane 0 sits at cos(0) = 1 times the spread
     arithmetic = float(np.exp(mu + sigma**2 / 2))
     got = out.get("deal_size", "segment=SMB;source=Paid").payload
-    assert got.mean_dollars == pytest.approx(
+    assert got.expected_dollars == pytest.approx(
         arithmetic, rel=0.06
     )  # a lognormal, not exp(mean of logs)
-    assert abs(got.mean_dollars - np.exp(mu)) / np.exp(mu) > 0.1
-    assert got.large.treatment == "cap" and got.large.count >= 0
-    assert got.mean_uncapped_dollars >= got.mean_dollars
+    assert abs(got.expected_dollars - np.exp(mu)) / np.exp(mu) > 0.1
+    assert got.large.count >= 0 and got.n_wins > 100
 
 
 def test_a_scenario_overlays_the_estimate_without_changing_its_structure():
     snap, _ = observable("capacity_constrained")
     out = run(snap, None)
-    base = out.get("mql_conversion", "segment=SMB;source=Paid")
+    base = out.get("offers_per_mql", "segment=SMB;source=Paid")
     tweak = dataclasses.replace(
         base,
-        payload=MqlConversion(p=base.payload.p * 1.1, basis=base.payload.basis),
+        payload=OffersPerMql(base.payload.per_mql * 1.1),
         basis="scenario",
         author="stuart",
     )
     scenario = out.overlay((tweak,))
     assert scenario.resolve().get(
-        "mql_conversion", "segment=SMB;source=Paid"
-    ).payload.p == pytest.approx(base.payload.p * 1.1)
+        "offers_per_mql", "segment=SMB;source=Paid"
+    ).payload.per_mql == pytest.approx(base.payload.per_mql * 1.1)
     assert set(scenario.resolve().keys()) == set(out.keys())
+
+
+# ---- review round --------------------------------------------------------------------------------
+
+
+def single_lane_wins(n_ordinary, n_large, seed=3):
+    """One lane, one segment, wins at known amounts: `n_large` whales among `n_ordinary` ordinary deals."""
+    rng = np.random.default_rng(seed)
+    n = n_ordinary + n_large
+    cents = np.concatenate(
+        [
+            np.round(np.exp(rng.normal(np.log(10_000), 0.3, n_ordinary)) * 100),
+            np.full(n_large, 600_000_00),
+        ]
+    ).astype(np.int64)
+    created = np.datetime64("2024-06-01") + rng.integers(0, 300, n) * D
+    deals = make_deals(
+        created=created, lane=np.zeros(n, dtype=int), win_t=np.full(n, 20.0), loss_t=np.full(n, 1e9),
+        world_end=np.datetime64("2026-01-31"), lanes=("segment=SMB;source=Paid",), amount_cents=cents,
+    )  # fmt: skip
+    return deals, cents.sum() / 100.0
+
+
+def test_expected_dollars_per_win_reproduces_the_dollars_won_at_the_level_it_is_fitted():
+    deals, total = single_lane_wins(n_ordinary=80, n_large=4)
+    snap = make_snapshot(
+        tuple(f"{2024 + k // 12}-{k % 12 + 1:02d}" for k in range(26)),
+        [],
+        lanes=("segment=SMB;source=Paid",),
+    )
+    h = Hierarchy({"segment=SMB;source=Paid": "*", "*": None})
+    opt = dataclasses.replace(EstimateOptions(), size_months=36, kinds=("deal_size",))
+    got = estimate(snap, deals, snap.roster, h, AS_OF, K, opt).get(
+        "deal_size", "segment=SMB;source=Paid"
+    )
+    p = got.payload
+    assert p.large.count == 4 and p.large_share == pytest.approx(
+        4 / 84
+    )  # the whales are counted, not dropped
+    assert p.n_wins * p.expected_dollars == pytest.approx(total, rel=1e-9)
+    ordinary = (1 - p.large_share) * p.ordinary_mean_dollars
+    assert p.expected_dollars == pytest.approx(
+        ordinary + p.large_share * p.large_mean_dollars
+    )
+    assert p.large_mean_dollars == pytest.approx(600_000.0)
+
+
+def test_one_segment_split_into_two_lanes_is_not_counted_twice():
+    """Two Outbound lanes of one segment (regions), 4 tenured BDRs sourcing 5 a month each: the lanes'
+    rates sum to the segment's aggregate of 5 per BDR-month, split by their shares of opportunities."""
+    months = tuple(f"{2024 + k // 12}-{k % 12 + 1:02d}" for k in range(24))
+    lanes = (
+        "region=EMEA;segment=SMB;source=Outbound",
+        "region=NA;segment=SMB;source=Outbound",
+    )
+    rows = []
+    for i in range(4):
+        rows += person_rows(f"B{i}", "BDR", "BDR", "2020-01-01")
+    opp = np.array([[10] * 24, [30] * 24], dtype=np.int64)
+    snap = make_snapshot(
+        months, rows, [f"B{i}" for i in range(4)], np.full((4, 24), 5), lanes=lanes, teams=("AE-X", "BDR"),
+        opportunities_created=Measure(("lane", "month"), opp),
+    )  # fmt: skip
+    h = Hierarchy.by_dimensions(lanes, ("region", "source", "segment"))
+    opt = dataclasses.replace(EstimateOptions(), kinds=("bdr_output",))
+    out = estimate(
+        snap, None, snap.roster, h, "2025-12-31", "2025-12-31T00:00:00Z", opt
+    )
+    emea, na = (out.get("bdr_output", lane).payload for lane in lanes)
+    assert emea.rate + na.rate == pytest.approx(
+        5.0, rel=0.01
+    )  # not 10: the segment is not produced twice
+    assert na.rate / (emea.rate + na.rate) == pytest.approx(0.75, abs=0.01)
+    assert na.share == pytest.approx(
+        0.75, abs=0.01
+    ) and na.aggregate_rate == pytest.approx(5.0, rel=0.01)
+    assert out.get("bdr_output", lanes[0]).provenance.exposure == pytest.approx(
+        4 * 12, rel=0.01
+    )  # 12 months of 4 BDRs
+
+
+def test_missing_person_coverage_makes_a_sourcing_rate_incomplete():
+    months = tuple(f"{2024 + k // 12}-{k % 12 + 1:02d}" for k in range(24))
+    lane = "segment=SMB;source=Outbound"
+    rows = []
+    for i in range(3):
+        rows += person_rows(f"B{i}", "BDR", "BDR", "2020-01-01")
+    sourced = np.full((3, 24), 4)
+    for bound, complete in (("exact", "complete"), ("lower_bound", "incomplete")):
+        snap = make_snapshot(
+            months, rows, [f"B{i}" for i in range(3)], sourced, lanes=(lane,), teams=("AE-X", "BDR"),
+            sourced_by_person=Measure(("person", "month"), sourced, bound=bound),
+        )  # fmt: skip
+        h = Hierarchy({lane: "*", "*": None})
+        opt = dataclasses.replace(EstimateOptions(), kinds=("bdr_output",))
+        out = estimate(
+            snap, None, snap.roster, h, "2025-12-31", "2025-12-31T00:00:00Z", opt
+        )
+        assert out.get("bdr_output", lane).provenance.completeness == complete

@@ -3,13 +3,18 @@
 For every lane (or team, or role) and kind it has inputs for it returns a typed
 payload with provenance: event count, exposure, the parent it was pooled toward,
 the pooling weight, T, K and completeness. Where an input is masked the payload is
-`Unestimated` with the status and the reason; where an input is a lower bound
-(demand arrivals) the estimate is returned but marked incomplete, with the note.
-Nothing is guessed. Spend response is a placeholder (`not_estimated`).
+`Unestimated` with the status and the reason; where an input is a lower bound the
+estimate is returned but marked incomplete, with the note. Nothing is guessed.
 
-Which kind a lane gets is decided by its `source` member (see `EstimateOptions`):
-Outbound lanes are BDR-driven, SelfSourced lanes AE-driven, Partner and Unknown
-lanes have no driver and get a run rate, the rest are MQL-driven (conversion).
+`estimate` gives the point estimates. `estimate_draws` gives replicate evidence sets from
+a clustered bootstrap: whole deals are resampled with replacement within lane, persons are
+resampled for roster-based quantities, months are resampled in blocks for monthly-flow
+quantities, and everything (pooling included) is refitted per replicate. Replicates keep
+deal identity, shared parents and the dependence between kinds; they are an uncertainty
+device, not a coherent posterior.
+
+The kind a lane gets comes from its `source` member through `EstimateOptions.source_roles`
+(an unlisted source is an error naming the lane, not a default).
 """
 
 import dataclasses
@@ -18,7 +23,14 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from engine.harness.contract.keys import parse_lane_key
-from engine.harness.contract.snapshot import WON, DealObservations, Snapshot
+from engine.harness.contract.snapshot import (
+    WON,
+    DealObservations,
+    Measure,
+    RosterObservation,
+    RosterObservations,
+    Snapshot,
+)
 
 from .assumptions import (
     AeSelfSourcing,
@@ -29,7 +41,8 @@ from .assumptions import (
     DealSize,
     Heads,
     LargeDeals,
-    MqlConversion,
+    LoadStretch,
+    OffersPerMql,
     Provenance,
     Ramp,
     RunRate,
@@ -46,35 +59,39 @@ from .pooling import (
     Counts,
     Hierarchy,
     LargeDealRule,
-    Moments,
     PoolOptions,
     pool_beta_binomial,
     pool_gamma_poisson,
     pool_incidence,
     pool_normal_mean,
-    prepare_amounts,
+    split_large,
 )
 from .roster import (
     MaskedSourcing,
     RampOptions,
+    assignments_at,
     fit_attrition,
     fit_ramp,
-    fit_slip,
-    people_at,
+    person_months,
     requisition_starts,
-    sourcing_table,
     tenured_rate,
 )
+from .stretch import LoadOptions, estimate_load_stretch
 from .workload import CeilingOptions, estimate_ceilings
 
 DAY = np.timedelta64(1, "D")
 Z95 = 1.959964
-ROLE_OF_SOURCE = {
+SOURCE_ROLES = {
+    "Paid": "mql",
+    "Events": "mql",
+    "Inbound": "mql",
+    "ABM": "mql",
     "Outbound": "bdr",
     "SelfSourced": "ae_self",
     "Partner": "run_rate",
     "Unknown": "run_rate",
 }
+ALL_KINDS = None
 
 
 @dataclass(frozen=True)
@@ -83,28 +100,65 @@ class EstimateOptions:
     pool: PoolOptions = field(default_factory=PoolOptions)
     large_deals: LargeDealRule = field(default_factory=LargeDealRule)
     ceiling: CeilingOptions = field(default_factory=CeilingOptions)
+    load: LoadOptions = field(default_factory=LoadOptions)
     ramp: RampOptions = field(default_factory=RampOptions)
-    recent_months: int = 12  # window of rates and conversion
-    mature_months: int = 2  # MQL conversion leaves the newest months out
+    recent_months: int = 12  # window of rates and flow ratios
+    mature_months: int = 2  # the offers-per-MQL ratio leaves the newest months out
     size_months: int = 24  # won deals counted for deal size
     attrition_months: int = 24
+    min_completed_hires: int = 5  # for a start-delay distribution
+    share_smoothing: float = (
+        1.0  # pseudo-opportunities per lane in the lane shares of a rate
+    )
+    block_months: int = 3  # block length when months are resampled
     author: str = "estimate"
     source_dimension: str = "source"
     segment_dimension: str = "segment"
-    lane_roles: dict[str, str] | None = None  # lane -> mql | bdr | ae_self | run_rate
+    source_roles: dict[str, str] = field(default_factory=lambda: dict(SOURCE_ROLES))
+    lane_roles: dict[str, str] | None = (
+        None  # lane -> mql | bdr | ae_self | run_rate, overriding the source
+    )
+    kinds: tuple[str, ...] | None = None  # estimate only these kinds (None: all)
+
+
+def _blocks(idx: list[int], rng: np.random.Generator, length: int) -> list[int]:
+    """A block bootstrap of month indices: runs of `length` consecutive entries, to the same size."""
+    n = len(idx)
+    if n == 0:
+        return []
+    length = max(1, min(length, n))
+    out: list[int] = []
+    while len(out) < n:
+        start = int(rng.integers(0, n - length + 1))
+        out.extend(idx[start : start + length])
+    return out[:n]
 
 
 class _Ctx:
-    def __init__(self, snapshot, as_of, known_at, hierarchy, options):
+    def __init__(self, snapshot, as_of, known_at, hierarchy, options, rng=None):
         self.snap, self.opt, self.h = snapshot, options, hierarchy
         self.T, self.K = check_clocks(as_of, known_at)
         self.as_of, self.known = str(self.T), iso_instant(self.K)
-        ended = [i for i, m in enumerate(snapshot.months) if _month_end(m) <= self.T]
-        self.ended = ended
-        self.recent = ended[-options.recent_months :]
-        self.mature = ended[: max(0, len(ended) - options.mature_months)][
+        self.ended = [
+            i for i, m in enumerate(snapshot.months) if _month_end(m) <= self.T
+        ]
+        recent = self.ended[-options.recent_months :]
+        mature = self.ended[: max(0, len(self.ended) - options.mature_months)][
             -options.recent_months :
         ]
+        self.recent_fixed = recent
+        self.recent, self.mature, self.ceiling_months = recent, mature, None
+        if (
+            rng is not None
+        ):  # a replicate: monthly-flow quantities see a block resample of their months
+            self.recent = _blocks(recent, rng, options.block_months)
+            self.mature = _blocks(mature, rng, options.block_months)
+            self.ceiling_months = np.array(
+                _blocks(self.ended, rng, options.block_months), dtype=int
+            )
+
+    def want(self, *kinds: str) -> bool:
+        return self.opt.kinds is None or any(k in self.opt.kinds for k in kinds)
 
     def prov(
         self,
@@ -152,9 +206,15 @@ class _Ctx:
     def role(self, lane: str) -> str:
         if self.opt.lane_roles and lane in self.opt.lane_roles:
             return self.opt.lane_roles[lane]
-        return ROLE_OF_SOURCE.get(
-            parse_lane_key(lane).get(self.opt.source_dimension, ""), "mql"
-        )
+        source = parse_lane_key(lane).get(self.opt.source_dimension)
+        if source not in self.opt.source_roles:
+            raise ValueError(
+                f"lane {lane!r}: source {source!r} has no declared role; add it to source_roles or lane_roles"
+            )
+        return self.opt.source_roles[source]
+
+    def segment(self, lane: str) -> str:
+        return parse_lane_key(lane).get(self.opt.segment_dimension, "*")
 
 
 def _month_end(label: str) -> np.datetime64:
@@ -303,20 +363,21 @@ def _win_and_timing(ctx: _Ctx, deals: DealObservations | None) -> list[Assumptio
 
 
 def won_amounts(
-    deals: DealObservations, as_of, known_at, months: int
+    deals: DealObservations, as_of, known_at, months: int, upto=None
 ) -> dict[str, np.ndarray]:
-    """Dollars of each deal won in the trailing window, by the lane it was in at the close, as known at K."""
+    """Dollars of each deal won in the trailing window of `months`, by the lane it was in at the
+    close, as known at K. A win counts at its effective close date and only if recorded by K."""
     T, K = check_clocks(as_of, known_at)
-    first = add_months(T, -months)
+    last = T if upto is None else min(T, upto)
     spell = np.flatnonzero(
         (deals.spell_outcome == WON)
-        & (deals.spell_end > first)
-        & (deals.spell_end <= T)
+        & (deals.spell_close_date > add_months(T, -months))
+        & (deals.spell_close_date <= last)
         & (deals.spell_end_recorded_at <= K)
     )
     out: dict[str, list[float]] = {}
     for r in spell:
-        d, end = deals.spell_deal[r], deals.spell_end[r]
+        d, end = deals.spell_deal[r], deals.spell_close_date[r]
         a0, a1 = np.searchsorted(deals.amount_deal, [d, d + 1])
         l0, l1 = np.searchsorted(deals.lane_deal, [d, d + 1])
         seen_amount = np.flatnonzero(
@@ -335,36 +396,71 @@ def won_amounts(
     return {k: np.array(v) for k, v in out.items()}
 
 
-def _deal_size(ctx: _Ctx, deals: DealObservations | None) -> list[Assumption]:
+def _deal_size(ctx: _Ctx, deals: DealObservations | None, upto) -> list[Assumption]:
+    lanes = ctx.snap.lanes
     if deals is None:
         return [
             ctx.unestimated("deal_size", lane, "no deal observations given")
-            for lane in ctx.snap.lanes
+            for lane in lanes
         ]
-    values = won_amounts(deals, ctx.T, ctx.K, ctx.opt.size_months)
+    values = won_amounts(deals, ctx.T, ctx.K, ctx.opt.size_months, upto)
     if not values:
         return [
             ctx.unestimated("deal_size", lane, "no won deals in the window")
-            for lane in ctx.snap.lanes
+            for lane in lanes
         ]
-    moments, report, uncapped = prepare_amounts(values, ctx.opt.large_deals)
-    pooled = pool_normal_mean(moments, ctx.h, ctx.opt.pool)
-    rule, threshold = ctx.opt.large_deals, next(iter(report.values())).threshold_dollars
+    parts = split_large(values, ctx.segment, ctx.opt.large_deals)
+    ordinary = {k: v.ordinary for k, v in parts.items() if v.ordinary.n}
+    big = {k: v.large for k, v in parts.items() if v.large.n}
+    pool = ctx.opt.pool
+    mean = pool_normal_mean(ordinary, ctx.h, pool)
+    share = pool_beta_binomial(
+        {
+            k: Counts(float(v.large.n), float(v.ordinary.n + v.large.n))
+            for k, v in parts.items()
+        },
+        ctx.h,
+        dataclasses.replace(pool, jeffreys_root=False),
+    )
+    large = pool_normal_mean(big, ctx.h, pool) if big else None
     out = []
-    for lane in ctx.snap.lanes:
-        pe = _pooled(pooled, lane)
-        if pe is None:
+    for lane in lanes:
+        eo, es = _pooled(mean, lane), _pooled(share, lane)
+        if eo is None or es is None:
             out.append(ctx.unestimated("deal_size", lane, "no won deals here or above"))
             continue
-        own = moments.get(lane)
-        everyone = sum(moments.values(), Moments(0, 0.0, 0.0))
-        spread = own if own and own.var else everyone
+        el = _pooled(large, lane) if large else None
+        own = parts.get(lane)
+        n_own = own.ordinary.n + own.large.n if own else 0
+        p_large = es.value
+        large_mean = el.value if el else None
+        expected = (1 - p_large) * eo.value + (
+            p_large * large_mean if large_mean is not None else 0.0
+        )
+        spread = (own.ordinary if own and own.ordinary.var else None) or max(
+            ordinary.values(), key=lambda m: m.n
+        )
+        report = LargeDeals(
+            own.threshold if own else None,
+            own.large.n if own else 0,
+            own.large.total if own else 0.0,
+            own.segment if own else ctx.segment(lane),
+        )
         payload = DealSize(
-            pe.value,
+            expected,
+            eo.value,
             float(np.sqrt(spread.var or 0.0)),
-            pe.sd,
-            uncapped.get(lane, pe.value),
-            report.get(lane, LargeDeals(rule.treatment, threshold, 0, 0.0)),
+            eo.sd,
+            p_large,
+            large_mean,
+            report,
+            n_own,
+        )
+        note = (
+            f"large deals (above {report.threshold_dollars:,.0f}) are {report.count} of {n_own} wins here, "
+            f"carried as a separate component"
+            if report.threshold_dollars is not None
+            else "no large-deal threshold: the segment has too few wins to define a median"
         )
         out.append(
             ctx.make(
@@ -372,32 +468,35 @@ def _deal_size(ctx: _Ctx, deals: DealObservations | None) -> list[Assumption]:
                 lane,
                 payload,
                 ctx.prov(
-                    own.n if own else 0,
-                    own.n if own else 0,
-                    pe.parent,
-                    pe.weight,
-                    method="arithmetic mean of won amounts, normal on the mean",
+                    n_own,
+                    n_own,
+                    eo.parent,
+                    eo.weight,
+                    method="ordinary mean plus large-deal share and mean",
+                    note=note,
                 ),
             )
         )
     return out
 
 
-# ---- demand: MQL conversion, spend -----------------------------------------------------------
+# ---- demand: offers per MQL, spend -----------------------------------------------------------
+
+NO_PAIRS = "no linked lead-level pairs in the contract"
 
 
 def _mql(ctx: _Ctx) -> list[Assumption]:
     s, idx = ctx.snap, ctx.mature
+    out: list[Assumption] = []
+    for lane in s.lanes:
+        if ctx.want("mql_conversion"):
+            out.append(ctx.unestimated("mql_conversion", lane, NO_PAIRS))
+        if ctx.want("mql_lag"):
+            out.append(ctx.unestimated("mql_lag", lane, NO_PAIRS))
+    if not ctx.want("offers_per_mql"):
+        return out
     lower = [n for n in ("arrivals", "mqls") if getattr(s, n).bound == "lower_bound"]
     data: dict[str, Counts] = {}
-    out: list[Assumption] = [
-        ctx.unestimated(
-            "mql_lag",
-            lane,
-            "needs linked MQL-to-offer pairs at lead level; the snapshot carries monthly totals only",
-        )
-        for lane in s.lanes
-    ]
     why: dict[str, str] = {}
     for i, lane in enumerate(s.lanes):
         if ctx.role(lane) != "mql":
@@ -419,34 +518,33 @@ def _mql(ctx: _Ctx) -> list[Assumption]:
             why[lane] = "no MQLs in the window: this lane's demand is not MQL-driven"
             continue
         data[lane] = Counts(arrivals, mqls)
-    if data:
-        probability = all(c.count <= c.exposure for c in data.values())
-        pooled = (pool_beta_binomial if probability else pool_gamma_poisson)(
-            data, ctx.h, ctx.opt.pool
-        )
-        basis = "probability" if probability else "offers_per_mql"
-    note = f"{', '.join(lower)} is a lower_bound" if lower else ""
+    pooled = pool_gamma_poisson(data, ctx.h, ctx.opt.pool) if data else None
+    note = (
+        "a trailing flow ratio (arrivals over MQLs of the same months, newest months left out): assumes "
+        "stationarity and a short MQL-to-offer lag, and counts re-offers of one lead"
+        + (f"; {', '.join(lower)} is a lower_bound" if lower else "")
+    )
     for lane in s.lanes:
-        pe = _pooled(pooled, lane) if data else None
+        pe = _pooled(pooled, lane) if pooled else None
         if lane in why or pe is None:
             out.append(
                 ctx.unestimated(
-                    "mql_conversion", lane, why.get(lane, "no MQL data here or above")
+                    "offers_per_mql", lane, why.get(lane, "no MQL data here or above")
                 )
             )
             continue
         out.append(
             ctx.make(
-                "mql_conversion",
+                "offers_per_mql",
                 lane,
-                MqlConversion(pe.value, basis),
+                OffersPerMql(pe.value),
                 ctx.prov(
                     pe.count,
                     pe.exposure,
                     pe.parent,
                     pe.weight,
                     not lower,
-                    f"{basis}: offered demand episodes over MQLs, mature months only",
+                    "gamma-poisson on a flow ratio",
                     note,
                 ),
             )
@@ -455,7 +553,7 @@ def _mql(ctx: _Ctx) -> list[Assumption]:
 
 
 def _spend(ctx: _Ctx) -> list[Assumption]:
-    s, idx = ctx.snap, ctx.recent
+    s, idx = ctx.snap, ctx.recent_fixed
     out = []
     for i, lane in enumerate(s.lanes):
         if not idx or s.spend_cents.missing[i, idx].any():
@@ -497,85 +595,131 @@ def _spend(ctx: _Ctx) -> list[Assumption]:
 
 
 def _rates(ctx: _Ctx) -> list[Assumption]:
+    """BDR output and AE self-sourcing are estimated at the observable aggregate (role x segment),
+    per tenured person-month, then allocated to that segment's lanes by their shares of the role's
+    sourced opportunities over the window, so the lanes sum to the aggregate. A run rate is per lane."""
     s, idx = ctx.snap, ctx.recent
-    segdim = ctx.opt.segment_dimension
+    pool = dataclasses.replace(ctx.opt.pool, jeffreys_root=False)
     out: list[Assumption] = []
-    tables: dict[tuple, object] = {}
-    per_kind: dict[str, dict[str, Counts]] = {"bdr": {}, "ae_self": {}, "run_rate": {}}
-    problems: dict[tuple[str, str], str] = {}
-    for i, lane in enumerate(s.lanes):
-        role = ctx.role(lane)
-        if role == "mql":
+    covered = s.sourced_by_person.bound == "exact"
+    plans = (
+        ("bdr", "BDR", "bdr_output", BdrOutput, "opportunities per tenured BDR-month"),
+        (
+            "ae_self",
+            "AE",
+            "ae_self_sourcing",
+            AeSelfSourcing,
+            "realized self-sourcing per tenured AE-month under the capacity actually experienced",
+        ),
+    )
+    for role, person_role, kind, payload_type, what in plans:
+        lanes = [lane for lane in s.lanes if ctx.role(lane) == role]
+        if not lanes or not ctx.want(kind):
             continue
-        if role == "run_rate":
-            if not idx or s.opportunities_created.missing[i, idx].any():
-                problems[(role, lane)] = "opportunities_created is masked in the window"
-            else:
-                per_kind[role][lane] = Counts(
-                    float(s.opportunities_created.values[i, idx].sum()), float(len(idx))
-                )
-            continue
-        person_role, segment = (
-            ("BDR" if role == "bdr" else "AE"),
-            parse_lane_key(lane).get(segdim),
-        )
-        key = (person_role, segment)
-        if key not in tables:
+        agg: dict[str, Counts] = {}
+        problem: dict[str, str] = {}
+        for seg in sorted({ctx.segment(lane) for lane in lanes}):
             try:
-                tables[key] = sourcing_table(
-                    s, ctx.T, ctx.K, person_role, segment=segment
+                pm = person_months(
+                    s, ctx.T, ctx.K, person_role, segment=None if seg == "*" else seg
                 )
             except MaskedSourcing as masked:
-                tables[key] = str(masked)
-        table = tables[key]
-        if isinstance(table, str):
-            problems[(role, lane)] = table
-            continue
-        rows = [m for m in idx if m in {w[0] for w in table.window}]
-        count, months = tenured_rate(table, rows)
-        if months == 0:
-            problems[(role, lane)] = (
-                f"no tenured {person_role} person-months in the window to measure a ramped rate"
-            )
-            continue
-        per_kind[role][lane] = Counts(count, months)
-    kinds = {
-        "bdr": ("bdr_output", BdrOutput),
-        "ae_self": ("ae_self_sourcing", AeSelfSourcing),
-        "run_rate": ("run_rate", RunRate),
-    }
-    for role, (kind, payload_type) in kinds.items():
-        data = per_kind[role]
-        pooled = pool_gamma_poisson(data, ctx.h, ctx.opt.pool) if data else None
-        for lane in s.lanes:
-            if ctx.role(lane) != role:
+                problem[seg] = str(masked)
                 continue
+            count, months = tenured_rate(pm, ctx.recent)
+            if months == 0:
+                problem[seg] = (
+                    f"no tenured {person_role} person-months in the window to measure a rate"
+                )
+            else:
+                agg[seg] = Counts(count, months)
+        pooled = (
+            pool_gamma_poisson(
+                agg, Hierarchy({k: "*" for k in agg} | {"*": None}), pool
+            )
+            if agg
+            else None
+        )
+        for seg in sorted({ctx.segment(lane) for lane in lanes}):
+            group = [lane for lane in lanes if ctx.segment(lane) == seg]
+            pe = _pooled(pooled, seg) if pooled else None
+            opp = s.opportunities_created
+            index = [s.lanes.index(lane) for lane in group]
+            shares_known = len(group) == 1 or (
+                bool(idx) and not opp.missing[np.ix_(index, idx)].any()
+            )
+            if pe is None or not shares_known:
+                why = (
+                    problem.get(seg)
+                    or "opportunities_created is masked: cannot allocate the aggregate to lanes"
+                )
+                out += [ctx.unestimated(kind, lane, why) for lane in group]
+                continue
+            counts = (
+                np.array([float(opp.values[i, idx].sum()) for i in index])
+                if len(group) > 1
+                else np.ones(1)
+            )
+            share = (counts + ctx.opt.share_smoothing) / (
+                counts.sum() + ctx.opt.share_smoothing * len(group)
+            )
+            low, high = _interval(pe.value, pe.sd)
+            for lane, sh in zip(group, share, strict=True):
+                note = f"{what}; aggregate for segment {seg} {pe.value:.3f} x lane share {sh:.3f}"
+                if not covered:
+                    note += "; sourced_by_person is a lower_bound"
+                out.append(
+                    ctx.make(
+                        kind,
+                        lane,
+                        payload_type(
+                            pe.value * sh, low * sh, high * sh, pe.value, float(sh), seg
+                        ),
+                        ctx.prov(
+                            pe.count,
+                            pe.exposure,
+                            pe.parent,
+                            pe.weight,
+                            covered,
+                            "gamma-poisson with exposure, aggregate then allocated",
+                            note,
+                        ),
+                    )
+                )
+    if ctx.want("run_rate"):
+        data, problems = {}, {}
+        lanes = [lane for lane in s.lanes if ctx.role(lane) == "run_rate"]
+        for lane in lanes:
+            i = s.lanes.index(lane)
+            if not idx or s.opportunities_created.missing[i, idx].any():
+                problems[lane] = "opportunities_created is masked in the window"
+            else:
+                data[lane] = Counts(
+                    float(s.opportunities_created.values[i, idx].sum()), float(len(idx))
+                )
+        pooled = pool_gamma_poisson(data, ctx.h, ctx.opt.pool) if data else None
+        for lane in lanes:
             pe = _pooled(pooled, lane) if pooled else None
-            if pe is None or (role, lane) in problems:
+            if pe is None or lane in problems:
                 out.append(
                     ctx.unestimated(
-                        kind, lane, problems.get((role, lane), "no data here or above")
+                        "run_rate", lane, problems.get(lane, "no data here or above")
                     )
                 )
                 continue
             low, high = _interval(pe.value, pe.sd)
-            note = (
-                "per tenured person-month (13th tenure month on)"
-                if role != "run_rate"
-                else "opportunities per month, trailing"
-            )
             out.append(
                 ctx.make(
-                    kind,
+                    "run_rate",
                     lane,
-                    payload_type(pe.value, low, high),
+                    RunRate(pe.value, low, high),
                     ctx.prov(
                         pe.count,
                         pe.exposure,
                         pe.parent,
                         pe.weight,
-                        method="gamma-poisson with exposure",
-                        note=note,
+                        method="gamma-poisson, trailing months",
+                        note="opportunities per month",
                     ),
                 )
             )
@@ -587,7 +731,9 @@ def _rates(ctx: _Ctx) -> list[Assumption]:
 
 def _capacity(ctx: _Ctx) -> list[Assumption]:
     out = []
-    for team, res in estimate_ceilings(ctx.snap, ctx.T, ctx.K, ctx.opt.ceiling).items():
+    for team, res in estimate_ceilings(
+        ctx.snap, ctx.T, ctx.K, ctx.opt.ceiling, ctx.ceiling_months
+    ).items():
         p = res.payload
         out.append(
             ctx.make(
@@ -595,12 +741,12 @@ def _capacity(ctx: _Ctx) -> list[Assumption]:
                 team,
                 p,
                 ctx.prov(
-                    p.binding_months,
+                    p.constrained_months,
                     p.months_used,
-                    res.parent,
-                    res.weight,
+                    None,
+                    None,
                     res.completeness == "complete",
-                    f"upper {p.quantile:.0%} tail of open deals per ramped AE",
+                    "stock after admissions in admission-constrained months, per ramped head",
                     p.reason,
                 ),
             )
@@ -608,81 +754,178 @@ def _capacity(ctx: _Ctx) -> list[Assumption]:
     return out
 
 
-def _people(ctx: _Ctx, roster) -> list[Assumption]:
+def _people(ctx: _Ctx) -> list[Assumption]:
     out = []
+    roster = ctx.snap.roster
     roles = sorted(
-        {p.role for p in people_at(roster, ctx.T, ctx.K) if p.role in ("AE", "BDR")}
+        {
+            a.role
+            for a in assignments_at(roster, ctx.T, ctx.K)
+            if a.role in ("AE", "BDR")
+        }
     )
     since = str(add_months(ctx.T, -ctx.opt.attrition_months))
     for role in roles:
         lane = f"role={role}"
-        fit = fit_ramp(
-            ctx.snap, ctx.T, ctx.K, dataclasses.replace(ctx.opt.ramp, role=role)
-        )
-        if fit.weights is None:
-            out.append(ctx.unestimated("ramp", lane, fit.reason))
-        else:
+        if ctx.want("ramp"):
+            fit = fit_ramp(
+                ctx.snap, ctx.T, ctx.K, dataclasses.replace(ctx.opt.ramp, role=role)
+            )
+            if fit.ratios is None and fit.source != "entered":
+                out.append(ctx.unestimated("ramp", lane, fit.reason))
+            else:
+                ratios = fit.ratios or ()
+                payload = Ramp(
+                    role,
+                    fit.bins,
+                    ratios,
+                    fit.ranges,
+                    fit.weights,
+                    fit.person_months,
+                    fit.tenured_person_months,
+                    fit.source,
+                    fit.reason,
+                )
+                out.append(
+                    ctx.make(
+                        "ramp",
+                        lane,
+                        payload,
+                        ctx.prov(
+                            sum(fit.person_months),
+                            fit.tenured_person_months,
+                            complete=fit.source == "fitted",
+                            method="poisson person-months by tenure bin, segment effect, ridge",
+                            note=fit.reason,
+                        ),
+                    )
+                )
+        if ctx.want("attrition"):
+            try:
+                att = fit_attrition(roster, ctx.T, ctx.K, since, role)
+            except ValueError as why:
+                out.append(ctx.unestimated("attrition", lane, str(why)))
+                continue
             out.append(
                 ctx.make(
-                    "ramp",
+                    "attrition",
                     lane,
-                    Ramp(
-                        role,
-                        fit.weights,
-                        fit.ranges,
-                        fit.source,
-                        fit.reps_observed,
-                        fit.reps_tenured,
-                        fit.reason,
-                    ),
+                    Attrition(att.hazard, att.low95, att.high95),
                     ctx.prov(
-                        fit.reps_observed,
-                        fit.reps_tenured,
-                        complete=fit.source == "fitted",
-                        method="sourced per tenure month over tenured peers, credited to the sourcing person",
-                        note=fit.reason,
+                        att.departures,
+                        att.person_months,
+                        method="departures per person-month, Poisson interval",
+                        note="future departure probability over an exposure e is 1 - exp(-hazard x e)",
                     ),
                 )
             )
-        try:
-            att = fit_attrition(roster, ctx.T, ctx.K, since, role)
-        except ValueError as why:
-            out.append(ctx.unestimated("attrition", lane, str(why)))
-            continue
-        out.append(
-            ctx.make(
-                "attrition",
-                lane,
-                Attrition(att.hazard, att.low95, att.high95),
-                ctx.prov(
-                    att.departures,
-                    att.person_months,
-                    method="departures per person-month, Poisson interval",
-                ),
-            )
+    if ctx.want("heads"):
+        reqs = ctx.snap.pending_requisitions
+        starts = (
+            requisition_starts(reqs, roster, ctx.T, ctx.K, ctx.opt.min_completed_hires)
+            if reqs
+            else ()
         )
-    slip = fit_slip(roster, ctx.T, ctx.K)
-    reqs = ctx.snap.pending_requisitions
-    note = (
-        ""
-        if slip
-        else "too little planned-versus-actual history for a slip: planned starts shown unslipped"
+        if starts is None:
+            out.append(
+                ctx.unestimated(
+                    "heads",
+                    "*",
+                    f"fewer than {ctx.opt.min_completed_hires} completed hires with a planned start: a plan or scenario supplies start dates",
+                )
+            )
+        else:
+            done = starts[0].delay.n_completed if starts else 0
+            out.append(
+                ctx.make(
+                    "heads",
+                    "*",
+                    Heads(starts),
+                    ctx.prov(
+                        done,
+                        len(reqs),
+                        method="Kaplan-Meier time to start from the planned start, open requisitions censored",
+                    ),
+                )
+            )
+    return out
+
+
+def _stretch(ctx: _Ctx, deals) -> list[Assumption]:
+    fit = estimate_load_stretch(ctx.snap, deals, ctx.T, ctx.K, ctx.opt.load)
+    if fit.status != "identified":
+        return [ctx.unestimated("load_stretch", "*", fit.reason, fit.status)]
+    payload = LoadStretch(
+        fit.knots,
+        fit.slope,
+        fit.slope_low95,
+        fit.slope_high95,
+        fit.n_sojourns,
+        fit.n_above_knot,
     )
-    out.append(
+    how = "; ".join(f"{t}: {k:.1f} ({why})" for t, k, why in fit.knots)
+    return [
         ctx.make(
-            "heads",
+            "load_stretch",
             "*",
-            Heads(requisition_starts(reqs, slip, ctx.T), slip),
+            payload,
             ctx.prov(
-                len(slip.samples) if slip else 0,
-                len(reqs),
-                complete=slip is not None,
-                method="planned start plus fitted slip",
-                note=note,
+                fit.n_above_knot,
+                fit.n_sojourns,
+                method="exponential accelerated-time model, Poisson on exposure days",
+                note=f"knots {how}; team stands in for the owner",
             ),
         )
-    )
-    return out
+    ]
+
+
+# ---- assembly --------------------------------------------------------------------------------------
+
+
+def _assemble(
+    snapshot: Snapshot, deals, hierarchy, as_of, known_at, options, rng=None
+) -> AssumptionSet:
+    h = hierarchy or Hierarchy({lane: "*" for lane in snapshot.lanes} | {"*": None})
+    missing = [lane for lane in snapshot.lanes if lane not in h.parent]
+    if missing:
+        raise ValueError(f"lanes not in the hierarchy: {missing}")
+    ctx = _Ctx(snapshot, as_of, known_at, h, options, rng)
+    upto = None
+    if (
+        deals is not None
+        and options.incidence.lag_quantile is not None
+        and ctx.want("deal_size", "load_stretch")
+    ):
+        from .incidence import recording_lag_days
+
+        upto = (
+            ctx.T
+            if False
+            else min(
+                ctx.T,
+                ctx.K.astype("datetime64[D]")
+                - int(recording_lag_days(deals, ctx.K, options.incidence.lag_quantile))
+                * DAY,
+            )
+        )
+    parts: list[list[Assumption]] = []
+    if ctx.want("win_probability", "timing"):
+        parts.append(_win_and_timing(ctx, deals))
+    if ctx.want("deal_size"):
+        parts.append(_deal_size(ctx, deals, upto))
+    if ctx.want("mql_conversion", "offers_per_mql", "mql_lag"):
+        parts.append(_mql(ctx))
+    if ctx.want("spend", "spend_response"):
+        parts.append(_spend(ctx))
+    if ctx.want("bdr_output", "ae_self_sourcing", "run_rate"):
+        parts.append(_rates(ctx))
+    if ctx.want("carrying_ceiling"):
+        parts.append(_capacity(ctx))
+    if ctx.want("ramp", "attrition", "heads"):
+        parts.append(_people(ctx))
+    if ctx.want("load_stretch"):
+        parts.append(_stretch(ctx, deals))
+    return AssumptionSet("evidence", tuple(a for part in parts for a in part))
 
 
 def estimate(
@@ -694,21 +937,125 @@ def estimate(
     known_at,
     options: EstimateOptions = EstimateOptions(),
 ) -> AssumptionSet:
-    """The evidence AssumptionSet as of T with knowledge K."""
-    h = hierarchy or Hierarchy({lane: "*" for lane in snapshot.lanes} | {"*": None})
-    missing = [lane for lane in snapshot.lanes if lane not in h.parent]
-    if missing:
-        raise ValueError(f"lanes not in the hierarchy: {missing}")
+    """The evidence AssumptionSet as of T with knowledge K (point estimates)."""
     if roster is not None and roster is not snapshot.roster:
         snapshot = dataclasses.replace(snapshot, roster=roster)
-    ctx = _Ctx(snapshot, as_of, known_at, h, options)
-    parts = (
-        _win_and_timing(ctx, deals),
-        _deal_size(ctx, deals),
-        _mql(ctx),
-        _spend(ctx),
-        _rates(ctx),
-        _capacity(ctx),
-        _people(ctx, snapshot.roster),
+    return _assemble(snapshot, deals, hierarchy, as_of, known_at, options)
+
+
+# ---- the clustered bootstrap -----------------------------------------------------------------------
+
+
+def _gather(column: np.ndarray, starts: np.ndarray, counts: np.ndarray):
+    """Rows of a table (sorted by deal) belonging to the chosen deals, and each row's new deal index."""
+    total = int(counts.sum())
+    offset = np.repeat(np.cumsum(counts) - counts, counts)
+    rows = np.arange(total) - offset + np.repeat(starts, counts)
+    return rows, np.repeat(np.arange(len(starts)), counts)
+
+
+def resample_deals(
+    deals: DealObservations, rng: np.random.Generator
+) -> DealObservations:
+    """Whole deals, with all their spells, transitions, amounts and lane history, drawn with
+    replacement within the lane each was created in."""
+    n = deals.n_deals
+    first = np.searchsorted(deals.lane_deal, np.arange(n))
+    lane0 = deals.lane_index[first]
+    sel = np.concatenate(
+        [
+            rng.choice(np.flatnonzero(lane0 == k), int((lane0 == k).sum()))
+            for k in np.unique(lane0)
+        ]
     )
-    return AssumptionSet("evidence", tuple(a for part in parts for a in part))
+    new = {
+        "deal_ids": np.array([f"{deals.deal_ids[d]}#{i}" for i, d in enumerate(sel)]),
+        "created": deals.created[sel],
+        "observed_from": deals.observed_from[sel],
+        "observed_to": deals.observed_to[sel],
+        "stage_history_complete": deals.stage_history_complete[sel],
+    }
+    tables = {
+        "lane_deal": ("lane_index", "lane_valid_from", "lane_recorded_at"),
+        "transition_deal": (
+            "transition_stage",
+            "transition_effective",
+            "transition_recorded",
+        ),
+        "amount_deal": ("amount_cents", "amount_effective", "amount_recorded"),
+        "spell_deal": (
+            "spell_seq",
+            "spell_start",
+            "spell_end",
+            "spell_outcome",
+            "spell_close_date",
+            "spell_end_recorded_at",
+        ),
+    }
+    for key, cols in tables.items():
+        column = getattr(deals, key)
+        starts = np.searchsorted(column, sel)
+        counts = np.searchsorted(column, sel + 1) - starts
+        rows, owner = _gather(column, starts, counts)
+        new[key] = owner
+        for c in cols:
+            new[c] = getattr(deals, c)[rows]
+    return dataclasses.replace(deals, **new)
+
+
+def resample_persons(snapshot: Snapshot, rng: np.random.Generator) -> Snapshot:
+    """Persons drawn with replacement (each copy a separate person), with their roster rows and sourcing."""
+    rows_of: dict[str, list[RosterObservation]] = {}
+    for r in snapshot.roster.rows:
+        rows_of.setdefault(r.person_id, []).append(r)
+    ids = list(rows_of)
+    where = {p: i for i, p in enumerate(snapshot.persons)}
+    rows, persons, source = [], [], []
+    for k, j in enumerate(rng.integers(0, len(ids), len(ids))):
+        pid = ids[j]
+        new = f"{pid}#{k}"
+        rows += [dataclasses.replace(r, person_id=new) for r in rows_of[pid]]
+        if pid in where:
+            persons.append(new)
+            source.append(where[pid])
+    sb = snapshot.sourced_by_person
+    sourced = Measure(sb.axes, sb.values[source], sb.missing[source], sb.bound)
+    return dataclasses.replace(
+        snapshot,
+        roster=RosterObservations(tuple(rows)),
+        persons=tuple(persons),
+        sourced_by_person=sourced,
+    )
+
+
+def estimate_draws(
+    snapshot: Snapshot,
+    deals: DealObservations | None,
+    roster,
+    hierarchy: Hierarchy | None,
+    as_of,
+    known_at,
+    options: EstimateOptions,
+    rng: np.random.Generator,
+    n: int,
+) -> list[AssumptionSet]:
+    """`n` replicate evidence sets from a clustered bootstrap, each refitted end to end (pooling
+    included). Deals are resampled whole within lane, persons whole, months in blocks."""
+    if roster is not None and roster is not snapshot.roster:
+        snapshot = dataclasses.replace(snapshot, roster=roster)
+    inner = dataclasses.replace(options, ramp=dataclasses.replace(options.ramp, boot=0))
+    out = []
+    for _ in range(n):
+        d = resample_deals(deals, rng) if deals is not None else None
+        out.append(
+            _assemble(
+                resample_persons(snapshot, rng),
+                d,
+                hierarchy,
+                as_of,
+                known_at,
+                inner,
+                rng,
+            )
+        )
+    return out

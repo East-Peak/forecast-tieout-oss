@@ -1,0 +1,172 @@
+"""The clustered bootstrap: whole deals and persons resampled, months in blocks, everything refitted."""
+
+import dataclasses
+
+import numpy as np
+
+from engine.harness.planning.estimate import (
+    EstimateOptions,
+    estimate_draws,
+    resample_deals,
+    resample_persons,
+)
+from engine.harness.planning.incidence import IncidenceOptions
+from engine.harness.planning.pooling import Hierarchy, PoolOptions
+from engine.harness.tests.planning_support import (
+    D,
+    make_deals,
+    make_snapshot,
+    person_rows,
+)
+
+AS_OF = "2025-12-31"
+K = "2025-12-31T00:00:00Z"
+MONTHS = tuple(f"{2024 + k // 12}-{k % 12 + 1:02d}" for k in range(24))
+OPTIONS = EstimateOptions(
+    incidence=IncidenceOptions(recency_months=6, lag_quantile=None),
+    kinds=("win_probability",),
+)
+
+
+DAY_OF_INTEREST = 45
+
+
+def truth_at(day, rate_win, rate_loss):
+    total = rate_win + rate_loss
+    return rate_win / total * (1 - np.exp(-total * day))
+
+
+def world(sizes, seed, win_means=None, loss_mean=120.0):
+    """Lanes under one parent; exponential win and loss times with lane-specific win means."""
+    rng = np.random.default_rng(seed)
+    lanes = tuple(f"segment=S{i};source=Paid" for i in range(len(sizes)))
+    win_means = win_means or [80.0] * len(sizes)
+    created, lane, win, loss = [], [], [], []
+    for i, n in enumerate(sizes):
+        created.append(np.datetime64("2025-04-01") + rng.integers(0, 200, n) * D)
+        lane.append(np.full(n, i))
+        win.append(rng.exponential(win_means[i], n))
+        loss.append(rng.exponential(loss_mean, n))
+    deals = make_deals(
+        created=np.concatenate(created), lane=np.concatenate(lane), win_t=np.concatenate(win),
+        loss_t=np.concatenate(loss), world_end=np.datetime64(AS_OF), lanes=lanes,
+    )  # fmt: skip
+    snap = make_snapshot(MONTHS, [], lanes=lanes)
+    h = Hierarchy({lane: "*" for lane in lanes} | {"*": None})
+    return snap, deals, h, lanes
+
+
+def creation_p(a_set, lane):
+    cell = a_set.get("win_probability", lane).payload.creation
+    got = cell.incidence.win_by(DAY_OF_INTEREST)
+    return (
+        got if isinstance(got, float) else got.lower_bound
+    )  # beyond the support: what is supported
+
+
+def replicate_values(sizes, seed, n=40, win_means=None):
+    snap, deals, h, lanes = world(sizes, seed, win_means)
+    sets = estimate_draws(
+        snap,
+        deals,
+        snap.roster,
+        h,
+        AS_OF,
+        K,
+        OPTIONS,
+        np.random.default_rng(seed + 1),
+        n,
+    )
+    return lanes, np.array([[creation_p(s, lane) for lane in lanes] for s in sets])
+
+
+def test_thin_sibling_lanes_move_together_across_replicates():
+    # a declared prior strength of 60 pseudo-deals: each thin lane leans on the parent it shares
+    options = dataclasses.replace(OPTIONS, pool=PoolOptions(strength=60.0))
+    snap, deals, h, lanes = world([25, 25, 25, 400], 4)
+    sets = estimate_draws(
+        snap, deals, snap.roster, h, AS_OF, K, options, np.random.default_rng(5), 60
+    )
+    vals = np.array([[creation_p(s, lane) for lane in lanes] for s in sets])
+    corr = np.corrcoef(vals[:, 0], vals[:, 1])[0, 1]
+    assert corr > 0.3  # the shared parent is refitted in every replicate
+
+
+def test_replicate_spread_for_a_thin_lane_is_wider_than_for_a_thick_one():
+    _, vals = replicate_values([25, 25, 25, 400, 400, 400], seed=5, n=60)
+    thin, thick = vals[:, :3].std(axis=0).mean(), vals[:, 3:].std(axis=0).mean()
+    assert thin > 1.3 * thick
+
+
+def test_replicates_are_reproducible_from_the_generator():
+    snap, deals, h, lanes = world([40, 40, 40], seed=6)
+    a = estimate_draws(
+        snap, deals, snap.roster, h, AS_OF, K, OPTIONS, np.random.default_rng(9), 3
+    )
+    b = estimate_draws(
+        snap, deals, snap.roster, h, AS_OF, K, OPTIONS, np.random.default_rng(9), 3
+    )
+    assert [creation_p(s, lanes[0]) for s in a] == [creation_p(s, lanes[0]) for s in b]
+
+
+def test_resampled_deals_stay_whole_and_inside_their_lane():
+    _, deals, _, _ = world([30, 50], seed=7)
+    rs = resample_deals(deals, np.random.default_rng(1))
+    assert rs.n_deals == deals.n_deals
+    first = np.searchsorted(rs.lane_deal, np.arange(rs.n_deals))
+    assert (rs.lane_index[first] == 0).sum() == 30 and (
+        rs.lane_index[first] == 1
+    ).sum() == 50
+    assert len(set(rs.deal_ids.tolist())) == rs.n_deals  # copies are separate deals
+    # a deal's spells, transitions and amounts travel with it
+    assert np.array_equal(
+        np.bincount(rs.spell_deal, minlength=rs.n_deals), np.ones(rs.n_deals)
+    )
+
+
+def test_resampled_persons_are_whole_copies_with_their_sourcing():
+    rows = []
+    for i in range(5):
+        rows += person_rows(f"P{i}", "AE", "AE-X", "2020-01-01")
+    counts = np.arange(5)[:, None] * np.ones((1, 24), dtype=int)
+    snap = make_snapshot(MONTHS, rows, [f"P{i}" for i in range(5)], counts)
+    rs = resample_persons(snap, np.random.default_rng(2))
+    assert len(rs.persons) == 5 and len(set(rs.persons)) == 5
+    for k, pid in enumerate(rs.persons):
+        origin = int(pid.split("#")[0][1:])
+        assert (
+            rs.sourced_by_person.values[k] == origin
+        ).all()  # the sourcing is the same person's
+
+
+def test_calibration_of_the_replicate_interval_for_a_lanes_win_incidence():
+    """Across simulated datasets the 10th-90th replicate interval for one lane's incidence of a win
+    by day 45 should hold the truth about 80% of the time (declared band: 70% to 90%).
+    The number is printed; the band is not tuned."""
+    rng = np.random.default_rng(100)
+    hits, datasets, reps = 0, 50, 20
+    for d in range(datasets):
+        win_means = list(rng.uniform(50, 130, 3))
+        snap, deals, h, lanes = world([60, 60, 60], seed=1000 + d, win_means=win_means)
+        sets = estimate_draws(
+            snap,
+            deals,
+            snap.roster,
+            h,
+            AS_OF,
+            K,
+            OPTIONS,
+            np.random.default_rng(d),
+            reps,
+        )
+        got = np.array([creation_p(s, lanes[0]) for s in sets])
+        low, high = np.percentile(got, [10, 90])
+        truth = truth_at(DAY_OF_INTEREST, 1 / win_means[0], 1 / 120.0)
+        hits += low <= truth <= high
+    coverage = hits / datasets
+    print(
+        f"CALIBRATION coverage of the 10-90 interval: {coverage:.3f} over {datasets} datasets"
+    )
+    assert (
+        0.6 <= coverage <= 0.95
+    )  # 50 datasets: a wide band; the 200-dataset number is in the report
