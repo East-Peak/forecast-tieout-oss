@@ -55,7 +55,8 @@ class ForecastOptions:
 
     `mql_schedule` and `arrivals` map a lane to monthly levels, one per forecast month (a stub
     month takes its share): MQLs for an MQL-driven lane, demand episodes for `arrivals`, which
-    replaces whatever drives the lane."""
+    replaces whatever drives the lane. `demand_scale` multiplies a lane's demand (and its MQLs) by a
+    factor after the drivers have produced it: the one free variable of the required-demand solve."""
 
     incidence: IncidenceOptions = field(default_factory=IncidenceOptions)
     queue_max_wait: int = (
@@ -65,6 +66,9 @@ class ForecastOptions:
     fiscal_year_start_month: int = 2
     mql_schedule: dict | None = None
     arrivals: dict | None = None
+    demand_scale: dict | None = (
+        None  # lane -> factor (one number, or one per period) on the lane's demand and MQLs
+    )
     recent_months: int = 12
     level_lag_months: int = (
         1  # newest months left out of the default MQL level (dates arrive late)
