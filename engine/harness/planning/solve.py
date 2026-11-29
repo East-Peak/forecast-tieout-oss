@@ -313,19 +313,23 @@ class _Solver:
             binding=binding_teams(fc, self.scaled), required=self.requirement(s, self.marginal_on),
         )  # fmt: skip
 
-    def fell(self, upto: float = np.inf) -> Solve | None:
-        """Not found, with the evidence, if bookings fell as demand grew among the evaluations up to
-        scale `upto` (a root needs bookings to rise to the target; what happens beyond it is not its concern)."""
-        pair = falls([e for e in self.evaluations if e.s <= upto], self.tolerance)
-        if pair is None:
-            return None
-        a, b = pair
-        peak = max(self.evaluations, key=lambda e: e.bookings)
-        return self.result(
-            "not_found",
-            f"bookings fell as demand grew (${a.bookings:,.0f} at s = {a.s:g}, ${b.bookings:,.0f} at s = {b.s:g}): "
-            f"no root is claimed; the highest bookings seen is ${peak.bookings:,.0f} at s = {peak.s:g}",
-        )  # fmt: skip
+    def matched(self) -> float | None:
+        """The smallest evaluated scale whose bookings are within the tolerance of the target."""
+        near = [
+            e.s
+            for e in self.evaluations
+            if abs(e.bookings - self.target) <= self.tolerance
+        ]
+        return min(near) if near else None
+
+    def first_bracket(self) -> tuple[float, float] | None:
+        """The lowest pair of neighboring evaluations the target lies strictly between: a root
+        lies inside it whether or not the whole curve is monotone."""
+        ordered = sorted(self.evaluations, key=lambda e: e.s)
+        for a, b in itertools.pairwise(ordered):
+            if (a.bookings - self.target) * (b.bookings - self.target) < 0:
+                return a.s, b.s
+        return None
 
     def capped(self) -> bool:
         return self.steps >= self.max_iterations
@@ -513,16 +517,22 @@ class _Solver:
         return self.result("not_found", reason)
 
     def refine(self, lo: float, hi: float) -> Solve:
-        """Illinois on g(s) = bookings - target over [lo, hi]: a secant whose weight halves on a
-        repeated side, and a bisection whenever the secant leaves the bracket."""
-        g = lambda s: self.value[s] - self.target
+        """Illinois on g(s) = bookings - target over [lo, hi], where g changes sign (either way): a
+        secant whose weight halves on a repeated side, and a bisection whenever the secant leaves the
+        bracket. A root found while the evaluations establish a bracket further down is not the
+        smallest: the search goes on there."""
+        sign = 1.0 if self.value[hi] > self.target else -1.0
+        g = lambda s: sign * (self.value[s] - self.target)
         glo, ghi, side = g(lo), g(hi), 0
         while True:
             for s in (hi, lo):
                 if abs(g(s)) <= self.tolerance:
+                    lower = self.first_bracket()
+                    if lower is not None and lower[1] < s:
+                        return self.refine(*lower)
                     return self.solved(s)
             if self.capped():
-                return self.result("not_found", f"the iteration cap ({self.max_iterations}) was reached before the tolerance")  # fmt: skip
+                return self.result("not_found", f"the iteration cap ({self.max_iterations}) was reached before the tolerance; {self.peak()}")  # fmt: skip
             c = (lo * ghi - hi * glo) / (ghi - glo)
             if not lo < c < hi:
                 c = 0.5 * (lo + hi)
@@ -535,8 +545,6 @@ class _Solver:
                 hi, ghi = c, g(c)
                 glo = glo / 2 if side == 1 else glo
                 side = 1
-            if bad := self.fell(hi):
-                return bad
 
     def requirement(self, s: float, marginal: bool) -> Requirement:
         fc, lanes = self.forecasts[s], self.snapshot.lanes
@@ -602,23 +610,22 @@ class _Solver:
             return self.result(
                 "not_found", "no lane in scope has future demand to scale"
             )
-        if bad := self.fell():
-            return bad
+        if (
+            hit := self.matched()
+        ) is not None:  # before any other rule: a point already evaluated
+            return self.solved(hit, "the forecast meets the target" if hit == 1.0 else "an evaluated scale meets the target")  # fmt: skip
         if self.target <= self.value[0.0] + self.tolerance:
             return self.solved(
                 0.0, "the target is at or below the floor: no new demand is needed"
             )
-        if abs(self.value[1.0] - self.target) <= self.tolerance:
-            return self.solved(1.0, "the forecast meets the target")
         if self.target > self.upper_bound:
             return self.result(
                 "infeasible",
                 "the target exceeds the most that capacity lets the year book, whatever the demand",
                 ceiling=self.upper_bound, binding=self.bound_binding,
             )  # fmt: skip
-        if self.target < self.value[1.0]:
-            return self.refine(0.0, 1.0)
-        bracket = self.bracket_above()
+        if (bracket := self.first_bracket()) is None:
+            bracket = self.bracket_above()
         return bracket if isinstance(bracket, Solve) else self.refine(*bracket)
 
 

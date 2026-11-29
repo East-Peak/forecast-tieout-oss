@@ -183,10 +183,9 @@ def test_in_a_forecast_already_at_capacity_a_target_above_the_bound_is_infeasibl
     assert fy(plain(tight, Paid=1e6, Partner=1e6)) <= bound
 
 
-def test_a_hump_whose_peak_lies_past_a_plateau_is_never_called_infeasible(monkeypatch):
-    # The reviewer's counterexample: equal bookings at huge scales say nothing about what an
-    # intermediate scale delivers. Bookings are flat to s = 2, peak near s = 3 and fall back.
-    curve = lambda s: 100.0 + max(0.0, 50.0 * (1.0 - abs(s - 3.0)))
+def along(monkeypatch, curve, target):
+    """Solve the hand-built world with bookings replaced by `curve(s)`: the search's own logic on a
+    curve of known shape (the base run, the bound and the manifests stay real)."""
 
     def at(self, s, fc=None, step=True):
         self.steps += fc is None and step
@@ -196,10 +195,17 @@ def test_a_hump_whose_peak_lies_past_a_plateau_is_never_called_infeasible(monkey
 
     monkeypatch.setattr(_Solver, "at", at)
     snap, deals, roster, ev = world()
-    got = solve_required_demand(
-        snap, deals, roster, ev, AS_OF, 12_000, ForecastOptions(),
+    return solve_required_demand(
+        snap, deals, roster, ev, AS_OF, round(target * 100), ForecastOptions(),
         fiscal_year=FISCAL_YEAR, horizon_months=HORIZON, marginal=False,
     )  # fmt: skip
+
+
+def test_a_hump_whose_peak_lies_past_a_plateau_is_never_called_infeasible(monkeypatch):
+    # The reviewer's counterexample: equal bookings at huge scales say nothing about what an
+    # intermediate scale delivers. Bookings are flat to s = 2, peak near s = 3 and fall back.
+    curve = lambda s: 100.0 + max(0.0, 50.0 * (1.0 - abs(s - 3.0)))
+    got = along(monkeypatch, curve, 120.0)
     assert got.status == "feasible" and 2.0 < got.s < 3.0
     assert curve(got.s) == pytest.approx(120.0, abs=TOLERANCE)
 
@@ -396,3 +402,35 @@ def test_a_root_on_the_rising_side_of_a_hump_is_found_and_a_target_above_the_pea
     assert above.status == "not_found" and "highest bookings seen" in above.reason
     best = max(above.evaluations, key=lambda e: e.bookings)
     assert best.bookings < 2_400_000.0 and 1.0 < best.s < 2.0
+
+
+# ---- a solution already evaluated, and a curve that is not monotone -------------------------------
+
+
+def test_a_forecast_on_target_is_the_solution_even_when_bookings_at_zero_demand_are_higher(
+    monkeypatch,
+):
+    curve = lambda s: (
+        100.0 if s == 1.0 else 130.0 - 30.0 * min(s, 1.0)
+    )  # floor 130, forecast 100
+    got = along(monkeypatch, curve, 100.0)
+    assert got.status == "feasible" and got.s == 1.0 and got.already_met
+    assert got.floor > got.forecast_bookings == pytest.approx(100.0)
+
+
+def test_a_root_on_the_rising_side_is_found_though_bookings_fall_after_the_peak():
+    # Paid deals are worth little beside Partner's in a full team: bookings peak near s = 0.25 and
+    # fall to the forecast. The target sits on the rising side, below the forecast.
+    world_ = world()
+    got = solve(400_000.0, world_=world_, scope=Scope(lanes=("Paid",)))
+    assert got.status == "feasible" and 0.0 < got.s < 0.25
+    assert fy(plain(world_, Paid=got.s)) == pytest.approx(400_000.0, abs=TOLERANCE)
+
+
+def test_the_smaller_root_of_a_hump_is_the_one_returned():
+    paid = Scope(lanes=("Paid",))
+    got = solve(
+        2_310_000.0, world_=humped(), scope=paid
+    )  # crossed at about 1.15 and again near 2.5
+    assert got.status == "feasible" and 1.0 < got.s < 1.5
+    assert fy(plain(humped(), Paid=got.s)) == pytest.approx(2_310_000.0, abs=TOLERANCE)
