@@ -87,18 +87,8 @@ def step_queue(room, queue, new, max_wait: int, integer: bool) -> QueueStep:
 # ---- dated sub-steps ------------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class Stepping:
-    """Options a run may carry (mix into ForecastOptions): admission in sub-steps of `step_days`
-    inside each month, instead of one round per month. 0 keeps the monthly rounds and the
-    configured `queue_max_wait` periods. `expiry_wait_days` overrides the evidence."""
-
-    step_days: int = 0
-    expiry_wait_days: float | None = None
-
-
 def step_days_of(options) -> int:
-    return int(getattr(options, "step_days", 0) or 0)
+    return int(options.step_days or 0)
 
 
 def steps_in(days: int, step_days: int) -> int:
@@ -128,7 +118,7 @@ def age_days(episode, as_of: date) -> int:
 def expiry_wait(episodes, as_of: date, options) -> tuple[float, str]:
     """Days demand waits before it expires: given, else the age of the oldest outstanding episode
     when enough are outstanding, else the declared prior (priors.py)."""
-    given = getattr(options, "expiry_wait_days", None)
+    given = options.expiry_wait_days
     if given is not None:
         return float(given), "given"
     ages = [age_days(e, as_of) for e in episodes]

@@ -9,7 +9,6 @@ import pytest
 from engine.harness.contract.snapshot import OutstandingEpisode
 from engine.harness.contract.workload import load_workload_b
 from engine.harness.planning.admission import (
-    Stepping,
     expiry_wait,
     split_slots,
     step_queue,
@@ -128,8 +127,7 @@ def test_fixture_b_admissions_queue_and_expiry_are_reproduced_exactly():
 
 
 @dataclasses.dataclass(frozen=True)
-class Weekly(ForecastOptions, Stepping):
-    step_days: int = 7
+class Weekly(ForecastOptions):
     expiry_wait_days: float | None = 14.0
 
 
@@ -174,7 +172,9 @@ def busy_partner(options):
 
 
 def test_with_weekly_steps_demand_expires_inside_the_month_it_waited_in():
-    monthly = busy_partner(ForecastOptions(mql_schedule={"Paid": [0.0] * 3}))
+    monthly = busy_partner(
+        ForecastOptions(step_days=0, mql_schedule={"Paid": [0.0] * 3})
+    )
     weekly = busy_partner(Weekly(mql_schedule={"Paid": [0.0] * 3}))
     # monthly rounds: month 1's demand waits one whole period before it can expire
     assert monthly.exits[1, 0, 1] == 0.0
@@ -186,6 +186,18 @@ def test_with_weekly_steps_demand_expires_inside_the_month_it_waited_in():
     )  # only the last week is still waiting
     assert monthly.queue_end[1, 0] > 20.0  # the whole month waits one more period
     assert check_flow(weekly)["queue"] < 1e-9
+
+
+def test_default_options_run_weekly_steps_and_step_days_zero_the_monthly_rounds():
+    assert ForecastOptions().step_days == 7
+    base = {"mql_schedule": {"Paid": [0.0] * 3}}
+    default = busy_partner(ForecastOptions(**base))
+    weekly = busy_partner(ForecastOptions(step_days=7, **base))
+    monthly = busy_partner(ForecastOptions(step_days=0, **base))
+    assert default.exits[1, 0, 1] == weekly.exits[1, 0, 1] > 0.0
+    assert (
+        monthly.exits[1, 0, 1] == 0.0
+    )  # monthly: the month's demand waits one more period
 
 
 def test_outstanding_episodes_enter_the_queue_by_their_age_in_days_and_the_wait_is_flagged():

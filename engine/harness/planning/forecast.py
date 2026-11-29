@@ -72,6 +72,12 @@ class ForecastOptions:
     capacity_reasons: tuple[str, ...] = ("capacity",)
     gross_attrition: bool = False  # labeled stress run: departures are never replaced
     ceiling_at_floor: bool = False  # labeled sensitivity: an unidentified ceiling is set at the observed floor
+    step_days: int = (
+        7  # admission sub-step in days inside each month; 0: one round a month
+    )
+    expiry_wait_days: float | None = (
+        None  # days queued demand waits before it expires; None: the evidence (admission.py)
+    )
     known_at: str | None = None
     seed: int | None = None
 

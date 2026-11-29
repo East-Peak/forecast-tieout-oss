@@ -37,7 +37,6 @@ from engine.harness.evidence import load
 from engine.harness.evidence.deal_observations import build_deal_observations
 from engine.harness.evidence.roster_builder import build_roster_observations
 from engine.harness.evidence.snapshot_builder import build_snapshot
-from engine.harness.planning.admission import Stepping
 from engine.harness.planning.assumptions import Heads
 from engine.harness.planning.estimate import (
     SOURCE_ROLES,
@@ -73,11 +72,6 @@ BIAS_LIMIT = 0.03
 COVERAGE_BAND = (0.65, 0.95)  # 13 to 19 of 20, as a share of the seeds run
 SLIP_DAYS = 120
 STEP_DAYS = 7  # admission in weekly steps; --step-days 0 runs the monthly rounds
-
-
-@dataclass(frozen=True)
-class SteppedOptions(ForecastOptions, Stepping):
-    """The forecast's options plus the dated admission sub-steps (admission.Stepping)."""
 
 
 @dataclass
@@ -186,7 +180,7 @@ def run_forecast(
     h, options = _hierarchy(snap.lanes), _estimate_options()
     evidence = estimate(snap, deals, roster, h, as_of, known, options)
     horizon = default_horizon_months(as_of)
-    stepped = SteppedOptions(step_days=step_days)
+    stepped = ForecastOptions(step_days=step_days)
     fc = forecast(snap, deals, roster, evidence, as_of, horizon, stepped)
     fy = fiscal_year_bookings(fc, FISCAL_YEAR)
     replicates = estimate_draws(
