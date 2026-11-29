@@ -1177,20 +1177,29 @@ def resample_deals(
 
 
 def resample_persons(snapshot: Snapshot, rng: np.random.Generator) -> Snapshot:
-    """Persons drawn with replacement (each copy a separate person), with their roster rows and sourcing."""
+    """Persons drawn with replacement (each copy a separate person), with their roster rows and
+    sourcing. Each is drawn within the role, team and segment of its latest assignment, so a
+    stratum keeps its number of persons (as deals keep their lane): a segment with one sourcer
+    would otherwise lose it from a third of the replicates and fall back to its siblings' rate."""
     rows_of: dict[str, list[RosterObservation]] = {}
     for r in snapshot.roster.rows:
         rows_of.setdefault(r.person_id, []).append(r)
-    ids = list(rows_of)
+    strata: dict[tuple, list[str]] = {}
+    for pid, rows in rows_of.items():
+        last = max(rows, key=lambda r: (r.start_date, r.recorded_at))
+        strata.setdefault((last.role, last.team, last.segment), []).append(pid)
     where = {p: i for i, p in enumerate(snapshot.persons)}
     rows, persons, source = [], [], []
-    for k, j in enumerate(rng.integers(0, len(ids), len(ids))):
-        pid = ids[j]
-        new = f"{pid}#{k}"
-        rows += [dataclasses.replace(r, person_id=new) for r in rows_of[pid]]
-        if pid in where:
-            persons.append(new)
-            source.append(where[pid])
+    k = 0
+    for ids in strata.values():
+        for j in rng.integers(0, len(ids), len(ids)):
+            pid = ids[j]
+            new = f"{pid}#{k}"
+            k += 1
+            rows += [dataclasses.replace(r, person_id=new) for r in rows_of[pid]]
+            if pid in where:
+                persons.append(new)
+                source.append(where[pid])
     sb = snapshot.sourced_by_person
     sourced = Measure(sb.axes, sb.values[source], sb.missing[source], sb.bound)
     return dataclasses.replace(

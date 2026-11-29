@@ -220,3 +220,30 @@ def test_a_segment_without_a_large_deal_cut_has_none_in_any_replicate():
     point, got = size_draws()
     assert point.large_share == 0.0 and point.large_mean_dollars is None
     assert all(g.large_share == 0.0 and g.large_mean_dollars is None for g in got)
+
+
+def test_a_segment_with_one_sourcer_keeps_its_own_rate_in_every_replicate():
+    # one Enterprise BDR beside six SMB ones: resampling persons from the whole roster would drop
+    # the Enterprise BDR from a third of the replicates, leaving the lane to the (much higher) rate
+    # of its sibling lanes. Persons are drawn within their role and segment, like deals within lane.
+    months = tuple(f"{2024 + k // 12}-{k % 12 + 1:02d}" for k in range(24))
+    lanes = ("segment=Enterprise;source=Outbound", "segment=SMB;source=Outbound")
+    rng = np.random.default_rng(8)
+    ids = ["E0"] + [f"S{i}" for i in range(6)]
+    rows = person_rows("E0", "BDR", "BDR", "2020-01-01", segment="Enterprise")
+    for pid in ids[1:]:
+        rows += person_rows(pid, "BDR", "BDR", "2020-01-01", segment="SMB")
+    sourced = np.vstack([rng.poisson(1.0, (1, 24)), rng.poisson(8.0, (6, 24))])
+    snap = make_snapshot(
+        months, rows, ids, sourced, lanes=lanes, teams=("AE-X", "BDR"),
+        lane_team=("AE-X", "AE-X"),
+        opportunities_created=Measure(("lane", "month"), np.full((2, 24), 5)),
+    )  # fmt: skip
+    h = Hierarchy.by_dimensions(lanes, ("source", "segment"))
+    opt = EstimateOptions(kinds=("bdr_output",))
+    args = (snap, None, snap.roster, h, "2025-12-31", "2025-12-31T00:00:00Z", opt)
+    point = estimate(*args).get("bdr_output", lanes[0]).payload.rate
+    sets = estimate_draws(*args, np.random.default_rng(2), 100)
+    got = [s.get("bdr_output", lanes[0]).payload for s in sets]
+    assert all(hasattr(g, "rate") for g in got)  # none left to a sibling lane's rate
+    assert np.mean([g.rate for g in got]) == pytest.approx(point, rel=0.25)
