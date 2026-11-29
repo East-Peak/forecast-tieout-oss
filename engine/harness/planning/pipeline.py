@@ -215,6 +215,32 @@ def _extend(w, lo, end, parent, offset: int, tail) -> tuple[np.ndarray, np.ndarr
     )
 
 
+def _continue(w, lo, end, ancestors):
+    """Continue (w, lo), supported to day `end`, along the same cell's curves above it: each, in turn,
+    gives its conditional daily hazards over the days it supports beyond where the curve so far
+    stops. Returns the longer curves, the new last supported day and the curve that reaches furthest
+    (None if none was used)."""
+    top = None
+    for ci in ancestors:
+        pw, pl, pend, _ = _arrays(ci)
+        if pend <= end:
+            continue
+        psurv = np.asarray(ci.survival, dtype=float)
+        days = np.arange(end + 1, pend + 1)
+        s_prev = np.maximum(psurv[days - 1], 1e-12)
+        dw = np.maximum(pw[days] - pw[days - 1], 0.0) / s_prev
+        dl = np.maximum(pl[days] - pl[days - 1], 0.0) / s_prev
+        tot = dw + dl
+        scale = np.where(tot > 1.0, 1.0 / np.maximum(tot, 1e-12), 1.0)
+        dw, dl = dw * scale, dl * scale
+        surv0 = max(1.0 - w[end] - lo[end], 0.0)
+        surv = surv0 * np.cumprod(np.concatenate([[1.0], 1.0 - dw - dl]))[:-1]
+        w = np.concatenate([w[: end + 1], w[end] + np.cumsum(surv * dw)])
+        lo = np.concatenate([lo[: end + 1], lo[end] + np.cumsum(surv * dl)])
+        end, top = pend, ci
+    return w, lo, end, top
+
+
 def _conditional(ci, age: int):
     """The incidence of a deal that has survived to `age`, by days from now; None if the evidence ends before."""
     win, loss, end, _ = _arrays(ci)
@@ -279,6 +305,12 @@ def pipeline_curves(book: OpenBook, win_by_lane, lanes) -> tuple[Curves, np.ndar
         cell = cells.get(lane, {}).get((book.stage[i], book.age_group[i]))
         if cell is not None and _usable(cell.incidence):
             w, lo, end, sv = _arrays(cell.incidence)
+            w, lo, end, top = _continue(w, lo, end, cell.ancestors)
+            if (
+                top is not None
+            ):  # the evidence now reaches as far as the pooled cell above does
+                sv = float(max(1.0 - w[end] - lo[end], 0.0))
+                tail = root_tail(top)
             w, lo = _extend(w, lo, end, root, int(book.age_days[i]), tail)
             rows.append((w, lo, end, sv))
             tails.append(tail)

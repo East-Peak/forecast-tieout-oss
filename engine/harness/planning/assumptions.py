@@ -132,6 +132,12 @@ class WinCell:
     support_end: int = -1
     incidence: CumulativeIncidence | None = None
     n_deals: int = 0
+    ancestors: tuple[
+        CumulativeIncidence, ...
+    ] = ()  # the same cell's curves one level up the
+    # hierarchy and above, nearest first, kept only where they are supported further than the
+    # curves below them: where the cell's own evidence runs out the open pipeline continues along
+    # these (stage-aware, pooled) before any stage-blind assumption applies
 
 
 @dataclass(frozen=True)
@@ -172,6 +178,11 @@ class DealSize:
     large_mean_dollars: float | None  # None when no large deal was seen here or above
     large: LargeDeals
     n_wins: int
+    booked_to_recorded: float = (
+        1.0  # booked amount over the amount on record at a landmark before the win
+    )
+    booked_ratio_sd: float = 0.0  # deal to deal
+    n_ratio: int = 0  # wins behind it; 0: not measured, the recorded amount stands in
 
 
 @dataclass(frozen=True)
