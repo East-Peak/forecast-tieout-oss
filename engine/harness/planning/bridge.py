@@ -34,6 +34,7 @@ the plan's `target` and `check` lines never enter a run.
 import dataclasses
 from dataclasses import dataclass
 from datetime import date
+from types import SimpleNamespace
 
 from ..contract.keys import parse_lane_key
 from ..contract.plan import PlanLines
@@ -67,7 +68,14 @@ from .plan_assumptions import (
     plan_assumptions,
 )
 from .projection import make_periods
-from .tieout import _by_lane, _cell_cents, _lanes_beneath, _months_after, tie_out
+from .tieout import (
+    _arrange,
+    _by_lane,
+    _cell_cents,
+    _lanes_beneath,
+    _months_after,
+    tie_out,
+)
 
 __all__ = [
     "FUNNEL_LINK",
@@ -365,6 +373,16 @@ def _targets(freeze_tie) -> dict[str, dict[str, int]]:
     return out
 
 
+def _resolve_top(targets, *lane_sets) -> list[str]:
+    """The coarsest target lines, resolved against the union of the lanes of every state (and against
+    each one's own) with the rule `tie_out` applies: two lines that share a lane-month must be nested,
+    or the targets, and the runs and item dollars read through them, would count it twice."""
+    top = None
+    for lanes in (*lane_sets, tuple(dict.fromkeys(x for s in lane_sets for x in s))):
+        top = _arrange(SimpleNamespace(lanes=tuple(lanes)), targets)[0]
+    return top
+
+
 def _evidence_value(metric, plan_lane, derivs, evidence, shape):
     """(value, note, count, exposure): the evidence at T for one plan series, over the model lanes it
     reaches (an average weighted by each lane's exposure), in the plan's own unit."""
@@ -660,7 +678,7 @@ def gap_bridge(
         freeze.snapshot, freeze.deals, freeze.roster, plan_lines, freeze.evidence, frozen, options
     )  # fmt: skip
     targets = _targets(tie)
-    top = tie.top_lanes
+    top = _resolve_top(targets, freeze.snapshot.lanes, today.snapshot.lanes)
     end = f"{as_of}T23:59:59Z"
     shape = model_shape(today.snapshot, today.roster, as_of, end)
     pa = plan_assumptions(

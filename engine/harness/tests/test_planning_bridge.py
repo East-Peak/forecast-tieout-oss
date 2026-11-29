@@ -365,3 +365,31 @@ def test_closed_is_the_recorded_actuals_and_the_current_month_stub_is_its_own_fi
     assert p.open_pipeline_cents == 100
     assert p.new_demand_cents == 200  # never negative from the stub
     assert p.closed_cents + p.open_pipeline_cents + p.new_demand_cents == 400
+
+
+# ---- target lanes are resolved against every lane either state has ----
+
+FREEZE_LANES = (bs.SMB, bs.MID)
+PARTNER_SMB = "segment=SMB;source=Partner"
+
+
+def test_targets_disjoint_at_the_freeze_overlap_once_a_lane_appears_and_the_bridge_raises():
+    targets = {"segment=SMB": {"2025-09": 1}, "source=Partner": {"2025-09": 1}}
+    assert bridge_module._resolve_top(targets, FREEZE_LANES, FREEZE_LANES) == [
+        "segment=SMB",
+        "source=Partner",
+    ]
+    with pytest.raises(
+        ValueError, match="segment=SMB.*source=Partner|source=Partner.*segment=SMB"
+    ):
+        bridge_module._resolve_top(targets, FREEZE_LANES, (*FREEZE_LANES, PARTNER_SMB))
+    with pytest.raises(ValueError, match="overlap"):
+        bridge_module._resolve_top(targets, (*FREEZE_LANES, PARTNER_SMB), FREEZE_LANES)
+
+
+def test_nested_targets_stay_nested_when_a_lane_appears():
+    targets = {"segment=SMB": {"2025-09": 1}, "segment=SMB;source=Paid": {"2025-09": 1}}
+    top = bridge_module._resolve_top(
+        targets, FREEZE_LANES, (*FREEZE_LANES, PARTNER_SMB)
+    )
+    assert top == ["segment=SMB"]
