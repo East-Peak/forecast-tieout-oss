@@ -351,6 +351,7 @@ def fit_demand(
     ref = int(ords[hist[-1]])
     full_until = ordinal(now) + 12
     out: list[DemandTrend | str] = []
+    shared: dict = {}  # a replicate's draw for each pooled series, taken once
     for i, plan in enumerate(plans):
         own = recent[ok[i][recent]]
         if plan.source == "none":
@@ -384,21 +385,26 @@ def fit_demand(
         draw_cov = (0.0, 0.0, 0.0)
         if rng is not None:
             v00, v01, v11 = plan.cov
-            if (
-                plan.source != "lane"
-            ):  # its own level rests on its own window's few events
-                v00 += 1.0 / max(float(volumes[i][own].sum()), 1.0)
-            cov = (
-                np.array([[v00, v01], [v01, v11]])
-                if trend
-                else np.array([[v00, 0.0], [0.0, 0.0]])
+            if not trend:
+                v01 = v11 = 0.0
+            # its own level rests on its own window's few events
+            extra = (
+                0.0
+                if plan.source == "lane"
+                else 1.0 / max(float(volumes[i][own].sum()), 1.0)
             )
-            da, db = np.linalg.cholesky(cov + 1e-12 * np.eye(2)) @ rng.standard_normal(
-                2
-            )
-            level *= float(np.exp(da))
+            if plan.source == "lane":
+                z, own_z = rng.standard_normal(2), 0.0
+            else:  # lanes on one pooled series draw its parameters once, and only add their own level
+                key = (plan.source, plan.pool)
+                if key not in shared:
+                    shared[key] = rng.standard_normal(2)
+                z, own_z = shared[key], rng.standard_normal()
+            cov = np.array([[v00, v01], [v01, v11]])
+            da, db = np.linalg.cholesky(cov + 1e-12 * np.eye(2)) @ z
+            level *= float(np.exp(da + np.sqrt(extra) * own_z))
             growth = growth + db if trend else 0.0
-            draw_cov = (float(cov[0, 0]), float(cov[0, 1]), float(cov[1, 1]))
+            draw_cov = (v00 + extra, v01, v11)
         out.append(
             DemandTrend(
                 plan.choice, level, growth, ref, full_until, priors.DEMAND_DAMPING,
