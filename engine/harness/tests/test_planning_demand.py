@@ -89,6 +89,16 @@ def test_the_choice_and_both_errors_are_recorded_with_the_number_of_origins():
     assert fit.err_trend < fit.err_level
 
 
+def test_a_history_too_short_to_check_the_models_follows_the_pooled_trend_not_the_trailing_level():
+    y, mean = history(4, n=33)  # 4 origins: under the 6 the check needs
+    (fit,), _ = fit_one(y[:33])
+    assert fit.n_origins == 0 and fit.choice_source == "default"
+    assert fit.model == "trend" and fit.source == "all lanes"
+    expected = mean[33:45].sum()
+    got = demand_path(fit, labels(45)[33:]).sum()
+    assert got == pytest.approx(expected, rel=0.1)
+
+
 def test_a_thin_lane_takes_the_pooled_trend_of_its_team_and_keeps_its_own_level():
     rng = np.random.default_rng(3)
     big = [history(10 + k, base=300.0)[0][:48] for k in range(2)]

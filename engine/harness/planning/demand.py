@@ -238,7 +238,12 @@ def _plan_all(volumes, ok, ords, lane_team, history) -> tuple[list[_Plan], float
                     choice, et, el, n, where = c2, et2, el2, n2, src2
                     break
             else:
-                choice, where = "level", "default"
+                # No series has the origins to choose: take the trend of all lanes pooled, the
+                # series with the most events, which keeps only the lane's own level.
+                choice, where, et, el, n = "trend", "default", None, None, 0
+                if pooled["all lanes"][3]:
+                    src, pool = "all lanes", None
+                    py, _pg, ps, _ok = pooled["all lanes"]
         plans.append(
             _Plan(
                 src, pool, choice, where, et, el, n, _parameter_cov(py, ords, ps, sigma)
