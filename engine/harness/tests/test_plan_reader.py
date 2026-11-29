@@ -125,6 +125,36 @@ def test_a_line_recorded_after_the_knowledge_time_is_not_returned(tmp_path):
     assert len(at_freeze) == len(restated) == len(stated)
 
 
+def test_a_conflicting_copy_of_a_line_in_a_later_extract_is_an_error_not_a_rewrite(tmp_path):
+    w = world()
+    stated = plan_lines(w.out)
+    same_time = stated[0] | {"value": 99.0}  # same key and recorded_at, other content
+    write_plan_files(tmp_path, [date(2025, 3, 31)], date(2025, 3, 31), [same_time])
+    store = load(
+        [
+            *plan_folders(w.out),
+            tmp_path / "extracts" / "extract_2025-03-31" / "plan_file",
+        ]
+    )
+    with pytest.raises(ValueError, match=f"{stated[0]['metric']} on {stated[0]['lane']}.*plan_file-.* and plan_file-"):
+        read_plan_lines(store, "FY25-v1", END_OF_PLAN_DAY)
+
+
+def test_identical_repeats_of_a_line_across_extracts_are_one_line(tmp_path):
+    w = world()
+    stated = plan_lines(w.out)
+    write_plan_files(tmp_path, [date(2025, 3, 31)], date(2025, 3, 31), [stated[0]])
+    store = load(
+        [
+            *plan_folders(w.out),
+            tmp_path / "extracts" / "extract_2025-03-31" / "plan_file",
+        ]
+    )
+    assert read_plan_lines(store, "FY25-v1", END_OF_PLAN_DAY) == read_plan_lines(
+        w.store, "FY25-v1", END_OF_PLAN_DAY
+    )
+
+
 def test_a_later_plan_version_does_not_change_the_earlier_one(tmp_path):
     w = world()
     stated = plan_lines(w.out)

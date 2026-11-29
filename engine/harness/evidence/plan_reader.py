@@ -4,7 +4,9 @@ A line is known by K when its own `recorded_at` is not after K. The extract that
 transport (the plan file is repeated in every extract from the plan date, stamped at the end of the
 day), so the extract time is not a knowledge time here; a line the store does not hold is not known.
 The same line may arrive more than once: for each (metric, lane, period, role) the latest recorded
-version is returned.
+version is returned. Copies with the same key and `recorded_at` must be identical; a conflicting copy is
+an error (a later extract cannot rewrite a line already recorded), and a genuine revision carries a
+later `recorded_at`.
 """
 
 from datetime import datetime
@@ -35,6 +37,22 @@ def read_plan_lines(
                 f"several plan versions are known by {known_at}: {', '.join(versions)}"
             )
         plan_version = versions[0] if versions else ""
+    conflicts = con.execute(
+        """SELECT p.metric, p.lane, strftime(p.period, '%Y-%m-%d'), p.role, strftime(p.recorded_at, ?),
+                  list(DISTINCT p.extract_id ORDER BY p.extract_id)
+           FROM raw_plan_lines p
+           WHERE p.plan_version = ? AND p.recorded_at <= ?
+           GROUP BY ALL HAVING count(DISTINCT (p.value, p.unit, p.author)) > 1
+           ORDER BY 1, 2, 3, 4""",
+        [ISO, plan_version, known_at],
+    ).fetchall()
+    if conflicts:
+        metric, lane, period, role, recorded, extracts = conflicts[0]
+        raise ValueError(
+            f"plan {plan_version}: {metric} on {lane} in {period} ({role}) recorded at {recorded} "
+            f"differs between extracts {' and '.join(extracts)}"
+            + (f" ({len(conflicts)} lines conflict)" if len(conflicts) > 1 else "")
+        )
     rows = con.execute(
         f"""SELECT metric, lane, strftime(period, '%Y-%m-%d'), value, unit, role, author,
                    strftime(recorded_at, '{ISO}')
