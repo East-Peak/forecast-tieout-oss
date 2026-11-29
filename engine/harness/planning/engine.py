@@ -106,6 +106,9 @@ class Run:
         None  # (lane,): the open pipeline's curves or sizes do
     )
     mqls: np.ndarray | None = None  # (lane, period): the MQLs driving an MQL lane
+    demand: np.ndarray | None = (
+        None  # (lane, period): demand offered before screening and capacity (NaN: no future)
+    )
 
 
 def _payload(res, kind, lane):
@@ -228,6 +231,7 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
         np.zeros((L, P)), np.zeros((T_n, P)), np.zeros((T_n, P)), np.zeros((T_n, P)),
     )  # fmt: skip
     out.mqls = nan(L, P)
+    out.demand = nan(L, P)
 
     # ---- what each lane's future production needs, lane by lane: estimated, else filled ------------
     fills: list[Fill] = []
@@ -638,6 +642,15 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                 demand[lane] = demand[lane] * float(
                     np.exp(sd * rng.standard_normal() - sig2 / 2)
                 )
+    for lane, k in (opt.demand_scale or {}).items():
+        if lane in demand:
+            i = snap.lanes.index(lane)
+            k = np.asarray(k, dtype=float)
+            k = k[:P] if k.ndim else k
+            demand[lane] = demand[lane] * k
+            out.mqls[i] = out.mqls[i] * k  # NaN stays NaN on a lane no MQLs drive
+    for lane, monthly in demand.items():
+        out.demand[snap.lanes.index(lane)] = monthly
     unavailable.update(lane_why)
 
     # ---- the loop, team by team ---------------------------------------------------------------------
