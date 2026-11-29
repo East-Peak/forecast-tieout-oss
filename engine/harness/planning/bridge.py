@@ -26,6 +26,10 @@ The parts sum to A - D exactly, in cents, in total and for every top lane:
    conditional what-ifs (`WhatIf`), each against C with every other plan assumption held, so they do
    not add up: `interaction_remainder` is (C - D) less their sum, its own line, never spread.
 
+A dollar total can hide an incomplete run, so each run carries, per top lane, which model lanes had no
+future production, which rest on a fallback and the evidence-supported subtotal (`RunStatus`); a lane
+whose runs differ in either is `comparable=False`, its parts still reported, marked with what differs.
+
 Runs are expectation runs of the forward model; the number of forward runs is B, C0, C, D and one per
 item. The runs at T share one `prepare` per distinct options. Each run reads what its state's cutoff
 (`State.known_at`) allows: B the freeze state's, the others today's; a state holding anything newer
@@ -36,6 +40,8 @@ import dataclasses
 from dataclasses import dataclass
 from datetime import date
 from types import SimpleNamespace
+
+import numpy as np
 
 from ..contract.keys import parse_lane_key
 from ..contract.plan import PlanLines
@@ -86,6 +92,7 @@ __all__ = [
     "Item",
     "LaneBridge",
     "Phasing",
+    "RunStatus",
     "State",
     "WhatIf",
     "funnel_link",
@@ -137,6 +144,10 @@ class LaneBridge:
     plan_from_today_cents: int  # C
     forecast_cents: int  # D
     freeze_evidence_from_today_cents: int  # C0
+    comparable: bool = (
+        True  # False: the runs differ in which lanes they could forecast or filled
+    )
+    not_comparable: str = ""  # "not comparable: <what differs>", or empty
 
     @property
     def plan_never_tied(self) -> int:
@@ -157,6 +168,28 @@ class LaneBridge:
     @property
     def gap_cents(self) -> int:
         return self.target_cents - self.forecast_cents
+
+
+@dataclass(frozen=True)
+class RunStatus:
+    """How complete one run was on one top lane: which model lanes beneath it had no future (a dollar
+    total then holds their open pipeline alone), which rest on a fallback, the bookings that rest on
+    evidence alone, and the run's flags on those lanes."""
+
+    run: str
+    lane: str
+    unavailable: tuple[tuple[str, str], ...]  # (model lane, why)
+    filled: tuple[
+        str, ...
+    ]  # model lanes whose production or open pipeline rests on a fallback
+    fills: tuple[
+        str, ...
+    ]  # "kind lane (source)" of the fallbacks that name a model lane beneath
+    flags: tuple[str, ...]  # codes of the run's flags scoped to a lane beneath
+    supported_cents: (
+        int  # actuals plus the evidence-supported forecast, over the target months
+    )
+    total_cents: int
 
 
 @dataclass(frozen=True)
@@ -240,6 +273,7 @@ class GapBridge:
     unstated_shared: int = (
         0  # assumptions the plan does not state that differ between C and D: zero
     )
+    run_status: tuple[RunStatus, ...] = ()  # per run (B, C0, C, D) and top lane
     notes: tuple[
         str, ...
     ] = ()  # what the bridge did that a reader must know, never silently
@@ -247,6 +281,12 @@ class GapBridge:
     @property
     def total(self) -> LaneBridge:
         rows = self.by_lane
+        bad = [x for x in rows if not x.comparable]
+        why = (
+            bad[0].not_comparable
+            if len(bad) == 1
+            else "; ".join(f"{x.lane}: {x.not_comparable}" for x in bad)
+        )
         return LaneBridge(
             "*",
             sum(x.target_cents for x in rows),
@@ -254,6 +294,8 @@ class GapBridge:
             sum(x.plan_from_today_cents for x in rows),
             sum(x.forecast_cents for x in rows),
             sum(x.freeze_evidence_from_today_cents for x in rows),
+            not bad,
+            why,
         )
 
     @property
@@ -647,6 +689,60 @@ def _freeze_evidence(freeze: AssumptionSet, today: AssumptionSet):
     )
 
 
+def _status(run: str, fc: Forecast, lane: str, targets) -> RunStatus:
+    """What one run's forecast says about the model lanes beneath one top lane."""
+    beneath = _lanes_beneath(fc, lane)
+    names = [fc.lanes[i] for i in beneath]
+    unavailable = tuple((n, fc.unavailable[n]) for n in names if n in fc.unavailable)
+    n_lanes = len(fc.lanes)
+    filled_open = (
+        fc.filled_open if fc.filled_open is not None else np.zeros(n_lanes, bool)
+    )
+    filled_new = (
+        fc.filled_new if fc.filled_new is not None else np.zeros((n_lanes, 1), bool)
+    )
+    filled = tuple(
+        fc.lanes[i]
+        for i in beneath
+        if bool(filled_open[i]) or bool(np.asarray(filled_new[i]).any())
+    )
+    fills = tuple(
+        f"{f.kind} {f.lane} ({f.source})" for f in fc.fills if f.lane in names
+    )
+    flags = tuple(sorted({f.code for f in fc.flags if f.scope in names}))
+    months = targets[lane]
+    supported = sum(
+        int(fc.actual_bookings_cents[beneath, fc.actual_months.index(m)].sum())
+        for m in months
+        if m in fc.actual_months
+    ) + sum(
+        round(float(fc.supported_bookings[beneath, fc.months.index(m)].sum()) * 100)
+        for m in months
+        if m in fc.months
+    )
+    total = sum(_cell_cents(fc, beneath, m) for m in months)
+    return RunStatus(run, lane, unavailable, filled, fills, flags, supported, total)
+
+
+def _not_comparable(statuses: list[RunStatus]) -> str:
+    """Why the runs on one top lane are not comparable, or empty: they differ in which model lanes
+    have no future production, or in which rest on a fallback."""
+    parts = []
+    for what, of in (
+        ("future unavailable", lambda s: {n for n, _ in s.unavailable}),
+        ("fallback-filled", lambda s: set(s.filled)),
+    ):
+        sets = {s.run: of(s) for s in statuses}
+        if len({frozenset(v) for v in sets.values()}) > 1:
+            parts.append(
+                f"{what} differs: "
+                + ", ".join(
+                    f"{r} {'; '.join(sorted(v)) or 'none'}" for r, v in sets.items()
+                )
+            )
+    return f"not comparable: {'; '.join(parts)}" if parts else ""
+
+
 def _unstated_differences(pa, evidence) -> int:
     """How many assumptions the plan does not state differ from the evidence at T: none, by construction."""
     stated = {(d.kind, d.lane) for d in pa.derivations}
@@ -760,10 +856,17 @@ def gap_bridge(
     c, d = _by_lane(fc_c, targets), _by_lane(fc_d, targets)
     c0 = _by_lane(fc_c0, targets)
     b = {x.lane: x for x in tie.by_lane}
+    status = tuple(
+        _status(run, fc, lane, targets)
+        for lane in top
+        for run, fc in (("B", tie.forecast), ("C0", fc_c0), ("C", fc_c), ("D", fc_d))
+    )
+    why = {lane: _not_comparable([s for s in status if s.lane == lane]) for lane in top}
     rows = tuple(
         LaneBridge(
             lane, b[lane].target_cents, b[lane].implied_cents,
             sum(c[lane].values()), sum(d[lane].values()), sum(c0[lane].values()),
+            not why[lane], why[lane],
         )
         for lane in top
     )  # fmt: skip
@@ -790,5 +893,5 @@ def gap_bridge(
         plan_lines.plan_version, str(frozen), str(as_of), tie.fiscal_year, rows, manifests,
         pa.unused, tie.unused,
         _phasing(tie.forecast, fc_c, targets, top, {lane: sum(c[lane].values()) for lane in top}),
-        items, remainder, _unstated_differences(pa, today.evidence), tuple(notes),
+        items, remainder, _unstated_differences(pa, today.evidence), status, tuple(notes),
     )  # fmt: skip

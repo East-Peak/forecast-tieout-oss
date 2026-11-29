@@ -438,3 +438,43 @@ def test_a_later_recorded_correction_to_an_existing_deal_leaves_the_bridge_uncha
     )
     assert fixed.by_lane == plain.by_lane
     assert [m.run_id for _, m in fixed.runs] == [m.run_id for _, m in plain.runs]
+
+
+# ---- a dollar total can hide a run that is not complete ----
+
+
+def test_every_run_reports_each_top_lanes_availability_and_fallback_status():
+    b = bridge()
+    assert {(s.run, s.lane) for s in b.run_status} == {
+        (run, x.lane) for run in ("B", "C0", "C", "D") for x in b.by_lane
+    }
+    assert all(s.unavailable == () for s in b.run_status)
+    for s in b.run_status:
+        assert isinstance(s.supported_cents, int) and isinstance(s.filled, tuple)
+    assert all(x.comparable and x.not_comparable == "" for x in (*b.by_lane, b.total))
+
+
+def test_a_lane_unavailable_in_d_but_available_in_c_is_marked_not_comparable_with_the_reason(
+    monkeypatch,
+):
+    now = bs.state(bs.TODAY)
+    real = bridge_module._Runs.forecast
+
+    def forecast(self, assumptions, options):
+        fc = real(self, assumptions, options)
+        if assumptions is now.evidence:  # D, the evidence forecast at T
+            return dataclasses.replace(fc, unavailable={bs.SMB: "no demand evidence"})
+        return fc
+
+    monkeypatch.setattr(bridge_module._Runs, "forecast", forecast)
+    b = gap_bridge(bs.state(bs.FREEZE), now, bs.plan(), bs.TODAY, OPTIONS)
+    smb = next(x for x in b.by_lane if x.lane == SMB)
+    mid = next(x for x in b.by_lane if x.lane == MID)
+    assert not smb.comparable and mid.comparable
+    assert smb.not_comparable.startswith("not comparable: ")
+    assert "D" in smb.not_comparable and bs.SMB in smb.not_comparable
+    assert "unavailable" in smb.not_comparable
+    assert not b.total.comparable and b.total.not_comparable == smb.not_comparable
+    d = next(s for s in b.run_status if (s.run, s.lane) == ("D", SMB))
+    assert d.unavailable == ((bs.SMB, "no demand evidence"),)
+    assert all(i.holds for i in b.reconciles())  # the parts are still reported
