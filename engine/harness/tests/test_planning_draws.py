@@ -222,6 +222,14 @@ def test_a_segment_without_a_large_deal_cut_has_none_in_any_replicate():
     assert all(g.large_share == 0.0 and g.large_mean_dollars is None for g in got)
 
 
+def test_a_thin_lanes_replicate_deal_size_averages_back_to_its_point_estimate():
+    # the shrinkage toward the parent depends on the lane's own spread: a replicate that drops the
+    # whale would trust its lane far more than the point does, unless the point's spread is kept
+    point, got = size_draws()
+    mean = np.mean([g.expected_dollars for g in got])
+    assert mean == pytest.approx(point.expected_dollars, rel=0.25)
+
+
 def test_a_segment_with_one_sourcer_keeps_its_own_rate_in_every_replicate():
     # one Enterprise BDR beside six SMB ones: resampling persons from the whole roster would drop
     # the Enterprise BDR from a third of the replicates, leaving the lane to the (much higher) rate

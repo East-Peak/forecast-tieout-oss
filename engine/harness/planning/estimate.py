@@ -139,12 +139,24 @@ def _blocks(idx: list[int], rng: np.random.Generator, length: int) -> list[int]:
     return out[:n]
 
 
+@dataclass(frozen=True)
+class SizeFrame:
+    """What a replicate of the deal-size estimate holds at the point estimate's value: each
+    segment's large-deal cut (whether a segment has a large-deal component is a structural fact of
+    the evidence, not something a resample may switch on) and the shrinkage of each pooled mean
+    (see `pool_normal_mean`)."""
+
+    cuts: dict[str, float | None]
+    shrinkage: dict[str, dict[str, tuple[float, float | None]]]
+
+
 class _Ctx:
     def __init__(
-        self, snapshot, as_of, known_at, hierarchy, options, rng=None, size_cuts=None
+        self, snapshot, as_of, known_at, hierarchy, options, rng=None, size_frame=None
     ):
         self.snap, self.opt, self.h = snapshot, options, hierarchy
-        self.size_cuts = size_cuts  # a replicate's large-deal cuts: the point estimate's
+        self.size_frame = size_frame  # a replicate's: what the point estimate fixed
+        self.size_made: SizeFrame | None = None  # what deal size fixed here
         self.T, self.K = check_clocks(as_of, known_at)
         self.as_of, self.known = str(self.T), iso_instant(self.K)
         self.ended = [
@@ -444,11 +456,18 @@ def _deal_size(ctx: _Ctx, deals: DealObservations | None, upto) -> list[Assumpti
             ctx.unestimated("deal_size", lane, "no won deals in the window")
             for lane in lanes
         ]
-    parts = split_large(values, ctx.segment, ctx.opt.large_deals, ctx.size_cuts)
+    frame = ctx.size_frame
+    cuts = (
+        frame.cuts
+        if frame
+        else large_thresholds(values, ctx.segment, ctx.opt.large_deals)
+    )
+    fixed = (lambda name: frame.shrinkage.get(name)) if frame else (lambda name: None)
+    parts = split_large(values, ctx.segment, ctx.opt.large_deals, cuts)
     ordinary = {k: v.ordinary for k, v in parts.items() if v.ordinary.n}
     big = {k: v.large for k, v in parts.items() if v.large.n}
     pool = ctx.opt.pool
-    mean = pool_normal_mean(ordinary, ctx.h, pool)
+    mean = pool_normal_mean(ordinary, ctx.h, pool, fixed("ordinary"))
     share = pool_beta_binomial(
         {
             k: Counts(float(v.large.n), float(v.ordinary.n + v.large.n))
@@ -457,11 +476,21 @@ def _deal_size(ctx: _Ctx, deals: DealObservations | None, upto) -> list[Assumpti
         ctx.h,
         dataclasses.replace(pool, jeffreys_root=False),
     )
-    large = pool_normal_mean(big, ctx.h, pool) if big else None
+    large = pool_normal_mean(big, ctx.h, pool, fixed("large")) if big else None
     ratio = (
-        pool_normal_mean({k: Moments.of(v) for k, v in ratios.items()}, ctx.h, pool)
+        pool_normal_mean(
+            {k: Moments.of(v) for k, v in ratios.items()}, ctx.h, pool, fixed("ratio")
+        )
         if ratios
         else None
+    )
+    ctx.size_made = SizeFrame(
+        cuts,
+        {
+            "ordinary": mean.shrinkage,
+            "large": large.shrinkage if large else {},
+            "ratio": ratio.shrinkage if ratio else {},
+        },
     )
     out = []
     for lane in lanes:
@@ -1031,13 +1060,13 @@ def _stretch(ctx: _Ctx, deals) -> list[Assumption]:
 
 
 def _context(
-    snapshot: Snapshot, hierarchy, as_of, known_at, options, rng=None, size_cuts=None
+    snapshot: Snapshot, hierarchy, as_of, known_at, options, rng=None, size_frame=None
 ) -> _Ctx:
     h = hierarchy or Hierarchy({lane: "*" for lane in snapshot.lanes} | {"*": None})
     missing = [lane for lane in snapshot.lanes if lane not in h.parent]
     if missing:
         raise ValueError(f"lanes not in the hierarchy: {missing}")
-    return _Ctx(snapshot, as_of, known_at, h, options, rng, size_cuts)
+    return _Ctx(snapshot, as_of, known_at, h, options, rng, size_frame)
 
 
 def _size_upto(ctx: _Ctx, deals):
@@ -1054,17 +1083,15 @@ def _size_upto(ctx: _Ctx, deals):
     return min(ctx.T, ctx.K.astype("datetime64[D]") - lag * DAY)
 
 
-def _point_size_cuts(
+def _point_size_frame(
     snapshot: Snapshot, deals, hierarchy, as_of, known_at, options
-) -> dict[str, float | None] | None:
-    """The point estimate's large-deal cut of each segment (None: no won deals to cut)."""
+) -> SizeFrame | None:
+    """What the point estimate of deal size fixes for its replicates (None: no won deals)."""
     if deals is None:
         return None
     ctx = _context(snapshot, hierarchy, as_of, known_at, options)
-    values = won_amounts(
-        deals, ctx.T, ctx.K, ctx.opt.size_months, _size_upto(ctx, deals)
-    )
-    return large_thresholds(values, ctx.segment, ctx.opt.large_deals) if values else None
+    _deal_size(ctx, deals, _size_upto(ctx, deals))
+    return ctx.size_made
 
 
 def _assemble(
@@ -1075,9 +1102,9 @@ def _assemble(
     known_at,
     options,
     rng=None,
-    size_cuts=None,
+    size_frame=None,
 ) -> AssumptionSet:
-    ctx = _context(snapshot, hierarchy, as_of, known_at, options, rng, size_cuts)
+    ctx = _context(snapshot, hierarchy, as_of, known_at, options, rng, size_frame)
     upto = _size_upto(ctx, deals)
     parts: list[list[Assumption]] = []
     if ctx.want("win_probability", "timing"):
@@ -1226,7 +1253,7 @@ def estimate_draws(
     if roster is not None and roster is not snapshot.roster:
         snapshot = dataclasses.replace(snapshot, roster=roster)
     inner = dataclasses.replace(options, ramp=dataclasses.replace(options.ramp, boot=0))
-    cuts = _point_size_cuts(snapshot, deals, hierarchy, as_of, known_at, inner)
+    frame = _point_size_frame(snapshot, deals, hierarchy, as_of, known_at, inner)
     out = []
     for _ in range(n):
         d = resample_deals(deals, rng) if deals is not None else None
@@ -1239,7 +1266,7 @@ def estimate_draws(
                 known_at,
                 inner,
                 rng,
-                cuts,
+                frame,
             )
         )
     return out

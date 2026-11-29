@@ -179,6 +179,9 @@ class PooledSet:
     hierarchy: Hierarchy
     estimates: dict[str, Pooled]
     _draw: object = field(repr=False, compare=False, default=None)
+    shrinkage: dict[str, tuple[float, float | None]] = field(
+        default_factory=dict, compare=False
+    )  # normal means: node -> (precision of its mean, prior variance toward the parent)
 
     def draw(self, rng: np.random.Generator, n: int) -> dict[str, np.ndarray]:
         """Joint posterior draws: each parent once per draw, shared by its children."""
@@ -459,10 +462,19 @@ def split_large(
 
 
 def pool_normal_mean(
-    data: dict[str, Moments], hierarchy: Hierarchy, options: PoolOptions = PoolOptions()
+    data: dict[str, Moments],
+    hierarchy: Hierarchy,
+    options: PoolOptions = PoolOptions(),
+    frozen: dict[str, tuple[float, float | None]] | None = None,
 ) -> PooledSet:
     """A mean in dollars: node means are normal around the parent's mean with spread tau, which
-    is estimated from the siblings (fallback: `fallback_cv` of the parent's mean)."""
+    is estimated from the siblings (fallback: `fallback_cv` of the parent's mean).
+
+    `frozen` is the `shrinkage` of an earlier fit of the same nodes (the point estimate): where it
+    names a node, that node's precision and tau stand in for the ones this data would give. A
+    replicate then moves each mean by its resampled data alone. Re-deriving the weight from the
+    resample's own spread would let a replicate that happens to miss a lane's one outlier trust the
+    lane far more than the point does, and the replicates would average above it."""
     h = hierarchy
     total = _totals(data, h, Moments(0, 0.0, 0.0))
     pairs = [
@@ -477,13 +489,16 @@ def pool_normal_mean(
         var = own if own is not None else cv2 * m.mean**2
         return max(var, (options.min_cv * m.mean) ** 2) / m.n
 
+    frozen = frozen or {}
     est: dict[str, Pooled] = {}
     post: dict[str, tuple] = {}  # node -> (data precision, mean, tau2)
+    shrinkage: dict[str, tuple[float, float | None]] = {}
     for node in h.topdown():
         m, p = total[node], h.parent[node]
         if m.n == 0 and p is None:
             continue
         if p is None:
+            precision = frozen[node][0] if node in frozen else 1 / se2(m)
             est[node] = Pooled(
                 node,
                 m.mean,
@@ -494,9 +509,10 @@ def pool_normal_mean(
                 None,
                 None,
                 "none",
-                math.sqrt(se2(m)),
+                math.sqrt(1 / precision),
             )
-            post[node] = (1 / se2(m), m.mean, None)
+            post[node] = (precision, m.mean, None)
+            shrinkage[node] = (precision, None)
             continue
         if p not in est:
             continue
@@ -504,14 +520,17 @@ def pool_normal_mean(
         if m.n == 0:
             est[node] = Pooled(node, mu, 0, 0, p, mu, 1.0, None, "none", est[p].sd)
             continue
+        precision = frozen[node][0] if node in frozen else 1 / se2(m)
         sibs = [total[s] for s in h.children(p) if total[s].n > 0]
-        if options.strength is None and len(sibs) >= options.min_siblings:
+        if node in frozen:
+            tau2, source = frozen[node][1], "frozen"
+        elif options.strength is None and len(sibs) >= options.min_siblings:
             tau2 = max(0.0, float(np.mean([(s.mean - mu) ** 2 - se2(s) for s in sibs])))
             source = "empirical_bayes"
         else:
             tau2, source = (options.fallback_cv * abs(mu)) ** 2, "fallback"
         prior = 1 / tau2 if tau2 > 0 else math.inf
-        precision = 1 / se2(m)
+        shrinkage[node] = (precision, tau2)
         weight = 1.0 if math.isinf(prior) else prior / (prior + precision)
         value = (
             mu
@@ -544,7 +563,7 @@ def pool_normal_mean(
                 out[node] = rng.normal(mean, 1 / math.sqrt(prior + precision))
         return out
 
-    return PooledSet("normal_mean", h, est, draw)
+    return PooledSet("normal_mean", h, est, draw, shrinkage)
 
 
 # ---- censored incidence ------------------------------------------------------------------
