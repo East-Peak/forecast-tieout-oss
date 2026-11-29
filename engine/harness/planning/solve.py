@@ -119,6 +119,15 @@ def binding_teams(fc: Forecast, lanes: tuple[str, ...]) -> tuple[Binding, ...]:
     return tuple(out)
 
 
+def falls(evaluations, tolerance: float) -> tuple[Evaluation, Evaluation] | None:
+    """Two evaluations where more demand booked less, beyond the tolerance, if there are any."""
+    ordered = sorted(evaluations, key=lambda e: e.s)
+    for a, b in zip(ordered, ordered[1:]):
+        if b.bookings < a.bookings - tolerance:
+            return a, b
+    return None
+
+
 def fiscal_year_of(as_of: date, start_month: int) -> int:
     return as_of.year if as_of.month >= start_month else as_of.year - 1
 
@@ -138,28 +147,152 @@ def in_scope(snapshot, scope: Scope) -> list[str]:
     ]
 
 
-class _Search:
-    """Evaluations of one prepared run, by scale: the evaluator and the record of what it returned."""
+class _Solver:
+    """One solve: the prepared run, every evaluation made at a scale, and the search over them."""
 
-    def __init__(self, snapshot, prep, assumptions, options, manifest, fiscal_year):
+    def __init__(
+        self, snapshot, prep, assumptions, options, scope, manifest, fiscal_year, target, tolerance, max_iterations,
+    ):  # fmt: skip
+        self.scope = scope
         self.snapshot, self.prep, self.assumptions = snapshot, prep, assumptions
         self.options, self.manifest, self.fiscal_year = options, manifest, fiscal_year
+        self.target, self.tolerance, self.max_iterations = target, tolerance, max_iterations
         self.evaluations: list[Evaluation] = []
+        self.forecasts: dict[float, Forecast] = {}
+        self.value: dict[float, float] = {}
+        self.steps = 0  # evaluations of the search proper (not the floor, the forecast or the proof)
+        self.scaled: tuple[str, ...] = ()
+        self.base: Forecast | None = None
 
-    def at(self, scale: dict | None) -> tuple[Forecast, object]:
+    def run_at(self, scale: dict | None) -> tuple[Forecast, object]:
         options = dataclasses.replace(self.options, demand_scale=scale)
         r = run(dataclasses.replace(self.prep, options=options), self.assumptions)
         manifest = dataclasses.replace(
-            self.manifest,
-            options=repr(options),
-            options_fingerprint=options_fingerprint(options),
-        )
+            self.manifest, options=repr(options), options_fingerprint=options_fingerprint(options)
+        )  # fmt: skip
         return assemble(self.prep, r, manifest, self.snapshot), r
 
     def bookings(self, fc: Forecast) -> float:
         return fiscal_year_bookings(
             fc, self.fiscal_year, self.options.fiscal_year_start_month
         ).total
+
+    def at(self, s: float, fc: Forecast | None = None, step: bool = True) -> float:
+        """Expected fiscal-year bookings with the scaled lanes' demand at `s` times the forecast's
+        (`fc`: the run, when it is already in hand). `step` counts it against the iteration cap."""
+        if fc is None:
+            fc = self.run_at({lane: s for lane in self.scaled})[0]
+            self.steps += step
+        self.forecasts[s], self.value[s] = fc, self.bookings(fc)
+        self.evaluations.append(Evaluation(s, self.value[s]))
+        return self.value[s]
+
+    def result(self, status: str, reason: str, **kw) -> Solve:
+        return Solve(
+            status, reason, self.fiscal_year, self.target, self.tolerance, self.scaled,
+            tuple(self.evaluations), self.base, self.value[0.0], self.value[1.0], **kw,
+        )  # fmt: skip
+
+    def solved(self, s: float, why: str = "solved") -> Solve:
+        return self.result("feasible", why, s=s, bookings=self.value[s], solution=self.forecasts[s])
+
+    def fell(self) -> Solve | None:
+        pair = falls(self.evaluations, self.tolerance)
+        if pair is None:
+            return None
+        a, b = pair
+        return self.result(
+            "not_found",
+            f"bookings fell as demand grew (${a.bookings:,.0f} at s = {a.s:g}, ${b.bookings:,.0f} at s = {b.s:g}): no root is claimed",
+        )  # fmt: skip
+
+    def capped(self) -> bool:
+        return self.steps >= self.max_iterations
+
+    def prove_infeasible(self) -> Solve:
+        """Unlimited demand twice over: if bookings stop growing, that is the ceiling under capacity."""
+        big, top = self.at(UNLIMITED, step=False), self.at(10 * UNLIMITED, step=False)
+        if bad := self.fell():
+            return bad
+        slack = max(self.tolerance, 1e-6 * abs(top))
+        ceiling_fc = self.forecasts[10 * UNLIMITED]
+        if top - big > slack:
+            return self.result("not_found", f"bookings still grow with demand at s = {UNLIMITED:g}: no ceiling is proven")  # fmt: skip
+        binding = binding_teams(ceiling_fc, self.scaled)
+        if not binding:
+            return self.result("not_found", "bookings stop growing with demand but no scaled team is full")
+        if self.target <= top + slack:
+            return self.result("not_found", "the target sits at the ceiling: it needs unbounded demand")
+        return self.result(
+            "infeasible", "the target exceeds what unlimited demand yields under capacity",
+            ceiling=top, ceiling_run=ceiling_fc, binding=binding,
+        )  # fmt: skip
+
+    def bracket_above(self) -> Solve | float:
+        """Double the scale from 1 until the target is reached; the new bracket's upper end, or an outcome."""
+        s, lo = 1.0, 1.0
+        for _ in range(DOUBLINGS):
+            if self.capped():
+                return self.result("not_found", f"the iteration cap ({self.max_iterations}) was reached while bracketing the target")  # fmt: skip
+            s *= 2
+            self.at(s)
+            if bad := self.fell():
+                return bad
+            if self.value[s] >= self.target - self.tolerance:
+                return s
+            if self.value[s] - self.value[lo] <= max(self.tolerance, 1e-6 * abs(self.value[s])):
+                return self.prove_infeasible()  # more demand added nothing: capacity has the bookings
+            lo = s
+        return self.prove_infeasible()
+
+    def refine(self, lo: float, hi: float) -> Solve:
+        """Illinois on g(s) = bookings - target over [lo, hi]: a secant whose weight halves on a
+        repeated side, and a bisection whenever the secant leaves the bracket."""
+        g = lambda s: self.value[s] - self.target
+        glo, ghi, side = g(lo), g(hi), 0
+        while True:
+            for s in (hi, lo):
+                if abs(g(s)) <= self.tolerance:
+                    return self.solved(s)
+            if self.capped():
+                return self.result("not_found", f"the iteration cap ({self.max_iterations}) was reached before the tolerance")  # fmt: skip
+            c = (lo * ghi - hi * glo) / (ghi - glo)
+            if not lo < c < hi:
+                c = 0.5 * (lo + hi)
+            self.at(c)
+            if bad := self.fell():
+                return bad
+            if g(c) < 0:
+                lo, glo = c, g(c)
+                ghi = ghi / 2 if side == -1 else ghi
+                side = -1
+            else:
+                hi, ghi = c, g(c)
+                glo = glo / 2 if side == 1 else glo
+                side = 1
+
+    def solve(self) -> Solve:
+        base, base_run = self.run_at(None)
+        self.base = base
+        self.scaled = tuple(
+            lane
+            for lane in in_scope(self.snapshot, self.scope)
+            if np.isfinite(base_run.demand[self.snapshot.lanes.index(lane)]).any()
+        )
+        self.at(1.0, fc=base)
+        self.at(0.0, step=False)
+        if not self.scaled:
+            return self.result("not_found", "no lane in scope has future demand to scale")
+        if bad := self.fell():
+            return bad
+        if self.target <= self.value[0.0] + self.tolerance:
+            return self.solved(0.0, "the target is at or below the floor: no new demand is needed")
+        if abs(self.value[1.0] - self.target) <= self.tolerance:
+            return self.solved(1.0, "the forecast meets the target")
+        if self.target < self.value[1.0]:
+            return self.refine(0.0, 1.0)
+        above = self.bracket_above()
+        return above if isinstance(above, Solve) else self.refine(above / 2, above)
 
 
 def solve_required_demand(
@@ -183,121 +316,18 @@ def solve_required_demand(
     options = options or ForecastOptions()
     if options.demand_scale is not None:
         raise ValueError("the solve owns demand_scale: pass options without one")
-    scope = scope or Scope()
     T = date.fromisoformat(str(as_of))
-    fiscal_year = (
-        fiscal_year_of(T, options.fiscal_year_start_month)
-        if fiscal_year is None
-        else fiscal_year
-    )
-    horizon = horizon_months or default_horizon_months(
-        T, options.fiscal_year_start_month
-    )
+    if fiscal_year is None:
+        fiscal_year = fiscal_year_of(T, options.fiscal_year_start_month)
+    horizon = horizon_months or default_horizon_months(T, options.fiscal_year_start_month)
     known = _known_at(assumptions, T, options)
     prep = prepare(snapshot, deals, roster, T, known, make_periods(T, horizon), options)
     manifest = RunManifest(
         "forecast", str(T), known, MODEL_VERSION, fingerprint(assumptions), repr(options),
         options_fingerprint(options), options.seed, horizon,
     )  # fmt: skip
-    search = _Search(snapshot, prep, assumptions, options, manifest, fiscal_year)
-    target = target_cents / 100.0
-
-    base, base_run = search.at(None)
-    forecast_bookings = search.bookings(base)
-    scaled = tuple(
-        lane
-        for lane in in_scope(snapshot, scope)
-        if lane in snapshot.lanes
-        and np.isfinite(base_run.demand[snapshot.lanes.index(lane)]).any()
-    )
-
-    def scale_of(s: float) -> dict:
-        return {lane: s for lane in scaled}
-
-    evaluations = search.evaluations
-    evaluations.append(Evaluation(1.0, forecast_bookings))
-
-    def result(status, reason, **kw) -> Solve:
-        return Solve(
-            status, reason, fiscal_year, target, tolerance, scaled, tuple(evaluations),
-            base, floor, forecast_bookings, **kw,
-        )  # fmt: skip
-
-    zero, _ = search.at(scale_of(0.0))
-    floor = search.bookings(zero)
-    evaluations.append(Evaluation(0.0, floor))
-    if target <= floor + tolerance:
-        return result("feasible", "the target is at or below the floor", s=0.0, bookings=floor, solution=zero)
-    if abs(forecast_bookings - target) <= tolerance:
-        return result("feasible", "the forecast meets the target", s=1.0, bookings=forecast_bookings, solution=base)
-
-    cache: dict[float, Forecast] = {0.0: zero, 1.0: base}
-    value: dict[float, float] = {0.0: floor, 1.0: forecast_bookings}
-    calls = 0
-
-    def f(s: float) -> float:
-        nonlocal calls
-        calls += 1
-        cache[s] = search.at(scale_of(s))[0]
-        value[s] = search.bookings(cache[s])
-        evaluations.append(Evaluation(s, value[s]))
-        return value[s]
-
-    def infeasible() -> Solve:
-        """Unlimited demand twice over: if bookings stop growing, that is the ceiling under capacity."""
-        big = f(UNLIMITED)
-        top = f(10 * UNLIMITED)
-        ceiling_fc = cache[10 * UNLIMITED]
-        if top - big > max(tolerance, 1e-6 * abs(top)):
-            return result("not_found", f"bookings still grow with demand at s = {UNLIMITED:g}: no ceiling proven")
-        binding = binding_teams(ceiling_fc, scaled)
-        if not binding:
-            return result("not_found", "bookings stop growing with demand but no scaled team is full")
-        if target <= top + max(tolerance, 1e-6 * abs(top)):
-            return result("not_found", "the target sits at the ceiling: it needs unbounded demand")
-        return result(
-            "infeasible", "the target exceeds what unlimited demand yields under capacity",
-            ceiling=top, ceiling_run=ceiling_fc, binding=binding,
-        )  # fmt: skip
-
-    def solved(s: float) -> Solve:
-        return result("feasible", "solved", s=s, bookings=value[s], solution=cache[s])
-
-    lo, hi = (0.0, 1.0) if target < forecast_bookings else (1.0, None)
-    if hi is None:
-        s = 1.0
-        for _ in range(DOUBLINGS):
-            if calls >= max_iterations:
-                return result("not_found", "the iteration cap was reached while bracketing the target")
-            s *= 2
-            if f(s) >= target - tolerance:
-                hi = s
-                break
-            if value[s] - value[lo] <= max(tolerance, 1e-6 * abs(value[s])):
-                return infeasible()  # more demand added nothing: capacity has the bookings
-            lo = s
-        if hi is None:
-            return infeasible()
-    # Illinois on g(s) = bookings - target over [lo, hi]; the weights halve on a repeated side
-    glo, ghi, side = value[lo] - target, value[hi] - target, 0
-    while True:
-        if abs(value[hi] - target) <= tolerance:
-            return solved(hi)
-        if abs(value[lo] - target) <= tolerance:
-            return solved(lo)
-        if calls >= max_iterations:
-            return result("not_found", f"the iteration cap ({max_iterations}) was reached before the tolerance")
-        c = (lo * ghi - hi * glo) / (ghi - glo)
-        if not lo < c < hi:
-            c = 0.5 * (lo + hi)
-        gc = f(c) - target
-        if gc < 0:
-            lo, glo = c, gc
-            if side == -1:
-                ghi /= 2
-            side = -1
-        else:
-            hi, ghi = c, gc
-            if side == 1:
-                glo /= 2
-            side = 1
+    solver = _Solver(
+        snapshot, prep, assumptions, options, scope or Scope(), manifest, fiscal_year,
+        target_cents / 100.0, tolerance, max_iterations,
+    )  # fmt: skip
+    return solver.solve()

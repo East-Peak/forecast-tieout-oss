@@ -143,3 +143,26 @@ def test_a_forecast_already_at_capacity_is_infeasible_for_any_higher_target():
     assert got.status == "infeasible"
     assert got.ceiling == pytest.approx(fy(plain((snap, deals, roster, ev), Paid=1e6, Partner=1e6)), rel=1e-6)
     assert [b.team for b in got.binding] == ["AE-X"]
+
+
+def test_a_forced_non_convergence_is_not_found_with_its_evaluations_never_infeasible():
+    got = solve(3_000_000.0, max_iterations=1)
+    assert got.status == "not_found" and "cap" in got.reason
+    assert got.s is None and got.solution is None and got.ceiling is None
+    assert len(got.evaluations) >= 3  # the floor, the forecast and the one allowed step
+
+
+def test_a_scope_with_no_demand_to_scale_is_not_found():
+    got = solve(3_000_000.0, scope=Scope(team="no such team"))
+    assert got.status == "not_found" and "no lane" in got.reason
+    assert got.scaled_lanes == ()
+
+
+def test_bookings_that_fall_as_demand_grows_are_not_found_with_the_evidence_never_a_root():
+    # Paid deals are worth less per admission than Partner's: filling a full team with Paid demand
+    # crowds Partner out, so bookings are not monotone in Paid's scale
+    world_ = world()
+    got = solve(1.5 * fy(plain(world_)), world_=world_, scope=Scope(lanes=("Paid",)))
+    assert got.status == "not_found" and "fell" in got.reason
+    pairs = sorted((e.s, e.bookings) for e in got.evaluations)
+    assert any(b2 < b1 - TOLERANCE for (_, b1), (_, b2) in zip(pairs, pairs[1:]))
