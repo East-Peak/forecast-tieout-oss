@@ -63,11 +63,11 @@ from .pooling import (
     LargeDealRule,
     Moments,
     PoolOptions,
+    large_thresholds,
     pool_beta_binomial,
     pool_gamma_poisson,
     pool_incidence,
     pool_normal_mean,
-    large_thresholds,
     split_large,
 )
 from .roster import (
@@ -1218,8 +1218,12 @@ def resample_persons(
     strata: dict[tuple, list[str]] = {}
     for pid, rows in rows_of.items():
         last = max(rows, key=lambda r: (r.start_date, r.recorded_at))
-        ends = [r.end_date for r in rows if r.start_date == last.start_date and r.end_date]
-        here = since is None or not ends or max(ends) >= since  # an end, once seen, stands
+        ends = [
+            r.end_date for r in rows if r.start_date == last.start_date and r.end_date
+        ]
+        here = (
+            since is None or not ends or max(ends) >= since
+        )  # an end, once seen, stands
         strata.setdefault((last.role, last.team, last.segment, here), []).append(pid)
     where = {p: i for i, p in enumerate(snapshot.persons)}
     rows, persons, source = [], [], []
