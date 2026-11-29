@@ -14,10 +14,13 @@ may change values but never structure.
 
 from dataclasses import dataclass, field
 
+import numpy as np
+
 KINDS = (
     "win_probability", "timing", "deal_size", "mql_conversion", "offers_per_mql", "mql_lag",
     "spend", "spend_response", "bdr_output", "ae_self_sourcing", "run_rate",
     "carrying_ceiling", "ramp", "heads", "attrition", "load_stretch", "demand_trend", "replacement",
+    "reopen",
 )  # fmt: skip
 BASES = ("plan", "evidence", "scenario")
 COMPLETENESS = ("complete", "incomplete")
@@ -406,6 +409,48 @@ class DemandTrend:
     )
 
 
+@dataclass(frozen=True)
+class ReopenRate:
+    """The chance that a lost deal comes back as a new selling spell, by days since the loss.
+
+    `hazard[k]` is the chance that a deal still lost at the start of the k-th interval of
+    `interval_days` reopens within it, pooled toward the parent lane. The curve is geometric inside
+    an interval and flat past the last one: nothing is assumed beyond the evidence."""
+
+    hazard: tuple[float, ...]
+    interval_days: int
+    n_lost: int  # lost spells behind it (this lane's own)
+    n_reopened: int
+
+    def _log_survival(self, days) -> np.ndarray:
+        days = np.maximum(np.asarray(days, dtype=float), 0.0)
+        keep = np.log(
+            1.0 - np.minimum(np.asarray(self.hazard, dtype=float), 1.0 - 1e-12)
+        )
+        edges = np.arange(len(keep) + 1) * float(self.interval_days)
+        done = np.concatenate([[0.0], np.cumsum(keep)])
+        return np.interp(days, edges, done)
+
+    def cumulative(self, days) -> np.ndarray:
+        """Chance of having reopened by `days` after the loss."""
+        return 1.0 - np.exp(self._log_survival(days))
+
+    def delay(self, u) -> np.ndarray:
+        """Days after the loss at which the cumulative chance reaches `u` (inf: never)."""
+        u = np.asarray(u, dtype=float)
+        keep = np.log(
+            1.0 - np.minimum(np.asarray(self.hazard, dtype=float), 1.0 - 1e-12)
+        )
+        done = np.concatenate([[0.0], np.cumsum(keep)])
+        edges = np.arange(len(done)) * float(self.interval_days)
+        target = np.log(np.maximum(1.0 - u, 1e-300))
+        out = np.full(u.shape, np.inf)
+        reach = target >= done[-1] - 1e-15  # inside the curve's total
+        # `done` falls with the days, so interpolate on its negation
+        out[reach] = np.interp(-target[reach], -done, edges)
+        return out
+
+
 PAYLOADS: dict[str, type] = {
     "win_probability": WinProbability,
     "timing": Timing,
@@ -425,6 +470,7 @@ PAYLOADS: dict[str, type] = {
     "attrition": Attrition,
     "demand_trend": DemandTrend,
     "replacement": Replacement,
+    "reopen": ReopenRate,
 }
 
 

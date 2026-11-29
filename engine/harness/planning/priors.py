@@ -102,3 +102,10 @@ EXPIRY_WAIT_MIN_EPISODES = 10
 # siblings' agreement on how much of the at-risk deals resolve in that month, which is what pooling
 # the curve's timing needs.
 INCIDENCE_INTERVAL_DAYS = 30
+
+# ---- reopening of lost deals -----------------------------------------------------------------------
+
+# How many intervals (of INCIDENCE_INTERVAL_DAYS) after a loss a reopening is looked for: a year. A
+# deal that comes back more than a year after it was lost is, in practice, a new opportunity on an
+# old record (a renewal cycle), not the old one resuming; beyond it nothing is assumed.
+REOPEN_INTERVALS = 12

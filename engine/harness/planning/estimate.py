@@ -46,6 +46,7 @@ from .assumptions import (
     OffersPerMql,
     Provenance,
     Ramp,
+    ReopenRate,
     RunRate,
     Spend,
     SpendResponse,
@@ -69,6 +70,8 @@ from .pooling import (
     pool_normal_mean,
     split_large,
 )
+from .priors import INCIDENCE_INTERVAL_DAYS, REOPEN_INTERVALS
+from .reopen import reopen_counts
 from .roster import (
     MaskedSourcing,
     RampOptions,
@@ -524,6 +527,71 @@ def _deal_size(ctx: _Ctx, deals: DealObservations | None, upto) -> list[Assumpti
                     eo.weight,
                     method="ordinary mean plus large-deal share and mean",
                     note=note,
+                ),
+            )
+        )
+    return out
+
+
+# ---- reopening of lost deals -----------------------------------------------------------------------
+
+
+def _reopen(ctx: _Ctx, deals: DealObservations | None) -> list[Assumption]:
+    """The chance a lost deal reopens, by interval since the loss, pooled toward the parent lane
+    in each interval (the root is the raw ratio, so an interval with no reopening anywhere is 0)."""
+    lanes = ctx.snap.lanes
+    if deals is None:
+        return [
+            ctx.unestimated("reopen", lane, "no deal observations given")
+            for lane in lanes
+        ]
+    counts = reopen_counts(
+        deals,
+        ctx.T,
+        ctx.K,
+        lanes,
+        ctx.opt.size_months,
+        INCIDENCE_INTERVAL_DAYS,
+        REOPEN_INTERVALS,
+    )
+    if not any(c.at_risk.any() for c in counts.values()):
+        return [
+            ctx.unestimated("reopen", lane, "no lost deals in the window")
+            for lane in lanes
+        ]
+    pool = dataclasses.replace(ctx.opt.pool, jeffreys_root=False)
+    pooled = []
+    for k in range(REOPEN_INTERVALS):
+        data = {
+            lane: Counts(float(c.events[k]), float(c.at_risk[k]))
+            for lane, c in counts.items()
+            if c.at_risk[k] > 0
+        }
+        pooled.append(pool_beta_binomial(data, ctx.h, pool) if data else None)
+    out = []
+    for lane in lanes:
+        own = counts[lane]
+        hazard = tuple(
+            float(est.value) if p is not None and (est := _pooled(p, lane)) else 0.0
+            for p in pooled
+        )
+        first = pooled[0] and _pooled(pooled[0], lane)
+        out.append(
+            ctx.make(
+                "reopen",
+                lane,
+                ReopenRate(
+                    hazard,
+                    INCIDENCE_INTERVAL_DAYS,
+                    int(own.at_risk[0]),
+                    int(own.events.sum()),
+                ),
+                ctx.prov(
+                    own.events.sum(),
+                    own.at_risk.sum(),
+                    first.parent if first else None,
+                    first.weight if first else None,
+                    method="reopening hazard per interval since the loss, pooled to the parent",
                 ),
             )
         )
@@ -1057,6 +1125,8 @@ def _assemble(
         parts.append(_win_and_timing(ctx, deals))
     if ctx.want("deal_size"):
         parts.append(_deal_size(ctx, deals, upto))
+    if ctx.want("reopen"):
+        parts.append(_reopen(ctx, deals))
     if ctx.want("mql_conversion", "offers_per_mql", "mql_lag"):
         parts.append(_mql(ctx))
     if ctx.want("spend", "spend_response"):
