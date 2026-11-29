@@ -1,12 +1,20 @@
 {
-  "ignoreCommand": "git diff --quiet \"${VERCEL_GIT_PREVIOUS_SHA:-HEAD^}\" HEAD -- . ../engine/tieout_core ../engine/data-v2 ../engine/config/profiles",
+  "ignoreCommand": "git cat-file -e \"${VERCEL_GIT_PREVIOUS_SHA:-HEAD^}^{commit}\" 2>/dev/null && git diff --quiet \"${VERCEL_GIT_PREVIOUS_SHA:-HEAD^}\" HEAD -- . ../engine/tieout_core ../engine/data-v2 ../engine/config/profiles || exit 1",
   "rewrites": [
-    { "source": "/((?!assets/|data/|docs/|editor/|favicon).*)", "destination": "/index.html" }
+    {
+      "source": "/((?!assets/|data/|docs/|editor/|favicon).*)",
+      "destination": "/index.html"
+    }
   ],
   "headers": [
     {
       "source": "/editor/(.*)",
-      "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
     }
   ]
 }
