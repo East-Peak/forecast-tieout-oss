@@ -239,9 +239,10 @@ def test_a_segment_with_one_sourcer_keeps_its_own_rate_in_every_replicate():
     rng = np.random.default_rng(8)
     ids = ["E0"] + [f"S{i}" for i in range(6)]
     rows = person_rows("E0", "BDR", "BDR", "2020-01-01", segment="Enterprise")
+    rows += person_rows("E-old", "BDR", "BDR", "2019-01-01", "2021-06-30", segment="Enterprise")
     for pid in ids[1:]:
         rows += person_rows(pid, "BDR", "BDR", "2020-01-01", segment="SMB")
-    sourced = np.vstack([rng.poisson(1.0, (1, 24)), rng.poisson(8.0, (6, 24))])
+    sourced = np.vstack([rng.poisson(1.0, (1, 24)), rng.poisson(8.0, (6, 24))])  # E-old has no row
     snap = make_snapshot(
         months, rows, ids, sourced, lanes=lanes, teams=("AE-X", "BDR"),
         lane_team=("AE-X", "AE-X"),

@@ -1203,18 +1203,24 @@ def resample_deals(
     return dataclasses.replace(deals, **new)
 
 
-def resample_persons(snapshot: Snapshot, rng: np.random.Generator) -> Snapshot:
+def resample_persons(
+    snapshot: Snapshot, rng: np.random.Generator, since: str | None = None
+) -> Snapshot:
     """Persons drawn with replacement (each copy a separate person), with their roster rows and
-    sourcing. Each is drawn within the role, team and segment of its latest assignment, so a
+    sourcing. Each is drawn within the role, team and segment of its latest assignment, and within
+    those present since `since` (an ISO date; assignments ended before it count as absent), so a
     stratum keeps its number of persons (as deals keep their lane): a segment with one sourcer
-    would otherwise lose it from a third of the replicates and fall back to its siblings' rate."""
+    would otherwise lose it from a third of the replicates, and with it the rate the window
+    measured, and fall back to its siblings' rate."""
     rows_of: dict[str, list[RosterObservation]] = {}
     for r in snapshot.roster.rows:
         rows_of.setdefault(r.person_id, []).append(r)
     strata: dict[tuple, list[str]] = {}
     for pid, rows in rows_of.items():
         last = max(rows, key=lambda r: (r.start_date, r.recorded_at))
-        strata.setdefault((last.role, last.team, last.segment), []).append(pid)
+        ends = [r.end_date for r in rows if r.start_date == last.start_date and r.end_date]
+        here = since is None or not ends or max(ends) >= since  # an end, once seen, stands
+        strata.setdefault((last.role, last.team, last.segment, here), []).append(pid)
     where = {p: i for i, p in enumerate(snapshot.persons)}
     rows, persons, source = [], [], []
     k = 0
@@ -1254,12 +1260,14 @@ def estimate_draws(
         snapshot = dataclasses.replace(snapshot, roster=roster)
     inner = dataclasses.replace(options, ramp=dataclasses.replace(options.ramp, boot=0))
     frame = _point_size_frame(snapshot, deals, hierarchy, as_of, known_at, inner)
+    T = check_clocks(as_of, known_at)[0]
+    since = str(add_months(T, -max(inner.attrition_months, inner.recent_months)))
     out = []
     for _ in range(n):
         d = resample_deals(deals, rng) if deals is not None else None
         out.append(
             _assemble(
-                resample_persons(snapshot, rng),
+                resample_persons(snapshot, rng, since),
                 d,
                 hierarchy,
                 as_of,
