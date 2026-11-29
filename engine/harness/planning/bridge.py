@@ -87,6 +87,7 @@ from .tieout import (
 
 __all__ = [
     "FUNNEL_LINK",
+    "CurveChange",
     "GapBridge",
     "Identity",
     "Item",
@@ -220,6 +221,18 @@ class WhatIf:
 
 
 @dataclass(frozen=True)
+class CurveChange:
+    """One curve an item changes: the plan's value, what replaces it in the swap, and from where."""
+
+    curve: str
+    plan: tuple[float, ...]  # weights by tenure month
+    replacement: (
+        tuple[float, ...] | None
+    )  # None: nothing replaces it (`source` says why)
+    source: str
+
+
+@dataclass(frozen=True)
 class Item:
     """One plan input series (a metric on a plan lane) that is not holding, or is."""
 
@@ -239,6 +252,7 @@ class Item:
     dollars: WhatIf
     owner: str  # the author of the plan line
     funnel_link: str
+    curves: tuple[CurveChange, ...] = ()  # a compound item lists each curve it changes
 
 
 @dataclass(frozen=True)
@@ -712,6 +726,37 @@ class _Swaps:
         )
         return WhatIf(sum(v for _, v in by_lane), by_lane)
 
+    def curves(self, metric, plan_lane) -> tuple[CurveChange, ...]:
+        """The curves a ramp swap changes. The sourcing ramp goes back to the evidence's estimate;
+        the AE ramp is also the one the capacity model counts ramped heads by (`carry_ramp`), which goes
+        back to the option's default. Nothing else is a compound item."""
+        if metric != "provisional_ramp_days":
+            return ()
+        role = parse_lane_key(plan_lane).get("role")
+        have = self.pa_c.assumptions.resolve().assumptions.get(("ramp", f"role={role}"))
+        found = self.today.evidence.resolve().assumptions.get(("ramp", f"role={role}"))
+        evidence = found.payload if found and isinstance(found.payload, Ramp) else None
+        out = [
+            CurveChange(
+                f"sourcing ramp ({role})",
+                have.payload.weights if have else (),
+                evidence.weights if evidence else None,
+                "evidence estimate at T"
+                if evidence
+                else "none: the evidence has no ramp for the role",
+            )
+        ]
+        if self.pa_c.carry_ramp:
+            out.append(
+                CurveChange(
+                    "capacity ramp",
+                    self.pa_c.carry_ramp.weights,
+                    self.options.carry_ramp.weights,
+                    "option default (options.carry_ramp)",
+                )
+            )
+        return tuple(out)
+
     def items(self, evidence_shape) -> tuple[Item, ...]:
         out = []
         for (metric, plan_lane), derivs in self.groups().items():
@@ -730,7 +775,7 @@ class _Swaps:
                 Item(
                     metric, plan_lane, lines[0].unit, lines[-1].value, value, note, count, exposure,
                     tuple(sorted({d.lane for d in derivs})), self.swap(metric, plan_lane, derivs),
-                    ", ".join(owners), funnel_link(metric),
+                    ", ".join(owners), funnel_link(metric), self.curves(metric, plan_lane),
                 )
             )  # fmt: skip
         out.sort(

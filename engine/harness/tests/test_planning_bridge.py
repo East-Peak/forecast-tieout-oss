@@ -364,6 +364,30 @@ def test_a_slip_over_evidence_requisitions_stays_isolated_from_planned_heads():
     assert all(i.dollars.cents is not None for i in b.items)
 
 
+def test_a_ramp_item_declares_both_curves_it_changes_with_their_plan_and_replacement_values():
+    plan = bs.plan(inputs=bs.series("provisional_ramp_days", "role=AE", 200.0, "days"))
+    item = item_of(bridge(plan), "provisional_ramp_days", "role=AE")
+    planned = (0.0,) * 7 + (
+        1.0,
+    ) * 5  # ramped from the first month whose midpoint is past 200 days
+    sourcing, capacity = item.curves
+    assert sourcing.curve == "sourcing ramp (AE)"
+    assert sourcing.plan == planned
+    assert sourcing.replacement == (1.0,) * 12  # the hand-built evidence's ramp
+    assert "evidence estimate" in sourcing.source
+    assert capacity.curve == "capacity ramp"
+    assert capacity.plan == planned
+    assert capacity.replacement == OPTIONS.carry_ramp.weights
+    assert "option default" in capacity.source
+
+
+def test_an_item_that_is_not_a_ramp_declares_no_curves():
+    assert (
+        item_of(bridge(bs.plan(inputs=bs.win_rate(SMB, 0.5))), "win_rate", SMB).curves
+        == ()
+    )
+
+
 # ---- part 2: the state of the pipeline against the refresh of what the plan does not state ----
 
 
