@@ -32,6 +32,7 @@ from engine.harness.contract.snapshot import (
     Snapshot,
 )
 
+from .amounts import booked_to_recorded
 from .assumptions import (
     AeSelfSourcing,
     Assumption,
@@ -60,6 +61,7 @@ from .pooling import (
     Counts,
     Hierarchy,
     LargeDealRule,
+    Moments,
     PoolOptions,
     pool_beta_binomial,
     pool_gamma_poisson,
@@ -239,7 +241,21 @@ def _interval(value: float, sd: float) -> tuple[float, float]:
 # ---- win probability and timing --------------------------------------------------------
 
 
-def _cell(own, pe, stage, age) -> WinCell:
+def _ancestor_curves(pooled, node, own_end: int, h) -> tuple:
+    """The same cell's curves above `node` in the hierarchy, nearest first, each kept only where it
+    is supported further than every curve below it: the cell's own evidence ends where too few
+    remain at risk, and the cell one level up is the same stage and age pooled over more deals."""
+    out, reach = [], own_end
+    for up in h.chain(node)[1:]:
+        est = pooled.estimates.get(up)
+        inc = est.estimate.incidence if est is not None else None
+        if inc is not None and inc.support_end > reach:
+            out.append(inc)
+            reach = inc.support_end
+    return tuple(out)
+
+
+def _cell(own, pe, stage, age, ancestors=()) -> WinCell:
     est = pe.estimate
     return WinCell(
         stage,
@@ -259,6 +275,7 @@ def _cell(own, pe, stage, age) -> WinCell:
         est.support_end,
         est.incidence,
         round(est.n_deals),
+        ancestors,
     )
 
 
@@ -330,6 +347,12 @@ def _win_and_timing(ctx: _Ctx, deals: DealObservations | None) -> list[Assumptio
                 cell_pool[(st, ag)].estimates[lane],
                 st,
                 ag,
+                _ancestor_curves(
+                    cell_pool[(st, ag)],
+                    lane,
+                    cell_pool[(st, ag)].estimates[lane].estimate.support_end,
+                    ctx.h,
+                ),
             )
             for st, ag in cells
             if lane in cell_pool[(st, ag)].estimates
@@ -411,6 +434,7 @@ def _deal_size(ctx: _Ctx, deals: DealObservations | None, upto) -> list[Assumpti
             for lane in lanes
         ]
     values = won_amounts(deals, ctx.T, ctx.K, ctx.opt.size_months, upto)
+    ratios = booked_to_recorded(deals, ctx.T, ctx.K, ctx.opt.size_months, upto=upto)
     if not values:
         return [
             ctx.unestimated("deal_size", lane, "no won deals in the window")
@@ -430,6 +454,11 @@ def _deal_size(ctx: _Ctx, deals: DealObservations | None, upto) -> list[Assumpti
         dataclasses.replace(pool, jeffreys_root=False),
     )
     large = pool_normal_mean(big, ctx.h, pool) if big else None
+    ratio = (
+        pool_normal_mean({k: Moments.of(v) for k, v in ratios.items()}, ctx.h, pool)
+        if ratios
+        else None
+    )
     out = []
     for lane in lanes:
         eo, es = _pooled(mean, lane), _pooled(share, lane)
@@ -453,6 +482,17 @@ def _deal_size(ctx: _Ctx, deals: DealObservations | None, upto) -> list[Assumpti
             own.large.total if own else 0.0,
             own.segment if own else ctx.segment(lane),
         )
+        er = _pooled(ratio, lane) if ratio else None
+        r_own = ratios.get(lane)
+        r_spread = (
+            Moments.of(r_own)
+            if r_own is not None and len(r_own) > 1
+            else max(
+                (Moments.of(v) for v in ratios.values()),
+                key=lambda m: m.n,
+                default=None,
+            )
+        )
         payload = DealSize(
             expected,
             eo.value,
@@ -462,6 +502,9 @@ def _deal_size(ctx: _Ctx, deals: DealObservations | None, upto) -> list[Assumpti
             large_mean,
             report,
             n_own,
+            er.value if er else 1.0,
+            float(np.sqrt(r_spread.var or 0.0)) if r_spread else 0.0,
+            len(r_own) if r_own is not None else 0,
         )
         note = (
             f"large deals (above {report.threshold_dollars:,.0f}) are {report.count} of {n_own} wins here, "

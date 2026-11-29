@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .admission import age, serve, split_slots, steps_in
+from .amounts import open_ratios, ratio_draws
 from .assumptions import (
     AeSelfSourcing,
     Attrition,
@@ -639,6 +640,25 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
     # ---- the loop, team by team ---------------------------------------------------------------------
     book = prep.book
     amount = book.amount.copy()
+    r_mean, r_sd, r_known = open_ratios(book.lane, size, snap.lanes)
+    amount *= r_mean  # a win books at the recorded amount times the lane's booked-to-recorded ratio
+    r_draw = (
+        np.where(
+            np.isnan(book.amount),
+            1.0,
+            ratio_draws(rng, r_mean, r_sd) / np.maximum(r_mean, EPS),
+        )
+        if sim
+        else None
+    )  # each win's own ratio, relative to the mean already in `amount`
+    if len(book) and not r_known.all():
+        flags.append(
+            (
+                "amount_ratio_unmeasured",
+                "*",
+                f"{int((~r_known).sum())} open deals sit in lanes with no measured booked-to-recorded ratio: they book at the recorded amount",
+            )
+        )
     curves, source = pipeline_curves(book, winp, snap.lanes)
     fallback = np.flatnonzero(source == "creation")
     if len(fallback):
@@ -749,7 +769,11 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                 ln = book.lane[idx]
                 np.add.at(wins_a, ln, d_w)
                 np.add.at(losses_a, ln, d_l)
-                np.add.at(out.bookings_open[:, p], ln, d_w * amount[idx])
+                np.add.at(
+                    out.bookings_open[:, p],
+                    ln,
+                    d_w * amount[idx] * (r_draw[idx] if sim else 1.0),
+                )
                 stuck = (
                     (mass[has_curve] > 0)
                     & (ce >= curves.support[idx])
@@ -971,7 +995,7 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
             (
                 "assumed_tail",
                 "*",
-                f"{out.unidentified.sum():.1f} deal-months were past the evidence: they followed the parent curve's conditional hazards, then a constant hazard equal to the mean over the root curve's last supported quarter (assumed, not estimated)",
+                f"{out.unidentified.sum():.1f} deal-months were past the evidence: they followed the same cell's pooled curves above them, then the lane's creation curve's conditional hazards, then a constant hazard equal to the mean over the last supported quarter of the longest curve (assumed, not estimated)",
             )
         )
     out.unavailable = unavailable
