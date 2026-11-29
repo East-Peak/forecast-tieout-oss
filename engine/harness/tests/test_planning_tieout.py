@@ -1,0 +1,240 @@
+"""The plan tie-out on a generated development company: the plan's own inputs run through the forward
+model at the freeze date, against the plan's target and checks."""
+
+import dataclasses
+from datetime import datetime
+from functools import cache
+
+import numpy as np
+import pytest
+
+from engine.harness.contract.plan import PlanLines
+from engine.harness.evidence.plan_reader import read_plan_lines
+from engine.harness.planning.forecast import check_flow, fiscal_year_bookings
+from engine.harness.planning.plan_assumptions import model_shape, plan_assumptions
+from engine.harness.planning.tieout import tie_out
+from engine.harness.tests.test_synth_plan import PLAN_DATE
+from engine.harness.tests.tieout_support import world
+
+END_OF_DAY = datetime(2025, 1, 24, 23, 59, 59)
+
+
+@cache
+def plan_of(variant="demand_limited", seed=1, through_end=False) -> PlanLines:
+    return read_plan_lines(
+        world(variant, seed, through_end).store, "FY25-v1", END_OF_DAY
+    )
+
+
+def run(
+    plan: PlanLines | None = None,
+    variant="demand_limited",
+    seed=1,
+    through_end=False,
+    **kw,
+):
+    w = world(variant, seed, through_end)
+    return tie_out(
+        w.snapshot,
+        w.deals,
+        w.roster,
+        plan or plan_of(variant, seed, through_end),
+        w.evidence,
+        PLAN_DATE,
+        **kw,
+    )
+
+
+@cache
+def base():
+    return run()
+
+
+def restated(
+    plan: PlanLines, role: str, factor: float, metric: str | None = None
+) -> PlanLines:
+    return dataclasses.replace(
+        plan,
+        lines=tuple(
+            dataclasses.replace(x, value=x.value * factor)
+            if x.role == role and metric in (None, x.metric)
+            else x
+            for x in plan.lines
+        ),
+    )
+
+
+def test_the_tie_out_runs_and_reports_the_gap_by_segment():
+    t = base()
+    assert (
+        t.plan_version == "FY25-v1"
+        and t.as_of == "2025-01-24"
+        and t.fiscal_year == 2025
+    )
+    targets = [
+        x for x in plan_of().lines if x.role == "target" and x.metric == "bookings"
+    ]
+    assert t.target_cents == sum(round(x.value) for x in targets)
+    assert {b.lane for b in t.by_lane} == {
+        "segment=SMB",
+        "segment=Mid-Market",
+        "segment=Enterprise",
+    }
+    assert t.target_cents == sum(b.target_cents for b in t.by_lane)
+    assert t.gap_cents == t.target_cents - t.implied_cents != 0
+    assert all(
+        isinstance(b.implied_cents, int) and isinstance(b.target_cents, int)
+        for b in t.by_lane
+    )
+    assert t.manifest.as_of == "2025-01-24" and t.manifest.kind == "forecast"
+
+
+def test_implied_totals_by_lane_and_month_sum_to_the_implied_total():
+    t = base()
+    assert sum(b.implied_cents for b in t.by_lane) == t.implied_cents
+    for b in t.by_lane:
+        assert (
+            sum(m.implied_cents for m in t.months if m.lane == b.lane)
+            == b.implied_cents
+        )
+        assert (
+            sum(m.target_cents for m in t.months if m.lane == b.lane) == b.target_cents
+        )
+    fy = fiscal_year_bookings(t.forecast, 2025)
+    assert (
+        abs(t.implied_cents / 100 - fy.total) <= len(t.months) / 100
+    )  # cents rounding only
+
+
+def test_the_forecast_on_the_plans_inputs_keeps_its_own_identities():
+    flow = check_flow(base().forecast)
+    assert (
+        flow["open"] < 1e-6
+        and flow["queue"] < 1e-6
+        and flow["continuity"] < 1e-6
+        and flow["capacity"] < 1e-6
+    )
+
+
+def test_every_input_line_is_used_or_listed_and_everything_else_is_evidence():
+    t = base()
+    plan = plan_of()
+    series = {(x.metric, x.lane) for x in plan.lines if x.role == "input"}
+    assert set(t.used) | {(u.metric, u.lane) for u in t.unused} == series
+    assert not set(t.used) & {(u.metric, u.lane) for u in t.unused}
+    assert all(u.reason for u in t.unused)
+    w = world()
+    shape = model_shape(w.snapshot, w.roster, PLAN_DATE, f"{PLAN_DATE}T23:59:59Z")
+    pa = plan_assumptions(plan, w.evidence, shape, PLAN_DATE)
+    stated = {(d.kind, d.lane) for d in pa.derivations}
+    listed = {(n.kind, lane) for n in t.not_stated for lane in n.lanes}
+    assert stated | listed == set(w.evidence.keys()) and not stated & listed
+    assert t.snapshot_inputs
+
+
+def test_target_lines_are_never_read_by_the_forward_run():
+    t = base()
+    other = run(restated(plan_of(), "target", 1.5))
+    assert np.array_equal(other.forecast.bookings, t.forecast.bookings)
+    assert other.implied_cents == t.implied_cents
+    assert other.target_cents == pytest.approx(1.5 * t.target_cents, abs=len(t.months))
+    assert other.manifest.assumption_fingerprint == t.manifest.assumption_fingerprint
+
+
+def test_check_lines_are_never_read_by_the_forward_run():
+    t = base()
+    other = run(restated(plan_of(), "check", 2.0))
+    assert other.manifest.assumption_fingerprint == t.manifest.assumption_fingerprint
+    assert np.array_equal(
+        other.forecast.bookings, t.forecast.bookings
+    ) and np.array_equal(
+        other.forecast.admissions, t.forecast.admissions, equal_nan=True
+    )
+    assert (
+        other.implied_cents == t.implied_cents and other.target_cents == t.target_cents
+    )
+    mine = {(c.metric, c.lane, c.period): c for c in t.checks}
+    for c in other.checks:
+        same = mine[c.metric, c.lane, c.period]
+        assert c.implied == same.implied
+        if same.stated:
+            assert c.stated == pytest.approx(2.0 * same.stated)
+
+
+def test_every_check_line_is_compared_or_says_why_not():
+    t = base()
+    stated = [x for x in plan_of().lines if x.role == "check"]
+    assert len(t.checks) >= len(stated)
+    lines = {(c.metric, c.lane, c.period) for c in t.checks}
+    assert {(x.metric, x.lane, x.period) for x in stated} <= lines
+    compared = [c for c in t.checks if c.implied is not None]
+    assert {c.metric for c in compared} >= {
+        "won_deals",
+        "opportunities_created",
+        "provisional_required_heads",
+        "provisional_planned_ramped_heads",
+        "mqls",
+    }
+    assert all(c.difference == pytest.approx(c.stated - c.implied) for c in compared)
+    assert all(c.note for c in t.checks if c.implied is None)
+
+
+def test_the_tie_out_at_the_freeze_date_reads_nothing_recorded_after_it():
+    t = base()
+    later_lines = tuple(
+        dataclasses.replace(
+            x, recorded_at="2025-01-25T01:00:00Z", value=x.value * 3 + 1
+        )
+        for x in plan_of().lines
+        if x.role in ("input", "target")
+    )
+    same = run(
+        dataclasses.replace(
+            plan_of(),
+            lines=(
+                *plan_of().lines,
+                *later_lines[:0],
+                *[dataclasses.replace(x, period="2025-03-01") for x in later_lines[:5]],
+            ),
+        )
+    )
+    assert (
+        same.implied_cents == t.implied_cents
+        and same.manifest.assumption_fingerprint == t.manifest.assumption_fingerprint
+    )
+    # later evidence (every later extract of the company) leaves the run unchanged
+    later = run(through_end=True)
+    assert later.manifest.assumption_fingerprint == t.manifest.assumption_fingerprint
+    assert (
+        later.implied_cents == t.implied_cents and later.target_cents == t.target_cents
+    )
+
+
+def test_seed_1_demand_limited_plan_asks_for_more_than_its_inputs_imply():
+    w = world()
+    t = run(evidence_run=True)
+    ent = next(b for b in t.by_lane if b.lane == "segment=Enterprise")
+    assert t.evidence_implied_cents is not None
+    evidence_ent = t.evidence_implied_cents["segment=Enterprise"]
+    print(
+        "\nseed 1 demand_limited: target",
+        t.target_cents / 100,
+        "plan-implied",
+        t.implied_cents / 100,
+        "gap",
+        t.gap_cents / 100,
+        "evidence-implied",
+        sum(t.evidence_implied_cents.values()) / 100,
+    )
+    for b in t.by_lane:
+        print(
+            b.lane,
+            b.target_cents / 100,
+            b.implied_cents / 100,
+            t.evidence_implied_cents[b.lane] / 100,
+        )
+    assert t.gap_cents > 0  # top-down above bottom-up
+    assert (
+        ent.target_cents > evidence_ent
+    )  # the plan inherits last year's one very large deal
+    assert w.evidence is not None

@@ -1,0 +1,371 @@
+"""The plan tie-out: the top-down against the bottom-up gap before the year starts.
+
+`tie_out` runs the forward model on the plan's own inputs at the freeze date (`plan_assumptions.py`:
+the stated inputs, completed by the evidence for what the plan does not state, and listed) and reports
+the plan's `target` against what those inputs imply, by the plan's own lanes and in total, and every
+`check` line against its implied value. The `target` and `check` lines are never read by the run.
+
+Conventions. Money is integer cents; the forecast's dollars are rounded to cents per lane and month, so
+the implied totals sum exactly. A gap is the target minus the implied: positive when the plan promised
+more than its own inputs deliver. A forecast month is compared with a plan month by its label; the
+stub month (the rest of the freeze month, when the freeze is not a month end) is partial, so a count
+stated for it is not compared. The plan counts heads and ramped heads at the first of a month, which
+is the end of the month before.
+"""
+
+import dataclasses
+from dataclasses import dataclass, field
+from datetime import date
+
+import numpy as np
+
+from ..contract.keys import parse_lane_key
+from ..contract.plan import PlanLines
+from .assumptions import AssumptionSet, BdrOutput, CarryingCeiling
+from .forecast import Forecast, ForecastOptions, default_horizon_months, forecast
+from .manifest import RunManifest
+from .plan_assumptions import (
+    Derivation,
+    NotStated,
+    Unused,
+    _beneath,
+    _model_dims,
+    model_shape,
+    plan_assumptions,
+)
+
+TARGET_METRIC = "bookings"
+
+
+@dataclass(frozen=True)
+class BookingsTie:
+    lane: str  # the plan's own lane
+    target_cents: int
+    implied_cents: int
+
+    @property
+    def gap_cents(self) -> int:
+        return self.target_cents - self.implied_cents
+
+
+@dataclass(frozen=True)
+class MonthTie:
+    lane: str
+    month: str  # YYYY-MM
+    target_cents: int
+    implied_cents: int
+
+
+@dataclass(frozen=True)
+class CheckTie:
+    metric: str
+    lane: str
+    period: str
+    stated: float
+    implied: float | None
+    note: str  # how the implied value is read, or why there is none
+
+    @property
+    def difference(self) -> float | None:
+        return None if self.implied is None else self.stated - self.implied
+
+
+@dataclass(frozen=True, eq=False)
+class TieOut:
+    plan_version: str
+    as_of: str
+    fiscal_year: int
+    by_lane: tuple[BookingsTie, ...]
+    months: tuple[MonthTie, ...]
+    checks: tuple[CheckTie, ...]
+    not_stated: tuple[
+        NotStated, ...
+    ]  # inputs taken from the evidence: the plan did not state them
+    snapshot_inputs: tuple[tuple[str, str], ...]
+    unused: tuple[Unused, ...]  # plan input series that could not be used, and why
+    used: tuple[tuple[str, str], ...]
+    derivations: tuple[Derivation, ...]
+    forecast: Forecast
+    manifest: RunManifest
+    unmatched_targets: tuple[str, ...] = ()
+    evidence_implied_cents: dict | None = (
+        None  # the evidence's own run, by the plan's lanes
+    )
+    options: ForecastOptions = field(default_factory=ForecastOptions)
+
+    @property
+    def target_cents(self) -> int:
+        return sum(b.target_cents for b in self._top())
+
+    @property
+    def implied_cents(self) -> int:
+        return sum(b.implied_cents for b in self._top())
+
+    @property
+    def gap_cents(self) -> int:
+        return self.target_cents - self.implied_cents
+
+    def _top(self) -> tuple[BookingsTie, ...]:
+        """The lanes no coarser target lane covers (the plan may state a total and its parts)."""
+        dims = {b.lane: set(parse_lane_key(b.lane).items()) for b in self.by_lane}
+        return tuple(
+            b
+            for b in self.by_lane
+            if not any(o != b.lane and dims[o] < dims[b.lane] for o in dims)
+        )
+
+
+def _cell_cents(fc: Forecast, lanes: list[int], label: str) -> int:
+    """Measured cents of closed months, plus the forecast's dollars of the months ahead."""
+    cents = 0
+    if label in fc.actual_months:
+        cents += int(
+            fc.actual_bookings_cents[lanes, fc.actual_months.index(label)].sum()
+        )
+    if label in fc.months:
+        cents += round(float(fc.bookings[lanes, fc.months.index(label)].sum()) * 100)
+    return cents
+
+
+def _lanes_beneath(fc: Forecast, plan_lane: str) -> list[int]:
+    dims = parse_lane_key(plan_lane)
+    return [i for i, lane in enumerate(fc.lanes) if _beneath(dims, _model_dims(lane))]
+
+
+def _by_lane(fc: Forecast, targets) -> dict[str, dict[str, int]]:
+    out = {}
+    for lane, months in targets.items():
+        lanes = _lanes_beneath(fc, lane)
+        out[lane] = {m: _cell_cents(fc, lanes, m) for m in months}
+    return out
+
+
+class _Checks:
+    """Implied values of the plan's check lines from one run."""
+
+    def __init__(self, fc: Forecast, assumptions: AssumptionSet, as_of: date):
+        self.fc, self.res = fc, assumptions.resolve()
+        last = date(as_of.year + (as_of.month == 12), as_of.month % 12 + 1, 1)
+        self.stub = fc.months[0] if (last - as_of).days > 1 else None
+        self.index = {m: i for i, m in enumerate(fc.months)}
+
+    def period(self, label: str, shift: int = 0):
+        """The forecast period index of a month label (shifted back by `shift` months), or why not."""
+        y, m = int(label[:4]), int(label[5:7])
+        y, m = divmod(y * 12 + m - 1 - shift, 12)
+        label = f"{y:04d}-{m + 1:02d}"
+        if label not in self.index:
+            return None, f"{label} is not a forecast month (measured or beyond the run)"
+        if label == self.stub:
+            return None, f"{label} is the stub month: only the rest of it is forecast"
+        return self.index[label], ""
+
+    def _sum(self, array, lanes, p):
+        values = array[lanes, p]
+        if np.isnan(values).any():
+            return None, "a lane beneath has no forecast future"
+        return float(values.sum()), ""
+
+    def won_deals(self, lane, label):
+        p, why = self.period(label)
+        if p is None:
+            return None, why
+        v, why = self._sum(self.fc.wins, _lanes_beneath(self.fc, lane), p)
+        return (
+            v,
+            why
+            or "forecast wins (open pipeline and new demand) of the lanes beneath, in the month",
+        )
+
+    def opportunities_created(self, lane, label):
+        p, why = self.period(label)
+        if p is None:
+            return None, why
+        v, why = self._sum(self.fc.admissions, _lanes_beneath(self.fc, lane), p)
+        return (
+            v,
+            why
+            or "forecast admissions (opportunities created) of the lanes beneath, in the month",
+        )
+
+    def mqls(self, lane, label):
+        return None, "the model has no program grain: compared in total below"
+
+    def mqls_total(self, label):
+        p, why = self.period(label)
+        if p is None:
+            return None, why
+        col = self.fc.mqls[:, p]
+        if np.isnan(col).all():
+            return None, "no lane is driven by MQLs"
+        return float(
+            np.nansum(col)
+        ), "forecast MQLs of every MQL-driven lane, in the month"
+
+    def planned_ramped_heads(self, lane, label):
+        dims = parse_lane_key(lane)
+        team = self._team(dims)
+        if team is None:
+            return None, "the forecast tracks ramped heads of AE teams only"
+        p, why = self.period(
+            label, shift=1
+        )  # counted at the first of the month: the end of the month before
+        if p is None:
+            return None, why
+        return float(
+            self.fc.ramped_heads[self.fc.teams.index(team), p]
+        ), "ramped heads at the month's start (the end of the month before)"
+
+    def _team(self, dims):
+        if dims.get("role") != "AE":
+            return None
+        teams = {
+            self.fc.lane_team[i]
+            for i, lane in enumerate(self.fc.lanes)
+            if _model_dims(lane).get("segment") == dims.get("segment")
+        }
+        return next(iter(teams)) if len(teams) == 1 else None
+
+    def required_heads(self, lane, label):
+        dims = parse_lane_key(lane)
+        p, why = self.period(label)
+        if p is None:
+            return None, why
+        fc = self.fc
+        if dims.get("role") == "AE":
+            team = self._team(dims)
+            c = self.res.assumptions.get(("carrying_ceiling", team or ""))
+            ceiling = (
+                getattr(c.payload, "ceiling", None)
+                if c and isinstance(c.payload, CarryingCeiling)
+                else None
+            )
+            if not ceiling:
+                return None, "no carrying ceiling to turn open deals into heads"
+            lanes = [i for i in range(len(fc.lanes)) if fc.lane_team[i] == team]
+            stock = (fc.open_start[lanes, p] + fc.open_end[lanes, p]) / 2
+            return (
+                float(stock.sum()) / ceiling,
+                "mean open deals in the month over the plan's deals per ramped AE",
+            )
+        need = 0.0
+        for i, name in enumerate(fc.lanes):
+            a = self.res.assumptions.get(("bdr_output", name))
+            if a is None or not isinstance(a.payload, BdrOutput) or a.basis != "plan":
+                continue
+            if np.isnan(fc.admissions[i, p]):
+                return None, "a BDR lane has no forecast future"
+            need += (
+                fc.admissions[i, p] / a.payload.aggregate_rate
+                if a.payload.aggregate_rate
+                else 0.0
+            )
+        return (
+            (need if need else None),
+            "forecast opportunities from BDR lanes over the plan's rate per ramped BDR"
+            if need
+            else "no plan-stated BDR rate",
+        )
+
+
+CHECKS = {
+    "won_deals": "won_deals",
+    "opportunities_created": "opportunities_created",
+    "mqls": "mqls",
+    "provisional_planned_ramped_heads": "planned_ramped_heads",
+    "provisional_required_heads": "required_heads",
+}
+
+
+def _check_ties(
+    plan: PlanLines, fc: Forecast, assumptions, as_of: date, end: str
+) -> tuple[CheckTie, ...]:
+    c = _Checks(fc, assumptions, as_of)
+    out, program_totals = [], {}
+    for x in sorted(
+        (x for x in plan.by_role("check") if x.recorded_at <= end),
+        key=lambda x: (x.metric, x.lane, x.period),
+    ):
+        name = CHECKS.get(x.metric)
+        if name is None:
+            implied, note = (
+                None,
+                f"{x.metric} has no implied value in the forward model",
+            )
+        else:
+            implied, note = getattr(c, name)(x.lane, x.period[:7])
+        out.append(CheckTie(x.metric, x.lane, x.period, x.value, implied, note))
+        if x.metric == "mqls":
+            program_totals[x.period] = program_totals.get(x.period, 0.0) + x.value
+    for period, total in sorted(program_totals.items()):
+        implied, note = c.mqls_total(period[:7])
+        out.append(
+            CheckTie("mqls", "* (summed over programs)", period, total, implied, note)
+        )
+    return tuple(out)
+
+
+def tie_out(
+    snapshot,
+    deals,
+    roster,
+    plan_lines: PlanLines,
+    evidence_assumptions: AssumptionSet,
+    as_of: date | None = None,
+    options: ForecastOptions | None = None,
+    evidence_run: bool = False,
+) -> TieOut:
+    """Run the forward model on the plan's inputs at `as_of` (default the plan's freeze date) and tie
+    the plan's target and checks out against it. With `evidence_run`, also report what the evidence's
+    own assumptions imply on the plan's lanes."""
+    as_of = as_of or plan_lines.frozen_on
+    options = options or ForecastOptions()
+    end = f"{as_of}T23:59:59Z"
+    shape = model_shape(snapshot, roster, as_of, end)
+    pa = plan_assumptions(plan_lines, evidence_assumptions, shape, as_of)
+    run_options = (
+        dataclasses.replace(options, carry_ramp=pa.carry_ramp)
+        if pa.carry_ramp
+        else options
+    )
+    horizon = default_horizon_months(as_of, options.fiscal_year_start_month)
+    fc = forecast(snapshot, deals, roster, pa.assumptions, as_of, horizon, run_options)
+
+    targets: dict[str, dict[str, int]] = {}
+    other = []
+    for x in plan_lines.by_role("target"):
+        if x.recorded_at > end:
+            continue
+        if x.metric != TARGET_METRIC:
+            other.append(f"{x.metric} on {x.lane}")
+            continue
+        targets.setdefault(x.lane, {})[x.period[:7]] = round(x.value)
+    if not targets:
+        raise ValueError("the plan states no bookings target")
+    months = sorted({m for v in targets.values() for m in v})
+    year, month = int(months[0][:4]), int(months[0][5:7])
+    fiscal_year = year if month >= options.fiscal_year_start_month else year - 1
+    implied = _by_lane(fc, targets)
+    by_lane = tuple(
+        BookingsTie(lane, sum(t.values()), sum(implied[lane].values()))
+        for lane, t in sorted(targets.items())
+    )
+    month_ties = tuple(
+        MonthTie(lane, m, t, implied[lane][m])
+        for lane, ms in sorted(targets.items())
+        for m, t in sorted(ms.items())
+    )
+    evidence_implied = None
+    if evidence_run:
+        ev = forecast(
+            snapshot, deals, roster, evidence_assumptions, as_of, horizon, options
+        )
+        evidence_implied = {
+            lane: sum(v.values()) for lane, v in _by_lane(ev, targets).items()
+        }
+    return TieOut(
+        plan_lines.plan_version, str(as_of), fiscal_year, by_lane, month_ties,
+        _check_ties(plan_lines, fc, pa.assumptions, as_of, end), pa.not_stated, pa.snapshot_inputs,
+        pa.unused, pa.used, pa.derivations, fc, fc.manifest, tuple(sorted(set(other))),
+        evidence_implied, run_options,
+    )  # fmt: skip
