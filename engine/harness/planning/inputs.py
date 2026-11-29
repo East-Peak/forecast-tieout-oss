@@ -13,7 +13,9 @@ from engine.harness.contract.snapshot import DealObservations, Snapshot
 
 from .admission import age_days, expiry_wait, step_days_of, wait_steps_of
 from .pipeline import OpenBook, open_book
+from .priors import INCIDENCE_INTERVAL_DAYS, REOPEN_INTERVALS
 from .projection import Period
+from .reopen import LostBook, lost_book
 from .roster import assignments_at, month_bounds
 from .workload import CeilingOptions, ramped_heads_by_month
 
@@ -50,6 +52,9 @@ class Prepared:
     step_days: int = 0  # admission sub-step in days; 0: one round a month
     wait_steps: int = (
         1  # queue rows: steps (or periods, when monthly) demand waits after arriving
+    )
+    lost: LostBook | None = (
+        None  # deals lost shortly before T that had not reopened by T
     )
 
 
@@ -234,4 +239,5 @@ def prepare(snapshot, deals, roster, as_of, known_at, periods, options) -> Prepa
         _seasonal_levels(snapshot, ended, options, periods),
         _offer_ratio(snapshot, ended, options.recent_months), capacity, other, flags,
         step_days, wait,
+        lost_book(deals, T, known_at, snapshot.lanes, REOPEN_INTERVALS * INCIDENCE_INTERVAL_DAYS),
     )  # fmt: skip

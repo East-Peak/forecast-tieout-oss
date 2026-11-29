@@ -31,6 +31,7 @@ from .assumptions import (
     LoadStretch,
     OffersPerMql,
     Ramp,
+    ReopenRate,
     Replacement,
     RequisitionStart,
     RunRate,
@@ -49,6 +50,8 @@ from .priors import (
     REQUISITION_DELAY_PRIOR_DAYS,
 )
 from .projection import positions_at, project
+from .reopen import KINDS as REOPEN_KINDS
+from .reopen import Reopenings
 from .roster import RampCurve, open_vacancies
 
 EPS = 1e-12
@@ -693,6 +696,41 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                 )
             )
     ccurves = creation_curves(winp, snap.lanes)
+    # lost deals reopen (a new selling spell, taking a slot) in lanes that have a rate for it and a
+    # creation curve for the reopened deal to follow
+    rates = {
+        i: p
+        for i, lane in enumerate(snap.lanes)
+        if isinstance(p := _payload(res, "reopen", lane), ReopenRate)
+        and ccurves.support[i] >= 0
+    }
+    for i, lane in enumerate(snap.lanes):
+        p = _payload(res, "reopen", lane)
+        if p is not None and not isinstance(p, ReopenRate):
+            flags.append(
+                (
+                    "reopen_not_estimated",
+                    lane,
+                    f"lost deals in {lane} do not reopen: {p.reason}",
+                )
+            )
+    lost = prep.lost if prep.lost is not None and len(prep.lost) else None
+    lost_dollars = np.zeros(0)
+    if (
+        lost is not None
+    ):  # the amount on record at the loss, at the lane's booked-to-recorded ratio
+        fill_amount = np.array(
+            [
+                size[snap.lanes[i]].expected_dollars
+                if isinstance(size[snap.lanes[i]], DealSize)
+                else 0.0
+                for i in lost.lane
+            ]
+        )
+        lost_dollars = (
+            np.where(np.isnan(lost.amount), fill_amount, lost.amount)
+            * open_ratios(lost.lane, size, snap.lanes)[0]
+        )
     cap_reasons = prep.capacity_reasons or [0]
     wait = prep.wait_steps
     team_index = {t: i for i, t in enumerate(snap.teams)}
@@ -740,10 +778,23 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
         qstate = prep.queue0[:, qlanes].sum(axis=0) if wait else np.zeros(len(qlanes))
         np.zeros((L, P))
         alive = np.zeros((L, P))
+        reo = Reopenings({i: r for i, r in rates.items() if i in lanes}, L, rng)
+        if lost is not None:
+            there = np.isin(lost.lane, [i for i in live if i in reo.rates])
+            reo.lose(lost.lane[there], 1, -lost.since[there], 1.0, lost_dollars[there])
+        ralive = np.zeros(
+            (len(REOPEN_KINDS), L, P)
+        )  # reopened deals still open, by entry period
+        rdol = np.zeros((len(REOPEN_KINDS), L, P))  # dollars a win books, each
+        rmid = np.zeros(P)
         for p, per in enumerate(periods):
             lane_open = np.zeros(L)
             for i in lanes:
-                lane_open[i] = mass[book.lane[rows] == i].sum() + alive[i].sum()
+                lane_open[i] = (
+                    mass[book.lane[rows] == i].sum()
+                    + alive[i].sum()
+                    + ralive[:, i].sum()
+                )
             out.open_start[lanes, p] = lane_open[lanes]
             load = lane_open[lanes].sum() / max(ramped[p], 1.0)
             speed = stretch_factor(load, knot, ls.slope, ref) if use_stretch else 1.0
@@ -774,6 +825,12 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                     ln,
                     d_w * amount[idx] * (r_draw[idx] if sim else 1.0),
                 )
+                gone = d_l > 0
+                if gone.any():
+                    reo.lose(
+                        ln[gone], 0, (cs + ce) / 2, d_l[gone],
+                        (d_l * amount[idx] * (r_draw[idx] if sim else 1.0))[gone],
+                    )  # fmt: skip
                 stuck = (
                     (mass[has_curve] > 0)
                     & (ce >= curves.support[idx])
@@ -845,9 +902,81 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                     float(np.where(stuck, alive[i, cohorts], 0.0).sum())
                     * size[lane].expected_dollars
                 )
+            # -- reopened deals resolve like a cohort created when they came back
+            reopened_wins = np.zeros(L)
+            for k in range(len(REOPEN_KINDS)):
+                for i in reo.rates:
+                    cohorts = np.flatnonzero(ralive[k, i, :p] > 0)
+                    if len(cohorts) == 0:
+                        continue
+                    row = np.full(len(cohorts), i)
+                    w0, l0 = ccurves.at(row, clock[p] - rmid[cohorts])
+                    w1, l1 = ccurves.at(row, clock[p + 1] - rmid[cohorts])
+                    hw, hl = hazards(w0, l0, w1, l1)
+                    n = ralive[k, i, cohorts]
+                    if sim:
+                        dw = np.array(
+                            [
+                                rng.binomial(int(x), min(h, 1.0))
+                                for x, h in zip(n, hw, strict=True)
+                            ],
+                            dtype=float,
+                        )
+                        dl = np.array(
+                            [
+                                rng.binomial(
+                                    int(x - w), min(hl_ / max(1 - hw_, EPS), 1.0)
+                                )
+                                for x, w, hw_, hl_ in zip(n, dw, hw, hl, strict=True)
+                            ],
+                            dtype=float,
+                        )
+                    else:
+                        dw, dl = n * hw, n * hl
+                    ralive[k, i, cohorts] = n - dw - dl
+                    wins_a[i] += dw.sum()
+                    losses_a[i] += dl.sum()
+                    won = float((dw * rdol[k, i, cohorts]).sum())
+                    if k == 0:
+                        out.bookings_open[i, p] += won
+                        reopened_wins[i] += dw.sum()
+                    else:
+                        out.bookings_new[i, p] += won
+            entering, entering_dollars = reo.entering(cs, ce)
+            entries = entering.sum(axis=0)
+            rmid[p] = (cs + ce) / 2
+            rdol[:, :, p] = entering_dollars / np.maximum(entering, EPS)
+            ralive[:, :, p] = entering
+            for i in (
+                reo.rates
+            ):  # those back by the middle of the period may resolve within it
+                w0, l0 = ccurves.at(np.array([i]), np.array([0.0]))
+                w1, l1 = ccurves.at(np.array([i]), np.array([ce - rmid[p]]))
+                hw, hl = (float(x[0]) for x in hazards(w0, l0, w1, l1))
+                for k in range(len(REOPEN_KINDS)):
+                    n = entering[k, i]
+                    if n <= 0:
+                        continue
+                    if sim:
+                        dw = float(rng.binomial(int(n), min(hw, 1.0)))
+                        dl = float(
+                            rng.binomial(int(n - dw), min(hl / max(1 - hw, EPS), 1.0))
+                        )
+                    else:
+                        dw, dl = n * hw, n * hl
+                    ralive[k, i, p] = n - dw - dl
+                    wins_a[i] += dw
+                    losses_a[i] += dl
+                    won = dw * rdol[k, i, p]
+                    if k == 0:
+                        out.bookings_open[i, p] += won
+                        reopened_wins[i] += dw
+                    else:
+                        out.bookings_new[i, p] += won
             pipeline_wins = np.zeros(L)
             if len(rows):
                 np.add.at(pipeline_wins, book.lane[rows[has_curve]], d_w)
+            pipeline_wins += reopened_wins
             room = (
                 np.inf
                 if np.isinf(cap[p])
@@ -856,7 +985,8 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                     cap[p]
                     - lane_open[lanes].sum()
                     + wins_a[lanes].sum()
-                    + losses_a[lanes].sum(),
+                    + losses_a[lanes].sum()
+                    - entries[lanes].sum(),
                 )
             )
             # -- demand
@@ -984,8 +1114,14 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                     wins_a[i] - pipeline_wins[i] if snap.lanes[i] in demand else np.nan
                 )
                 out.wins_open[i, p] = pipeline_wins[i]
-                out.losses[i, p] = losses_a[i]
-                out.open_end[i, p] = mass[book.lane[rows] == i].sum() + alive[i].sum()
+                out.losses[i, p] = (
+                    losses_a[i] - entries[i]
+                )  # net of the deals that came back
+                out.open_end[i, p] = (
+                    mass[book.lane[rows] == i].sum()
+                    + alive[i].sum()
+                    + ralive[:, i].sum()
+                )
         # lanes with no future: their new-production arrays stay NaN; the pipeline's stay as computed
         for i in lanes:
             if snap.lanes[i] not in demand:

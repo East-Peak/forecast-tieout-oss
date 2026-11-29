@@ -294,6 +294,7 @@ class Row:
     series: dict[str, np.ndarray] = field(
         default_factory=dict
     )  # realized chain, same months
+    late_recorded: float = 0.0  # won before the as-of month ended, still open at (T, K)
 
     @property
     def error(self) -> float:
@@ -325,6 +326,12 @@ def won_dollars_by_deal(final, ids: set[str], first: str, last: str) -> float:
     return total
 
 
+def months_after(as_of) -> tuple[str, ...]:
+    """The fiscal-year months after the as-of date's own month: what a forecast made then is for.
+    The as-of month's bookings are in the measured closed months, however late they were recorded."""
+    return tuple(m for m in FY_MONTHS if m > str(as_of)[:7])
+
+
 def score(f: Forecasted, truth, final_deals) -> Row:
     cols = [i for i, m in enumerate(truth.months) if m in FY_MONTHS]
     by_segment: dict[str, float] = {}
@@ -333,12 +340,17 @@ def score(f: Forecasted, truth, final_deals) -> Row:
             truth.bookings_cents.values[i, cols].sum() / 100.0
         )
     outcome = sum(by_segment.values())
-    after = [
-        i for i, m in enumerate(truth.months) if m in FY_MONTHS and m > str(f.as_of)[:7]
-    ]
+    ahead = months_after(f.as_of)
+    after = [i for i, m in enumerate(truth.months) if m in ahead]
     forecast_part = float(truth.bookings_cents.values[:, after].sum() / 100.0)
-    opened = won_dollars_by_deal(
-        final_deals, set(f.open_ids), FY_MONTHS[0], FY_MONTHS[-1]
+    # a deal still open at (T, K) whose win took effect before T was recorded late: those dollars
+    # are in the closed months, so counting them here would count them twice
+    opened = won_dollars_by_deal(final_deals, set(f.open_ids), ahead[0], ahead[-1])
+    behind = tuple(m for m in FY_MONTHS if m not in ahead)
+    late = (
+        won_dollars_by_deal(final_deals, set(f.open_ids), behind[0], behind[-1])
+        if behind
+        else 0.0
     )
     opened = min(
         opened, forecast_part
@@ -354,7 +366,7 @@ def score(f: Forecasted, truth, final_deals) -> Row:
     realized["heads"] = truth.heads.values[team_rows][:, where].astype(float)
     return Row(
         f, outcome, opened, forecast_part - opened, outcome - forecast_part, by_segment,
-        realized,
+        realized, late_recorded=late,
     )  # fmt: skip
 
 
@@ -466,6 +478,10 @@ def print_diagnosis(variant: str, rows: list[Row]) -> None:
             "mean error dollars: "
             + ", ".join(f"{k} {v:+,.0f}" for k, v in parts.items())
             + f" = {total:+,.0f}"
+        )
+        print(
+            "  (deals open at (T, K) that had already won, recorded late and counted in the closed months, not in the open pipeline: "
+            f"{np.mean([r.late_recorded for r in sel]):,.0f} a seed; the earlier basis counted them in the open pipeline's realized)"
         )
         print(
             "open pipeline: forecast "
