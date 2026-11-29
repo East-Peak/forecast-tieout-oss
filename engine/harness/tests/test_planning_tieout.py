@@ -223,6 +223,66 @@ def test_a_check_at_a_grain_the_model_lacks_is_not_compared():
     assert c.implied is None and "region=EMEA" in c.note
 
 
+def test_targets_on_incomparable_lanes_that_share_cells_are_an_error_naming_both():
+    for a, b in [
+        ("segment=SMB", "source=Paid"),
+        ("source.group=Marketing", "segment=SMB"),
+    ]:
+        with pytest.raises(ValueError, match="overlap") as e:
+            run(with_targets((a, MARCH, 100), (b, MARCH, 100)))
+        assert a in str(e.value) and b in str(e.value)
+
+
+def test_targets_that_share_months_but_neither_contains_the_other_are_an_error():
+    with pytest.raises(ValueError, match="overlap"):
+        run(
+            with_targets(
+                ("*", MARCH, 100),
+                ("*", "2025-04-01", 100),
+                ("segment=SMB", "2025-04-01", 40),
+                ("segment=SMB", "2025-05-01", 40),
+            )
+        )
+
+
+def test_a_company_total_with_segment_parts_counts_once_and_reports_its_difference():
+    t = run(
+        with_targets(
+            ("*", MARCH, 10_000_00),
+            ("segment=SMB", MARCH, 3_000_00),
+            ("segment=Mid-Market", MARCH, 4_000_00),
+            ("segment=Enterprise", MARCH, 2_000_00),
+        )
+    )
+    assert t.target_cents == 10_000_00
+    parts = {b.lane: b for b in t.by_lane if b.lane != "*"}
+    assert t.implied_cents == sum(
+        b.implied_cents for b in parts.values()
+    )  # all lanes, once
+    (beneath,) = t.beneath
+    assert beneath.lane == "*" and {b.lane for b in beneath.parts} == set(parts)
+    assert beneath.difference_cents == 10_000_00 - 9_000_00  # the total less its parts
+    assert beneath.implied_difference_cents == 0
+    assert t.gap_cents == 10_000_00 - t.implied_cents
+
+
+def test_a_source_group_and_one_of_its_sources_count_once():
+    t = run(
+        with_targets(
+            ("source.group=Marketing", MARCH, 5_000_00),
+            ("source=Paid", MARCH, 1_000_00),
+            ("source=Partner", MARCH, 700_00),
+        )
+    )
+    assert (
+        t.target_cents == 5_700_00
+    )  # the group and the unrelated source, not Paid again
+    (beneath,) = t.beneath
+    assert beneath.lane == "source.group=Marketing"
+    assert [b.lane for b in beneath.parts] == ["source=Paid"]
+    assert beneath.difference_cents == 4_000_00
+
+
 def test_the_tie_out_runs_and_reports_the_gap_by_segment():
     t = base()
     assert (
