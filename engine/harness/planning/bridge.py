@@ -1,10 +1,12 @@
 """The gap bridge: the target less the current forecast, reconciled as three named differences.
 
-Four runs, all fiscal-year bookings in integer cents, in total and by the plan's own top lanes (the
+Five runs, all fiscal-year bookings in integer cents, in total and by the plan's own top lanes (the
 coarsest target lines, as `tie_out` reports them):
 
 * A, the target: the sum of the plan's bookings target lines.
 * B, `tie_out` at the freeze date: the plan's inputs run from the freeze-date state.
+* C0, the plan's inputs and the freeze-date evidence for everything the plan does not state (the set
+  B used), run from today's state.
 * C, the plan's inputs run from today's state: actuals through T as recorded, the open pipeline and
   queue as they stand at T, and the plan's stated assumptions for everything after T (what the plan
   does not state is the evidence at T, so C and D share it).
@@ -13,16 +15,18 @@ coarsest target lines, as `tie_out` reports them):
 The parts sum to A - D exactly, in cents, in total and for every top lane:
 
 1. `plan_never_tied` = A - B: the plan's own inputs never delivered its target.
-2. `state_against_phasing` = B - C: what has closed and what is open against the plan's phasing.
-   Described, not further divided, by `phasing`: the closed bookings through T against the plan run's
-   bookings for the same months, and the open pipeline's expected bookings in C.
+2. B - C, in two sublines. `state_against_phasing` = B - C0: what has closed and what is open against
+   the plan's phasing, the evidence held at the freeze date. Described, not further divided, by
+   `phasing`: the closed bookings through T against the plan run's bookings for the same months, and
+   the open pipeline's expected bookings in C. `evidence_refresh_of_unstated_inputs` = C0 - C: what
+   re-estimating the evidence the plan does not state, from the freeze date to T, moved.
 3. `assumptions_not_holding` = C - D, itemized: for each plan input series (one metric on one plan
    lane, as `Derivation` groups them), the dollars from swapping only that series in C from the
    plan's value to the evidence value at T and running again (C less that run). The dollars are
    conditional what-ifs (`WhatIf`), each against C with every other plan assumption held, so they do
    not add up: `interaction_remainder` is (C - D) less their sum, its own line, never spread.
 
-Runs are expectation runs of the forward model; the number of forward runs is B, C, D and one per
+Runs are expectation runs of the forward model; the number of forward runs is B, C0, C, D and one per
 item. The runs at T share one `prepare` per distinct options. Nothing recorded after T is read, and
 the plan's `target` and `check` lines never enter a run.
 """
@@ -120,6 +124,7 @@ class LaneBridge:
     freeze_implied_cents: int  # B
     plan_from_today_cents: int  # C
     forecast_cents: int  # D
+    freeze_evidence_from_today_cents: int  # C0
 
     @property
     def plan_never_tied(self) -> int:
@@ -127,7 +132,11 @@ class LaneBridge:
 
     @property
     def state_against_phasing(self) -> int:
-        return self.freeze_implied_cents - self.plan_from_today_cents
+        return self.freeze_implied_cents - self.freeze_evidence_from_today_cents
+
+    @property
+    def evidence_refresh_of_unstated_inputs(self) -> int:
+        return self.freeze_evidence_from_today_cents - self.plan_from_today_cents
 
     @property
     def assumptions_not_holding(self) -> int:
@@ -218,6 +227,9 @@ class GapBridge:
     unstated_shared: int = (
         0  # assumptions the plan does not state that differ between C and D: zero
     )
+    notes: tuple[
+        str, ...
+    ] = ()  # what the bridge did that a reader must know, never silently
 
     @property
     def total(self) -> LaneBridge:
@@ -228,6 +240,7 @@ class GapBridge:
             sum(x.freeze_implied_cents for x in rows),
             sum(x.plan_from_today_cents for x in rows),
             sum(x.forecast_cents for x in rows),
+            sum(x.freeze_evidence_from_today_cents for x in rows),
         )
 
     @property
@@ -267,12 +280,21 @@ class GapBridge:
         for x in (*self.by_lane, self.total):
             out.append(
                 Identity(
-                    "three parts sum to target less forecast",
+                    "the parts sum to target less forecast",
                     x.lane,
                     x.plan_never_tied
                     + x.state_against_phasing
+                    + x.evidence_refresh_of_unstated_inputs
                     + x.assumptions_not_holding,
                     x.target_cents - x.forecast_cents,
+                )
+            )
+            out.append(
+                Identity(
+                    "state and evidence refresh sum to the freeze run less the plan run from today",
+                    x.lane,
+                    x.state_against_phasing + x.evidence_refresh_of_unstated_inputs,
+                    x.freeze_implied_cents - x.plan_from_today_cents,
                 )
             )
         out.append(
@@ -560,6 +582,21 @@ class _Swaps:
         return tuple(out)
 
 
+def _freeze_evidence(freeze: AssumptionSet, today: AssumptionSet):
+    """The freeze-date evidence, completed by today's for every input it never estimated (a lane that
+    exists today and did not at the freeze date): (the set, a note or "")."""
+    have = freeze.resolve().assumptions
+    added = [a for a in today.resolve().assumptions.values() if a.key not in have]
+    merged = AssumptionSet("evidence", (*have.values(), *added))
+    if not added:
+        return merged, ""
+    lanes = ", ".join(sorted({a.lane for a in added}))
+    return merged, (
+        f"the evidence at the freeze date has no estimate of {len(added)} input(s) for {lanes}: "
+        "the freeze-evidence run takes today's evidence for them"
+    )
+
+
 def _unstated_differences(pa, evidence) -> int:
     """How many assumptions the plan does not state differ from the evidence at T: none, by construction."""
     stated = {(d.kind, d.lane) for d in pa.derivations}
@@ -629,13 +666,34 @@ def gap_bridge(
     )
     runs = _Runs(today, as_of, horizon, _known_at(pa.assumptions, as_of, options))
     fc_c = runs.forecast(pa.assumptions, c_options)
+    notes: list[str] = []
+    ev0, note = _freeze_evidence(freeze.evidence, today.evidence)
+    if note:
+        notes.append(note)
+    try:
+        pa0 = plan_assumptions(
+            plan_lines, ev0, shape, as_of, options.fiscal_year_start_month
+        )
+        fc_c0 = runs.forecast(
+            pa0.assumptions,
+            dataclasses.replace(options, carry_ramp=pa0.carry_ramp)
+            if pa0.carry_ramp
+            else options,
+        )
+    except (ValueError, KeyError) as error:
+        fc_c0 = fc_c
+        notes.append(
+            f"the freeze-evidence run could not run from today's state ({error}): "
+            "today's evidence stands in, so the refresh of unstated inputs is zero"
+        )
     fc_d = runs.forecast(today.evidence, options)
     c, d = _by_lane(fc_c, targets), _by_lane(fc_d, targets)
+    c0 = _by_lane(fc_c0, targets)
     b = {x.lane: x for x in tie.by_lane}
     rows = tuple(
         LaneBridge(
             lane, b[lane].target_cents, b[lane].implied_cents,
-            sum(c[lane].values()), sum(d[lane].values()),
+            sum(c[lane].values()), sum(d[lane].values()), sum(c0[lane].values()),
         )
         for lane in top
     )  # fmt: skip
@@ -645,6 +703,7 @@ def gap_bridge(
     items = swaps.items(shape)
     manifests = (
         ("B", tie.manifest),
+        ("C0", fc_c0.manifest),
         ("C", fc_c.manifest),
         ("D", fc_d.manifest),
         *swaps.manifests,
@@ -661,5 +720,5 @@ def gap_bridge(
         plan_lines.plan_version, str(frozen), str(as_of), tie.fiscal_year, rows, manifests,
         pa.unused, tie.unused,
         _phasing(tie.forecast, fc_c, targets, top, {lane: sum(c[lane].values()) for lane in top}),
-        items, remainder, _unstated_differences(pa, today.evidence),
+        items, remainder, _unstated_differences(pa, today.evidence), tuple(notes),
     )  # fmt: skip

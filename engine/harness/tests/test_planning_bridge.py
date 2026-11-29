@@ -9,6 +9,7 @@ from engine.harness.planning.bridge import WhatIf, funnel_link, gap_bridge
 from engine.harness.planning.forecast import ForecastOptions
 from engine.harness.planning.tieout import tie_out
 from engine.harness.tests import bridge_support as bs
+from engine.harness.tests.forecast_support import deal_size
 
 OPTIONS = ForecastOptions(step_days=bs.OPTIONS_STEP)
 
@@ -26,6 +27,7 @@ def test_the_three_parts_sum_to_target_less_forecast_in_total_and_by_lane():
         assert (
             lane.plan_never_tied
             + lane.state_against_phasing
+            + lane.evidence_refresh_of_unstated_inputs
             + lane.assumptions_not_holding
             == lane.target_cents - lane.forecast_cents
         )
@@ -244,4 +246,94 @@ def test_a_ramp_item_swaps_the_ramp_the_run_counts_heads_by_as_well():
     assert item.funnel_link == "capacity" and item.dollars.cents is not None
     alone = implied_at_today(without_series(plan, "provisional_ramp_days", "role=AE"))
     assert item.dollars.cents == b.plan_from_today_cents - alone.implied_cents
+    assert all(i.holds for i in b.reconciles())
+
+
+# ---- part 2: the state of the pipeline against the refresh of what the plan does not state ----
+
+
+def bridge_between(evidence_freeze, evidence_today, when=bs.FREEZE):
+    """The freeze state and a state at `when` that differ in their evidence sets only (at the freeze
+    date itself the snapshot, deals and roster are identical)."""
+    freeze = bs.state(bs.FREEZE, evidence_freeze)
+    return gap_bridge(freeze, bs.state(when, evidence_today), bs.plan(), when, OPTIONS)
+
+
+def refreshed_deal_size():
+    return bs.evidence_at(**{f"deal_size|{bs.SMB}": deal_size(15_000.0)})
+
+
+def test_part_two_is_two_sublines_that_sum_to_the_freeze_run_less_the_plan_run_from_today():
+    b = bridge(evidence_today=refreshed_deal_size())
+    assert any(x.evidence_refresh_of_unstated_inputs != 0 for x in b.by_lane)
+    for x in (*b.by_lane, b.total):
+        assert (
+            x.state_against_phasing + x.evidence_refresh_of_unstated_inputs
+            == x.freeze_implied_cents - x.plan_from_today_cents
+        )
+        assert (
+            x.state_against_phasing
+            == x.freeze_implied_cents - x.freeze_evidence_from_today_cents
+        )
+    names = {i.name for i in b.reconciles()}
+    assert (
+        "state and evidence refresh sum to the freeze run less the plan run from today"
+        in names
+    )
+    assert all(i.holds for i in b.reconciles())
+    assert "C0" in dict(b.runs)
+
+
+def test_when_unstated_evidence_is_identical_at_both_dates_the_refresh_is_exactly_zero():
+    b = bridge()
+    assert all(
+        x.evidence_refresh_of_unstated_inputs == 0 for x in (*b.by_lane, b.total)
+    )
+    assert (
+        b.total.state_against_phasing
+        == b.total.freeze_implied_cents - b.total.plan_from_today_cents
+        != 0
+    )
+
+
+def test_when_only_an_unstated_input_changes_the_state_subline_is_zero_and_the_refresh_carries_it():
+    b = bridge_between(bs.evidence_at(), refreshed_deal_size())
+    assert all(x.state_against_phasing == 0 for x in (*b.by_lane, b.total))
+    smb = next(x for x in b.by_lane if x.lane == SMB)
+    assert (
+        smb.evidence_refresh_of_unstated_inputs
+        == smb.freeze_implied_cents - smb.plan_from_today_cents
+        != 0
+    )
+    mid = next(x for x in b.by_lane if x.lane == MID)
+    assert mid.evidence_refresh_of_unstated_inputs == 0
+    assert all(i.holds for i in b.reconciles())
+
+
+def test_a_lane_the_freeze_evidence_never_estimated_takes_todays_evidence_and_the_bridge_says_so():
+    full = bs.evidence_at()
+    thin = dataclasses.replace(
+        full,
+        assumptions=tuple(a for a in full.assumptions if a.lane != bs.MID),
+    )
+    b = bridge_between(thin, full)
+    assert any(bs.MID in n and "today's evidence" in n for n in b.notes)
+    assert all(i.holds for i in b.reconciles())
+
+
+def test_a_freeze_evidence_run_that_cannot_run_falls_back_to_todays_evidence_with_a_note(
+    monkeypatch,
+):
+    real, calls = bridge_module.plan_assumptions, []
+
+    def flaky(*a, **kw):
+        calls.append(1)
+        if len(calls) == 2:  # the freeze-evidence run's assumptions, after C's
+            raise ValueError("no freeze-date set for this lane")
+        return real(*a, **kw)
+
+    monkeypatch.setattr(bridge_module, "plan_assumptions", flaky)
+    b = bridge()
+    assert any("no freeze-date set for this lane" in n for n in b.notes)
+    assert all(x.evidence_refresh_of_unstated_inputs == 0 for x in b.by_lane)
     assert all(i.holds for i in b.reconciles())

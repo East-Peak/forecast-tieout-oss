@@ -41,7 +41,7 @@ def test_the_bridge_runs_and_reconciles_exactly_in_total_and_by_segment():
     ]
     for x in (*b.by_lane, b.total):
         assert x.gap_cents == x.target_cents - x.forecast_cents
-    assert b.items and len(b.runs) == 3 + sum(
+    assert b.items and len(b.runs) == 4 + sum(
         i.dollars.cents is not None for i in b.items
     )
     assert b.unused  # spend, source mix and the like: listed, never silently dropped
