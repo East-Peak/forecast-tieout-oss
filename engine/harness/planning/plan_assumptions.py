@@ -381,6 +381,19 @@ class _Builder:
             return "its value varies by month and the model holds one value per lane over the plan year"
         return None
 
+    def _reduction(self, s: _Series, employed: int) -> str | None:
+        """Why a planned-heads series cannot be applied: it falls below the heads employed at the freeze
+        date or below an earlier month. The engine adds people only; it never removes anyone."""
+        before = employed
+        for x in s.lines:
+            if round(x.value) < before:
+                return (
+                    f"planned reductions are not modeled (heads fall from {before} to {round(x.value)} "
+                    f"in {x.period[:7]}); the evidence's requisitions stand"
+                )
+            before = round(x.value)
+        return None
+
     def best(self, metric: str, model_dims: dict) -> _Series | None:
         found = [s for s in self.series.get(metric, ()) if _beneath(s.dims, model_dims)]
         return max(found, key=lambda s: len(s.dims), default=None)
@@ -641,19 +654,11 @@ class _Builder:
             return (same or [r.delay for r in old_reqs] or [None])[0]
 
         parts, reqs, applied = [], [], set()
-        stated = {(s.dims["role"], s.dims.get("segment")) for s in planned}
-        team_segment = self.shape.segments_of_team()
-        for r in old_reqs:
-            seg = next(iter(team_segment.get(r.team, ())), None)
-            if (r.role, seg if r.role == "AE" else None) in stated:
-                continue  # the plan's heads stand for this role and segment
-            if r.role in slips:
-                r = dataclasses.replace(r, delay=point(r.role))
-                applied.add(r.role)
-            reqs.append(r)
+        accepted = []
         for s in planned:
             role, seg = s.dims["role"], s.dims.get("segment")
-            team = self.shape.teams.get((role, seg if role == "AE" else None))
+            employed_key = (role, seg if role == "AE" else None)
+            team = self.shape.teams.get(employed_key)
             delay = point(role) if role in slips else evidence_delay(role)
             if role not in ("AE", "BDR") or team is None or delay is None:
                 self.refuse(
@@ -663,13 +668,26 @@ class _Builder:
                     else f"no start delay for {role}: neither the plan nor the evidence has one",
                 )
                 continue
+            if why := self._reduction(s, self.shape.employed.get(employed_key, 0)):
+                self.refuse(s, why)
+                continue
+            accepted.append((s, role, seg, team, delay))
+        stated = {(role, seg) for _, role, seg, _, _ in accepted}
+        team_segment = self.shape.segments_of_team()
+        for r in old_reqs:
+            seg = next(iter(team_segment.get(r.team, ())), None)
+            if (r.role, seg if r.role == "AE" else None) in stated:
+                continue  # the plan's heads stand for this role and segment
+            if r.role in slips:
+                r = dataclasses.replace(r, delay=point(r.role))
+                applied.add(r.role)
+            reqs.append(r)
+        for s, role, seg, team, delay in accepted:
             before = self.shape.employed.get((role, seg if role == "AE" else None), 0)
-            n = 0
             for x in s.lines:
                 step = round(x.value) - before
-                before = max(before, round(x.value))
-                for i in range(max(step, 0)):
-                    n += 1
+                before = round(x.value)
+                for i in range(step):
                     elapsed = max(0, (self.as_of - date.fromisoformat(x.period)).days)
                     reqs.append(
                         RequisitionStart(

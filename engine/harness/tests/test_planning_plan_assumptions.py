@@ -470,3 +470,26 @@ def test_lines_outside_the_plan_year_do_not_change_a_covered_series():
     pa = build(line("win_rate", "segment=SMB", 0.3), outside)
     assert ("win_rate", "segment=SMB") in pa.used
     assert share(get(pa, "win_probability", SMB_PAID).payload) == pytest.approx(0.3)
+
+
+def heads_series(role_lane, values):
+    return [
+        x
+        for v, m in zip(values, MONTHS, strict=True)
+        for x in line("provisional_planned_heads", role_lane, v, "count", months=[m])
+    ]
+
+
+def test_a_planned_head_reduction_is_not_partly_applied():
+    # AE SMB has two employed: 2 -> 1 falls below them; 3 -> 2 falls month over month
+    for values in (
+        [2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1],
+        [3, 3, 3, 3, 3, 3, 2, 2, 2, 2, 2, 2],
+    ):
+        pa = build(heads_series("role=AE;segment=SMB", values))
+        key = ("provisional_planned_heads", "role=AE;segment=SMB")
+        assert key not in pa.used
+        why = {(u.metric, u.lane): u.reason for u in pa.unused}
+        assert "planned reductions are not modeled" in why[key]
+        assert get(pa, "heads", "*").payload == evidence().get("heads", "*").payload
+        assert "heads" in {n.kind for n in pa.not_stated}
