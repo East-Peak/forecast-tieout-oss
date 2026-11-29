@@ -147,6 +147,26 @@ def test_screening_rejects_leave_before_admission_at_the_historical_share():
     assert fc.exits[1, :, 0].tolist() == [0.0, 0.0]
 
 
+def test_a_run_rate_lane_is_screened_at_its_own_historical_share_like_an_mql_lane():
+    """Partner history: 3 offers a month, 1 left as rejected_fit. Its offers reach the queue net of
+    that share: 1 rejection and 2 admissions a month, not 3 admissions (measured: BDR, Partner and
+    Unknown lanes admitted every offer while the generator turned down a quarter to four fifths)."""
+    snap, deals, roster, ev = world()
+    n = len(snap.months)
+    exits = snap.exits.values.copy()
+    exits[1, :, 0] = 1
+    snap = dataclasses.replace(
+        snap, exits=dataclasses.replace(snap.exits, values=exits)
+    )
+    ev = with_assumptions(ev, **{"carrying_ceiling|AE-X": CarryingCeiling(100.0)})
+    fc = run((snap, deals, roster, ev), horizon=2)
+    assert n == 12
+    assert fc.arrivals[1].tolist() == pytest.approx([3.0, 3.0])
+    assert fc.exits[1, :, 0].tolist() == pytest.approx([1.0, 1.0])
+    assert fc.admissions[1].tolist() == pytest.approx([2.0, 2.0])
+    assert check_flow(fc)["queue"] < 1e-9
+
+
 def test_stretch_factor_is_one_at_the_historical_excess_and_slower_above_it():
     assert stretch_factor(6.0, 4.0, 0.1, 2.0) == pytest.approx(
         1.0

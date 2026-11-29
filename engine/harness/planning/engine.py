@@ -595,7 +595,10 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                             "AE self-sourcing is creation when there is room: its rate was observed under historical load and is held flat (no load response is identified)",
                         )
                     )
-        if lane in demand and role_of[lane] == "mql":
+        if lane in demand and role_of[lane] != "ae_self":
+            # every lane whose offers queue for admission is screened: a rate measured on created
+            # opportunities was grossed up to offers (arrivals over admissions), a ratio that
+            # includes the fit rejections, so the offers must lose them again on the way in
             share = prep.screen[i][0]
             if lane in trends and trends[lane].exit_share is not None:
                 drawn_share = np.array(trends[lane].exit_share)
