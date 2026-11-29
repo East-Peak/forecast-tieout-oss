@@ -14,10 +14,6 @@ from engine.harness.contract.snapshot import WON, DealObservations
 from .clock import add_months, check_clocks
 
 DAY = np.timedelta64(1, "D")
-RATIO_BOUNDS = (
-    0.5,
-    1.5,
-)  # a sampled ratio stays inside this: a guard, not a fitted value
 
 
 def _amount_at(
@@ -81,9 +77,15 @@ def booked_to_recorded(
 
 
 def ratio_draws(rng: np.random.Generator, mean, sd) -> np.ndarray:
-    """One ratio per deal, normal around `mean` with spread `sd`, kept inside `RATIO_BOUNDS`."""
+    """One ratio per deal: lognormal with exactly this `mean` and standard deviation `sd`. It is
+    positive without a clip, so the draws average the ratio the point forecast uses."""
     mean, sd = np.asarray(mean, dtype=float), np.asarray(sd, dtype=float)
-    return np.clip(rng.normal(mean, sd), *RATIO_BOUNDS)
+    var = np.log1p((sd / np.maximum(mean, 1e-12)) ** 2)
+    return np.exp(
+        np.log(np.maximum(mean, 1e-12))
+        - var / 2
+        + np.sqrt(var) * rng.standard_normal(var.shape)
+    )
 
 
 def open_ratios(

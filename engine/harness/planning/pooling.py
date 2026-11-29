@@ -647,10 +647,12 @@ def _interval_strengths(
                 )[0]
     notes = []
     for c, cause in enumerate(("win", "loss")):
+        seen = np.flatnonzero(
+            ~np.isnan(out[c])
+        )  # the fitted ones, frozen before filling
         for j in range(k):
             if not np.isnan(out[c, j]):
                 continue
-            seen = np.flatnonzero(~np.isnan(out[c]))
             if len(seen):
                 src = int(seen[np.argmin(np.abs(seen - j) + 1e-3 * (seen > j))])
                 out[c, j] = out[c, src]

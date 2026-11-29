@@ -462,3 +462,27 @@ def test_pooled_incidence_is_a_valid_curve_and_says_how_each_strength_was_found(
         assert (np.diff(win) >= -1e-12).all() and (np.diff(loss) >= -1e-12).all()
         assert (win + loss <= 1 + 1e-9).all()
         assert out.estimates[lane].prior_source == "empirical_bayes_by_interval"
+
+
+def test_an_unfitted_interval_borrows_from_the_nearest_originally_fitted_one(
+    monkeypatch,
+):
+    from engine.harness.planning import pooling
+
+    k = 6
+    exposure = np.zeros(k)
+    events = np.zeros(k)
+    exposure[[0, 5]], events[[0, 5]] = 10.0, 2.0
+    monkeypatch.setattr(
+        pooling, "_interval_counts", lambda s, size, days: (exposure, events, events)
+    )
+    fitted = iter([1.0, 5.0, 10.0, 50.0])  # win at 0 and 5, then loss at 0 and 5
+    monkeypatch.setattr(
+        pooling, "_strength", lambda *a, **kw: (next(fitted), "empirical_bayes")
+    )
+    sample = Sample([1], [1])
+    out, _ = pooling._interval_strengths(
+        [sample] * 3, sample, 30 * k, lambda: 20.0, PoolOptions()
+    )
+    assert out[0].tolist() == [1.0, 1.0, 1.0, 5.0, 5.0, 5.0]
+    assert out[1].tolist() == [10.0, 10.0, 10.0, 50.0, 50.0, 50.0]

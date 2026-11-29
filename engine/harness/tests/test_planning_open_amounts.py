@@ -197,15 +197,23 @@ def test_a_deal_with_no_recorded_amount_keeps_the_lanes_expected_size_unscaled()
     assert any(f.code == "open_deal_amount_unknown" for f in fc.flags)
 
 
-def test_ratio_draws_have_the_mean_and_spread_and_stay_bounded():
+def test_ratio_draws_have_the_mean_and_spread_and_stay_positive():
     rng = np.random.default_rng(3)
     x = ratio_draws(rng, np.full(20_000, 0.94), np.full(20_000, 0.06))
     assert x.mean() == pytest.approx(0.94, abs=0.005) and x.std() == pytest.approx(
         0.06, abs=0.005
     )
-    assert x.min() >= 0.5 and x.max() <= 1.5
+    assert x.min() > 0
     flat = ratio_draws(rng, np.full(5, 0.94), np.zeros(5))
     assert np.all(flat == 0.94)
+
+
+@pytest.mark.parametrize("mean,sd", [(0.60, 0.30), (0.94, 0.10)])
+def test_ratio_draws_keep_the_stated_mean_with_no_clip(mean, sd):
+    rng = np.random.default_rng(11)
+    x = ratio_draws(rng, np.full(200_000, mean), np.full(200_000, sd))
+    assert x.mean() == pytest.approx(mean, rel=0.005)
+    assert x.min() > 0
 
 
 def test_in_a_simulation_each_win_draws_its_own_ratio():

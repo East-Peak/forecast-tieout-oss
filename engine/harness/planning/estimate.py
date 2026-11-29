@@ -9,7 +9,9 @@ estimate is returned but marked incomplete, with the note. Nothing is guessed.
 `estimate` gives the point estimates. `estimate_draws` gives replicate evidence sets from
 a clustered bootstrap: whole deals are resampled with replacement within lane, persons are
 resampled for roster-based quantities, months are resampled in blocks for monthly-flow
-quantities, and everything (pooling included) is refitted per replicate. Replicates keep
+quantities, and everything is refitted per replicate, pooling included, except that the deal-size
+shrinkage weights and large-deal thresholds are held at the point estimate's values, so the
+ranges are conditional on them. Replicates keep
 deal identity, shared parents and the dependence between kinds; they are an uncertainty
 device, not a coherent posterior.
 
@@ -19,6 +21,7 @@ The kind a lane gets comes from its `source` member through `EstimateOptions.sou
 
 import dataclasses
 from dataclasses import dataclass, field
+from datetime import date
 
 import numpy as np
 
@@ -83,6 +86,7 @@ from .roster import (
     person_months,
     requisition_starts,
     tenured_rate,
+    to_day,
 )
 from .stretch import LoadOptions, estimate_load_stretch
 from .workload import CeilingOptions, estimate_ceilings
@@ -1274,16 +1278,30 @@ def resample_deals(
 
 
 def resample_persons(
-    snapshot: Snapshot, rng: np.random.Generator, since: str | None = None
+    snapshot: Snapshot,
+    rng: np.random.Generator,
+    since: str | None = None,
+    as_of=None,
+    known_at=None,
 ) -> Snapshot:
     """Persons drawn with replacement (each copy a separate person), with their roster rows and
     sourcing. Each is drawn within the role, team and segment of its latest assignment, and within
     those present since `since` (an ISO date; assignments ended before it count as absent), so a
     stratum keeps its number of persons (as deals keep their lane): a segment with one sourcer
     would otherwise lose it from a third of the replicates, and with it the rate the window
-    measured, and fall back to its siblings' rate."""
+    measured, and fall back to its siblings' rate.
+
+    With `as_of` and `known_at`, only observations effective by T and recorded by K are used, to
+    build the strata and in the copies: what the point estimate could not see cannot shape a
+    replicate."""
+    T = to_day(as_of) if as_of is not None else None
+    K = iso_instant(known_at) if known_at is not None else None
     rows_of: dict[str, list[RosterObservation]] = {}
     for r in snapshot.roster.rows:
+        if T is not None and date.fromisoformat(r.effective_at[:10]) > T:
+            continue
+        if K is not None and r.recorded_at > K:
+            continue
         rows_of.setdefault(r.person_id, []).append(r)
     strata: dict[tuple, list[str]] = {}
     for pid, rows in rows_of.items():
@@ -1329,7 +1347,8 @@ def estimate_draws(
     n: int,
 ) -> list[AssumptionSet]:
     """`n` replicate evidence sets from a clustered bootstrap, each refitted end to end (pooling
-    included). Deals are resampled whole within lane, persons whole, months in blocks."""
+    included, but with the deal-size shrinkage weights and large-deal thresholds held at the point
+    estimate's values, so the ranges are conditional on them). Deals are resampled whole within lane, persons whole, months in blocks."""
     if roster is not None and roster is not snapshot.roster:
         snapshot = dataclasses.replace(snapshot, roster=roster)
     inner = dataclasses.replace(options, ramp=dataclasses.replace(options.ramp, boot=0))
@@ -1341,7 +1360,7 @@ def estimate_draws(
         d = resample_deals(deals, rng) if deals is not None else None
         out.append(
             _assemble(
-                resample_persons(snapshot, rng, since),
+                resample_persons(snapshot, rng, since, as_of, known_at),
                 d,
                 hierarchy,
                 as_of,

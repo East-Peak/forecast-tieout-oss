@@ -5,7 +5,11 @@ import dataclasses
 import numpy as np
 import pytest
 
-from engine.harness.contract.snapshot import Measure
+from engine.harness.contract.snapshot import (
+    Measure,
+    RosterObservation,
+    RosterObservations,
+)
 from engine.harness.planning.estimate import (
     EstimateOptions,
     estimate,
@@ -143,6 +147,33 @@ def test_resampled_persons_are_whole_copies_with_their_sourcing():
         assert (
             rs.sourced_by_person.values[k] == origin
         ).all()  # the sourcing is the same person's
+
+
+def test_resampled_persons_ignore_roster_rows_not_effective_by_T_or_not_recorded_by_K():
+    rows = []
+    for i in range(6):
+        rows += person_rows(f"P{i}", "AE", "AE-X", "2020-01-01")
+    counts = np.arange(6)[:, None] * np.ones((1, 24), dtype=int)
+    snap = make_snapshot(MONTHS, rows, [f"P{i}" for i in range(6)], counts)
+    later = [
+        # known after K, effective before T: a move to another team and segment
+        RosterObservation(
+            "P1", "AE", "AE-Y", "ENT", "2020-01-01", None, None,
+            "2025-06-01T00:00:00Z", "2026-03-01T00:00:00Z",
+        ),
+        # recorded in time, but effective after T
+        RosterObservation(
+            "P2", "BDR", "BDR-X", "ENT", "2026-02-01", None, None,
+            "2026-02-01T00:00:00Z", "2025-12-01T00:00:00Z",
+        ),
+    ]  # fmt: skip
+    more = dataclasses.replace(
+        snap, roster=RosterObservations(snap.roster.rows + tuple(later))
+    )
+    for seed in range(5):
+        a = resample_persons(snap, np.random.default_rng(seed), None, AS_OF, K)
+        b = resample_persons(more, np.random.default_rng(seed), None, AS_OF, K)
+        assert a.roster.rows == b.roster.rows and a.persons == b.persons
 
 
 def test_calibration_of_the_replicate_interval_for_a_lanes_win_incidence():
