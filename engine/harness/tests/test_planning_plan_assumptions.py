@@ -550,3 +550,69 @@ def test_stated_heads_list_the_slip_and_the_other_teams_heads_as_not_stated():
     assert listed(pa, "heads", "hire slip (AE)") == {"*"}
     assert listed(pa, "heads", "planned heads (AE Enterprise)") == {"*"}
     assert not listed(pa, "heads", "planned heads (AE SMB)")
+
+
+def bdr_shape(by_segment):
+    base = shape()
+    return dataclasses.replace(
+        base,
+        employed={**base.employed, ("BDR", None): sum(by_segment.values())},
+        bdr_by_segment=by_segment,
+    )
+
+
+def test_planned_bdr_hires_stated_above_the_segment_are_allocated_by_employed_bdrs():
+    sh = bdr_shape({"SMB": 3, "Enterprise": 1})
+    pa = build(heads_series("role=BDR", [4, 4, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6]), sh=sh)
+    key = ("provisional_planned_heads", "role=BDR")
+    assert key in pa.used
+    planned = [
+        r
+        for r in get(pa, "heads", "*").payload.requisitions
+        if r.req_id.startswith("PLAN-BDR")
+    ]
+    assert len(planned) == 2  # the plan's count, whole hires
+    assert all(r.team == "BDR-1" and r.role == "BDR" for r in planned)
+    assert sorted(r.segment for r in planned) == ["Enterprise", "SMB"]
+    note = next(
+        d.how for d in pa.derivations if d.metric == key[0] and d.plan_lane == key[1]
+    )
+    assert "in proportion to the BDRs employed" in note and "SMB 3" in note
+
+
+def test_allocated_bdr_hires_sum_back_and_follow_the_employed_split():
+    sh = bdr_shape({"SMB": 3, "Mid-Market": 2, "Enterprise": 1})
+    pa = build(
+        heads_series("role=BDR", [6, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12]), sh=sh
+    )
+    planned = [
+        r
+        for r in get(pa, "heads", "*").payload.requisitions
+        if r.req_id.startswith("PLAN-BDR")
+    ]
+    by = {
+        s: sum(r.segment == s for r in planned)
+        for s in ("SMB", "Mid-Market", "Enterprise")
+    }
+    assert len(planned) == 6 and by == {"SMB": 3, "Mid-Market": 2, "Enterprise": 1}
+
+
+def test_a_segment_stated_bdr_series_keeps_its_segment():
+    sh = bdr_shape({"SMB": 3, "Enterprise": 1})
+    pa = build(heads_series("role=BDR;segment=SMB", [3, 4] + [4] * 10), sh=sh)
+    planned = [
+        r
+        for r in get(pa, "heads", "*").payload.requisitions
+        if r.req_id.startswith("PLAN-BDR")
+    ]
+    assert [r.segment for r in planned] == ["SMB"]
+
+
+def test_planned_bdr_hires_with_no_bdr_employed_are_unused():
+    sh = dataclasses.replace(shape(), bdr_by_segment={})
+    sh = dataclasses.replace(
+        sh, employed={k: v for k, v in sh.employed.items() if k[0] != "BDR"}
+    )
+    pa = build(heads_series("role=BDR", [0, 2] + [2] * 10), sh=sh)
+    why = {(u.metric, u.lane): u.reason for u in pa.unused}
+    assert "no BDR is employed" in why["provisional_planned_heads", "role=BDR"]

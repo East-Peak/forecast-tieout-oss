@@ -144,6 +144,7 @@ class ModelShape:
     offer_ratio: dict  # lane -> offers per admission, or None
     employed: dict  # (role, segment or None) -> heads employed at the freeze date
     teams: dict  # (role, segment or None) -> the team they sit in
+    bdr_by_segment: dict = field(default_factory=dict)  # segment -> BDRs employed there
 
     def segments_of_team(self) -> dict[str, set[str]]:
         out = defaultdict(set)
@@ -160,18 +161,21 @@ def model_shape(snapshot, roster, as_of, known_at) -> ModelShape:
     from .roster import assignments_at
 
     ratios = _offer_ratio(snapshot, _ended(snapshot, as_of), 12)
-    employed, teams = defaultdict(int), {}
+    employed, teams, bdr_by_segment = defaultdict(int), {}, defaultdict(int)
     for a in assignments_at(roster, as_of, known_at):
         if a.end is None and a.role in ("AE", "BDR"):
             key = (a.role, a.segment if a.role == "AE" else None)
             employed[key] += 1
             teams.setdefault(key, a.team)
+            if a.role == "BDR" and a.segment:
+                bdr_by_segment[a.segment] += 1
     return ModelShape(
         tuple(snapshot.lanes),
         tuple(snapshot.lane_team),
         {lane: ratios[i][0] for i, lane in enumerate(snapshot.lanes)},
         dict(employed),
         teams,
+        dict(bdr_by_segment),
     )
 
 
@@ -264,6 +268,38 @@ def _plan_year(as_of: date, start_month: int) -> tuple[str, ...]:
     return tuple(
         f"{(first + k) // 12}-{(first + k) % 12 + 1:02d}-01" for k in range(12)
     )
+
+
+class _Split:
+    """Whole hires over segments in proportion to the BDRs employed in each at the freeze date. Each
+    hire goes to the segment whose entitlement most exceeds the hires it has been given (largest
+    remainder, ties by name), so every step gives exactly its count and the running totals stay within
+    one hire of the proportional split."""
+
+    def __init__(self, employed: dict):
+        total = sum(employed.values())
+        self.weights = {k: v / total for k, v in sorted(employed.items()) if v}
+        self.employed = employed
+        self.owed = dict.fromkeys(self.weights, 0.0)
+        self.given = dict.fromkeys(self.weights, 0)
+
+    def allocate(self, count: int) -> list[str]:
+        for k, w in self.weights.items():
+            self.owed[k] += max(count, 0) * w
+        out = []
+        for _ in range(max(count, 0)):
+            k = max(self.weights, key=lambda k: round(self.owed[k] - self.given[k], 9))
+            self.given[k] += 1
+            out.append(k)
+        return out
+
+    def note(self, s: _Series) -> str:
+        have = ", ".join(f"{k} {v}" for k, v in sorted(self.employed.items()) if v)
+        got = ", ".join(f"{k} {v}" for k, v in self.given.items() if v)
+        return (
+            f"{s.metric} on {s.lane or '*'} states BDR heads above the segment level: its {sum(self.given.values())} "
+            f"hires are allocated across segments in proportion to the BDRs employed at the freeze date ({have}): {got or 'none'}"
+        )
 
 
 def _beneath(plan_dims: dict, model_dims: dict) -> bool:
@@ -693,11 +729,21 @@ class _Builder:
             same = [r.delay for r in old_reqs if r.role == role]
             return (same or [r.delay for r in old_reqs] or [None])[0]
 
-        parts, reqs, applied = [], [], set()
+        parts, reqs, applied, notes = [], [], set(), []
         accepted = []
         for s in planned:
             role, seg = s.dims["role"], s.dims.get("segment")
             employed_key = (role, seg if role == "AE" else None)
+            if (
+                role == "BDR"
+                and not seg
+                and not any(self.shape.bdr_by_segment.values())
+            ):
+                self.refuse(
+                    s,
+                    "no BDR is employed in any segment at the freeze date to allocate the planned hires across",
+                )
+                continue
             team = self.shape.teams.get(employed_key)
             delay = point(role) if role in slips else evidence_delay(role)
             if role not in ("AE", "BDR") or team is None or delay is None:
@@ -708,7 +754,10 @@ class _Builder:
                     else f"no start delay for {role}: neither the plan nor the evidence has one",
                 )
                 continue
-            if why := self._reduction(s, self.shape.employed.get(employed_key, 0)):
+            on_hand = self.shape.employed.get(employed_key, 0)
+            if role == "BDR" and seg:
+                on_hand = self.shape.bdr_by_segment.get(seg, 0)
+            if why := self._reduction(s, on_hand):
                 self.refuse(s, why)
                 continue
             accepted.append((s, role, seg, team, delay))
@@ -724,10 +773,16 @@ class _Builder:
             reqs.append(r)
         for s, role, seg, team, delay in accepted:
             before = self.shape.employed.get((role, seg if role == "AE" else None), 0)
+            if role == "BDR" and seg:
+                before = self.shape.bdr_by_segment.get(seg, 0)
+            split = (
+                _Split(self.shape.bdr_by_segment) if role == "BDR" and not seg else None
+            )
             for x in s.lines:
                 step = round(x.value) - before
                 before = round(x.value)
-                for i in range(step):
+                places = split.allocate(step) if split else [seg] * step
+                for i, place in enumerate(places):
                     elapsed = max(0, (self.as_of - date.fromisoformat(x.period)).days)
                     reqs.append(
                         RequisitionStart(
@@ -737,8 +792,11 @@ class _Builder:
                             x.period,
                             elapsed,
                             delay,
+                            place if role == "BDR" else None,
                         )
                     )
+            if split:
+                notes.append(split.note(s))
             parts.append((s, "volume"))
             if role in slips:
                 applied.add(role)
@@ -761,7 +819,8 @@ class _Builder:
                 "*",
                 Heads(tuple(reqs)),
                 parts,
-                "planned heads become requisitions; stated slip applied as a point mass after the planned start",
+                "planned heads become requisitions; stated slip applied as a point mass after the planned start"
+                + "".join(f"; {n}" for n in notes),
             )
 
     # -- the result -------------------------------------------------------------
