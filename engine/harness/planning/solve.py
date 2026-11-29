@@ -647,7 +647,9 @@ def solve_required_demand(
 ) -> Solve:
     """The demand scale that makes expected bookings of `fiscal_year` (default: the year `as_of` falls
     in) equal `target_cents`; see the module docstring. `tolerance` is in dollars; `max_iterations`
-    caps the evaluations the search makes after the floor and the forecast; `marginal=False` skips
+    caps the evaluations the search makes after the floor and the forecast; `horizon_months`
+    defaults to what the fiscal year needs, and a horizon (or a year) the run does not cover raises
+    `ValueError` rather than solving a partial year; `marginal=False` skips
     the per-month finite differences (one run each)."""
     options = options or ForecastOptions()
     if options.demand_scale is not None:
@@ -655,9 +657,21 @@ def solve_required_demand(
     T = date.fromisoformat(str(as_of))
     if fiscal_year is None:
         fiscal_year = fiscal_year_of(T, options.fiscal_year_start_month)
-    horizon = horizon_months or default_horizon_months(
-        T, options.fiscal_year_start_month
-    )
+    k = options.fiscal_year_start_month
+    if (
+        horizon_months is None
+    ):  # through the year's end, and the year past it the forecast looks to
+        ahead = fiscal_year * 12 + k + 10 - (T.year * 12 + T.month - 1)
+        horizon = max(default_horizon_months(T, k), ahead + 12)
+    else:
+        horizon = horizon_months
+    year = {f"{(fiscal_year * 12 + k - 1 + j) // 12:04d}-{(fiscal_year * 12 + k - 1 + j) % 12 + 1:02d}" for j in range(12)}  # fmt: skip
+    seen = set(snapshot.months) | {p.label for p in make_periods(T, horizon)}
+    if missing := sorted(year - seen):
+        raise ValueError(
+            f"the run does not cover fiscal year {fiscal_year}: {', '.join(missing)} is neither measured "
+            f"nor within a horizon of {horizon} months from {T}"
+        )
     known = _known_at(assumptions, T, options)
     prep = prepare(snapshot, deals, roster, T, known, make_periods(T, horizon), options)
     manifest = RunManifest(

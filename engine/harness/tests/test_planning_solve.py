@@ -434,3 +434,28 @@ def test_the_smaller_root_of_a_hump_is_the_one_returned():
     )  # crossed at about 1.15 and again near 2.5
     assert got.status == "feasible" and 1.0 < got.s < 1.5
     assert fy(plain(humped(), Paid=got.s)) == pytest.approx(2_310_000.0, abs=TOLERANCE)
+
+
+# ---- the period solved ----------------------------------------------------------------------------
+
+
+def test_the_horizon_follows_the_requested_fiscal_year_when_the_caller_names_none():
+    snap, deals, roster, ev = roomy()
+    got = solve_required_demand(
+        snap, deals, roster, ev, AS_OF, 400_000_000, ForecastOptions(),
+        fiscal_year=2027, marginal=False,
+    )  # fmt: skip
+    assert (
+        got.base.months[-1] >= "2028-01"
+    )  # Feb 2027 to Jan 2028 is fully inside the run
+    assert got.fiscal_year == 2027
+
+
+def test_a_horizon_that_stops_short_of_the_fiscal_year_is_an_error_not_a_partial_year():
+    with pytest.raises(ValueError, match="does not cover fiscal year 2026"):
+        solve(3_000_000.0, horizon_months=6)
+
+
+def test_a_fiscal_year_that_began_before_the_evidence_is_an_error():
+    with pytest.raises(ValueError, match="does not cover fiscal year 1999"):
+        solve(3_000_000.0, fiscal_year=1999)
