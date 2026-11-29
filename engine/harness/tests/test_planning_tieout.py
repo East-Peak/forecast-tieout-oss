@@ -75,7 +75,15 @@ def restated(
 
 def stated(metric, lane, period, value, role, unit="cents"):
     return PlanLine(
-        "FY25-v1", metric, lane, period, value, unit, role, "test", "2025-01-24T12:00:00Z"
+        "FY25-v1",
+        metric,
+        lane,
+        period,
+        value,
+        unit,
+        role,
+        "test",
+        "2025-01-24T12:00:00Z",
     )
 
 
@@ -123,6 +131,96 @@ def test_a_check_month_beyond_a_passed_horizon_is_not_compared_never_zero():
     assert "not a forecast month" in beyond.note
     derived = next(c for c in run(plan).checks if c.period == "2028-06-01")
     assert derived.implied is not None  # no horizon passed: the run reaches the check
+
+
+MARCH = "2025-03-01"
+PROGRAMS = {"A": 10.0, "B": 20.0, "C": 12.5}
+
+
+def mql_run(*lines):
+    """The seed's plan with its MQL check lines replaced by (lane, value) lines of March 2025."""
+    plan = with_lines(
+        plan_of(),
+        lambda x: x.metric == "mqls",
+        *(stated("mqls", lane, MARCH, v, "check", "count") for lane, v in lines),
+    )
+    return run(plan)
+
+
+def mql_checks(t):
+    return {c.lane: c for c in t.checks if c.metric == "mqls"}
+
+
+def forecast_mqls(t, segment=None):
+    i = t.forecast.months.index("2025-03")
+    rows = [
+        j
+        for j, lane in enumerate(t.forecast.lanes)
+        if segment is None or f"segment={segment};" in lane
+    ]
+    return float(np.nansum(t.forecast.mqls[rows, i]))
+
+
+def programs(prefix="program="):
+    return [(f"{prefix}{name}", v) for name, v in PROGRAMS.items()]
+
+
+SUMMED = "* (summed over programs)"
+
+
+def test_a_program_check_has_no_implied_value_and_says_why():
+    got = mql_checks(mql_run(*programs()))
+    for name in PROGRAMS:
+        c = got[f"program={name}"]
+        assert c.implied is None and "program" in c.note
+
+
+def test_programs_with_no_stated_total_are_not_compared_with_all_mql_lanes():
+    got = mql_checks(mql_run(*programs()))[SUMMED]
+    assert got.stated == sum(PROGRAMS.values())
+    assert got.implied is None and "complete" in got.note and "total" in got.note
+
+
+def test_a_stated_total_equal_to_the_program_sum_makes_the_total_comparable_once():
+    t = mql_run(*programs(), ("*", sum(PROGRAMS.values())))
+    got = mql_checks(t)
+    assert got["*"].stated == sum(PROGRAMS.values())  # the total line itself
+    assert got["*"].implied == pytest.approx(forecast_mqls(t))
+    assert got[SUMMED].stated == sum(
+        PROGRAMS.values()
+    )  # programs only: never plus the total
+    assert got[SUMMED].implied == pytest.approx(forecast_mqls(t))
+
+
+def test_a_stated_total_that_is_not_the_program_sum_leaves_the_programs_unavailable():
+    got = mql_checks(mql_run(*programs(), ("*", 99.0)))
+    assert got[SUMMED].implied is None and "99" in got[SUMMED].note
+    assert got["*"].implied is not None  # the total line stands on its own
+
+
+def test_program_lines_naming_every_mql_fed_source_group_are_a_partition():
+    t = mql_run(*programs("source.group=Marketing;program="))
+    got = mql_checks(t)[SUMMED]
+    assert got.implied == pytest.approx(forecast_mqls(t))
+
+
+def test_program_lines_missing_an_mql_fed_source_are_named_unavailable():
+    got = mql_checks(mql_run(*programs("source=Paid;program=")))[SUMMED]
+    assert got.implied is None
+    assert all(s in got.note for s in ("Events", "Inbound", "ABM"))
+
+
+def test_a_segment_check_is_compared_with_that_segments_lanes_only():
+    t = mql_run(("segment=SMB", 50.0))
+    c = mql_checks(t)["segment=SMB"]
+    assert c.implied == pytest.approx(forecast_mqls(t, "SMB"))
+    assert c.implied < forecast_mqls(t)
+    assert SUMMED not in mql_checks(t)
+
+
+def test_a_check_at_a_grain_the_model_lacks_is_not_compared():
+    c = mql_checks(mql_run(("region=EMEA", 5.0)))["region=EMEA"]
+    assert c.implied is None and "region=EMEA" in c.note
 
 
 def test_the_tie_out_runs_and_reports_the_gap_by_segment():
@@ -229,13 +327,15 @@ def test_every_check_line_is_compared_or_says_why_not():
     lines = {(c.metric, c.lane, c.period) for c in t.checks}
     assert {(x.metric, x.lane, x.period) for x in stated} <= lines
     compared = [c for c in t.checks if c.implied is not None]
-    assert {c.metric for c in compared} >= {
-        "won_deals",
-        "opportunities_created",
-        "provisional_required_heads",
-        "provisional_planned_ramped_heads",
-        "mqls",
-    }
+    assert (
+        {c.metric for c in compared}
+        >= {
+            "won_deals",
+            "opportunities_created",
+            "provisional_required_heads",
+            "provisional_planned_ramped_heads",
+        }
+    )  # the seed's MQL checks are by program: none is comparable, see the mqls tests below
     assert all(c.difference == pytest.approx(c.stated - c.implied) for c in compared)
     assert all(c.note for c in t.checks if c.implied is None)
 
@@ -243,9 +343,7 @@ def test_every_check_line_is_compared_or_says_why_not():
 def test_the_tie_out_at_the_freeze_date_reads_nothing_recorded_after_it():
     t = base()
     later_lines = tuple(
-        dataclasses.replace(
-            x, recorded_at="2025-01-25T01:00:00Z", value=scaled(x, 0.5)
-        )
+        dataclasses.replace(x, recorded_at="2025-01-25T01:00:00Z", value=scaled(x, 0.5))
         for x in plan_of().lines
         if x.role in ("input", "target")
     )

@@ -14,19 +14,21 @@ is the end of the month before.
 """
 
 import dataclasses
+import math
 from dataclasses import dataclass, field
 from datetime import date
 
 import numpy as np
 
 from ..contract.keys import parse_lane_key
-from ..contract.plan import PlanLines
+from ..contract.plan import PlanLine, PlanLines
 from .assumptions import AssumptionSet, BdrOutput, CarryingCeiling
 from .forecast import Forecast, ForecastOptions, default_horizon_months, forecast
 from .manifest import RunManifest
 from .plan_assumptions import (
     Derivation,
     NotStated,
+    SOURCE_GROUP,
     Unused,
     _beneath,
     _model_dims,
@@ -35,6 +37,7 @@ from .plan_assumptions import (
 )
 
 TARGET_METRIC = "bookings"
+PROGRAMS_LANE = "* (summed over programs)"
 
 
 @dataclass(frozen=True)
@@ -194,7 +197,71 @@ class _Checks:
         )
 
     def mqls(self, lane, label):
-        return None, "the model has no program grain: compared in total below"
+        """A check at a lane of the model, compared with the MQL-driven lanes beneath it only."""
+        if "program" in parse_lane_key(lane):
+            return (
+                None,
+                "the model has no program grain: a program is not a lane of the model",
+            )
+        lanes = _lanes_beneath(self.fc, lane)
+        if not lanes:
+            return None, f"no lane of the model lies beneath {lane}"
+        p, why = self.period(label)
+        if p is None:
+            return None, why
+        col = self.fc.mqls[lanes, p]
+        if np.isnan(col).all():
+            return None, f"no lane beneath {lane} is driven by MQLs"
+        return float(
+            np.nansum(col)
+        ), "forecast MQLs of the MQL-driven lanes beneath, in the month"
+
+    def mql_sources(self, label) -> set[str]:
+        """The sources of the lanes the model drives by MQLs in the month."""
+        p, _ = self.period(label)
+        if p is None:
+            return set()
+        return {
+            _model_dims(lane).get("source", "")
+            for i, lane in enumerate(self.fc.lanes)
+            if not np.isnan(self.fc.mqls[i, p])
+        }
+
+    def programs_total(self, label, programs: list[PlanLine], totals: list[PlanLine]):
+        """The programs' summed MQLs against every MQL lane, only when the program lines are
+        verifiably a complete partition of the model's MQL lanes."""
+        p, why = self.period(label)
+        if p is None:
+            return None, why
+        stated = sum(x.value for x in programs)
+        grand = [x for x in totals if x.lane == "*"]
+        if grand and math.isclose(grand[0].value, stated, rel_tol=1e-9, abs_tol=1e-3):
+            how = "the plan states a total equal to the sum of the program lines"
+        else:
+            fed = self.mql_sources(label)
+            named = set()
+            for x in programs:
+                dims = parse_lane_key(x.lane)
+                named |= {dims["source"]} if "source" in dims else set()
+                if "source.group" in dims:
+                    named |= {
+                        s for s in fed if SOURCE_GROUP.get(s) == dims["source.group"]
+                    }
+            if fed and fed <= named:
+                how = "the program lines name every MQL-driven source"
+            else:
+                reason = (
+                    f"the plan states a total of {grand[0].value:g}, not the program sum {stated:g}"
+                    if grand
+                    else "the plan states no total line (lane *) equal to their sum"
+                )
+                missing = sorted(fed - named)
+                return None, (
+                    "program lines are not verifiably a complete partition of the model's MQL lanes: "
+                    f"{reason}; MQL-driven sources no program line names: {', '.join(missing) or 'none'}"
+                )
+        v, why = self.mqls_total(label)
+        return v, f"{why}; {how}"
 
     def mqls_total(self, label):
         p, why = self.period(label)
@@ -286,7 +353,7 @@ def _check_ties(
     plan: PlanLines, fc: Forecast, assumptions, as_of: date, end: str
 ) -> tuple[CheckTie, ...]:
     c = _Checks(fc, assumptions, as_of)
-    out, program_totals = [], {}
+    out, programs, totals = [], {}, {}
     for x in sorted(
         (x for x in plan.by_role("check") if x.recorded_at <= end),
         key=lambda x: (x.metric, x.lane, x.period),
@@ -301,12 +368,14 @@ def _check_ties(
             implied, note = getattr(c, name)(x.lane, x.period[:7])
         out.append(CheckTie(x.metric, x.lane, x.period, x.value, implied, note))
         if x.metric == "mqls":
-            program_totals[x.period] = program_totals.get(x.period, 0.0) + x.value
-    for period, total in sorted(program_totals.items()):
-        implied, note = c.mqls_total(period[:7])
-        out.append(
-            CheckTie("mqls", "* (summed over programs)", period, total, implied, note)
-        )
+            by = programs if "program" in parse_lane_key(x.lane) else totals
+            by.setdefault(x.period, []).append(x)
+    for period, lines in sorted(programs.items()):
+        implied, note = c.programs_total(period[:7], lines, totals.get(period, []))
+        stated = sum(
+            x.value for x in lines
+        )  # the program lines only, never plus a total line
+        out.append(CheckTie("mqls", PROGRAMS_LANE, period, stated, implied, note))
     return tuple(out)
 
 
