@@ -50,7 +50,7 @@ def test_the_design_table_lists_its_kinds():
     assert set(KINDS) == {
         "win_probability", "timing", "deal_size", "mql_conversion", "offers_per_mql", "mql_lag", "load_stretch",
         "spend", "spend_response", "bdr_output", "ae_self_sourcing", "run_rate",
-        "carrying_ceiling", "ramp", "heads", "attrition", "demand_trend",
+        "carrying_ceiling", "ramp", "heads", "attrition", "demand_trend", "replacement",
     }  # fmt: skip
 
 

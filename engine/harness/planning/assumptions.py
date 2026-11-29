@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 KINDS = (
     "win_probability", "timing", "deal_size", "mql_conversion", "offers_per_mql", "mql_lag",
     "spend", "spend_response", "bdr_output", "ae_self_sourcing", "run_rate",
-    "carrying_ceiling", "ramp", "heads", "attrition", "load_stretch", "demand_trend",
+    "carrying_ceiling", "ramp", "heads", "attrition", "load_stretch", "demand_trend", "replacement",
 )  # fmt: skip
 BASES = ("plan", "evidence", "scenario")
 COMPLETENESS = ("complete", "incomplete")
@@ -343,6 +343,30 @@ class Attrition:
 
 
 @dataclass(frozen=True)
+class Replacement:
+    """What happens after a departure: the chance it is backfilled without a requisition, and the
+    days from the last day worked to the replacement's start (a distribution over the replaced:
+    `days` with probabilities `weights` summing to 1). From past departures, recent ones censored."""
+
+    probability: float
+    days: tuple[int, ...]
+    weights: tuple[float, ...]
+    n_departures: int
+    n_replaced: int
+    n_censored: (
+        int  # departures still inside the window, followed for less than all of it
+    )
+    source: str  # the role, or "all roles" when the role had too few departures
+    window_days: int
+
+    def __post_init__(self):
+        if not 0.0 <= self.probability <= 1.0:
+            raise ValueError("replacement probability must lie in [0, 1]")
+        if len(self.days) != len(self.weights):
+            raise ValueError("days and weights must pair up")
+
+
+@dataclass(frozen=True)
 class DemandTrend:
     """The monthly demand level of a lane: a log-linear trend times month-of-year factors, or the
     trailing level times the same factors (`model`). `level` is the deseasonalized monthly volume at
@@ -389,6 +413,7 @@ PAYLOADS: dict[str, type] = {
     "heads": Heads,
     "attrition": Attrition,
     "demand_trend": DemandTrend,
+    "replacement": Replacement,
 }
 
 

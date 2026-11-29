@@ -30,6 +30,7 @@ from .assumptions import (
     LoadStretch,
     OffersPerMql,
     Ramp,
+    Replacement,
     RequisitionStart,
     RunRate,
     StartDelay,
@@ -41,10 +42,13 @@ from .pipeline import creation_curves, pipeline_curves
 from .priors import (
     ATTRITION_PRIOR_MONTHLY,
     FALLBACK_SIGMA,
+    REPLACEMENT_PRIOR_DAYS,
+    REPLACEMENT_PRIOR_PROBABILITY,
+    REPLACEMENT_WINDOW_DAYS,
     REQUISITION_DELAY_PRIOR_DAYS,
 )
 from .projection import positions_at, project
-from .roster import RampCurve
+from .roster import RampCurve, open_vacancies
 
 EPS = 1e-12
 
@@ -405,6 +409,45 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
             for r in reqs:
                 team_fill.setdefault(r.team, "prior")
 
+    replacement_of: dict[str, Replacement] = {}
+    if opt.gross_attrition:
+        flags.append(
+            (
+                "gross_attrition_stress",
+                "*",
+                "stress run: departures are not replaced (gross attrition); the baseline replaces them as history shows",
+            )
+        )
+    else:
+        for role in attrition_of:
+            r = _payload(res, "replacement", f"role={role}")
+            if isinstance(r, Replacement):
+                replacement_of[role] = r
+            elif (
+                r is not None
+            ):  # the evidence could not estimate it: the other role's, else the prior
+                why = _why("replacement", f"role={role}", r)
+                others = [
+                    q
+                    for x in attrition_of
+                    if isinstance(
+                        q := _payload(res, "replacement", f"role={x}"), Replacement
+                    )
+                ]
+                if others:
+                    replacement_of[role] = others[0]
+                    fill("replacement", f"role={role}", "role", why)
+                else:
+                    replacement_of[role] = Replacement(
+                        REPLACEMENT_PRIOR_PROBABILITY, (REPLACEMENT_PRIOR_DAYS,), (1.0,),
+                        0, 0, 0, "prior", REPLACEMENT_WINDOW_DAYS,
+                    )  # fmt: skip
+                    fill("replacement", f"role={role}", "prior", why)
+    vacancies = [
+        v
+        for v in open_vacancies(prep.people, prep.as_of, replacement_of)
+        if v.team in set(snap.teams)
+    ]
     positions, pflags = positions_at(
         [a for a in prep.people if a.role in attrition_of],
         [r for r in reqs if r.role in attrition_of],
@@ -412,8 +455,9 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
     )
     flags += [("requisition", "*", m) for m in pflags]
     proj = project(
-        positions, periods, attrition_of, prep.options.carry_ramp, ramps, rng
-    )
+        positions, periods, attrition_of, prep.options.carry_ramp, ramps, rng,
+        replacement_of, vacancies,
+    )  # fmt: skip
 
     # ---- stretch ------------------------------------------------------------------------------------
     ls = _payload(res, "load_stretch", "*")

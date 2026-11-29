@@ -19,6 +19,7 @@ and counted. Ranges come from a bootstrap of persons.
 import calendar
 import math
 from collections import defaultdict
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
@@ -30,7 +31,8 @@ from engine.harness.contract.snapshot import (
     Snapshot,
 )
 
-from .assumptions import RequisitionStart, StartDelay
+from . import priors
+from .assumptions import Replacement, RequisitionStart, StartDelay
 from .clock import add_months_date, as_date, check_clocks, iso_instant
 
 DAYS_PER_MONTH = 30.4375
@@ -258,6 +260,120 @@ def fit_attrition(
         str(first),
         str(T),
     )
+
+
+# ---- replacement of departures ---------------------------------------------------------------------
+
+
+def match_replacements(
+    people: Sequence[Assignment], window_days: int
+) -> tuple[list[tuple[Assignment, Assignment]], list[Assignment]]:
+    """Departures paired with the start that backfilled them, and the departures left unpaired.
+
+    A backfill is a hire (the first assignment of someone new) in the same team and role, with no
+    requisition behind it (`planned_start` empty: a requisition's start is an expansion, whatever
+    it follows), within `window_days` after a departure's last day. Starts are taken in order,
+    each paired with the nearest earlier departure not yet paired, so a departure has at most one
+    replacement and a start replaces at most one departure."""
+    departures = defaultdict(list)
+    for a in people:
+        if a.departed and a.end is not None:
+            departures[(a.team, a.role)].append(a)
+    starts = sorted(
+        (a for a in people if a.start == a.employed_since and a.planned_start is None),
+        key=lambda a: a.start,
+    )
+    pairs, matched = [], set()
+    for hire in starts:
+        open_ = [
+            d
+            for d in departures[(hire.team, hire.role)]
+            if id(d) not in matched
+            and d.end < hire.start <= d.end + timedelta(days=window_days)
+        ]
+        if open_:
+            nearest = max(open_, key=lambda d: d.end)
+            matched.add(id(nearest))
+            pairs.append((nearest, hire))
+    unpaired = [d for ds in departures.values() for d in ds if id(d) not in matched]
+    return pairs, unpaired
+
+
+def fit_replacement(
+    roster,
+    as_of,
+    known_at,
+    since,
+    role: str,
+    window_days: int = priors.REPLACEMENT_WINDOW_DAYS,
+    min_departures: int = priors.REPLACEMENT_MIN_DEPARTURES,
+) -> Replacement:
+    """Chance a departure is backfilled, and the days to the backfill, from departures in
+    [since, T]. A departure still inside the window is censored at its follow-up (Kaplan-Meier), not
+    counted as unreplaced. A role with fewer than `min_departures` departures pools both roles;
+    fewer than that overall raises ValueError."""
+    T, first = to_day(as_of), to_day(since)
+    people = assignments_at(roster, as_of, known_at)
+    pairs, unpaired = match_replacements(people, window_days)
+    delay_of = {id(d): (h.start - d.end).days for d, h in pairs}
+    everyone = [d for d, _ in pairs if first <= d.end <= T] + [
+        d for d in unpaired if first <= d.end <= T
+    ]
+    for source, chosen in (
+        (role, [d for d in everyone if d.role == role]),
+        ("all roles", everyone),
+    ):
+        if len(chosen) >= min_departures:
+            break
+    else:
+        raise ValueError(
+            f"fewer than {min_departures} departures since {first}: no replacement can be estimated"
+        )
+    done = [delay_of[id(d)] for d in chosen if id(d) in delay_of]
+    follow = [
+        min((T - d.end).days, window_days) for d in chosen if id(d) not in delay_of
+    ]
+    days, surv, _ = _km(done, follow)
+    survival = surv[-1] if surv else 1.0
+    prev, weights = 1.0, []
+    for s in surv:
+        weights.append(prev - s)
+        prev = s
+    total = sum(weights)
+    return Replacement(
+        1.0 - survival,
+        days,
+        tuple(w / total for w in weights) if total > 0 else (),
+        len(chosen),
+        len(done),
+        sum(1 for f in follow if f < window_days),
+        source,
+        window_days,
+    )
+
+
+@dataclass(frozen=True)
+class Vacancy:
+    """A departure not yet replaced as of T, still inside the replacement window."""
+
+    role: str
+    team: str
+    segment: str | None
+    last_day: date
+
+
+def open_vacancies(
+    people: Sequence[Assignment], as_of, replacement: Mapping[str, Replacement]
+) -> tuple[Vacancy, ...]:
+    T = to_day(as_of)
+    out = []
+    for d in match_replacements(
+        people, max((r.window_days for r in replacement.values()), default=0)
+    )[1]:
+        rep = replacement.get(d.role)
+        if rep is not None and d.end <= T and (T - d.end).days < rep.window_days:
+            out.append(Vacancy(d.role, d.team, d.segment, d.end))
+    return tuple(out)
 
 
 # ---- time to start from the planned start -------------------------------------------------------

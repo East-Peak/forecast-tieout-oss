@@ -30,11 +30,12 @@ import numpy as np
 
 from engine.harness.contract.snapshot import Snapshot
 
+from . import priors
 from .assumptions import CarryingCeiling
 from .clock import check_clocks
 from .roster import RampCurve, exposure, month_bounds, people_at, to_day
 
-DEFAULT_CARRY_RAMP = RampCurve((0.0, 0.5))
+DEFAULT_CARRY_RAMP = RampCurve(priors.CARRY_RAMP_WEIGHTS)
 NEEDED = ("open_end", "open_start", "admissions", "reopened")
 
 

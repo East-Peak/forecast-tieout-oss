@@ -148,15 +148,16 @@ def test_sourcing_exposure_is_ramp_weighted_by_role_and_segment_and_a_missing_ra
     got = project(pos, periods, NO_ATTRITION, STEP, {"BDR": ramp}).sourcing[
         ("BDR", "SMB")
     ]
+    # old: 1; new (Jan 15): tenure month 1 to Feb 14, month 2 to Mar 14, then fully ramped, by the day
     assert got.tolist() == pytest.approx(
-        [1.75, 2.0]
-    )  # old: 1; new (Jan 15): tenure month 2 on Feb 28 -> .75, month 3 -> 1
+        [1 + (14 * 0.5 + 14 * 0.75) / 28, 1 + (14 * 0.75 + 17 * 1.0) / 31]
+    )
     blind = project(pos, periods, NO_ATTRITION, STEP, {"BDR": None}).sourcing[
         ("BDR", "SMB")
     ]
     assert blind.tolist() == pytest.approx(
-        [1 + 2 / 6, 1.5]
-    )  # the new hire is in tenure months 1 and 2 of the prior ramp, marked as filled
+        [1 + (14 / 6 + 14 * 2 / 6) / 28, 1 + (14 * 2 / 6 + 17 * 3 / 6) / 31]
+    )  # the new hire is in tenure months 1 to 3 of the prior ramp, marked as filled
     only_old, _ = positions_at(
         [a for a in people if a.person_id == "old"], [], date(2025, 1, 31)
     )

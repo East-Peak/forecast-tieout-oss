@@ -5,26 +5,33 @@ A person already employed is one atom (their start, certain). A requisition is a
 distribution: planned start plus the delay, conditioned on the wait so far, each atom a possible
 start with its probability (what remains is "no start within the follow-up", never a start).
 Attrition is a constant monthly hazard per role, running from T for people already employed and
-from the start for a hire.
+from the start for a hire. A departure is backfilled as the role's history shows (`Replacement`):
+with its probability, after its delay, the new hire entering at tenure zero; departures already
+open at T are given their expected backfill, and expansion requisitions are separate.
 
-`project` evaluates the positions over the periods. Without an rng it is the expectation (each
-atom weighted by its probability and its survival); with one it draws a start for each
-requisition and a departure for each position. Both use the month-end convention of the
-contract: heads and carrying-ramped heads are counted at the last day of the period, and sourcing
-exposure is the ramp weight at that day times the period's share of a month. A role whose ramp is
-not estimated uses the stated prior (`priors.RAMP_PRIOR_WEIGHTS`); the periods in which someone is
-still inside the unknown ramp are marked in `Projection.filled`, and nothing else is affected.
+`project` evaluates the positions over the periods, day by day. Without an rng it is the
+expectation (each atom weighted by its probability and its survival, backfills by renewal); with
+one it draws a start for each requisition, a last day for each person and a backfill for each
+departure. Heads and carrying-ramped heads are counted at the last day of the period (the
+contract's month-end convention). Sourcing exposure integrates over the days employed in the
+period: each day carries the ramp weight of its tenure month, and the sum is over the days in
+the month, so a hire three days before month end contributes three days at the starting weight and
+a rep leaving on the 30th contributes thirty. A role whose ramp is not estimated uses the stated
+prior (`priors.RAMP_PRIOR_WEIGHTS`); the periods in which someone is still inside the unknown ramp
+are marked in `Projection.filled`, and nothing else is affected.
 """
 
+import dataclasses
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 import numpy as np
 
-from .assumptions import RequisitionStart
+from .assumptions import Replacement, RequisitionStart
+from .clock import add_months_date
 from .priors import RAMP_PRIOR_WEIGHTS
-from .roster import DAYS_PER_MONTH, Assignment, RampCurve, month_bounds, tenure_month
+from .roster import DAYS_PER_MONTH, Assignment, RampCurve, Vacancy, month_bounds
 
 RAMP_MONTHS = 12
 TAIL_WINDOW_DAYS = 91
@@ -169,8 +176,94 @@ def positions_at(
     return tuple(out), tuple(flags)
 
 
-def _months(a: date, b: date) -> float:
-    return max(0.0, (b - a).days / DAYS_PER_MONTH)
+class _Grid:
+    """The projection's days, T + 1 through the last period's end, and what accumulates on them."""
+
+    def __init__(self, periods, carry_ramp, source_ramps):
+        self.periods = periods
+        self.first = periods[0].start
+        self.n = (periods[-1].end - self.first).days + 1
+        self.ords = self.first.toordinal() + np.arange(self.n)
+        self.period_of = np.empty(self.n, dtype=int)
+        for p, per in enumerate(periods):
+            lo = (per.start - self.first).days
+            self.period_of[lo : (per.end - self.first).days + 1] = p
+        self.ends = np.array([(per.end - self.first).days for per in periods])
+        self.month_days = np.array([per.days_in_month for per in periods], dtype=float)
+        curves = [
+            carry_ramp,
+            RampCurve(RAMP_PRIOR_WEIGHTS),
+            *(c for c in source_ramps.values() if c),
+        ]
+        self.kmax = max(RAMP_MONTHS, *(len(c.weights) for c in curves)) + 1
+        self.carry = carry_ramp
+        self.source_ramps = source_ramps
+        self.prior = RampCurve(RAMP_PRIOR_WEIGHTS)
+        self.ramped: dict[str, np.ndarray] = {}
+        self.heads: dict[str, np.ndarray] = {}
+        self.sourcing: dict[tuple[str, str | None], np.ndarray] = {}
+        self.filled: dict[tuple[str, str | None], np.ndarray] = {}
+
+    def index(self, day: date) -> int:
+        return (day - self.first).days
+
+    def _weights(self, curve: RampCurve) -> np.ndarray:
+        return np.array([curve.weight(k) for k in range(self.kmax + 2)])
+
+    def add(self, team, role, segment, start: date, alive: np.ndarray):
+        """One person's presence (probability, by day) from `start`, with their tenure and ramps."""
+        if not alive.any():
+            return
+        bounds = np.array(
+            [add_months_date(start, k).toordinal() for k in range(self.kmax + 1)]
+        )
+        tenure = np.searchsorted(bounds, self.ords, side="right")
+        P = len(self.periods)
+        at_end = alive[self.ends]
+        end_tenure = tenure[self.ends]
+        self.heads.setdefault(team, np.zeros(P))[:] += at_end
+        self.ramped.setdefault(team, np.zeros(P))[:] += (
+            at_end * self._weights(self.carry)[end_tenure]
+        )
+        key = (role, segment)
+        curve = self.source_ramps.get(role)
+        if curve is None:  # the ramp is not estimated: the stated prior, marked
+            self.filled.setdefault(key, np.zeros(P, dtype=bool))[:] |= (at_end > 0) & (
+                end_tenure <= RAMP_MONTHS
+            )
+            curve = self.prior
+        daily = alive * self._weights(curve)[tenure]
+        arr = self.sourcing.setdefault(key, np.zeros(P))
+        arr += np.bincount(self.period_of, weights=daily, minlength=P) / self.month_days
+
+
+def _backfill_density(h: float, rep: Replacement, n: int) -> np.ndarray:
+    """Expected backfill starts j days after a person's origin, per person: the chance of the last
+    day falling a days out (`exp(-h a) - exp(-h (a + 1))`) convolved with the delay distribution,
+    times the probability of a backfill. Index j >= 1; a backfill starts after the last day."""
+    pmf = np.zeros(max(rep.days, default=0) + 1)
+    for d, w in zip(rep.days, rep.weights, strict=True):
+        pmf[d] += w
+    a = np.arange(n + len(pmf))
+    dep = np.exp(-h * a) - np.exp(-h * (a + 1))
+    return rep.probability * np.convolve(dep, pmf)[:n]
+
+
+def _sample_delay(rep: Replacement, rng, after: int = 0) -> int | None:
+    """A delay in days beyond `after` already waited, given the replacement has not come yet (None: never)."""
+    p = rep.probability
+    mass = [(d, p * w) for d, w in zip(rep.days, rep.weights, strict=True) if d > after]
+    if not mass:
+        return None
+    waited = p * sum(
+        w for d, w in zip(rep.days, rep.weights, strict=True) if d <= after
+    )
+    u = rng.random() * (1.0 - waited)
+    for d, m in mass:
+        if u < m:
+            return d
+        u -= m
+    return None
 
 
 def project(
@@ -180,15 +273,27 @@ def project(
     carry_ramp: RampCurve,
     source_ramps: Mapping[str, RampCurve | None],
     rng: np.random.Generator | None = None,
+    replacement: Mapping[str, Replacement] | None = None,
+    vacancies: Sequence[Vacancy] = (),
 ) -> Projection:
-    P = len(periods)
-    ramped: dict[str, np.ndarray] = {}
-    heads: dict[str, np.ndarray] = {}
-    sourcing: dict[tuple[str, str | None], np.ndarray] = {}
-    filled: dict[tuple[str, str | None], np.ndarray] = {}
-    prior = RampCurve(RAMP_PRIOR_WEIGHTS)
+    """Each position's presence day by day: heads and carrying-ramped heads at each period's end,
+    sourcing as ramp-weighted days over the days in the month.
+
+    A person leaves on the last day they work (an exponential time at the role's hazard); with
+    `replacement`, a departure is backfilled with the role's probability after the role's delay,
+    the new hire entering at tenure zero and subject to the same hazard. Without an rng the
+    expectation is taken: starts are spread by their probability, replacement starts follow from
+    the departure density convolved with the delay (a renewal, solved day by day)."""
+    replacement = replacement or {}
+    grid = _Grid(periods, carry_ramp, source_ramps)
+    H = grid.n
+    days = np.arange(H)
+    pending: dict[
+        tuple, np.ndarray
+    ] = {}  # (team, role, segment) -> expected hires by start day
     for pos in positions:
         h = attrition[pos.role] / DAYS_PER_MONTH
+        rep = replacement.get(pos.role)
         atoms = pos.atoms
         if (
             rng is not None
@@ -202,34 +307,131 @@ def project(
             atoms = chosen
         for start, prob in atoms:
             origin = pos.origin or start
-            gone = None
-            if rng is not None:
-                gone = (
+            if rng is None:
+                since = grid.index(origin)
+                alive = (
+                    prob
+                    * np.exp(-h * np.maximum(days - since, 0))
+                    * (days >= grid.index(start))
+                )
+                grid.add(pos.team, pos.role, pos.segment, start, alive)
+                if rep is not None and rep.probability > 0:
+                    _spawn(pending, pos, grid, h, rep, since, prob)
+            else:
+                last = (
                     origin + timedelta(days=int(rng.exponential(1.0 / h)))
                     if h > 0
                     else None
                 )
-            for p, per in enumerate(periods):
-                if per.end < start or (gone is not None and per.end >= gone):
-                    continue
-                alive = (
-                    prob
-                    if rng is not None
-                    else prob * float(np.exp(-h * max(0, (per.end - origin).days)))
+                grid.add(
+                    pos.team, pos.role, pos.segment, start, _interval(grid, start, last)
                 )
-                tenure = tenure_month(start, per.end)
-                heads.setdefault(pos.team, np.zeros(P))[p] += alive
-                ramped.setdefault(pos.team, np.zeros(P))[p] += (
-                    alive * carry_ramp.weight(tenure)
-                )
-                key = (pos.role, pos.segment)
-                arr = sourcing.setdefault(key, np.zeros(P))
-                curve = source_ramps.get(pos.role)
-                if curve is None:  # the ramp is not estimated: the stated prior, marked
-                    if tenure <= RAMP_MONTHS:
-                        filled.setdefault(key, np.zeros(P, dtype=bool))[p] = True
-                    weight = prior.weight(tenure)
-                else:
-                    weight = curve.weight(tenure)
-                arr[p] += alive * weight * per.share
-    return Projection(tuple(periods), ramped, heads, sourcing, filled)
+                if rep is not None and last is not None:
+                    _chain(grid, pos, last, h, rep, rng)
+    for v in vacancies:
+        rep = replacement.get(v.role)
+        if rep is None or rep.probability <= 0:
+            continue
+        elapsed = (periods[0].start - timedelta(days=1) - v.last_day).days
+        pos = Position(v.role, v.team, v.segment, (), None)
+        if rng is None:
+            waited = rep.probability * sum(
+                w for d, w in zip(rep.days, rep.weights, strict=True) if d <= elapsed
+            )
+            mass = np.zeros(H)
+            for d, w in zip(rep.days, rep.weights, strict=True):
+                at = grid.index(v.last_day) + d
+                if d > elapsed and 0 <= at < H:
+                    mass[at] += rep.probability * w / (1.0 - waited)
+            pending.setdefault((v.team, v.role, v.segment), np.zeros(H))[:] += mass
+        elif (k := _sample_delay(rep, rng, elapsed)) is not None:
+            _hire(
+                grid,
+                pos,
+                v.last_day + timedelta(days=k),
+                attrition[v.role] / DAYS_PER_MONTH,
+                rep,
+                rng,
+            )
+    if rng is None:
+        for (team, role, segment), expected in pending.items():
+            _renew(
+                grid,
+                team,
+                role,
+                segment,
+                expected,
+                attrition[role] / DAYS_PER_MONTH,
+                replacement.get(role),
+            )
+    return Projection(
+        tuple(periods), grid.ramped, grid.heads, grid.sourcing, grid.filled
+    )
+
+
+def _interval(grid: _Grid, start: date, last: date | None) -> np.ndarray:
+    """1 on each grid day from `start` through `last` (None: through the end), else 0."""
+    out = np.zeros(grid.n)
+    lo = max(0, grid.index(start))
+    hi = grid.n - 1 if last is None else min(grid.n - 1, grid.index(last))
+    if lo <= hi:
+        out[lo : hi + 1] = 1.0
+    return out
+
+
+def _chain(grid, pos, last, h, rep, rng):
+    """After a departure on `last`: maybe a backfill, who may leave and be backfilled in turn."""
+    if (
+        rng.random() < rep.probability
+        and (k := _sample_delay(replace_p(rep), rng)) is not None
+    ):
+        _hire(grid, pos, last + timedelta(days=k), h, rep, rng)
+
+
+def replace_p(rep: Replacement) -> Replacement:
+    """The delay distribution given a replacement happens: probability 1."""
+    return dataclasses.replace(rep, probability=1.0)
+
+
+def _hire(grid, pos, start, h, rep, rng):
+    while start <= grid.first + timedelta(days=grid.n - 1):
+        last = start + timedelta(days=int(rng.exponential(1.0 / h))) if h > 0 else None
+        grid.add(pos.team, pos.role, pos.segment, start, _interval(grid, start, last))
+        if last is None or rng.random() >= rep.probability:
+            return
+        k = _sample_delay(replace_p(rep), rng)
+        if k is None:
+            return
+        start = last + timedelta(days=k)
+
+
+def _spawn(pending, pos, grid, h, rep, since, prob):
+    """Expected backfill starts of one position's departure, by start day, into `pending`."""
+    spawn = prob * _backfill_density(h, rep, grid.n + since + 1)
+    at = since + np.arange(len(spawn))
+    ok = (at >= 0) & (at < grid.n)
+    key = (pos.team, pos.role, pos.segment)
+    pending.setdefault(key, np.zeros(grid.n))[at[ok]] += spawn[ok]
+
+
+def _renew(grid, team, role, segment, expected, h, rep):
+    """Cohorts of hires by start day, each presence-weighted and spawning the backfills of its own
+    departures, forward in time (a renewal equation)."""
+    H = grid.n
+    expected = expected.copy()
+    spawn = _backfill_density(h, rep, H) if rep and rep.probability > 0 else None
+    days = np.arange(H)
+    for d in range(H):
+        m = expected[d]
+        if m < 1e-12:
+            continue
+        start = grid.first + timedelta(days=d)
+        grid.add(
+            team,
+            role,
+            segment,
+            start,
+            m * np.exp(-h * np.maximum(days - d, 0)) * (days >= d),
+        )
+        if spawn is not None:
+            expected[d + 1 :] += m * spawn[1 : H - d]

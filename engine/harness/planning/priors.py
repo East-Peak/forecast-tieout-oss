@@ -57,6 +57,26 @@ DEMAND_MAX_ANNUAL_LOG_GROWTH = 0.7
 DEMAND_SHOCK_SIGMA_PRIOR = 0.10
 DEMAND_MIN_SHOCK_YEARS = 3
 
+# ---- replacement of departures ---------------------------------------------------------------------
+
+# A start in the same team and role this many days after a departure, with no requisition behind
+# it, is read as that departure's backfill. A little over a quarter: slower backfills cannot be
+# told from expansion hires that happen to follow a departure.
+REPLACEMENT_WINDOW_DAYS = 120
+
+# Fewer departures than this in a role: pool both roles' departures.
+REPLACEMENT_MIN_DEPARTURES = 5
+
+# When no role has enough departures: four in five are backfilled, after about a quarter. Sales
+# teams ordinarily refill quota and development seats, and time to fill is commonly two to three
+# months.
+REPLACEMENT_PRIOR_PROBABILITY = 0.8
+REPLACEMENT_PRIOR_DAYS = 90
+
+# The carrying ramp: share of a tenured AE's open-deal capacity by tenure month (month 1, month 2,
+# then full). One declared convention for fitting the ceiling and for projecting capacity.
+CARRY_RAMP_WEIGHTS = (0.0, 0.5)
+
 # The estimated yearly shock scale is combined with the prior above as this many pseudo-years of
 # scatter: a line through three or four years leaves one or two degrees of freedom, and an
 # estimate that small is as likely to say "no shock" as the truth.

@@ -73,6 +73,7 @@ from .roster import (
     assignments_at,
     fit_attrition,
     fit_ramp,
+    fit_replacement,
     person_months,
     requisition_starts,
     tenured_rate,
@@ -875,6 +876,28 @@ def _people(ctx: _Ctx) -> list[Assumption]:
                             complete=fit.source == "fitted",
                             method="poisson person-months by tenure bin, segment effect, ridge",
                             note=fit.reason,
+                        ),
+                    )
+                )
+        if ctx.want("replacement"):
+            try:
+                rep = fit_replacement(roster, ctx.T, ctx.K, since, role)
+            except ValueError as why:
+                out.append(ctx.unestimated("replacement", lane, str(why)))
+            else:
+                pooled = rep.source != role
+                out.append(
+                    ctx.make(
+                        "replacement",
+                        lane,
+                        rep,
+                        ctx.prov(
+                            rep.n_replaced,
+                            rep.n_departures,
+                            "all roles" if pooled else None,
+                            1.0 if pooled else None,
+                            method="Kaplan-Meier time to a no-requisition start in the same team and role, recent departures censored",
+                            note=f"{rep.n_departures} departures, {rep.n_replaced} replaced within {rep.window_days} days, {rep.n_censored} still inside the window",
                         ),
                     )
                 )

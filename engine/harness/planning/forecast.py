@@ -70,6 +70,7 @@ class ForecastOptions:
         1  # newest months left out of the default MQL level (dates arrive late)
     )
     capacity_reasons: tuple[str, ...] = ("capacity",)
+    gross_attrition: bool = False  # labeled stress run: departures are never replaced
     ceiling_at_floor: bool = False  # labeled sensitivity: an unidentified ceiling is set at the observed floor
     known_at: str | None = None
     seed: int | None = None
