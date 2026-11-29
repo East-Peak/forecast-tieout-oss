@@ -101,3 +101,45 @@ def test_the_solve_carries_the_base_and_solution_manifests():
     assert "demand_scale" in got.solution.manifest.options
     assert got.base.manifest.run_id != got.solution.manifest.run_id
     assert got.solution.manifest.as_of == str(AS_OF)
+
+
+def test_a_target_below_the_floor_is_met_with_no_new_demand_and_a_surplus():
+    got = solve(10_000.0)
+    assert got.status == "feasible" and got.s == 0.0 and got.already_met
+    assert got.bookings == pytest.approx(got.floor)
+    assert got.floor == pytest.approx(fy(plain(Paid=0.0, Partner=0.0)))
+    assert got.surplus == pytest.approx(fy(plain()) - 10_000.0)
+
+
+def test_a_target_between_the_floor_and_the_forecast_scales_demand_down():
+    target = 1_000_000.0
+    got = solve(target)
+    assert got.status == "feasible" and 0.0 < got.s < 1.0 and got.already_met
+    assert fy(plain(Paid=got.s, Partner=got.s)) == pytest.approx(target, abs=TOLERANCE)
+
+
+def test_a_target_close_to_the_ceiling_needs_many_times_the_demand_and_is_still_found():
+    ceiling = fy(plain(Paid=1e6, Partner=1e6))
+    got = solve(0.9 * ceiling)
+    assert got.status == "feasible" and got.s > 10
+    assert fy(plain(Paid=got.s, Partner=got.s)) == pytest.approx(0.9 * ceiling, abs=TOLERANCE)
+
+
+def test_a_target_above_what_unlimited_demand_yields_is_infeasible_and_names_the_binding_team():
+    ceiling = fy(plain(Paid=1e6, Partner=1e6))  # an independent unlimited-demand run
+    got = solve(1.2 * ceiling)
+    assert got.status == "infeasible" and got.s is None and got.solution is None
+    assert got.ceiling == pytest.approx(ceiling, rel=1e-6)
+    assert got.shortfall == pytest.approx(1.2 * ceiling - got.ceiling)
+    assert [b.team for b in got.binding] == ["AE-X"]
+    months = got.binding[0].months
+    assert months[0] == "2026-01" and "2026-06" in months  # the team is full in every month
+    assert got.target > got.ceiling and got.floor < got.forecast_bookings < got.ceiling
+
+
+def test_a_forecast_already_at_capacity_is_infeasible_for_any_higher_target():
+    snap, deals, roster, ev = world()  # two AEs at six deals each: the forecast already binds
+    got = solve(fy(plain((snap, deals, roster, ev))) * 1.5, world_=(snap, deals, roster, ev))
+    assert got.status == "infeasible"
+    assert got.ceiling == pytest.approx(fy(plain((snap, deals, roster, ev), Paid=1e6, Partner=1e6)), rel=1e-6)
+    assert [b.team for b in got.binding] == ["AE-X"]

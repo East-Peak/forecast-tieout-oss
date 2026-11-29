@@ -46,10 +46,11 @@ from .inputs import prepare
 from .manifest import MODEL_VERSION, RunManifest, fingerprint, options_fingerprint
 from .projection import make_periods
 
-__all__ = ["Evaluation", "Scope", "Solve", "solve_required_demand"]
+__all__ = ["Binding", "Evaluation", "Scope", "Solve", "solve_required_demand"]
 
 DOUBLINGS = 12  # the bracket grows to 4096 times the forecast before the search gives up
 UNLIMITED = 1e6  # demand scale standing for unlimited demand in the infeasibility proof
+FULL = 1e-6  # a team is full when its open stock is within this share of its capacity
 
 
 @dataclass(frozen=True)
@@ -68,6 +69,12 @@ class Evaluation:
     bookings: float  # expected fiscal-year bookings, dollars
 
 
+@dataclass(frozen=True)
+class Binding:
+    team: str
+    months: tuple[str, ...]  # forecast months in which the team's room is fully used
+
+
 @dataclass(frozen=True, eq=False)
 class Solve:
     status: str  # feasible | infeasible | not_found
@@ -83,6 +90,13 @@ class Solve:
     s: float | None = None
     bookings: float | None = None  # at the solution
     solution: Forecast | None = None
+    ceiling: float | None = None  # infeasible: bookings under unlimited demand
+    ceiling_run: Forecast | None = None
+    binding: tuple[Binding, ...] = ()  # infeasible: the scaled teams that are full, and when
+
+    @property
+    def shortfall(self) -> float | None:
+        return None if self.ceiling is None else self.target - self.ceiling
 
     @property
     def already_met(self) -> bool:
@@ -92,6 +106,17 @@ class Solve:
     def surplus(self) -> float | None:
         """What the current forecast books above the target, when the target is already met."""
         return self.forecast_bookings - self.target if self.already_met else None
+
+
+def binding_teams(fc: Forecast, lanes: tuple[str, ...]) -> tuple[Binding, ...]:
+    """The teams of `lanes` whose room is fully used (open stock at capacity), and the months."""
+    teams = {fc.lane_team[fc.lanes.index(lane)] for lane in lanes}
+    out = []
+    for t, team in enumerate(fc.teams):
+        full = np.isfinite(fc.capacity[t]) & (fc.utilization[t] >= 1 - FULL)
+        if team in teams and full.any():
+            out.append(Binding(team, tuple(m for m, x in zip(fc.months, full) if x)))
+    return tuple(out)
 
 
 def fiscal_year_of(as_of: date, start_month: int) -> int:
@@ -218,6 +243,23 @@ def solve_required_demand(
         evaluations.append(Evaluation(s, value[s]))
         return value[s]
 
+    def infeasible() -> Solve:
+        """Unlimited demand twice over: if bookings stop growing, that is the ceiling under capacity."""
+        big = f(UNLIMITED)
+        top = f(10 * UNLIMITED)
+        ceiling_fc = cache[10 * UNLIMITED]
+        if top - big > max(tolerance, 1e-6 * abs(top)):
+            return result("not_found", f"bookings still grow with demand at s = {UNLIMITED:g}: no ceiling proven")
+        binding = binding_teams(ceiling_fc, scaled)
+        if not binding:
+            return result("not_found", "bookings stop growing with demand but no scaled team is full")
+        if target <= top + max(tolerance, 1e-6 * abs(top)):
+            return result("not_found", "the target sits at the ceiling: it needs unbounded demand")
+        return result(
+            "infeasible", "the target exceeds what unlimited demand yields under capacity",
+            ceiling=top, ceiling_run=ceiling_fc, binding=binding,
+        )  # fmt: skip
+
     def solved(s: float) -> Solve:
         return result("feasible", "solved", s=s, bookings=value[s], solution=cache[s])
 
@@ -225,15 +267,17 @@ def solve_required_demand(
     if hi is None:
         s = 1.0
         for _ in range(DOUBLINGS):
-            s *= 2
             if calls >= max_iterations:
                 return result("not_found", "the iteration cap was reached while bracketing the target")
+            s *= 2
             if f(s) >= target - tolerance:
                 hi = s
                 break
+            if value[s] - value[lo] <= max(tolerance, 1e-6 * abs(value[s])):
+                return infeasible()  # more demand added nothing: capacity has the bookings
             lo = s
         if hi is None:
-            return result("not_found", f"the target was not bracketed by s = {s:g}")
+            return infeasible()
     # Illinois on g(s) = bookings - target over [lo, hi]; the weights halve on a repeated side
     glo, ghi, side = value[lo] - target, value[hi] - target, 0
     while True:
