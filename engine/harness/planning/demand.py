@@ -99,10 +99,15 @@ def _level_at(t, y, factors, growth, ref) -> float:
     return float(y.sum() / unit.sum()) if unit.sum() > 0 else 0.0
 
 
-def _path(level, growth, ref, full_until, damping, factors, t) -> np.ndarray:
+def _years(ref, full_until, damping, t) -> np.ndarray:
+    """Years of growth accrued by month `t`: in full until `full_until`, damped after."""
     u = (np.asarray(t) - ref) / 12.0
     full = (full_until - ref) / 12.0
-    cum = growth * np.minimum(u, full) + damping * growth * np.maximum(u - full, 0.0)
+    return np.minimum(u, full) + damping * np.maximum(u - full, 0.0)
+
+
+def _path(level, growth, ref, full_until, damping, factors, t) -> np.ndarray:
+    cum = growth * _years(ref, full_until, damping, t)
     return level * np.exp(cum) * factors[np.asarray(t) % 12]
 
 
@@ -376,6 +381,7 @@ def fit_demand(
             level = fit.level
         else:
             level = _level_at(ords[own], volumes[i][own], fit.factors, growth, ref)
+        draw_cov = (0.0, 0.0, 0.0)
         if rng is not None:
             v00, v01, v11 = plan.cov
             if (
@@ -391,13 +397,13 @@ def fit_demand(
                 2
             )
             level *= float(np.exp(da))
-            cap = priors.DEMAND_MAX_ANNUAL_LOG_GROWTH
-            growth = float(np.clip(growth + db, -cap, cap)) if trend else 0.0
+            growth = growth + db if trend else 0.0
+            draw_cov = (float(cov[0, 0]), float(cov[0, 1]), float(cov[1, 1]))
         out.append(
             DemandTrend(
                 plan.choice, level, growth, ref, full_until, priors.DEMAND_DAMPING,
                 tuple(float(f) for f in factors), sigma, plan.source, plan.choice_source,
-                plan.err_trend, plan.err_level, plan.n_origins,
+                plan.err_trend, plan.err_level, plan.n_origins, draw_cov=draw_cov,
             )
         )  # fmt: skip
     return out
@@ -408,13 +414,15 @@ def demand_path(
 ) -> np.ndarray:
     """Monthly volume for the labeled months, times a shock (one value or one per month)."""
     t = np.array([ordinal(x) for x in labels])
-    return (
-        _path(
-            trend.level, trend.growth, trend.ref, trend.full_until, trend.damping,
-            np.array(trend.seasonal), t,
-        )
-        * shock
+    path = _path(
+        trend.level, trend.growth, trend.ref, trend.full_until, trend.damping,
+        np.array(trend.seasonal), t,
     )  # fmt: skip
+    # a replicate's level and growth were drawn on the log scale: divide out the mean effect of
+    # the log perturbation at each month, so the replicates average the point path
+    v00, v01, v11 = trend.draw_cov
+    g = _years(trend.ref, trend.full_until, trend.damping, t)
+    return path * np.exp(-(v00 + 2 * g * v01 + g * g * v11) / 2) * shock
 
 
 def draw_shocks(sigma: float, years: Sequence, rng: np.random.Generator) -> dict:

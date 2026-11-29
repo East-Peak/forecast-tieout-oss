@@ -407,6 +407,11 @@ class DemandTrend:
     exit_share: tuple[float, ...] | None = (
         None  # share of arrivals by exit reason (NaN: masked)
     )
+    draw_cov: tuple[float, float, float] = (
+        0.0,
+        0.0,
+        0.0,
+    )  # a replicate's level and growth were perturbed with this log covariance (level, cross, growth); the path divides out its mean effect
 
 
 @dataclass(frozen=True)

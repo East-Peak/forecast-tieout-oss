@@ -279,3 +279,18 @@ def test_the_shared_shock_moves_every_lane_together_and_widens_the_range_of_tota
     assert abs(np.corrcoef(plain[:, 0], plain[:, 1])[0, 1]) < 0.3
     spread = lambda a: np.subtract(*np.quantile(a.sum(axis=1), [0.9, 0.1]))
     assert spread(shocked) > 2 * spread(plain)
+
+
+def test_replicate_demand_draws_keep_the_point_path_on_average():
+    n = 33
+    y = np.full(n, 100.0)
+    lab = labels(n + 12)
+    (point,), _ = fit_one(y)
+    base = demand_path(point, lab)[n:]
+    rng = np.random.default_rng(5)
+    paths = np.mean(
+        [demand_path(fit_one(y, rng=rng)[0][0], lab)[n:] for _ in range(6000)],
+        axis=0,
+    )
+    for m in (1, 6, 12):
+        assert paths[m - 1] == pytest.approx(base[m - 1], rel=0.015)
