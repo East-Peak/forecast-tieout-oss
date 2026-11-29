@@ -10,10 +10,9 @@ production) against the target.
 Each evaluation is one expectation run through the engine on a `Prepared` made once. The search
 brackets the root (the floor at `s = 0`, the forecast at `s = 1`, growing by half again above),
 and refines with a safeguarded secant (Illinois, with a bisection step whenever the secant leaves
-the bracket) to a tolerance in dollars. Bookings are non-decreasing in demand until a team fills;
-beyond that they can fall (more demand slows cycle times under load and crowds out dearer deals), so
-the evaluations up to the bracket's upper end are checked after every step and a fall there is
-`not_found` with the evidence, never a root claimed across it.
+the bracket) to a tolerance in dollars. Bookings are not monotone in demand: a team that fills slows
+its closes (load stretch) and crowds dearer deals out with cheaper ones, so more demand can book less.
+Samples of the curve therefore never prove that a target is out of reach.
 
 Three outcomes, never confused:
 
@@ -21,10 +20,22 @@ Three outcomes, never confused:
   A target at or below the forecast is reported as already met (`s <= 1`) with the surplus; a target
   at or below the floor (the closed months plus what the open deals are expected to yield with no
   new demand) gives `s = 0` and a surplus, not an error.
-* `infeasible`: proven. Bookings stop growing with demand, capacity binds the scaled teams, and the
-  target exceeds that ceiling: the ceiling, the shortfall, and the binding teams and months.
-* `not_found`: the bracket was not established, bookings fell as demand grew, or the iteration cap
-  was reached. It carries the evaluations made and says why. It is never an infeasibility.
+* `infeasible`: proven, and only against `upper_bound`, a figure that holds for every `s` and is
+  computed apart from the search (see `_Solver.bound`): the bound, the shortfall, and the teams and
+  months whose capacity makes it.
+* `not_found`: the target is within the bound but the search did not reach it (no bracket, the
+  iteration cap, a fall in bookings, a hump the samples missed). It carries the evaluations made and
+  the highest bookings seen, and is never an infeasibility.
+
+The upper bound on fiscal-year bookings, whatever the demand: closed actuals, plus the most the open
+pipeline and reopening lost deals can book (a run with no new demand and no load stretch, counted
+over the whole horizon so that faster closes cannot move a win into the year from outside the count),
+plus, for each team and month up to the year's end, the most that month's capacity can admit (the
+ceiling's room, at most `capacity / (1 - h)` once the admitted deals' own in-month resolution `h` is
+counted) at the best expected dollars one admission books by the year's end (dollars per win times
+the cumulative win incidence from admission, with no queue expiry and cycles at their fastest
+possible speed). It is deliberately loose: it ignores the queue, demand limits, and the
+scaled lanes' share, and takes the best lane the team serves.
 
 Timing is part of the answer: demand added late in the year cannot close inside it, so the solve
 reports, per month, the fiscal-year bookings one more arrival adds at the solution.
@@ -32,12 +43,19 @@ reports, per month, the fiscal-year bookings one more arrival adds at the soluti
 
 import dataclasses
 import itertools
+import math
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 import numpy as np
 
-from .assumptions import SpendResponse
+from .assumptions import (
+    AssumptionSet,
+    DealSize,
+    LoadStretch,
+    SpendResponse,
+    WinProbability,
+)
 from .engine import run
 from .forecast import (
     Forecast,
@@ -49,6 +67,7 @@ from .forecast import (
 )
 from .inputs import prepare
 from .manifest import MODEL_VERSION, RunManifest, fingerprint, options_fingerprint
+from .pipeline import creation_curves
 from .projection import make_periods
 
 __all__ = [
@@ -63,7 +82,6 @@ __all__ = [
 
 GROWTH = 1.5  # the scale grows by this factor from the forecast while bracketing a higher target
 GROWTH_STEPS = 20  # to about 3,300 times the forecast before the search gives up
-UNLIMITED = 1e6  # demand scale standing for unlimited demand in the infeasibility proof
 MARGINAL_STEP = (
     0.01  # share of a month's forecast demand added for the marginal finite difference
 )
@@ -137,11 +155,13 @@ class Solve:
     s: float | None = None
     bookings: float | None = None  # at the solution
     solution: Forecast | None = None
-    ceiling: float | None = None  # infeasible: bookings under unlimited demand
-    ceiling_run: Forecast | None = None
+    upper_bound: float | None = (
+        None  # bookings of the year cannot exceed this at any s (inf: none)
+    )
+    ceiling: float | None = None  # infeasible: the upper bound the target exceeds
     binding: tuple[
         Binding, ...
-    ] = ()  # the scaled teams that are full, and when (at the ceiling or the solution)
+    ] = ()  # the scaled teams that are full, and when (at the solution), or that make the bound
     required: Requirement | None = None
 
     @property
@@ -207,6 +227,12 @@ def falls(evaluations, tolerance: float) -> tuple[Evaluation, Evaluation] | None
     return None
 
 
+def _month_end(index: int) -> date:
+    """The last day of the month with index `year * 12 + month - 1`."""
+    year, month = divmod(index + 1, 12)
+    return date(year, month + 1, 1) - timedelta(days=1)
+
+
 def fiscal_year_of(as_of: date, start_month: int) -> int:
     return as_of.year if as_of.month >= start_month else as_of.year - 1
 
@@ -247,6 +273,8 @@ class _Solver:
         self.scaled: tuple[str, ...] = ()
         self.base: Forecast | None = None
         self.base_run = None
+        self.upper_bound: float | None = None
+        self.bound_binding: tuple[Binding, ...] = ()
 
     def run_at(self, scale: dict | None) -> tuple[Forecast, object]:
         options = dataclasses.replace(self.options, demand_scale=scale)
@@ -274,7 +302,8 @@ class _Solver:
     def result(self, status: str, reason: str, **kw) -> Solve:
         return Solve(
             status, reason, self.fiscal_year, self.target, self.tolerance, self.scaled,
-            tuple(self.evaluations), self.base, self.value[0.0], self.value[1.0], **kw,
+            tuple(self.evaluations), self.base, self.value[0.0], self.value[1.0],
+            **{"upper_bound": self.upper_bound, **kw},
         )  # fmt: skip
 
     def solved(self, s: float, why: str = "solved") -> Solve:
@@ -295,58 +324,193 @@ class _Solver:
         return self.result(
             "not_found",
             f"bookings fell as demand grew (${a.bookings:,.0f} at s = {a.s:g}, ${b.bookings:,.0f} at s = {b.s:g}): "
-            f"no root is claimed; the most bookings seen is ${peak.bookings:,.0f} at s = {peak.s:g}",
+            f"no root is claimed; the highest bookings seen is ${peak.bookings:,.0f} at s = {peak.s:g}",
         )  # fmt: skip
 
     def capped(self) -> bool:
         return self.steps >= self.max_iterations
 
-    def prove_infeasible(self) -> Solve:
-        """Unlimited demand twice over: if bookings stop growing, that is the ceiling under capacity."""
-        big, top = self.at(UNLIMITED, step=False), self.at(10 * UNLIMITED, step=False)
-        if bad := self.fell():
-            return bad
-        slack = max(self.tolerance, 1e-6 * abs(top))
-        ceiling_fc = self.forecasts[10 * UNLIMITED]
-        if top - big > slack:
-            return self.result("not_found", f"bookings still grow with demand at s = {UNLIMITED:g}: no ceiling is proven")  # fmt: skip
-        binding = binding_teams(ceiling_fc, self.scaled)
-        if not binding:
-            return self.result(
-                "not_found",
-                "bookings stop growing with demand but no scaled team is full",
+    def peak(self) -> str:
+        best = max(self.evaluations, key=lambda e: e.bookings)
+        return f"the highest bookings seen is ${best.bookings:,.0f} at s = {best.s:g}"
+
+    def bound(self) -> None:
+        """Set `upper_bound` and `bound_binding`: what fiscal-year bookings cannot exceed at any s.
+
+        bookings(s) <= actual + open + sum over teams t and forecast months p up to the year's end of
+        A[t,p] * v[t,p], where
+          actual     the year's closed months as measured;
+          open       bookings of a run with every lane's new demand at zero and the load stretch
+                     flattened (slope 0), summed over the whole horizon: the open pipeline and
+                     the reopening of lost deals, at their own pace;
+          A[t,p]     the most the team can admit in the month: room never exceeds the capacity, and
+                     the deals admitted in the month resolve in it at a share h at most (the largest
+                     incidence of any lane's creation curve over half the month at the fastest
+                     speed), which frees room for `1 / (1 - h)` times as many; capacity does not
+                     depend on demand;
+          v[t,p]     the largest, over the team's lanes with a future, of the lane's dollars per win
+                     times its cumulative win incidence (positive increments only, as the engine
+                     reads it) by the year's end for a deal admitted at the month's start.
+        Speeds are bounded by `exp(slope * reference excess)`, the stretch factor at no excess load;
+        a lane lacking its own curve or size is valued at the best of any lane (the engine's
+        fallbacks are means or one peer's curve). A team with no finite capacity, or a faster speed
+        that cannot be bounded, makes the bound infinite: nothing is proven."""
+        snap, prep, base_run = self.snapshot, self.prep, self.base_run
+        k = self.options.fiscal_year_start_month
+        first = self.fiscal_year * 12 + k - 1
+        year_end = _month_end(first + 11)
+        res = self.assumptions.resolve()
+        has_future = [
+            bool(np.isfinite(base_run.demand[i]).any()) for i in range(len(snap.lanes))
+        ]
+        flat = {
+            key: dataclasses.replace(
+                a, payload=dataclasses.replace(a.payload, slope=0.0)
             )
-        if self.target <= top + slack:
-            return self.result(
-                "not_found", "the target sits at the ceiling: it needs unbounded demand"
+            if key == ("load_stretch", "*") and isinstance(a.payload, LoadStretch)
+            else a
+            for key, a in res.assumptions.items()
+        }
+        zero = {
+            lane: 0.0 for lane, ok in zip(snap.lanes, has_future, strict=True) if ok
+        }
+        r0 = run(
+            dataclasses.replace(
+                prep, options=dataclasses.replace(self.options, demand_scale=zero)
+            ),
+            AssumptionSet("evidence", tuple(flat.values())),
+        )
+        fixed = (
+            fiscal_year_bookings(self.base, self.fiscal_year, k).actual
+            + float(r0.bookings_open.sum())
+            + float(np.nansum(r0.bookings_new))
+        )
+
+        ls = res.assumptions.get(("load_stretch", "*"))
+        ls = ls.payload if ls else None
+        fastest = {}
+        for team in snap.teams:
+            knot = (
+                {t: kn for t, kn, _ in ls.knots}.get(team)
+                if isinstance(ls, LoadStretch)
+                else None
             )
-        return self.result(
-            "infeasible", "the target exceeds what unlimited demand yields under capacity",
-            ceiling=top, ceiling_run=ceiling_fc, binding=binding,
-        )  # fmt: skip
+            hist = prep.hist_load.get(team)
+            if knot is None or hist is None or len(hist) == 0:
+                fastest[team] = 1.0
+            elif ls.slope < 0:
+                fastest[team] = math.inf
+            else:
+                ref = float(np.mean(np.maximum(0.0, hist - knot)))
+                fastest[team] = math.exp(ls.slope * ref)
+
+        win = {}
+        size = {}
+        for lane in snap.lanes:
+            w = res.assumptions.get(("win_probability", lane))
+            d = res.assumptions.get(("deal_size", lane))
+            win[lane] = (
+                w.payload if w and isinstance(w.payload, WinProbability) else None
+            )
+            size[lane] = (
+                d.payload.expected_dollars
+                if d and isinstance(d.payload, DealSize)
+                else None
+            )
+        curves = creation_curves(win, snap.lanes)
+        horizon_days = (year_end - prep.periods[0].start).days + 1
+        top = max(fastest.values(), default=1.0)
+        days = (
+            int(min(math.ceil(top * horizon_days), 40_000)) if math.isfinite(top) else 0
+        )
+        tau = np.arange(days + 1, dtype=float)
+        cum_win, cum_loss = {}, {}
+        for i, lane in enumerate(snap.lanes):
+            if curves.support[i] < 0 or not days:
+                continue
+            w, lo = curves.at(np.full(len(tau), i), tau)
+            for store, v in ((cum_win, w), (cum_loss, lo)):
+                store[lane] = np.minimum(
+                    1.0,
+                    v[0]
+                    + np.concatenate([[0.0], np.cumsum(np.maximum(np.diff(v), 0.0))]),
+                )
+        best_size = max((v for v in size.values() if v is not None), default=0.0)
+        env_win = (
+            np.max(list(cum_win.values()), axis=0) if cum_win else np.zeros(days + 1)
+        )
+        env_loss = (
+            np.max(list(cum_loss.values()), axis=0) if cum_loss else np.zeros(days + 1)
+        )
+
+        total, binding = fixed, []
+        for t, team in enumerate(snap.teams):
+            mine = [
+                lane
+                for lane, ok, tm in zip(
+                    snap.lanes, has_future, snap.lane_team, strict=True
+                )
+                if ok and tm == team
+            ]
+            months, spent = [], 0.0
+            for p, per in enumerate(prep.periods):
+                if per.start > year_end or not mine:
+                    continue
+                speed = fastest[team]
+                if not math.isfinite(speed) or not np.isfinite(
+                    self.base.capacity[t, p]
+                ):
+                    total, months = math.inf, []
+                    break
+                late = min(days, math.ceil(speed * ((year_end - per.start).days + 1)))
+                half = min(days, math.ceil(speed * 0.5 * per.days))
+                value = max(
+                    (best_size if size[lane] is None else size[lane])
+                    * cum_win.get(lane, env_win)[late]
+                    for lane in mine
+                )
+                h = max(
+                    (
+                        cum_win.get(lane, env_win)[half]
+                        + cum_loss.get(lane, env_loss)[half]
+                    )
+                    for lane in mine
+                )
+                if h >= 1 - 1e-9:
+                    total, months = math.inf, []
+                    break
+                got = float(self.base.capacity[t, p]) / (1.0 - h) * value
+                if got > 0:
+                    months.append(per.label)
+                    spent += got
+            if not math.isfinite(total):
+                break
+            total += spent
+            if months and team in {
+                tm
+                for lane, tm in zip(snap.lanes, snap.lane_team, strict=True)
+                if lane in self.scaled
+            }:
+                binding.append(Binding(team, tuple(months)))
+        self.upper_bound, self.bound_binding = total, tuple(binding)
 
     def bracket_above(self) -> Solve | tuple[float, float]:
         """Grow the scale from 1 until the target is reached: the bracket (lo, hi), or an outcome.
         Small steps, not doublings: where bookings rise and then fall as demand grows, a large step
-        can jump over the whole rise."""
+        can jump over the whole rise. A plateau or a fall is no reason to stop: bookings can rise again."""
         lo = 1.0
         for _ in range(GROWTH_STEPS):
             if self.capped():
-                return self.result("not_found", f"the iteration cap ({self.max_iterations}) was reached while bracketing the target")  # fmt: skip
+                return self.result("not_found", f"the iteration cap ({self.max_iterations}) was reached while bracketing the target; {self.peak()}")  # fmt: skip
             s = lo * GROWTH
             self.at(s)
-            if bad := self.fell():
-                return bad
             if self.value[s] >= self.target - self.tolerance:
                 return lo, s
-            if self.value[s] - self.value[lo] <= max(
-                self.tolerance, 1e-6 * abs(self.value[s])
-            ):
-                return (
-                    self.prove_infeasible()
-                )  # more demand added nothing: capacity has the bookings
             lo = s
-        return self.prove_infeasible()
+        reason = f"the target was not reached by s = {lo:g} (it is within the capacity bound, which proves nothing); {self.peak()}"
+        if pair := falls(self.evaluations, self.tolerance):
+            reason = f"bookings fell as demand grew (${pair[0].bookings:,.0f} at s = {pair[0].s:g}, ${pair[1].bookings:,.0f} at s = {pair[1].s:g}): {reason}"  # fmt: skip
+        return self.result("not_found", reason)
 
     def refine(self, lo: float, hi: float) -> Solve:
         """Illinois on g(s) = bookings - target over [lo, hi]: a secant whose weight halves on a
@@ -433,6 +597,7 @@ class _Solver:
         )
         self.at(1.0, fc=base)
         self.at(0.0, step=False)
+        self.bound()
         if not self.scaled:
             return self.result(
                 "not_found", "no lane in scope has future demand to scale"
@@ -445,6 +610,12 @@ class _Solver:
             )
         if abs(self.value[1.0] - self.target) <= self.tolerance:
             return self.solved(1.0, "the forecast meets the target")
+        if self.target > self.upper_bound:
+            return self.result(
+                "infeasible",
+                "the target exceeds the most that capacity lets the year book, whatever the demand",
+                ceiling=self.upper_bound, binding=self.bound_binding,
+            )  # fmt: skip
         if self.target < self.value[1.0]:
             return self.refine(0.0, 1.0)
         bracket = self.bracket_above()

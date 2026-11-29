@@ -25,7 +25,7 @@ from engine.harness.planning.forecast import (
     fiscal_year_bookings,
     forecast,
 )
-from engine.harness.planning.solve import UNLIMITED, solve_required_demand
+from engine.harness.planning.solve import solve_required_demand
 from engine.harness.scripts.backtest_dev import (
     CATALOG_PATH,
     FISCAL_YEAR,
@@ -88,6 +88,7 @@ def test_the_plan_target_has_a_status_and_the_status_is_consistent_with_a_rerun(
     assert got.fiscal_year == FISCAL_YEAR and len(got.evaluations) >= 2
     assert got.target == pytest.approx(plan_case(variant)[4] / 100.0)
     assert got.floor < got.forecast_bookings
+    assert all(e.bookings <= got.upper_bound for e in got.evaluations)
     assert got.base.manifest.as_of == str(PLAN_DATE)
     if got.status == "feasible":
         assert got.s >= 0 and abs(got.bookings - got.target) <= TOLERANCE
@@ -103,10 +104,11 @@ def test_the_plan_target_has_a_status_and_the_status_is_consistent_with_a_rerun(
         )  # never passed off as infeasible
     else:
         assert got.ceiling < got.target and got.shortfall > 0 and got.binding
-        ceiling = fiscal_year_bookings(
-            rerun(variant, 10 * UNLIMITED), FISCAL_YEAR
-        ).total
-        assert got.ceiling == pytest.approx(ceiling, rel=1e-6)
+        assert got.ceiling == got.upper_bound
+        unlimited = fiscal_year_bookings(rerun(variant, 1e6), FISCAL_YEAR).total
+        assert (
+            unlimited <= got.upper_bound
+        )  # the bound holds at every s, this one included
 
 
 def test_in_the_capacity_constrained_variant_the_solution_says_which_teams_are_full_and_when_demand_counts():
