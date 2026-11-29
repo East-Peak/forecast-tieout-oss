@@ -202,6 +202,26 @@ def test_outstanding_episodes_enter_the_queue_by_their_age_in_days_and_the_wait_
     assert any(f.code == "admission_steps" and "13 days" in f.message for f in fc.flags)
 
 
+def test_room_free_at_the_start_of_the_month_is_open_to_the_first_weekly_step():
+    snap, deals, roster, ev = world(
+        n_open=2
+    )  # ceiling 12, two open: ten slots free on day one
+    queue_end = snap.queue_end.values.copy()
+    queue_end[0, -1] = 10
+    snap = dataclasses.replace(
+        snap,
+        outstanding_episodes=episodes(10, 5, lane="Paid"),  # all on their last retry
+        queue_end=dataclasses.replace(snap.queue_end, values=queue_end),
+    )
+    options = Weekly(arrivals={"Paid": [0.0] * 2, "Partner": [0.0] * 2})
+    fc = forecast(snap, deals, roster, ev, AS_OF, 2, options)
+    paid = fc.lanes.index("Paid")
+    assert fc.queue_start[paid, 0] == 10.0
+    assert fc.admissions[paid, 0] == pytest.approx(10.0)
+    assert fc.exits[paid, 0, 1] == pytest.approx(0.0)
+    assert check_flow(fc)["queue"] < 1e-9
+
+
 def test_a_simulated_run_with_weekly_steps_is_whole_deals_and_keeps_the_queue_identity():
     snap, deals, roster, ev = world()
     ev = with_assumptions(ev, **{"run_rate|Partner": RunRate(30.0, 20.0, 40.0)})

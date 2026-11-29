@@ -112,6 +112,15 @@ def wait_steps_of(wait_days: float, step_days: int) -> int:
     return max(0, int(wait_days / step_days + 0.5) - 1)
 
 
+def step_room(room, free0, nsub: int, step: int, carry) -> float:
+    """Room offered at a sub-step: the room free at the start of the period (`free0`) is all open
+    to the first step; the rest of the period's room, released by wins and losses as the period
+    goes, arrives evenly over the steps; unused room carries forward. A single step gets it all."""
+    if nsub == 1 or np.isinf(room):
+        return room
+    return (free0 if step == 0 else 0.0) + (room - free0) / nsub + carry
+
+
 def age_days(episode, as_of: date) -> int:
     return max(0, (as_of - date.fromisoformat(episode.offered_on)).days)
 

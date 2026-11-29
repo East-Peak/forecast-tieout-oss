@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .admission import age, serve, split_slots, steps_in
+from .admission import age, serve, split_slots, step_room, steps_in
 from .amounts import open_ratios, ratio_draws
 from .assumptions import (
     AeSelfSourcing,
@@ -1036,14 +1036,22 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
             pre = np.zeros(len(qlanes))
             expired = np.zeros(len(qlanes))
             carry = 0.0
+            # room free at the start of the month is all open to the first step; the room that wins
+            # and losses release during it arrives spread over the steps
+            free0 = (
+                0.0
+                if np.isinf(room)
+                else min(room, max(0.0, cap[p] - lane_open[lanes].sum()))
+            )
+
             for s_ in range(nsub - 1):
-                room_s = room if np.isinf(room) else room / nsub + carry
+                room_s = step_room(room, free0, nsub, s_, carry)
                 got, left_s, new_left = serve(room_s, queue, new_s[s_], sim)
                 carry = 0.0 if np.isinf(room) else room_s - got.sum()
                 pre += got
                 gone, queue = age(left_s, new_left, wait)
                 expired += gone
-            room_s = room if np.isinf(room) else room / nsub + carry
+            room_s = step_room(room, free0, nsub, nsub - 1, carry)
             admitted_q, queue_left, new_left = serve(room_s, queue, new_s[-1], sim)
             admitted_q = admitted_q + pre
             for _ in range(60 if not sim else 10_000):
