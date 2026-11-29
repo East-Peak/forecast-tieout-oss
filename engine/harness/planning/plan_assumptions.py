@@ -243,6 +243,17 @@ def _month_end(first: str) -> str:
     return date(d.year, d.month, calendar.monthrange(d.year, d.month)[1]).isoformat()
 
 
+def _plan_year(as_of: date, start_month: int) -> tuple[str, ...]:
+    """The months (YYYY-MM-01) of the fiscal year the month after `as_of` falls in: the run's year."""
+    y, m0 = divmod(as_of.year * 12 + as_of.month, 12)  # the month after as_of's month
+    m = m0 + 1
+    fy = y if m >= start_month else y - 1
+    first = fy * 12 + start_month - 1
+    return tuple(
+        f"{(first + k) // 12}-{(first + k) % 12 + 1:02d}-01" for k in range(12)
+    )
+
+
 def _beneath(plan_dims: dict, model_dims: dict) -> bool:
     return all(model_dims.get(k) == v for k, v in plan_dims.items())
 
@@ -298,9 +309,15 @@ def _median_day(inc: CumulativeIncidence) -> int:
 
 class _Builder:
     def __init__(
-        self, plan: PlanLines, evidence: AssumptionSet, shape: ModelShape, as_of: date
+        self,
+        plan: PlanLines,
+        evidence: AssumptionSet,
+        shape: ModelShape,
+        as_of: date,
+        fiscal_year_start_month: int = 2,
     ):
         self.plan, self.ev, self.shape, self.as_of = plan, evidence, shape, as_of
+        self.year = _plan_year(as_of, fiscal_year_start_month)
         self.known = f"{as_of}T23:59:59Z"
         self.out: dict[tuple[str, str], Assumption] = {}
         self.derivations: list[Derivation] = []
@@ -343,13 +360,26 @@ class _Builder:
                     f"its grain ({', '.join(sorted(s.dims))}) is not one the model can map for {metric}"
                 )
                 self.unmapped.append(s)
-            elif metric != "provisional_planned_heads" and not s.constant:
-                self.why[metric, lane] = (
-                    "its value varies by month and the model holds one value per lane over the plan year"
-                )
+            elif metric != "provisional_planned_heads" and (why := self._not_a_year(s)):
+                self.why[metric, lane] = why
                 self.unmapped.append(s)
             else:
                 self.series[metric].append(s)
+
+    def _not_a_year(self, s: _Series) -> str | None:
+        """Why a rate series cannot be one value over the plan year, or None (and keep its in-year lines).
+        The model holds one value per lane and does not read valid dates, so a series is used only if it
+        states every month of the year with one value."""
+        s.lines = [x for x in s.lines if x.period in self.year]
+        missing = [m for m in self.year if m not in {x.period for x in s.lines}]
+        if missing:
+            return (
+                f"its periods cover {12 - len(missing)} of the 12 months of the plan year "
+                f"({self.year[0][:7]} to {self.year[-1][:7]}); the model holds one value per lane over the year"
+            )
+        if not s.constant:
+            return "its value varies by month and the model holds one value per lane over the plan year"
+        return None
 
     def best(self, metric: str, model_dims: dict) -> _Series | None:
         found = [s for s in self.series.get(metric, ()) if _beneath(s.dims, model_dims)]
@@ -728,8 +758,9 @@ def plan_assumptions(
     evidence: AssumptionSet,
     shape: ModelShape,
     as_of: date | None = None,
+    fiscal_year_start_month: int = 2,
 ) -> PlanAssumptions:
     """The plan's input lines (recorded by the end of `as_of`, default the plan's freeze date) as the
     assumption set the forward model runs on, with what was derived, carried and left unused."""
     as_of = as_of or plan.frozen_on
-    return _Builder(plan, evidence, shape, as_of).run()
+    return _Builder(plan, evidence, shape, as_of, fiscal_year_start_month).run()

@@ -444,3 +444,29 @@ def test_every_evidence_key_is_derived_or_carried_and_carried_ones_are_listed():
     assert {a.basis for a in pa.assumptions.assumptions} == {
         "plan"
     } and pa.assumptions.basis == "plan"
+
+
+def test_a_series_that_does_not_cover_the_plan_year_is_unused_and_the_evidence_stands():
+    january_only = line("win_rate", "segment=SMB", 0.3, months=MONTHS[-1:])
+    half_year = line("win_rate", "segment=SMB", 0.3, months=MONTHS[:6])
+    for partial in (january_only, half_year):
+        pa = build(partial)
+        assert pa.assumptions == build().assumptions  # the evidence value stands
+        assert ("win_rate", "segment=SMB") not in pa.used
+        why = {(u.metric, u.lane): u.reason for u in pa.unused}
+        assert "cover" in why["win_rate", "segment=SMB"]
+        listed = {(n.kind, lane) for n in pa.not_stated for lane in n.lanes}
+        assert ("win_probability", SMB_PAID) in listed
+
+
+def test_a_constant_series_over_every_month_of_the_plan_year_is_used():
+    pa = build(line("win_rate", "segment=SMB", 0.3))
+    assert ("win_rate", "segment=SMB") in pa.used and not pa.unused
+    assert share(get(pa, "win_probability", SMB_PAID).payload) == pytest.approx(0.3)
+
+
+def test_lines_outside_the_plan_year_do_not_change_a_covered_series():
+    outside = line("win_rate", "segment=SMB", 0.9, months=["2025-01-01"])
+    pa = build(line("win_rate", "segment=SMB", 0.3), outside)
+    assert ("win_rate", "segment=SMB") in pa.used
+    assert share(get(pa, "win_probability", SMB_PAID).payload) == pytest.approx(0.3)
