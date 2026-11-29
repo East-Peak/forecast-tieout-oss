@@ -1,16 +1,16 @@
 name: CI
 on:
   push:
-    # Dependabot branches are covered by their pull request run; a second run only queues.
-    branches-ignore:
-      - 'dependabot/**'
+    # One run per change: a branch is checked by its pull request, so only main is checked on push.
+    branches:
+      - main
   pull_request:
   workflow_dispatch:
 
-# A newer run on the same ref makes an older one pointless.
+# A newer commit on the same pull request makes the older run pointless. Runs on main are never cancelled.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
