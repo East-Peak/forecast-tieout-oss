@@ -12,7 +12,12 @@ from engine.harness.planning.forecast import (
     fiscal_year_bookings,
     forecast,
 )
-from engine.harness.planning.solve import Scope, solve_required_demand
+from engine.harness.planning.solve import (
+    Evaluation,
+    Scope,
+    _Solver,
+    solve_required_demand,
+)
 from engine.harness.tests.forecast_support import (
     AS_OF,
     evidence,
@@ -77,9 +82,14 @@ def solve(target, world_=None, options=None, scope=None, **kw):
         "marginal": False,
         **kw,
     }
-    return solve_required_demand(
+    got = solve_required_demand(
         snap, deals, roster, ev, AS_OF, round(target * 100), options or ForecastOptions(), scope, **kw
     )  # fmt: skip
+    for (
+        e
+    ) in got.evaluations:  # the bound holds for every s: no evaluation may exceed it
+        assert e.bookings <= got.upper_bound * (1 + 1e-9), (e, got.upper_bound)
+    return got
 
 
 def plain(world_=None, **scale):
@@ -137,32 +147,67 @@ def test_a_target_close_to_the_ceiling_needs_many_times_the_demand_and_is_still_
     )
 
 
-def test_a_target_above_what_unlimited_demand_yields_is_infeasible_and_names_the_binding_team():
-    ceiling = fy(plain(Paid=1e6, Partner=1e6))  # an independent unlimited-demand run
-    got = solve(1.2 * ceiling)
+def test_a_target_above_the_capacity_upper_bound_is_infeasible_and_names_the_binding_team():
+    bound = solve(fy(plain())).upper_bound
+    got = solve(1.01 * bound)
     assert got.status == "infeasible" and got.s is None and got.solution is None
-    assert got.ceiling == pytest.approx(ceiling, rel=1e-6)
-    assert got.shortfall == pytest.approx(1.2 * ceiling - got.ceiling)
+    assert got.upper_bound == pytest.approx(bound) and got.ceiling == pytest.approx(
+        bound
+    )
+    assert got.shortfall == pytest.approx(0.01 * bound)
     assert [b.team for b in got.binding] == ["AE-X"]
     months = got.binding[0].months
+    assert months[0] == "2026-01" and "2026-06" in months
+    assert got.floor < got.forecast_bookings < got.ceiling < got.target
     assert (
-        months[0] == "2026-01" and "2026-06" in months
-    )  # the team is full in every month
-    assert got.target > got.ceiling and got.floor < got.forecast_bookings < got.ceiling
+        len(got.evaluations) == 2
+    )  # the floor and the forecast: the proof needs no search
 
 
-def test_a_forecast_already_at_capacity_is_infeasible_for_any_higher_target():
-    snap, deals, roster, ev = (
-        world()
-    )  # two AEs at six deals each: the forecast already binds
-    got = solve(
-        fy(plain((snap, deals, roster, ev))) * 1.5, world_=(snap, deals, roster, ev)
-    )
-    assert got.status == "infeasible"
-    assert got.ceiling == pytest.approx(
-        fy(plain((snap, deals, roster, ev), Paid=1e6, Partner=1e6)), rel=1e-6
-    )
-    assert [b.team for b in got.binding] == ["AE-X"]
+def test_a_target_between_the_unlimited_demand_yield_and_the_bound_is_not_found_never_infeasible():
+    unlimited = fy(plain(Paid=1e6, Partner=1e6))
+    bound = solve(fy(plain())).upper_bound
+    assert (
+        bound > unlimited
+    )  # the bound holds for every s, so it sits above any single run
+    got = solve(0.5 * (unlimited + bound))
+    assert got.status == "not_found" and "highest bookings seen" in got.reason
+    assert got.s is None and got.ceiling is None
+
+
+def test_in_a_forecast_already_at_capacity_a_target_above_the_bound_is_infeasible():
+    tight = world()  # two AEs at six deals each: the forecast already binds
+    bound = solve(fy(plain(tight)), world_=tight).upper_bound
+    got = solve(1.5 * bound, world_=tight)
+    assert got.status == "infeasible" and [b.team for b in got.binding] == ["AE-X"]
+    assert fy(plain(tight, Paid=1e6, Partner=1e6)) <= bound
+
+
+def along(monkeypatch, curve, target):
+    """Solve the hand-built world with bookings replaced by `curve(s)`: the search's own logic on a
+    curve of known shape (the base run, the bound and the manifests stay real)."""
+
+    def at(self, s, fc=None, step=True):
+        self.steps += fc is None and step
+        self.forecasts[s], self.value[s] = fc or self.base, curve(s)
+        self.evaluations.append(Evaluation(s, self.value[s]))
+        return self.value[s]
+
+    monkeypatch.setattr(_Solver, "at", at)
+    snap, deals, roster, ev = world()
+    return solve_required_demand(
+        snap, deals, roster, ev, AS_OF, round(target * 100), ForecastOptions(),
+        fiscal_year=FISCAL_YEAR, horizon_months=HORIZON, marginal=False,
+    )  # fmt: skip
+
+
+def test_a_hump_whose_peak_lies_past_a_plateau_is_never_called_infeasible(monkeypatch):
+    # The reviewer's counterexample: equal bookings at huge scales say nothing about what an
+    # intermediate scale delivers. Bookings are flat to s = 2, peak near s = 3 and fall back.
+    curve = lambda s: 100.0 + max(0.0, 50.0 * (1.0 - abs(s - 3.0)))
+    got = along(monkeypatch, curve, 120.0)
+    assert got.status == "feasible" and 2.0 < got.s < 3.0
+    assert curve(got.s) == pytest.approx(120.0, abs=TOLERANCE)
 
 
 def test_a_forced_non_convergence_is_not_found_with_its_evaluations_never_infeasible():
@@ -354,6 +399,100 @@ def test_a_root_on_the_rising_side_of_a_hump_is_found_and_a_target_above_the_pea
     assert got.status == "feasible" and 1.0 < got.s < 1.5
     assert fy(plain(humped(), Paid=got.s)) == pytest.approx(2_250_000.0, abs=TOLERANCE)
     above = solve(2_400_000.0, world_=humped(), scope=paid)
-    assert above.status == "not_found" and "most bookings seen" in above.reason
+    assert above.status == "not_found" and "highest bookings seen" in above.reason
     best = max(above.evaluations, key=lambda e: e.bookings)
     assert best.bookings < 2_400_000.0 and 1.0 < best.s < 2.0
+
+
+# ---- a solution already evaluated, and a curve that is not monotone -------------------------------
+
+
+def test_a_forecast_on_target_is_the_solution_even_when_bookings_at_zero_demand_are_higher(
+    monkeypatch,
+):
+    curve = lambda s: (
+        100.0 if s == 1.0 else 130.0 - 30.0 * min(s, 1.0)
+    )  # floor 130, forecast 100
+    got = along(monkeypatch, curve, 100.0)
+    assert got.status == "feasible" and got.s == 1.0 and got.already_met
+    assert got.floor > got.forecast_bookings == pytest.approx(100.0)
+
+
+def test_a_root_on_the_rising_side_is_found_though_bookings_fall_after_the_peak():
+    # Paid deals are worth little beside Partner's in a full team: bookings peak near s = 0.25 and
+    # fall to the forecast. The target sits on the rising side, below the forecast.
+    world_ = world()
+    got = solve(400_000.0, world_=world_, scope=Scope(lanes=("Paid",)))
+    assert got.status == "feasible" and 0.0 < got.s < 0.25
+    assert fy(plain(world_, Paid=got.s)) == pytest.approx(400_000.0, abs=TOLERANCE)
+
+
+def test_the_smaller_root_of_a_hump_is_the_one_returned():
+    paid = Scope(lanes=("Paid",))
+    got = solve(
+        2_310_000.0, world_=humped(), scope=paid
+    )  # crossed at about 1.15 and again near 2.5
+    assert got.status == "feasible" and 1.0 < got.s < 1.5
+    assert fy(plain(humped(), Paid=got.s)) == pytest.approx(2_310_000.0, abs=TOLERANCE)
+
+
+# ---- the period solved ----------------------------------------------------------------------------
+
+
+def test_the_horizon_follows_the_requested_fiscal_year_when_the_caller_names_none():
+    snap, deals, roster, ev = roomy()
+    got = solve_required_demand(
+        snap, deals, roster, ev, AS_OF, 400_000_000, ForecastOptions(),
+        fiscal_year=2027, marginal=False,
+    )  # fmt: skip
+    assert (
+        got.base.months[-1] >= "2028-01"
+    )  # Feb 2027 to Jan 2028 is fully inside the run
+    assert got.fiscal_year == 2027
+
+
+def test_a_horizon_that_stops_short_of_the_fiscal_year_is_an_error_not_a_partial_year():
+    with pytest.raises(ValueError, match="does not cover fiscal year 2026"):
+        solve(3_000_000.0, horizon_months=6)
+
+
+def test_a_fiscal_year_that_began_before_the_evidence_is_an_error():
+    with pytest.raises(ValueError, match="does not cover fiscal year 1999"):
+        solve(3_000_000.0, fiscal_year=1999)
+
+
+# ---- load beyond the evidence ----------------------------------------------------------------------
+
+
+def peak_load(fc):
+    """Open deals at the start of a month per ramped head (at least one), by team: its highest."""
+    out = {}
+    for t, team in enumerate(fc.teams):
+        mine = [i for i, x in enumerate(fc.lane_team) if x == team]
+        out[team] = float((fc.open_start[mine].sum(axis=0) / np.maximum(fc.ramped_heads[t], 1.0)).max())  # fmt: skip
+    return out
+
+
+def test_the_solution_reports_each_teams_highest_load_against_the_forecasts_and_flags_the_excess():
+    far = solve(0.9 * fy(plain(Paid=1e6, Partner=1e6)))
+    assert far.status == "feasible"
+    (team,) = far.load
+    assert team.team == "AE-X"
+    assert team.base_peak == pytest.approx(peak_load(far.base)["AE-X"])
+    assert team.solution_peak == pytest.approx(peak_load(far.solution)["AE-X"])
+    assert team.solution_peak > 1.1 * team.base_peak and team.beyond_base_load
+
+
+def test_a_solution_within_ten_percent_of_the_forecasts_load_is_not_flagged():
+    near = solve(fy(plain()))  # the forecast itself
+    (team,) = near.load
+    assert (
+        team.solution_peak == pytest.approx(team.base_peak)
+        and not team.beyond_base_load
+    )
+    below = solve(1_000_000.0)  # less demand than the forecast: less load
+    assert below.s < 1.0 and not below.load[0].beyond_base_load
+
+
+def test_a_solve_with_no_solution_carries_no_load_diagnostic():
+    assert solve(3_000_000.0, max_iterations=1).load == ()
