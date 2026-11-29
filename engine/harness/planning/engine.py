@@ -716,9 +716,9 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
             )
     lost = prep.lost if prep.lost is not None and len(prep.lost) else None
     lost_dollars = np.zeros(0)
-    if (
-        lost is not None
-    ):  # the amount on record at the loss, at the lane's booked-to-recorded ratio
+    if lost is not None:
+        # the amount on record at the loss, at the lane's booked-to-recorded ratio; where none was
+        # recorded the lane's expected booked dollars stand in, already booked, so unscaled
         fill_amount = np.array(
             [
                 size[snap.lanes[i]].expected_dollars
@@ -727,10 +727,9 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                 for i in lost.lane
             ]
         )
-        lost_dollars = (
-            np.where(np.isnan(lost.amount), fill_amount, lost.amount)
-            * open_ratios(lost.lane, size, snap.lanes)[0]
-        )
+        recorded = ~np.isnan(lost.amount)
+        ratio = open_ratios(lost.lane, size, snap.lanes)[0]
+        lost_dollars = np.where(recorded, lost.amount * ratio, fill_amount)
     cap_reasons = prep.capacity_reasons or [0]
     wait = prep.wait_steps
     team_index = {t: i for i, t in enumerate(snap.teams)}
