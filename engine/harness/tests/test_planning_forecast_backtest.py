@@ -141,3 +141,34 @@ def test_planning_imports_nothing_beyond_the_standard_library_numpy_and_the_cont
                 ):
                     bad.append((path.name, name))
     assert bad == []
+
+
+def test_the_open_pipeline_is_scored_on_the_months_after_the_as_of_month_not_the_whole_year():
+    # a deal the extract still showed open at K whose win took effect in July was won before T: its
+    # dollars are in the closed months (the actuals), not in what the open pipeline is to deliver
+    assert bt.months_after(date(2025, 7, 31)) == (
+        "2025-08",
+        "2025-09",
+        "2025-10",
+        "2025-11",
+        "2025-12",
+        "2026-01",
+    )
+    assert (
+        bt.months_after(date(2025, 1, 24)) == bt.FY_MONTHS
+    )  # the plan date: the whole year is ahead
+
+
+def test_what_deals_won_is_counted_over_the_months_asked_for():
+    import numpy as np
+
+    from engine.harness.tests.planning_support import make_deals
+
+    final = make_deals(
+        created=np.array(["2025-06-01", "2025-07-01"], dtype="datetime64[D]"), lane=[0, 0],
+        win_t=np.array([50.0, 50.0]), loss_t=np.array([9999.0, 9999.0]), world_end="2026-01-31",
+        lanes=("lane",), amount_cents=np.array([1_000_000, 1_000_000]),
+    )  # fmt: skip
+    ids = {"d0", "d1"}  # d0 closed 2025-07-21, d1 2025-08-20
+    assert bt.won_dollars_by_deal(final, ids, "2025-02", "2026-01") == 20_000.0
+    assert bt.won_dollars_by_deal(final, ids, "2025-08", "2026-01") == 10_000.0
