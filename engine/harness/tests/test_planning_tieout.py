@@ -8,9 +8,13 @@ from functools import cache
 import numpy as np
 import pytest
 
-from engine.harness.contract.plan import PlanLines
+from engine.harness.contract.plan import PlanLine, PlanLines
 from engine.harness.evidence.plan_reader import read_plan_lines
-from engine.harness.planning.forecast import check_flow, fiscal_year_bookings
+from engine.harness.planning.forecast import (
+    check_flow,
+    default_horizon_months,
+    fiscal_year_bookings,
+)
 from engine.harness.planning.plan_assumptions import model_shape, plan_assumptions
 from engine.harness.planning.tieout import tie_out
 from engine.harness.tests.test_synth_plan import PLAN_DATE
@@ -67,6 +71,58 @@ def restated(
             for x in plan.lines
         ),
     )
+
+
+def stated(metric, lane, period, value, role, unit="cents"):
+    return PlanLine(
+        "FY25-v1", metric, lane, period, value, unit, role, "test", "2025-01-24T12:00:00Z"
+    )
+
+
+def with_lines(plan: PlanLines, drop, *added: PlanLine) -> PlanLines:
+    """The plan without the lines `drop(line)` selects, plus `added`."""
+    kept = tuple(x for x in plan.lines if not drop(x))
+    return dataclasses.replace(plan, lines=(*kept, *added))
+
+
+def with_targets(*targets) -> PlanLines:
+    """The seed's plan with its bookings targets replaced by (lane, period, cents) lines."""
+    return with_lines(
+        plan_of(),
+        lambda x: x.role == "target",
+        *(stated("bookings", lane, period, cents, "target") for lane, period, cents in targets),
+    )  # fmt: skip
+
+
+def test_a_target_month_beyond_the_default_horizon_extends_the_run_not_zero():
+    t = run(with_targets(("segment=SMB", "2028-06-01", 5_000_00)))
+    assert "2028-06" in t.forecast.months
+    cell = t.months[0]
+    i = t.forecast.months.index("2028-06")
+    smb = [j for j, lane in enumerate(t.forecast.lanes) if "segment=SMB" in lane]
+    assert cell.implied_cents == round(float(t.forecast.bookings[smb, i].sum()) * 100)
+    assert cell.implied_cents > 0
+
+
+def test_a_passed_horizon_that_does_not_cover_a_target_month_is_an_error():
+    with pytest.raises(ValueError, match="horizon.*2025-12|2025-12.*horizon"):
+        run(with_targets(("segment=SMB", "2025-12-01", 5_000_00)), horizon=3)
+
+
+def test_a_check_month_beyond_a_passed_horizon_is_not_compared_never_zero():
+    plan = with_lines(
+        plan_of(),
+        lambda x: False,
+        stated("won_deals", "segment=SMB", "2028-06-01", 4.0, "check", "count"),
+    )
+    horizon = default_horizon_months(PLAN_DATE)
+    beyond = next(
+        c for c in run(plan, horizon=horizon).checks if c.period == "2028-06-01"
+    )
+    assert beyond.implied is None and beyond.difference is None
+    assert "not a forecast month" in beyond.note
+    derived = next(c for c in run(plan).checks if c.period == "2028-06-01")
+    assert derived.implied is not None  # no horizon passed: the run reaches the check
 
 
 def test_the_tie_out_runs_and_reports_the_gap_by_segment():

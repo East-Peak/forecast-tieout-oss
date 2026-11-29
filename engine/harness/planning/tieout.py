@@ -115,6 +115,11 @@ class TieOut:
         )
 
 
+def _months_after(as_of: date, label: str) -> int:
+    """Whole months from `as_of`'s month to the month `label` (YYYY-MM), negative before it."""
+    return (int(label[:4]) - as_of.year) * 12 + int(label[5:7]) - as_of.month
+
+
 def _cell_cents(fc: Forecast, lanes: list[int], label: str) -> int:
     """Measured cents of closed months, plus the forecast's dollars of the months ahead."""
     cents = 0
@@ -314,10 +319,12 @@ def tie_out(
     as_of: date | None = None,
     options: ForecastOptions | None = None,
     evidence_run: bool = False,
+    horizon: int | None = None,
 ) -> TieOut:
     """Run the forward model on the plan's inputs at `as_of` (default the plan's freeze date) and tie
     the plan's target and checks out against it. With `evidence_run`, also report what the evidence's
-    own assumptions imply on the plan's lanes."""
+    own assumptions imply on the plan's lanes. The run reaches the latest target or check month of the
+    plan (at least the default horizon); a `horizon` that does not cover a target month is an error."""
     as_of = as_of or plan_lines.frozen_on
     options = options or ForecastOptions()
     end = f"{as_of}T23:59:59Z"
@@ -328,9 +335,6 @@ def tie_out(
         if pa.carry_ramp
         else options
     )
-    horizon = default_horizon_months(as_of, options.fiscal_year_start_month)
-    fc = forecast(snapshot, deals, roster, pa.assumptions, as_of, horizon, run_options)
-
     targets: dict[str, dict[str, int]] = {}
     other = []
     for x in plan_lines.by_role("target"):
@@ -342,6 +346,30 @@ def tie_out(
         targets.setdefault(x.lane, {})[x.period[:7]] = round(x.value)
     if not targets:
         raise ValueError("the plan states no bookings target")
+    target_months = {m for v in targets.values() for m in v}
+    if horizon is None:
+        stated_months = target_months | {
+            x.period[:7] for x in plan_lines.by_role("check") if x.recorded_at <= end
+        }
+        horizon = max(
+            default_horizon_months(as_of, options.fiscal_year_start_month),
+            *(_months_after(as_of, m) for m in stated_months),
+        )
+    else:
+        late = sorted(m for m in target_months if _months_after(as_of, m) > horizon)
+        if late:
+            raise ValueError(
+                f"horizon of {horizon} months after {as_of:%Y-%m} does not cover the target "
+                f"month {late[-1]} ({_months_after(as_of, late[-1])} months after)"
+            )
+    fc = forecast(snapshot, deals, roster, pa.assumptions, as_of, horizon, run_options)
+    uncovered = sorted(
+        m for m in target_months if m not in fc.months and m not in fc.actual_months
+    )
+    if uncovered:
+        raise ValueError(
+            f"the run covers neither measured nor forecast months for target month {uncovered[0]}"
+        )
     months = sorted({m for v in targets.values() for m in v})
     year, month = int(months[0][:4]), int(months[0][5:7])
     fiscal_year = year if month >= options.fiscal_year_start_month else year - 1
