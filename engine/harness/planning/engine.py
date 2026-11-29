@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .admission import age, serve, split_slots, steps_in
+from .admission import age, serve, split_slots, step_room, steps_in
 from .amounts import open_ratios, ratio_draws
 from .assumptions import (
     AeSelfSourcing,
@@ -716,9 +716,9 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
             )
     lost = prep.lost if prep.lost is not None and len(prep.lost) else None
     lost_dollars = np.zeros(0)
-    if (
-        lost is not None
-    ):  # the amount on record at the loss, at the lane's booked-to-recorded ratio
+    if lost is not None:
+        # the amount on record at the loss, at the lane's booked-to-recorded ratio; where none was
+        # recorded the lane's expected booked dollars stand in, already booked, so unscaled
         fill_amount = np.array(
             [
                 size[snap.lanes[i]].expected_dollars
@@ -727,10 +727,9 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                 for i in lost.lane
             ]
         )
-        lost_dollars = (
-            np.where(np.isnan(lost.amount), fill_amount, lost.amount)
-            * open_ratios(lost.lane, size, snap.lanes)[0]
-        )
+        recorded = ~np.isnan(lost.amount)
+        ratio = open_ratios(lost.lane, size, snap.lanes)[0]
+        lost_dollars = np.where(recorded, lost.amount * ratio, fill_amount)
     cap_reasons = prep.capacity_reasons or [0]
     wait = prep.wait_steps
     team_index = {t: i for i, t in enumerate(snap.teams)}
@@ -773,7 +772,8 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                     f"{team} has no knot or no historical load: its cycles follow the fitted baseline",
                 )
             )
-        clock = np.zeros(P + 1)
+        clock = np.zeros(P + 1)  # selling days from T: cycles run on it
+        calendar = np.zeros(P + 1)  # calendar days from T: reopening is dated on it
         mid = np.zeros(P)
         qstate = prep.queue0[:, qlanes].sum(axis=0) if wait else np.zeros(len(qlanes))
         np.zeros((L, P))
@@ -799,6 +799,7 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
             load = lane_open[lanes].sum() / max(ramped[p], 1.0)
             speed = stretch_factor(load, knot, ls.slope, ref) if use_stretch else 1.0
             clock[p + 1] = clock[p] + per.days * speed
+            calendar[p + 1] = calendar[p] + per.days
             cs, ce = clock[p], clock[p + 1]
             wins_a = np.zeros(L)
             losses_a = np.zeros(L)
@@ -828,7 +829,7 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                 gone = d_l > 0
                 if gone.any():
                     reo.lose(
-                        ln[gone], 0, (cs + ce) / 2, d_l[gone],
+                        ln[gone], 0, (calendar[p] + calendar[p + 1]) / 2, d_l[gone],
                         (d_l * amount[idx] * (r_draw[idx] if sim else 1.0))[gone],
                     )  # fmt: skip
                 stuck = (
@@ -942,7 +943,7 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                         reopened_wins[i] += dw.sum()
                     else:
                         out.bookings_new[i, p] += won
-            entering, entering_dollars = reo.entering(cs, ce)
+            entering, entering_dollars = reo.entering(calendar[p], calendar[p + 1])
             entries = entering.sum(axis=0)
             rmid[p] = (cs + ce) / 2
             rdol[:, :, p] = entering_dollars / np.maximum(entering, EPS)
@@ -1036,14 +1037,22 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
             pre = np.zeros(len(qlanes))
             expired = np.zeros(len(qlanes))
             carry = 0.0
+            # room free at the start of the month is all open to the first step; the room that wins
+            # and losses release during it arrives spread over the steps
+            free0 = (
+                0.0
+                if np.isinf(room)
+                else min(room, max(0.0, cap[p] - lane_open[lanes].sum()))
+            )
+
             for s_ in range(nsub - 1):
-                room_s = room if np.isinf(room) else room / nsub + carry
+                room_s = step_room(room, free0, nsub, s_, carry)
                 got, left_s, new_left = serve(room_s, queue, new_s[s_], sim)
                 carry = 0.0 if np.isinf(room) else room_s - got.sum()
                 pre += got
                 gone, queue = age(left_s, new_left, wait)
                 expired += gone
-            room_s = room if np.isinf(room) else room / nsub + carry
+            room_s = step_room(room, free0, nsub, nsub - 1, carry)
             admitted_q, queue_left, new_left = serve(room_s, queue, new_s[-1], sim)
             admitted_q = admitted_q + pre
             for _ in range(60 if not sim else 10_000):

@@ -15,6 +15,7 @@ import pytest
 from engine.harness.contract.snapshot import LOST, OPEN
 from engine.harness.planning.assumptions import ReopenRate
 from engine.harness.planning.reopen import lost_book, reopen_counts
+from engine.harness.tests.forecast_support import with_assumptions
 from engine.harness.tests.planning_support import D, make_deals
 
 T = "2026-01-31"
@@ -347,6 +348,65 @@ def test_deals_lost_before_the_as_of_date_and_not_back_can_still_reopen_and_are_
     chance = (0.5 - f6) / (1 - f6)
     assert np.nansum(fc.bookings_new[paid]) == pytest.approx(chance * 4_000, rel=1e-6)
     assert fc.bookings_open[paid].sum() == pytest.approx(6 * 0.5 * 10_000, rel=1e-6)
+
+
+def test_the_booked_to_recorded_ratio_scales_a_lost_deals_recorded_amount_but_not_the_lane_size_that_stands_in():
+    from engine.harness.tests.forecast_support import deal_size
+
+    w = reopening(extra_lost=1)
+    snap, deals, roster, ev, options = w
+    ratio = dataclasses.replace(deal_size(10_000.0), booked_to_recorded=0.8, n_ratio=50)
+    ev = with_assumptions(ev, **{"deal_size|Paid": ratio})
+    f6 = 1 - 0.5**0.2
+    chance = (0.5 - f6) / (1 - f6)
+    paid = 0
+
+    def lost_deal_bookings(recorded):
+        d = deals
+        if recorded is None:  # the amount was first recorded after the loss
+            late = d.amount_effective.copy()
+            late[-1] = np.datetime64("2026-06-01", "s")
+            d = dataclasses.replace(d, amount_effective=late)
+        else:
+            cents = d.amount_cents.copy()
+            cents[-1] = recorded * 100
+            d = dataclasses.replace(d, amount_cents=cents)
+        fc = run_world((snap, d, roster, ev, options))
+        return np.nansum(fc.bookings_new[paid])
+
+    assert lost_deal_bookings(None) == pytest.approx(chance * 10_000, rel=1e-6)
+    assert lost_deal_bookings(10_000) == pytest.approx(chance * 8_000, rel=1e-6)
+
+
+def test_reopening_runs_on_calendar_days_since_the_loss_whatever_the_selling_speed(
+    monkeypatch,
+):
+    from engine.harness.planning import engine
+    from engine.harness.tests.test_planning_forecast_engine import stretch
+
+    snap, deals, roster, ev, options = reopening(extra_lost=1)
+    ev = with_assumptions(ev, **{"load_stretch|*": stretch()})
+    monkeypatch.setattr(
+        engine, "stretch_factor", lambda *a, **k: 0.5
+    )  # twice as slow as fitted
+    first = []
+
+    class Recording(engine.Reopenings):
+        def entering(self, start, end):
+            n, dollars = super().entering(start, end)
+            first.append((start, end, n[1, 0]))
+            return n, dollars
+
+    monkeypatch.setattr(engine, "Reopenings", Recording)
+    run_world((snap, deals, roster, ev, options), horizon=1)
+    start, end, lost_book_entering = first[0]
+    assert (start, end) == (
+        0.0,
+        31.0,
+    )  # the first period's days, not its days at selling speed
+    # lost six days before T: half of all losses reopen within 30 days, none after
+    f6 = 1 - 0.5**0.2
+    assert lost_book_entering == pytest.approx((0.5 - f6) / (1 - f6), rel=1e-6)
 
 
 def test_reopened_deals_take_a_slot_and_both_flow_identities_still_hold():

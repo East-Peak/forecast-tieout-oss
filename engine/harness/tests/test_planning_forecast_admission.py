@@ -9,7 +9,6 @@ import pytest
 from engine.harness.contract.snapshot import OutstandingEpisode
 from engine.harness.contract.workload import load_workload_b
 from engine.harness.planning.admission import (
-    Stepping,
     expiry_wait,
     split_slots,
     step_queue,
@@ -128,8 +127,7 @@ def test_fixture_b_admissions_queue_and_expiry_are_reproduced_exactly():
 
 
 @dataclasses.dataclass(frozen=True)
-class Weekly(ForecastOptions, Stepping):
-    step_days: int = 7
+class Weekly(ForecastOptions):
     expiry_wait_days: float | None = 14.0
 
 
@@ -174,7 +172,9 @@ def busy_partner(options):
 
 
 def test_with_weekly_steps_demand_expires_inside_the_month_it_waited_in():
-    monthly = busy_partner(ForecastOptions(mql_schedule={"Paid": [0.0] * 3}))
+    monthly = busy_partner(
+        ForecastOptions(step_days=0, mql_schedule={"Paid": [0.0] * 3})
+    )
     weekly = busy_partner(Weekly(mql_schedule={"Paid": [0.0] * 3}))
     # monthly rounds: month 1's demand waits one whole period before it can expire
     assert monthly.exits[1, 0, 1] == 0.0
@@ -186,6 +186,18 @@ def test_with_weekly_steps_demand_expires_inside_the_month_it_waited_in():
     )  # only the last week is still waiting
     assert monthly.queue_end[1, 0] > 20.0  # the whole month waits one more period
     assert check_flow(weekly)["queue"] < 1e-9
+
+
+def test_default_options_run_weekly_steps_and_step_days_zero_the_monthly_rounds():
+    assert ForecastOptions().step_days == 7
+    base = {"mql_schedule": {"Paid": [0.0] * 3}}
+    default = busy_partner(ForecastOptions(**base))
+    weekly = busy_partner(ForecastOptions(step_days=7, **base))
+    monthly = busy_partner(ForecastOptions(step_days=0, **base))
+    assert default.exits[1, 0, 1] == weekly.exits[1, 0, 1] > 0.0
+    assert (
+        monthly.exits[1, 0, 1] == 0.0
+    )  # monthly: the month's demand waits one more period
 
 
 def test_outstanding_episodes_enter_the_queue_by_their_age_in_days_and_the_wait_is_flagged():
@@ -200,6 +212,26 @@ def test_outstanding_episodes_enter_the_queue_by_their_age_in_days_and_the_wait_
     fc = forecast(snap, deals, roster, ev, AS_OF, 2, Weekly(expiry_wait_days=None))
     assert fc.queue_start[1, 0] == 12.0
     assert any(f.code == "admission_steps" and "13 days" in f.message for f in fc.flags)
+
+
+def test_room_free_at_the_start_of_the_month_is_open_to_the_first_weekly_step():
+    snap, deals, roster, ev = world(
+        n_open=2
+    )  # ceiling 12, two open: ten slots free on day one
+    queue_end = snap.queue_end.values.copy()
+    queue_end[0, -1] = 10
+    snap = dataclasses.replace(
+        snap,
+        outstanding_episodes=episodes(10, 5, lane="Paid"),  # all on their last retry
+        queue_end=dataclasses.replace(snap.queue_end, values=queue_end),
+    )
+    options = Weekly(arrivals={"Paid": [0.0] * 2, "Partner": [0.0] * 2})
+    fc = forecast(snap, deals, roster, ev, AS_OF, 2, options)
+    paid = fc.lanes.index("Paid")
+    assert fc.queue_start[paid, 0] == 10.0
+    assert fc.admissions[paid, 0] == pytest.approx(10.0)
+    assert fc.exits[paid, 0, 1] == pytest.approx(0.0)
+    assert check_flow(fc)["queue"] < 1e-9
 
 
 def test_a_simulated_run_with_weekly_steps_is_whole_deals_and_keeps_the_queue_identity():

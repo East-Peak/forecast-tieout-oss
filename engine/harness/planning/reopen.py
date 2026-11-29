@@ -141,7 +141,7 @@ KINDS = (
 class Reopenings:
     """The lost deals that may come back during a run, and when.
 
-    Each loss is an event with a loss time in the run's clock (days from T; negative for a deal
+    Each loss is an event with a loss time in calendar days from T (negative for a deal
     already lost), the lane it was in, and the dollars it books if it wins after reopening. In
     expectation a loss reopens in a window with the chance the lane's `ReopenRate` gives that window,
     given that it had not reopened by T; with an rng each loss draws once whether and when it does.
