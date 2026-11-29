@@ -251,6 +251,76 @@ def test_a_ramp_item_swaps_the_ramp_the_run_counts_heads_by_as_well():
     assert all(i.holds for i in b.reconciles())
 
 
+# ---- independent items do not block each other ----
+
+
+def hiring_bridge(inputs, heads=None, roles=("AE", "BDR")):
+    freeze, now = bs.hiring_states(heads or bs.requisitions(*roles))
+    return freeze, now, gap_bridge(freeze, now, bs.plan(inputs=inputs), bs.TODAY, OPTIONS)
+
+
+def alone_from(now, plan, metric, lane):
+    """C less one series, by a tie-out at T on the plan without it: the independent oracle for a swap."""
+    out = tie_out(
+        now.snapshot, now.deals, now.roster, without_series(plan, metric, lane),
+        now.evidence, bs.TODAY, OPTIONS,
+    )  # fmt: skip
+    return out.implied_cents
+
+
+def slips():
+    return [
+        *bs.series("provisional_hire_slip_days", "role=AE", 90.0, "days"),
+        *bs.series("provisional_hire_slip_days", "role=BDR", 120.0, "days"),
+    ]
+
+
+def test_separate_ae_and_bdr_hire_slip_lines_are_each_swapped_and_carry_their_own_dollars():
+    inputs = slips()
+    _, now, b = hiring_bridge(inputs)
+    plan = bs.plan(inputs=inputs)
+    assert {(i.metric, i.plan_lane) for i in b.items} == {
+        ("provisional_hire_slip_days", "role=AE"),
+        ("provisional_hire_slip_days", "role=BDR"),
+    }
+    for lane in ("role=AE", "role=BDR"):
+        item = item_of(b, "provisional_hire_slip_days", lane)
+        assert item.dollars.cents is not None, item.dollars.reason
+        assert item.dollars.cents == b.plan_from_today_cents - alone_from(
+            now, plan, "provisional_hire_slip_days", lane
+        )
+    assert any(i.dollars.cents for i in b.items)
+    assert all(i.holds for i in b.reconciles())
+
+
+def test_planned_heads_lines_for_two_segments_are_each_swapped_and_carry_their_own_dollars():
+    inputs = [
+        *bs.series("provisional_hire_slip_days", "role=AE", 90.0, "days"),
+        *bs.stepped("provisional_planned_heads", "role=AE;segment=SMB", "count", 2, {"2025-11-01": 4}),
+        *bs.stepped("provisional_planned_heads", "role=AE;segment=Mid-Market", "count", 1, {"2025-11-01": 3}),
+    ]  # fmt: skip
+    _, now, b = hiring_bridge(inputs, roles=("AE",))
+    plan = bs.plan(inputs=inputs)
+    for lane in ("role=AE;segment=SMB", "role=AE;segment=Mid-Market"):
+        item = item_of(b, "provisional_planned_heads", lane)
+        assert item.dollars.cents is not None, item.dollars.reason
+        assert item.dollars.cents == b.plan_from_today_cents - alone_from(
+            now, plan, "provisional_planned_heads", lane
+        )
+    assert any(i.dollars.cents for i in b.items)
+    assert all(i.holds for i in b.reconciles())
+
+
+def test_a_truly_broader_line_of_the_same_metric_over_the_same_lanes_still_reports_no_dollars():
+    plan = bs.plan(inputs=[*bs.win_rate(bs.SMB, 0.5), *bs.win_rate(SMB, 0.4)])
+    b = bridge(plan)
+    narrow = item_of(b, "win_rate", bs.SMB)
+    assert narrow.dollars.cents is None
+    assert "broader plan line of win_rate" in narrow.dollars.reason
+    assert "win_rate" in {u.metric for u in b.unused}  # the broader line is not used while the narrow one is
+    assert all(i.holds for i in b.reconciles())
+
+
 # ---- part 2: the state of the pipeline against the refresh of what the plan does not state ----
 
 

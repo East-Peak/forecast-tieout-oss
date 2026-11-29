@@ -131,9 +131,11 @@ def state(
     evidence_set: AssumptionSet | None = None,
     extra_late=4,
     corrections=False,
+    rows=None,
 ) -> State:
-    """The state as of `date_`: the evidence estimated, and known, as of that date."""
-    snap, _, _, _ = base_world()
+    """The state as of `date_`: the evidence estimated, and known, as of that date; `rows` replace
+    the world's roster (AEs by default)."""
+    snap, _, _, _ = base_world(rows=rows)
     months = {FREEZE: 6, TODAY: 9}[date_]
     cut = _cut(snap, months)
     deals = deals_of(extra_late)
@@ -186,3 +188,51 @@ def win_rate(lane, value, **kw):
 
 def average_deal(lane, value_cents, **kw):
     return series("average_deal", lane, value_cents, "cents", **kw)
+
+
+# ---- a roster with more than one role and segment, and requisitions in the evidence ----
+
+
+def hiring_rows():
+    """AEs in both segments and a BDR, all on the one team."""
+    from engine.harness.tests.planning_support import person_rows
+
+    return [
+        *person_rows("ae1", "AE", "AE-X", "2024-01-01", segment="SMB"),
+        *person_rows("ae2", "AE", "AE-X", "2024-06-01", segment="SMB"),
+        *person_rows("ae3", "AE", "AE-X", "2024-03-01", segment="Mid-Market"),
+        *person_rows("bdr1", "BDR", "AE-X", "2024-03-01", segment="SMB"),
+    ]
+
+
+def requisitions(*roles, delay_days=10):
+    """Evidence heads: one open requisition per role, planned for the months after TODAY."""
+    from engine.harness.planning.assumptions import (
+        Heads,
+        RequisitionStart,
+        StartDelay,
+    )
+
+    delay = StartDelay((delay_days,), (0.0,), 12, 0, "test", delay_days)
+    return Heads(
+        tuple(
+            RequisitionStart(f"REQ-{i}", "AE-X", role, f"2025-1{i}-01", 0, delay, None)
+            for i, role in enumerate(roles)
+        )
+    )
+
+
+def hiring_states(heads=None):
+    """(freeze, today) states on the hiring roster, the evidence holding `heads`."""
+    ev = evidence_at(**{"heads|*": heads}) if heads else evidence_at()
+    rows = hiring_rows()
+    return state(FREEZE, ev, rows=rows), state(TODAY, ev, rows=rows)
+
+
+def stepped(metric, lane, unit, first, steps):
+    """A series that holds `first`, then takes each value of `steps` ({"2025-11-01": 4}) from its month."""
+    out, current = [], first
+    for m in FISCAL_MONTHS:
+        current = steps.get(m, current)
+        out.append(line(metric, lane, m, current, unit, "input"))
+    return out

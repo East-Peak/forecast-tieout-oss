@@ -574,6 +574,11 @@ def _plan_series(plan_lines, metric, lane, as_of, start_month):
     return [x for x in lines if x.period in year] or lines
 
 
+def _derived(d) -> tuple:
+    """What one derivation says: this plan series set this assumption by this rule."""
+    return (d.kind, d.lane, d.metric, d.plan_lane, d.rule)
+
+
 class _Swaps:
     """Each plan series swapped alone in C, to the evidence at T, and run again."""
 
@@ -610,12 +615,12 @@ class _Swaps:
                 self.as_of,
                 self.options.fiscal_year_start_month,
             )
+            have = {_derived(d) for d in self.pa_c.derivations}
             shadowed = [
-                d.lane
-                for d in derivs
+                e.lane
                 for e in pa.derivations
-                if (e.kind, e.lane, e.metric) == (d.kind, d.lane, d.metric)
-            ]
+                if e.metric == metric and _derived(e) not in have
+            ]  # a line of the metric C did not use, that takes over what this one derived
             if shadowed:
                 return WhatIf(
                     None,
