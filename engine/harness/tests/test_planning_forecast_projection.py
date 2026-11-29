@@ -210,3 +210,34 @@ def test_unresolved_start_delay_mass_continues_on_the_last_supported_hazard_not_
     # the observed part is untouched: 40% start by day 30
     early = sum(p for a, p in atoms if (a - date(2025, 2, 1)).days <= 30)
     assert early == pytest.approx(0.4)
+
+
+def test_a_requisition_without_a_segment_keeps_the_derivation_from_its_team():
+    as_of = date(2025, 1, 31)
+    people = fixture_b_people(as_of)
+    plain, _ = positions_at(
+        people,
+        [req("2025-04-01", delay((0, 0.0)))],
+        as_of,
+        {"AE-SMB": "SMB"},
+    )
+    assert plain[-1].segment == "SMB"  # the team's segment
+    assert repr(req("2025-04-01", delay((0, 0.0)))).count("segment") == 0
+    other = RequisitionStart("B1", "BDR", "BDR", "2025-04-01", 0, delay((0, 0.0)))
+    assert positions_at(people, [other], as_of)[0][-1].segment is None
+
+
+def test_a_requisition_that_carries_a_segment_uses_it():
+    as_of = date(2025, 1, 31)
+    people = fixture_b_people(as_of)
+    bdr = RequisitionStart(
+        "B1", "BDR", "BDR", "2025-04-01", 0, delay((0, 0.0)), segment="SMB"
+    )
+    pos, _ = positions_at(people, [bdr], as_of)
+    assert pos[-1].segment == "SMB" and pos[-1].team == "BDR"
+    proj = project(pos, make_periods(as_of, 8), NO_ATTRITION, STEP, {})
+    assert ("BDR", "SMB") in proj.sourcing and ("BDR", None) not in proj.sourcing
+    assert (
+        "AE-SMB" in proj.heads and "BDR" in proj.heads
+    )  # its own team, not an AE team
+    assert proj.heads["AE-SMB"].tolist() == [2] * 8
