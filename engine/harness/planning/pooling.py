@@ -417,26 +417,42 @@ class SizeParts:
     segment: str
 
 
-def split_large(
+def large_thresholds(
     values: dict[str, np.ndarray], segment_of, rule: LargeDealRule = LargeDealRule()
-) -> dict[str, SizeParts]:
-    """Split each lane's won amounts (dollars) into ordinary and large, by its segment's median.
-    Together the parts hold every win: nothing is dropped or capped."""
+) -> dict[str, float | None]:
+    """Each segment's large-deal threshold in dollars: `multiple` times the median win, or None
+    when the segment has fewer than `min_count` wins to define a median."""
     by_segment: dict[str, list[np.ndarray]] = {}
     for lane, v in values.items():
         by_segment.setdefault(segment_of(lane), []).append(np.asarray(v, float))
-    threshold = {}
+    out = {}
     for seg, parts in by_segment.items():
         everything = np.concatenate(parts) if parts else np.zeros(0)
-        threshold[seg] = (
+        out[seg] = (
             rule.multiple * float(np.median(everything))
             if len(everything) >= rule.min_count
             else None
         )
+    return out
+
+
+def split_large(
+    values: dict[str, np.ndarray],
+    segment_of,
+    rule: LargeDealRule = LargeDealRule(),
+    thresholds: dict[str, float | None] | None = None,
+) -> dict[str, SizeParts]:
+    """Split each lane's won amounts (dollars) into ordinary and large, by its segment's median.
+    Together the parts hold every win: nothing is dropped or capped. `thresholds` fixes the cut
+    per segment (a replicate classifies its resampled wins by the point estimate's cuts, so that
+    which segments have a large-deal component does not change with the resample)."""
+    threshold = (
+        large_thresholds(values, segment_of, rule) if thresholds is None else thresholds
+    )
     out = {}
     for lane, raw in values.items():
         v, seg = np.asarray(raw, float), segment_of(lane)
-        cut = threshold[seg]
+        cut = threshold.get(seg)
         big = v > cut if cut is not None else np.zeros(len(v), dtype=bool)
         out[lane] = SizeParts(Moments.of(v[~big]), Moments.of(v[big]), cut, seg)
     return out

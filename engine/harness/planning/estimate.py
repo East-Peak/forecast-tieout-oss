@@ -67,6 +67,7 @@ from .pooling import (
     pool_gamma_poisson,
     pool_incidence,
     pool_normal_mean,
+    large_thresholds,
     split_large,
 )
 from .roster import (
@@ -139,8 +140,11 @@ def _blocks(idx: list[int], rng: np.random.Generator, length: int) -> list[int]:
 
 
 class _Ctx:
-    def __init__(self, snapshot, as_of, known_at, hierarchy, options, rng=None):
+    def __init__(
+        self, snapshot, as_of, known_at, hierarchy, options, rng=None, size_cuts=None
+    ):
         self.snap, self.opt, self.h = snapshot, options, hierarchy
+        self.size_cuts = size_cuts  # a replicate's large-deal cuts: the point estimate's
         self.T, self.K = check_clocks(as_of, known_at)
         self.as_of, self.known = str(self.T), iso_instant(self.K)
         self.ended = [
@@ -440,7 +444,7 @@ def _deal_size(ctx: _Ctx, deals: DealObservations | None, upto) -> list[Assumpti
             ctx.unestimated("deal_size", lane, "no won deals in the window")
             for lane in lanes
         ]
-    parts = split_large(values, ctx.segment, ctx.opt.large_deals)
+    parts = split_large(values, ctx.segment, ctx.opt.large_deals, ctx.size_cuts)
     ordinary = {k: v.ordinary for k, v in parts.items() if v.ordinary.n}
     big = {k: v.large for k, v in parts.items() if v.large.n}
     pool = ctx.opt.pool
@@ -1026,32 +1030,55 @@ def _stretch(ctx: _Ctx, deals) -> list[Assumption]:
 # ---- assembly --------------------------------------------------------------------------------------
 
 
-def _assemble(
-    snapshot: Snapshot, deals, hierarchy, as_of, known_at, options, rng=None
-) -> AssumptionSet:
+def _context(
+    snapshot: Snapshot, hierarchy, as_of, known_at, options, rng=None, size_cuts=None
+) -> _Ctx:
     h = hierarchy or Hierarchy({lane: "*" for lane in snapshot.lanes} | {"*": None})
     missing = [lane for lane in snapshot.lanes if lane not in h.parent]
     if missing:
         raise ValueError(f"lanes not in the hierarchy: {missing}")
-    ctx = _Ctx(snapshot, as_of, known_at, h, options, rng)
-    upto = None
-    if (
-        deals is not None
-        and options.incidence.lag_quantile is not None
-        and ctx.want("deal_size", "load_stretch")
-    ):
-        from .incidence import recording_lag_days
+    return _Ctx(snapshot, as_of, known_at, h, options, rng, size_cuts)
 
-        upto = (
-            ctx.T
-            if False
-            else min(
-                ctx.T,
-                ctx.K.astype("datetime64[D]")
-                - int(recording_lag_days(deals, ctx.K, options.incidence.lag_quantile))
-                * DAY,
-            )
-        )
+
+def _size_upto(ctx: _Ctx, deals):
+    """The last day whose wins are fully recorded by K (None: no recording-lag cut)."""
+    if (
+        deals is None
+        or ctx.opt.incidence.lag_quantile is None
+        or not ctx.want("deal_size", "load_stretch")
+    ):
+        return None
+    from .incidence import recording_lag_days
+
+    lag = int(recording_lag_days(deals, ctx.K, ctx.opt.incidence.lag_quantile))
+    return min(ctx.T, ctx.K.astype("datetime64[D]") - lag * DAY)
+
+
+def _point_size_cuts(
+    snapshot: Snapshot, deals, hierarchy, as_of, known_at, options
+) -> dict[str, float | None] | None:
+    """The point estimate's large-deal cut of each segment (None: no won deals to cut)."""
+    if deals is None:
+        return None
+    ctx = _context(snapshot, hierarchy, as_of, known_at, options)
+    values = won_amounts(
+        deals, ctx.T, ctx.K, ctx.opt.size_months, _size_upto(ctx, deals)
+    )
+    return large_thresholds(values, ctx.segment, ctx.opt.large_deals) if values else None
+
+
+def _assemble(
+    snapshot: Snapshot,
+    deals,
+    hierarchy,
+    as_of,
+    known_at,
+    options,
+    rng=None,
+    size_cuts=None,
+) -> AssumptionSet:
+    ctx = _context(snapshot, hierarchy, as_of, known_at, options, rng, size_cuts)
+    upto = _size_upto(ctx, deals)
     parts: list[list[Assumption]] = []
     if ctx.want("win_probability", "timing"):
         parts.append(_win_and_timing(ctx, deals))
@@ -1190,6 +1217,7 @@ def estimate_draws(
     if roster is not None and roster is not snapshot.roster:
         snapshot = dataclasses.replace(snapshot, roster=roster)
     inner = dataclasses.replace(options, ramp=dataclasses.replace(options.ramp, boot=0))
+    cuts = _point_size_cuts(snapshot, deals, hierarchy, as_of, known_at, inner)
     out = []
     for _ in range(n):
         d = resample_deals(deals, rng) if deals is not None else None
@@ -1202,6 +1230,7 @@ def estimate_draws(
                 known_at,
                 inner,
                 rng,
+                cuts,
             )
         )
     return out

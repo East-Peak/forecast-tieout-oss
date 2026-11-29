@@ -3,9 +3,12 @@
 import dataclasses
 
 import numpy as np
+import pytest
 
+from engine.harness.contract.snapshot import Measure
 from engine.harness.planning.estimate import (
     EstimateOptions,
+    estimate,
     estimate_draws,
     resample_deals,
     resample_persons,
@@ -173,3 +176,47 @@ def test_calibration_of_the_replicate_interval_for_a_lanes_win_incidence():
     assert (
         0.6 <= coverage <= 0.95
     )  # 50 datasets: a wide band; the 200-dataset number is in the report
+
+
+# ---- a replicate averages back to its point estimate ------------------------------------------------
+
+REPLICATES = 200
+SIZE_LANES = ("segment=Enterprise;source=Paid", "segment=SMB;source=Paid")
+
+
+def size_world(seed=3):
+    """A thin Enterprise lane (18 wins of 44 deals, one of them a $3M whale among $100k wins), below
+    the wins a segment needs to define a large deal, beside a thick SMB lane."""
+    rng = np.random.default_rng(seed)
+    n_e, won_e, n_s = 44, 18, 120
+    n = n_e + n_s
+    ent = np.arange(n_e) < won_e
+    cents = np.r_[np.full(n_e, 100_000_00), np.full(n_s, 10_000_00)].astype(np.int64)
+    cents[0] = 3_000_000_00
+    deals = make_deals(
+        created=np.datetime64("2024-08-01") + rng.integers(0, 300, n) * D,
+        lane=np.r_[np.zeros(n_e, int), np.ones(n_s, int)],
+        win_t=np.r_[np.where(ent, 20.0, 1e9), np.full(n_s, 20.0)],
+        loss_t=np.r_[np.where(ent, 1e9, 20.0), np.full(n_s, 1e9)],
+        world_end=np.datetime64("2026-01-31"), lanes=SIZE_LANES, amount_cents=cents,
+    )  # fmt: skip
+    months = tuple(f"{2024 + k // 12}-{k % 12 + 1:02d}" for k in range(26))
+    return make_snapshot(months, [], lanes=SIZE_LANES), deals
+
+
+def size_draws(seed=1, n=REPLICATES):
+    snap, deals = size_world()
+    h = Hierarchy.by_dimensions(SIZE_LANES, ("source", "segment"))
+    opt = dataclasses.replace(EstimateOptions(), size_months=36, kinds=("deal_size",))
+    args = (snap, deals, snap.roster, h, "2026-01-31", "2026-01-31T00:00:00Z", opt)
+    point = estimate(*args).get("deal_size", SIZE_LANES[0]).payload
+    sets = estimate_draws(*args, np.random.default_rng(seed), n)
+    return point, [s.get("deal_size", SIZE_LANES[0]).payload for s in sets]
+
+
+def test_a_segment_without_a_large_deal_cut_has_none_in_any_replicate():
+    # at the point the Enterprise segment has too few wins to define a large deal, so its whale is
+    # an ordinary win; a replicate that happens to hold 20 wins must not turn it into a large one
+    point, got = size_draws()
+    assert point.large_share == 0.0 and point.large_mean_dollars is None
+    assert all(g.large_share == 0.0 and g.large_mean_dollars is None for g in got)
