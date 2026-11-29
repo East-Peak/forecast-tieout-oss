@@ -5,11 +5,55 @@ role says how the plan is read: `input` drives the evaluation, `target` is what 
 stated and compared but never used.
 """
 
+import math
 from dataclasses import dataclass
 from datetime import date
 
 PLAN_ROLES = ("input", "target", "check")
 PLAN_UNITS = ("cents", "count", "ratio", "days")
+
+# The unit each known metric is stated in, and the bounds of its value. Ratios lie in [0, 1], days and
+# counts are not negative, cents are non-negative whole numbers. Every value is finite. A metric not
+# listed is accepted in any allowed unit (it is listed as unused downstream), but its value must be
+# finite.
+METRIC_UNITS = {
+    "average_deal": "cents",
+    "bookings": "cents",
+    "mql_to_opportunity": "ratio",
+    "mql_to_opportunity_lag": "days",
+    "mqls": "count",
+    "opportunities_created": "count",
+    "provisional_ae_self_sourced_per_ramped_month": "count",
+    "provisional_bdr_opps_per_ramped_month": "count",
+    "provisional_carrying_capacity_per_ae": "count",
+    "provisional_cost_per_mql": "cents",
+    "provisional_hire_slip_days": "days",
+    "provisional_planned_heads": "count",
+    "provisional_planned_ramped_heads": "count",
+    "provisional_ramp_days": "days",
+    "provisional_required_heads": "count",
+    "provisional_source_mix": "ratio",
+    "provisional_spend": "cents",
+    "sales_cycle_median": "days",
+    "win_rate": "ratio",
+    "won_deals": "count",
+}
+
+
+def _check_value(x: "PlanLine") -> None:
+    where = f"plan line {x.metric} on {x.lane} in {x.period} ({x.role})"
+    if not math.isfinite(x.value):
+        raise ValueError(f"{where}: value {x.value} is not finite")
+    expected = METRIC_UNITS.get(x.metric)
+    if expected is None:
+        return
+    if x.unit != expected:
+        raise ValueError(f"{where}: {x.metric} is stated in {expected}, not {x.unit}")
+    if x.value < 0 or (x.unit == "ratio" and x.value > 1):
+        bound = "[0, 1]" if x.unit == "ratio" else "not negative"
+        raise ValueError(f"{where}: value {x.value} is out of bounds ({bound})")
+    if x.unit == "cents" and x.value != int(x.value):
+        raise ValueError(f"{where}: value {x.value} is not a whole number of cents")
 
 
 @dataclass(frozen=True)
@@ -30,6 +74,7 @@ class PlanLine:
         if self.unit not in PLAN_UNITS:
             raise ValueError(f"unit must be one of {PLAN_UNITS}, not {self.unit!r}")
         object.__setattr__(self, "value", float(self.value))
+        _check_value(self)
 
     @property
     def key(self) -> tuple[str, str, str, str]:

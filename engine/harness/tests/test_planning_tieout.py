@@ -50,13 +50,18 @@ def base():
     return run()
 
 
+def scaled(x, factor: float) -> float:
+    """The line's value times `factor`, a whole number of cents when the line is money."""
+    return round(x.value * factor) if x.unit == "cents" else x.value * factor
+
+
 def restated(
     plan: PlanLines, role: str, factor: float, metric: str | None = None
 ) -> PlanLines:
     return dataclasses.replace(
         plan,
         lines=tuple(
-            dataclasses.replace(x, value=x.value * factor)
+            dataclasses.replace(x, value=scaled(x, factor))
             if x.role == role and metric in (None, x.metric)
             else x
             for x in plan.lines
@@ -183,7 +188,7 @@ def test_the_tie_out_at_the_freeze_date_reads_nothing_recorded_after_it():
     t = base()
     later_lines = tuple(
         dataclasses.replace(
-            x, recorded_at="2025-01-25T01:00:00Z", value=x.value * 3 + 1
+            x, recorded_at="2025-01-25T01:00:00Z", value=scaled(x, 0.5)
         )
         for x in plan_of().lines
         if x.role in ("input", "target")

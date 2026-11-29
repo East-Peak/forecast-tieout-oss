@@ -28,7 +28,31 @@ def test_a_plan_line_names_its_role_and_unit():
         line(role="promise")
     with pytest.raises(ValueError, match="unit"):
         line(unit="dollars")
-    assert line(value=3).value == 3.0
+    assert line(value=0.3).value == 0.3
+
+
+@pytest.mark.parametrize(
+    "over, message",
+    [
+        ({"metric": "mql_to_opportunity", "unit": "cents", "value": 0.2}, "mql_to_opportunity"),
+        ({"metric": "average_deal", "unit": "ratio", "value": 0.5}, "average_deal"),
+        ({"value": 1.4}, "win_rate"),
+        ({"value": -0.1}, "win_rate"),
+        ({"metric": "sales_cycle_median", "unit": "days", "value": -3}, "sales_cycle_median"),
+        ({"metric": "average_deal", "unit": "cents", "value": 1250.5}, "average_deal"),
+        ({"metric": "average_deal", "unit": "cents", "value": float("nan")}, "average_deal"),
+        ({"metric": "never_heard_of_it", "unit": "count", "value": float("inf")}, "never_heard_of_it"),
+        ({"role": "target", "metric": "bookings", "unit": "count", "value": 5}, "bookings"),
+        ({"role": "check", "metric": "won_deals", "unit": "count", "value": -1}, "won_deals"),
+    ],
+)  # fmt: skip
+def test_a_line_with_the_wrong_unit_or_a_value_out_of_bounds_is_rejected_by_name(over, message):
+    with pytest.raises(ValueError, match=message):
+        line(**over)
+
+
+def test_an_unknown_metric_is_accepted_when_its_value_is_finite():
+    assert line(metric="never_heard_of_it", unit="count", value=-2).value == -2.0
 
 
 def test_plan_lines_hold_one_version_and_split_by_role():
