@@ -256,7 +256,11 @@ def test_a_ramp_item_swaps_the_ramp_the_run_counts_heads_by_as_well():
 
 def hiring_bridge(inputs, heads=None, roles=("AE", "BDR")):
     freeze, now = bs.hiring_states(heads or bs.requisitions(*roles))
-    return freeze, now, gap_bridge(freeze, now, bs.plan(inputs=inputs), bs.TODAY, OPTIONS)
+    return (
+        freeze,
+        now,
+        gap_bridge(freeze, now, bs.plan(inputs=inputs), bs.TODAY, OPTIONS),
+    )
 
 
 def alone_from(now, plan, metric, lane):
@@ -317,8 +321,47 @@ def test_a_truly_broader_line_of_the_same_metric_over_the_same_lanes_still_repor
     narrow = item_of(b, "win_rate", bs.SMB)
     assert narrow.dollars.cents is None
     assert "broader plan line of win_rate" in narrow.dollars.reason
-    assert "win_rate" in {u.metric for u in b.unused}  # the broader line is not used while the narrow one is
+    assert "win_rate" in {
+        u.metric for u in b.unused
+    }  # the broader line is not used while the narrow one is
     assert all(i.holds for i in b.reconciles())
+
+
+# ---- removing one series must not remove another ----
+
+PLANNED_SMB = "role=AE;segment=SMB"
+
+
+def test_removing_a_slip_that_also_drops_planned_heads_is_no_isolated_swap_and_stays_in_the_remainder():
+    inputs = [
+        *bs.series("provisional_hire_slip_days", "role=AE", 10.0, "days"),
+        *bs.stepped("provisional_planned_heads", PLANNED_SMB, "count", 2, {"2025-10-01": 6}),
+    ]  # fmt: skip
+    _, _, b = hiring_bridge(
+        inputs, heads=bs.Heads(())
+    )  # no evidence requisitions: no delay but the slip
+    slip = item_of(b, "provisional_hire_slip_days", "role=AE")
+    assert slip.dollars.cents is None
+    assert slip.dollars.reason == (
+        "an isolated swap is not available: removing provisional_hire_slip_days on role=AE "
+        f"also changes provisional_planned_heads on {PLANNED_SMB}"
+    )
+    heads = item_of(b, "provisional_planned_heads", PLANNED_SMB)
+    assert (
+        heads.dollars.cents is None
+    )  # and the slip has no requisition to apply to without the heads
+    assert "also changes provisional_hire_slip_days on role=AE" in heads.dollars.reason
+    assert b.interaction_remainder == b.total.assumptions_not_holding != 0
+    assert all(i.holds for i in b.reconciles())
+
+
+def test_a_slip_over_evidence_requisitions_stays_isolated_from_planned_heads():
+    inputs = [
+        *bs.series("provisional_hire_slip_days", "role=AE", 90.0, "days"),
+        *bs.stepped("provisional_planned_heads", PLANNED_SMB, "count", 2, {"2025-11-01": 5}),
+    ]  # fmt: skip
+    _, _, b = hiring_bridge(inputs, roles=("AE",))
+    assert all(i.dollars.cents is not None for i in b.items)
 
 
 # ---- part 2: the state of the pipeline against the refresh of what the plan does not state ----

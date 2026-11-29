@@ -574,6 +574,29 @@ def _plan_series(plan_lines, metric, lane, as_of, start_month):
     return [x for x in lines if x.period in year] or lines
 
 
+def _label(metric: str, plan_lane: str) -> str:
+    return f"{metric} on {plan_lane or '*'}"
+
+
+def _other_heads(heads, metric: str, plan_lane: str) -> set[str]:
+    """The requisitions of a heads payload that the swapped series does not set: for a slip, all but
+    the delay of its role's; for planned heads, all but its own requisitions and the evidence's of its role."""
+    dims = parse_lane_key(plan_lane) if plan_lane else {}
+    role, seg = dims.get("role"), dims.get("segment") or "all"
+    out = set()
+    for r in heads.requisitions:
+        if metric == "provisional_hire_slip_days" and r.role == role:
+            r = dataclasses.replace(r, delay=None)
+        elif metric == "provisional_planned_heads":
+            planned = r.req_id.startswith("PLAN-")
+            if r.req_id.startswith(f"PLAN-{role}-{seg}-") or (
+                not planned and r.role == role
+            ):
+                continue
+        out.add(repr(r))
+    return out
+
+
 def _derived(d) -> tuple:
     """What one derivation says: this plan series set this assumption by this rule."""
     return (d.kind, d.lane, d.metric, d.plan_lane, d.rule)
@@ -597,8 +620,45 @@ class _Swaps:
             out.setdefault((d.metric, d.plan_lane), []).append(d)
         return out
 
+    def also_changed(self, metric, plan_lane, derivs, pa) -> list[str]:
+        """The other plan series the swap changed besides the one removed: a derivation that went or
+        arrived, an assumption it did not set that moved, or the part of the heads it does not set."""
+        mine = (metric, plan_lane)
+        c_derived = [
+            d for d in self.pa_c.derivations if (d.metric, d.plan_lane) != mine
+        ]
+        now = {_derived(e) for e in pa.derivations}
+        gone = {_derived(d) for d in c_derived} - now
+        came = now - {_derived(d) for d in self.pa_c.derivations}
+        out = {_label(d[2], d[3]) for d in (*gone, *came)}
+        base, swapped = (
+            self.pa_c.assumptions.resolve().assumptions,
+            pa.assumptions.resolve().assumptions,
+        )
+        mine_keys = {(d.kind, d.lane) for d in derivs}
+        for key in base.keys() | swapped.keys():
+            if key in mine_keys and key != ("heads", "*"):
+                continue  # the swap's own assumption; other series that share it are the derivations'
+            same = key in base and key in swapped
+            if key == ("heads", "*") and mine_keys & {key}:
+                same = same and _other_heads(
+                    base[key].payload, metric, plan_lane
+                ) == _other_heads(swapped[key].payload, metric, plan_lane)
+            else:
+                same = same and repr(base[key].payload) == repr(swapped[key].payload)
+            if not same:
+                setters = {
+                    _label(d.metric, d.plan_lane)
+                    for d in c_derived
+                    if (d.kind, d.lane) == key
+                }
+                out |= setters or {f"{key[0]} for {key[1]}"}
+        if pa.carry_ramp != self.pa_c.carry_ramp and metric != "provisional_ramp_days":
+            out.add("the capacity ramp")
+        return sorted(out)
+
     def swap(self, metric, plan_lane, derivs) -> WhatIf:
-        label = f"swap {metric} on {plan_lane or '*'}"
+        label = f"swap {_label(metric, plan_lane)}"
         rest = dataclasses.replace(
             self.plan,
             lines=tuple(
@@ -625,6 +685,11 @@ class _Swaps:
                 return WhatIf(
                     None,
                     reason=f"a broader plan line of {metric} covers {', '.join(sorted(set(shadowed)))} once this one is out, so the swap would not reach the evidence",
+                )
+            if changed := self.also_changed(metric, plan_lane, derivs, pa):
+                return WhatIf(
+                    None,
+                    reason=f"an isolated swap is not available: removing {_label(metric, plan_lane)} also changes {', '.join(changed)}",
                 )
             options = (
                 dataclasses.replace(self.options, carry_ramp=pa.carry_ramp)

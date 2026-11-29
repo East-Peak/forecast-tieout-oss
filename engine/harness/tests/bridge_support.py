@@ -14,14 +14,19 @@ import numpy as np
 
 from engine.harness.contract.plan import PlanLine, PlanLines
 from engine.harness.contract.snapshot import Measure
-from engine.harness.planning.assumptions import AssumptionSet
+from engine.harness.planning.assumptions import (
+    AssumptionSet,
+    Heads,
+    RequisitionStart,
+    StartDelay,
+)
 from engine.harness.planning.bridge import State
 from engine.harness.tests.forecast_support import (
     evidence,
     with_assumptions,
 )
 from engine.harness.tests.forecast_support import world as base_world
-from engine.harness.tests.planning_support import make_deals
+from engine.harness.tests.planning_support import make_deals, person_rows
 
 SMB = "segment=SMB;source=Paid"
 MID = "segment=Mid-Market;source=Partner"
@@ -195,8 +200,6 @@ def average_deal(lane, value_cents, **kw):
 
 def hiring_rows():
     """AEs in both segments and a BDR, all on the one team."""
-    from engine.harness.tests.planning_support import person_rows
-
     return [
         *person_rows("ae1", "AE", "AE-X", "2024-01-01", segment="SMB"),
         *person_rows("ae2", "AE", "AE-X", "2024-06-01", segment="SMB"),
@@ -207,12 +210,6 @@ def hiring_rows():
 
 def requisitions(*roles, delay_days=10):
     """Evidence heads: one open requisition per role, planned for the months after TODAY."""
-    from engine.harness.planning.assumptions import (
-        Heads,
-        RequisitionStart,
-        StartDelay,
-    )
-
     delay = StartDelay((delay_days,), (0.0,), 12, 0, "test", delay_days)
     return Heads(
         tuple(
