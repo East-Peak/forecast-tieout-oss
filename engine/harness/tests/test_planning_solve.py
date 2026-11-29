@@ -1,9 +1,11 @@
 """The one-dimension required-demand solve: the demand-scale hook, the search, its three outcomes."""
 
+import itertools
+
 import numpy as np
 import pytest
 
-from engine.harness.planning.assumptions import CarryingCeiling
+from engine.harness.planning.assumptions import CarryingCeiling, SpendResponse
 from engine.harness.planning.forecast import (
     ForecastOptions,
     check_flow,
@@ -17,6 +19,7 @@ from engine.harness.tests.forecast_support import (
     with_assumptions,
     world,
 )
+from engine.harness.tests.planning_support import make_deals
 
 HORIZON = 24  # 2026-01 through 2027-12: the fiscal year of 2026 (Feb 2026 to Jan 2027) and a year after
 
@@ -24,7 +27,9 @@ HORIZON = 24  # 2026-01 through 2027-12: the fiscal year of 2026 (Feb 2026 to Ja
 def roomy():
     """The hand-built world with room for ten times the demand: nothing binds near the forecast."""
     snap, deals, roster, _ = world()
-    ev = with_assumptions(evidence(), **{"carrying_ceiling|AE-X": CarryingCeiling(600.0)})
+    ev = with_assumptions(
+        evidence(), **{"carrying_ceiling|AE-X": CarryingCeiling(600.0)}
+    )
     return snap, deals, roster, ev
 
 
@@ -66,7 +71,12 @@ def fy(fc):
 
 def solve(target, world_=None, options=None, scope=None, **kw):
     snap, deals, roster, ev = world_ or roomy()
-    kw = {"fiscal_year": FISCAL_YEAR, "horizon_months": HORIZON, **kw}
+    kw = {
+        "fiscal_year": FISCAL_YEAR,
+        "horizon_months": HORIZON,
+        "marginal": False,
+        **kw,
+    }
     return solve_required_demand(
         snap, deals, roster, ev, AS_OF, round(target * 100), options or ForecastOptions(), scope, **kw
     )  # fmt: skip
@@ -122,7 +132,9 @@ def test_a_target_close_to_the_ceiling_needs_many_times_the_demand_and_is_still_
     ceiling = fy(plain(Paid=1e6, Partner=1e6))
     got = solve(0.9 * ceiling)
     assert got.status == "feasible" and got.s > 10
-    assert fy(plain(Paid=got.s, Partner=got.s)) == pytest.approx(0.9 * ceiling, abs=TOLERANCE)
+    assert fy(plain(Paid=got.s, Partner=got.s)) == pytest.approx(
+        0.9 * ceiling, abs=TOLERANCE
+    )
 
 
 def test_a_target_above_what_unlimited_demand_yields_is_infeasible_and_names_the_binding_team():
@@ -133,15 +145,23 @@ def test_a_target_above_what_unlimited_demand_yields_is_infeasible_and_names_the
     assert got.shortfall == pytest.approx(1.2 * ceiling - got.ceiling)
     assert [b.team for b in got.binding] == ["AE-X"]
     months = got.binding[0].months
-    assert months[0] == "2026-01" and "2026-06" in months  # the team is full in every month
+    assert (
+        months[0] == "2026-01" and "2026-06" in months
+    )  # the team is full in every month
     assert got.target > got.ceiling and got.floor < got.forecast_bookings < got.ceiling
 
 
 def test_a_forecast_already_at_capacity_is_infeasible_for_any_higher_target():
-    snap, deals, roster, ev = world()  # two AEs at six deals each: the forecast already binds
-    got = solve(fy(plain((snap, deals, roster, ev))) * 1.5, world_=(snap, deals, roster, ev))
+    snap, deals, roster, ev = (
+        world()
+    )  # two AEs at six deals each: the forecast already binds
+    got = solve(
+        fy(plain((snap, deals, roster, ev))) * 1.5, world_=(snap, deals, roster, ev)
+    )
     assert got.status == "infeasible"
-    assert got.ceiling == pytest.approx(fy(plain((snap, deals, roster, ev), Paid=1e6, Partner=1e6)), rel=1e-6)
+    assert got.ceiling == pytest.approx(
+        fy(plain((snap, deals, roster, ev), Paid=1e6, Partner=1e6)), rel=1e-6
+    )
     assert [b.team for b in got.binding] == ["AE-X"]
 
 
@@ -165,4 +185,154 @@ def test_bookings_that_fall_as_demand_grows_are_not_found_with_the_evidence_neve
     got = solve(1.5 * fy(plain(world_)), world_=world_, scope=Scope(lanes=("Paid",)))
     assert got.status == "not_found" and "fell" in got.reason
     pairs = sorted((e.s, e.bookings) for e in got.evaluations)
-    assert any(b2 < b1 - TOLERANCE for (_, b1), (_, b2) in zip(pairs, pairs[1:]))
+    assert any(b2 < b1 - TOLERANCE for (_, b1), (_, b2) in itertools.pairwise(pairs))
+
+
+# ---- what the solution says -----------------------------------------------------------------------
+
+
+def test_the_solution_run_satisfies_the_flow_identities():
+    got = solve(3_000_000.0)
+    report = check_flow(got.solution)
+    assert (
+        report["open"] < 1e-9 and report["queue"] < 1e-9 and report["capacity"] < 1e-9
+    )
+    assert report["cells"] > 0
+
+
+def test_required_arrivals_are_the_forecasts_scaled_so_the_source_mix_is_the_forecasts_own():
+    got = solve(3_000_000.0)
+    need = got.required
+    assert need.lanes == ("Paid", "Partner") and need.months[0] == "2026-01"
+    assert need.arrivals.forecast == pytest.approx(plain().arrivals)
+    assert need.arrivals.required == pytest.approx(got.s * need.arrivals.forecast)
+    mix = lambda a: a / a.sum(axis=0)
+    assert mix(need.arrivals.required) == pytest.approx(mix(need.arrivals.forecast))
+    assert need.arrivals.delta == pytest.approx((got.s - 1) * need.arrivals.forecast)
+
+
+def test_required_mqls_for_an_mql_lane_come_through_offers_per_mql():
+    got = solve(3_000_000.0)
+    mqls = got.required.mqls
+    assert mqls.required[0] == pytest.approx(
+        got.s * 100.0
+    )  # 100 MQLs a month in the history
+    assert got.required.arrivals.required[0] == pytest.approx(0.6 * mqls.required[0])
+    assert (
+        np.isnan(mqls.required[1]).all() and np.isnan(mqls.forecast[1]).all()
+    )  # a run-rate lane has none
+    assert mqls.delta[0] == pytest.approx((got.s - 1) * 100.0)
+
+
+def test_the_scope_scales_only_its_lanes_and_holds_the_rest_exactly_at_forecast():
+    base = plain()
+    got = solve(2_500_000.0, scope=Scope(lanes=("Partner",)))
+    assert got.status == "feasible" and got.scaled_lanes == ("Partner",)
+    assert np.array_equal(got.solution.arrivals[0], base.arrivals[0])  # Paid: untouched
+    assert np.array_equal(
+        got.required.arrivals.required[0], got.required.arrivals.forecast[0]
+    )
+    assert got.solution.arrivals[1] == pytest.approx(got.s * base.arrivals[1])
+    assert fy(plain(Partner=got.s)) == pytest.approx(2_500_000.0, abs=TOLERANCE)
+
+
+def test_a_team_scope_matches_all_its_lanes_and_a_segment_scope_the_lanes_of_that_segment():
+    assert solve(3_000_000.0, scope=Scope(team="AE-X")).s == pytest.approx(
+        solve(3_000_000.0).s
+    )
+    assert (
+        solve(3_000_000.0, scope=Scope(segment="SMB")).status == "not_found"
+    )  # these lanes name no segment
+    segment = Scope(segment="*")  # a lane that names no segment is "*"
+    assert solve(3_000_000.0, scope=segment).scaled_lanes == ("Paid", "Partner")
+
+
+def test_the_solution_reports_admissions_wins_and_bookings_and_when_the_team_is_full():
+    ceiling = fy(plain(Paid=1e6, Partner=1e6))
+    near = solve(0.99 * ceiling)
+    assert near.status == "feasible" and near.binding[0].team == "AE-X"
+    assert near.solution.admissions.sum() > 0 and near.solution.wins.sum() > 0
+    assert fy(near.solution) == pytest.approx(0.99 * ceiling, abs=TOLERANCE)
+    assert (
+        solve(fy(plain())).binding == ()
+    )  # at the forecast the team has room to spare
+
+
+def test_nothing_recorded_after_the_as_of_date_is_read():
+    snap, _, roster, ev = roomy()
+    n = 15
+    created = np.array(["2025-12-01"] * n, dtype="datetime64[D]") + np.arange(n) % 20
+    created[12:] = np.datetime64(
+        "2026-01-05"
+    )  # three deals that did not exist at the as-of date
+    win_t = np.full(n, 9999.0)
+    win_t[:3] = 40.0  # three open deals that go on to win in February
+    later = make_deals(created=created, lane=[i % 2 for i in range(n)], win_t=win_t,
+                       loss_t=np.full(n, 9999.0), world_end="2026-06-30", late_t=np.full(n, 5.0),
+                       lanes=("Paid", "Partner"), amount_cents=np.full(n, 1_000_000))  # fmt: skip
+    first = solve(3_000_000.0)
+    again = solve(3_000_000.0, world_=(snap, later, roster, ev))
+    assert again.status == first.status and again.s == pytest.approx(first.s)
+    assert again.floor == pytest.approx(first.floor)
+    assert [e.bookings for e in again.evaluations] == pytest.approx(
+        [e.bookings for e in first.evaluations]
+    )
+
+
+# ---- implied spend ---------------------------------------------------------------------------------
+
+
+def test_spend_is_unavailable_with_its_reason_where_no_spend_response_is_estimated():
+    got = solve(3_000_000.0)
+    spend = got.required.spend
+    assert np.isnan(spend.required).all() and np.isnan(spend.forecast).all()
+    assert "spend_response is not estimated" in got.required.spend_unavailable["Paid"]
+    assert (
+        "no MQLs" in got.required.spend_unavailable["Partner"]
+    )  # a run-rate lane is not bought
+
+
+def test_spend_follows_an_estimated_response_curve_and_is_unavailable_beyond_it():
+    # (monthly spend, monthly MQLs): 10,000 buys 100 MQLs, 30,000 buys 200, 60,000 buys 300
+    curve = SpendResponse(
+        "estimated",
+        ((0.0, 0.0), (10_000.0, 100.0), (30_000.0, 200.0), (60_000.0, 300.0)),
+    )
+    snap, deals, roster, ev = roomy()
+    ev = with_assumptions(ev, **{"spend_response|Paid": curve})
+    got = solve(3_000_000.0, world_=(snap, deals, roster, ev))
+    assert 1.0 < got.s < 3.0
+    mqls = got.required.mqls.required[0]
+    want = np.interp(mqls, [0, 100, 200, 300], [0, 10_000, 30_000, 60_000])
+    assert got.required.spend.required[0] == pytest.approx(want)
+    assert got.required.spend.forecast[0] == pytest.approx(10_000.0)
+    assert got.required.spend.delta[0] == pytest.approx(want - 10_000.0)
+    assert "Paid" not in got.required.spend_unavailable
+    far = solve(
+        0.9 * fy(plain(Paid=1e6, Partner=1e6)), world_=(snap, deals, roster, ev)
+    )
+    assert np.isnan(far.required.spend.required[0]).all()
+    assert "beyond" in far.required.spend_unavailable["Paid"]
+
+
+# ---- timing ----------------------------------------------------------------------------------------
+
+
+def test_marginal_bookings_per_added_arrival_fall_to_zero_for_demand_too_late_to_close_in_the_year():
+    got = solve(3_000_000.0, marginal=True)
+    marginal = got.required.marginal
+    months = got.required.months
+    assert marginal.shape == (len(months),) and (marginal >= 0).all()
+    in_year = [i for i, m in enumerate(months) if "2026-02" <= m <= "2027-01"]
+    assert all(marginal[i] > 0 for i in in_year[:6])
+    assert (
+        marginal[months.index("2026-03")] > marginal[months.index("2027-01")]
+    )  # later demand counts less
+    assert all(marginal[i] == 0.0 for i, m in enumerate(months) if m > "2027-01")
+    # one added arrival in one month, worked directly
+    p = months.index("2026-04")
+    k = np.full(len(months), got.s)
+    k[p] += 0.01
+    bump = plain(Paid=k, Partner=k)
+    added = 0.01 * plain().arrivals[:, p].sum()
+    assert (fy(bump) - fy(got.solution)) / added == pytest.approx(marginal[p], rel=1e-6)
