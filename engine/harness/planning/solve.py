@@ -10,9 +10,14 @@ production) against the target.
 Each evaluation is one expectation run through the engine on a `Prepared` made once. The search
 brackets the root (the floor at `s = 0`, the forecast at `s = 1`, growing by half again above),
 and refines with a safeguarded secant (Illinois, with a bisection step whenever the secant leaves
-the bracket) to a tolerance in dollars. Bookings are not monotone in demand: a team that fills slows
-its closes (load stretch) and crowds dearer deals out with cheaper ones, so more demand can book less.
-Samples of the curve therefore never prove that a target is out of reach.
+the bracket) to a tolerance in dollars. Bookings are not monotone in demand, and not only once a
+team is full: the load stretch slows closes as soon as a team's load passes its knot, which is below
+its capacity, and a full team crowds dearer deals out with cheaper ones. Samples of the curve
+therefore never prove that a target is out of reach.
+
+The answer leans on the engine's load response, which is fitted to the loads history showed. A
+solution that asks a team to carry more than the forecast run does (`Solve.load`) rests on that
+response beyond the evidence: the stretch of cycle times there is an extrapolation.
 
 Three outcomes, never confused:
 
@@ -77,6 +82,7 @@ __all__ = [
     "Requirement",
     "Scope",
     "Solve",
+    "TeamLoad",
     "solve_required_demand",
 ]
 
@@ -86,6 +92,7 @@ MARGINAL_STEP = (
     0.01  # share of a month's forecast demand added for the marginal finite difference
 )
 MONOTONE_SLACK = 1e-3  # a fall in bookings smaller than this share is the engine's own unevenness near a plateau
+BEYOND_LOAD = 0.10  # a solution load this share above the forecast's highest is flagged
 FULL = 1e-6  # a team is full when its open stock is within this share of its capacity
 
 
@@ -109,6 +116,19 @@ class Evaluation:
 class Binding:
     team: str
     months: tuple[str, ...]  # forecast months in which the team's room is fully used
+
+
+@dataclass(frozen=True)
+class TeamLoad:
+    """A team's highest load (open deals at the start of a month per ramped head, as the engine's load
+    stretch reads it) in the solution run and in the forecast run."""
+
+    team: str
+    base_peak: float
+    solution_peak: float
+    beyond_base_load: (
+        bool  # the solution's peak exceeds the forecast's by more than BEYOND_LOAD
+    )
 
 
 @dataclass(frozen=True, eq=False)
@@ -163,6 +183,11 @@ class Solve:
         Binding, ...
     ] = ()  # the scaled teams that are full, and when (at the solution), or that make the bound
     required: Requirement | None = None
+    load: tuple[TeamLoad, ...] = ()
+    """By team, at the solution: its highest load against the forecast run's. Cycle-time stretch is
+    fitted on history (and the forecast run stays near it); where `beyond_base_load` is set the
+    solution runs a team harder than the forecast does, so the stretch there, and the bookings that
+    rest on it, are an extrapolation of the fitted response beyond the evidence."""
 
     @property
     def shortfall(self) -> float | None:
@@ -176,6 +201,17 @@ class Solve:
     def surplus(self) -> float | None:
         """What the current forecast books above the target, when the target is already met."""
         return self.forecast_bookings - self.target if self.already_met else None
+
+
+def peak_loads(fc: Forecast) -> dict[str, float]:
+    """Each team's highest monthly load: open deals at the start of the month over its ramped heads
+    (at least one), the figure the engine's load stretch reads."""
+    out = {}
+    for t, team in enumerate(fc.teams):
+        mine = [i for i, x in enumerate(fc.lane_team) if x == team]
+        load = fc.open_start[mine].sum(axis=0) / np.maximum(fc.ramped_heads[t], 1.0)
+        out[team] = float(load.max()) if load.size else 0.0
+    return out
 
 
 def binding_teams(fc: Forecast, lanes: tuple[str, ...]) -> tuple[Binding, ...]:
@@ -311,6 +347,14 @@ class _Solver:
         return self.result(
             "feasible", why, s=s, bookings=self.value[s], solution=fc,
             binding=binding_teams(fc, self.scaled), required=self.requirement(s, self.marginal_on),
+            load=self.loads(fc),
+        )  # fmt: skip
+
+    def loads(self, fc: Forecast) -> tuple[TeamLoad, ...]:
+        base, solution = peak_loads(self.base), peak_loads(fc)
+        return tuple(
+            TeamLoad(team, base[team], solution[team], solution[team] > (1 + BEYOND_LOAD) * base[team])
+            for team in self.base.teams
         )  # fmt: skip
 
     def matched(self) -> float | None:

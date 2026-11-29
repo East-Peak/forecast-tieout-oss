@@ -459,3 +459,40 @@ def test_a_horizon_that_stops_short_of_the_fiscal_year_is_an_error_not_a_partial
 def test_a_fiscal_year_that_began_before_the_evidence_is_an_error():
     with pytest.raises(ValueError, match="does not cover fiscal year 1999"):
         solve(3_000_000.0, fiscal_year=1999)
+
+
+# ---- load beyond the evidence ----------------------------------------------------------------------
+
+
+def peak_load(fc):
+    """Open deals at the start of a month per ramped head (at least one), by team: its highest."""
+    out = {}
+    for t, team in enumerate(fc.teams):
+        mine = [i for i, x in enumerate(fc.lane_team) if x == team]
+        out[team] = float((fc.open_start[mine].sum(axis=0) / np.maximum(fc.ramped_heads[t], 1.0)).max())  # fmt: skip
+    return out
+
+
+def test_the_solution_reports_each_teams_highest_load_against_the_forecasts_and_flags_the_excess():
+    far = solve(0.9 * fy(plain(Paid=1e6, Partner=1e6)))
+    assert far.status == "feasible"
+    (team,) = far.load
+    assert team.team == "AE-X"
+    assert team.base_peak == pytest.approx(peak_load(far.base)["AE-X"])
+    assert team.solution_peak == pytest.approx(peak_load(far.solution)["AE-X"])
+    assert team.solution_peak > 1.1 * team.base_peak and team.beyond_base_load
+
+
+def test_a_solution_within_ten_percent_of_the_forecasts_load_is_not_flagged():
+    near = solve(fy(plain()))  # the forecast itself
+    (team,) = near.load
+    assert (
+        team.solution_peak == pytest.approx(team.base_peak)
+        and not team.beyond_base_load
+    )
+    below = solve(1_000_000.0)  # less demand than the forecast: less load
+    assert below.s < 1.0 and not below.load[0].beyond_base_load
+
+
+def test_a_solve_with_no_solution_carries_no_load_diagnostic():
+    assert solve(3_000_000.0, max_iterations=1).load == ()
