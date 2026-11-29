@@ -95,6 +95,9 @@ MAPPING = {
     "provisional_hire_slip_days": ("heads", "rate"),
     "provisional_planned_heads": ("heads", "volume"),
 }
+# the parts of a compound assumption a metric states (a metric not here is the whole assumption)
+COMPONENT = {"win_rate": "win rate", "sales_cycle_median": "sales cycle median"}
+COMPOUND = {"win_probability": ("win_rate", "sales_cycle_median")}
 # stated inputs the forward model has no place for, and why
 NOT_MODELED = {
     "provisional_spend": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level",
@@ -141,6 +144,7 @@ class ModelShape:
     offer_ratio: dict  # lane -> offers per admission, or None
     employed: dict  # (role, segment or None) -> heads employed at the freeze date
     teams: dict  # (role, segment or None) -> the team they sit in
+    bdr_by_segment: dict = field(default_factory=dict)  # segment -> BDRs employed there
 
     def segments_of_team(self) -> dict[str, set[str]]:
         out = defaultdict(set)
@@ -157,18 +161,21 @@ def model_shape(snapshot, roster, as_of, known_at) -> ModelShape:
     from .roster import assignments_at
 
     ratios = _offer_ratio(snapshot, _ended(snapshot, as_of), 12)
-    employed, teams = defaultdict(int), {}
+    employed, teams, bdr_by_segment = defaultdict(int), {}, defaultdict(int)
     for a in assignments_at(roster, as_of, known_at):
         if a.end is None and a.role in ("AE", "BDR"):
             key = (a.role, a.segment if a.role == "AE" else None)
             employed[key] += 1
             teams.setdefault(key, a.team)
+            if a.role == "BDR" and a.segment:
+                bdr_by_segment[a.segment] += 1
     return ModelShape(
         tuple(snapshot.lanes),
         tuple(snapshot.lane_team),
         {lane: ratios[i][0] for i, lane in enumerate(snapshot.lanes)},
         dict(employed),
         teams,
+        dict(bdr_by_segment),
     )
 
 
@@ -184,9 +191,18 @@ class Derivation:
 
 @dataclass(frozen=True)
 class NotStated:
+    """What the plan does not state and the evidence supplies. With no `component`, the whole assumption
+    of each lane; with one, only that part of an assumption the plan does state in part (the win rate of
+    a win probability whose cycle it states), or a stated line that did not reach the lane."""
+
     kind: str
     lanes: tuple[str, ...]
     reason: str
+    component: str = ""
+
+    @property
+    def label(self) -> str:
+        return f"{self.kind}: {self.component}" if self.component else self.kind
 
 
 @dataclass(frozen=True)
@@ -241,6 +257,49 @@ class _Series:
 def _month_end(first: str) -> str:
     d = date.fromisoformat(first)
     return date(d.year, d.month, calendar.monthrange(d.year, d.month)[1]).isoformat()
+
+
+def _plan_year(as_of: date, start_month: int) -> tuple[str, ...]:
+    """The months (YYYY-MM-01) of the fiscal year the month after `as_of` falls in: the run's year."""
+    y, m0 = divmod(as_of.year * 12 + as_of.month, 12)  # the month after as_of's month
+    m = m0 + 1
+    fy = y if m >= start_month else y - 1
+    first = fy * 12 + start_month - 1
+    return tuple(
+        f"{(first + k) // 12}-{(first + k) % 12 + 1:02d}-01" for k in range(12)
+    )
+
+
+class _Split:
+    """Whole hires over segments in proportion to the BDRs employed in each at the freeze date. Each
+    hire goes to the segment whose entitlement most exceeds the hires it has been given (largest
+    remainder, ties by name), so every step gives exactly its count and the running totals stay within
+    one hire of the proportional split."""
+
+    def __init__(self, employed: dict):
+        total = sum(employed.values())
+        self.weights = {k: v / total for k, v in sorted(employed.items()) if v}
+        self.employed = employed
+        self.owed = dict.fromkeys(self.weights, 0.0)
+        self.given = dict.fromkeys(self.weights, 0)
+
+    def allocate(self, count: int) -> list[str]:
+        for k, w in self.weights.items():
+            self.owed[k] += max(count, 0) * w
+        out = []
+        for _ in range(max(count, 0)):
+            k = max(self.weights, key=lambda k: round(self.owed[k] - self.given[k], 9))
+            self.given[k] += 1
+            out.append(k)
+        return out
+
+    def note(self, s: _Series) -> str:
+        have = ", ".join(f"{k} {v}" for k, v in sorted(self.employed.items()) if v)
+        got = ", ".join(f"{k} {v}" for k, v in self.given.items() if v)
+        return (
+            f"{s.metric} on {s.lane or '*'} states BDR heads above the segment level: its {sum(self.given.values())} "
+            f"hires are allocated across segments in proportion to the BDRs employed at the freeze date ({have}): {got or 'none'}"
+        )
 
 
 def _beneath(plan_dims: dict, model_dims: dict) -> bool:
@@ -298,14 +357,26 @@ def _median_day(inc: CumulativeIncidence) -> int:
 
 class _Builder:
     def __init__(
-        self, plan: PlanLines, evidence: AssumptionSet, shape: ModelShape, as_of: date
+        self,
+        plan: PlanLines,
+        evidence: AssumptionSet,
+        shape: ModelShape,
+        as_of: date,
+        fiscal_year_start_month: int = 2,
     ):
         self.plan, self.ev, self.shape, self.as_of = plan, evidence, shape, as_of
+        self.year = _plan_year(as_of, fiscal_year_start_month)
         self.known = f"{as_of}T23:59:59Z"
         self.out: dict[tuple[str, str], Assumption] = {}
         self.derivations: list[Derivation] = []
         self.used: set[tuple[str, str]] = set()
         self.why: dict[tuple[str, str], str] = {}
+        self.skipped: list[
+            tuple[_Series, str, str, str]
+        ] = []  # (line, kind, lane, why)
+        self.kept: dict[
+            tuple[str, str], list[str]
+        ] = {}  # (kind, lane) -> components from evidence
         self.carry_ramp: RampCurve | None = None
         self.series: dict[str, list[_Series]] = defaultdict(list)
         self.unmapped: list[_Series] = []
@@ -343,20 +414,48 @@ class _Builder:
                     f"its grain ({', '.join(sorted(s.dims))}) is not one the model can map for {metric}"
                 )
                 self.unmapped.append(s)
-            elif metric != "provisional_planned_heads" and not s.constant:
-                self.why[metric, lane] = (
-                    "its value varies by month and the model holds one value per lane over the plan year"
-                )
+            elif metric != "provisional_planned_heads" and (why := self._not_a_year(s)):
+                self.why[metric, lane] = why
                 self.unmapped.append(s)
             else:
                 self.series[metric].append(s)
+
+    def _not_a_year(self, s: _Series) -> str | None:
+        """Why a rate series cannot be one value over the plan year, or None (and keep its in-year lines).
+        The model holds one value per lane and does not read valid dates, so a series is used only if it
+        states every month of the year with one value."""
+        s.lines = [x for x in s.lines if x.period in self.year]
+        missing = [m for m in self.year if m not in {x.period for x in s.lines}]
+        if missing:
+            return (
+                f"its periods cover {12 - len(missing)} of the 12 months of the plan year "
+                f"({self.year[0][:7]} to {self.year[-1][:7]}); the model holds one value per lane over the year"
+            )
+        if not s.constant:
+            return "its value varies by month and the model holds one value per lane over the plan year"
+        return None
+
+    def _reduction(self, s: _Series, employed: int) -> str | None:
+        """Why a planned-heads series cannot be applied: it falls below the heads employed at the freeze
+        date or below an earlier month. The engine adds people only; it never removes anyone."""
+        before = employed
+        for x in s.lines:
+            if round(x.value) < before:
+                return (
+                    f"planned reductions are not modeled (heads fall from {before} to {round(x.value)} "
+                    f"in {x.period[:7]}); the evidence's requisitions stand"
+                )
+            before = round(x.value)
+        return None
 
     def best(self, metric: str, model_dims: dict) -> _Series | None:
         found = [s for s in self.series.get(metric, ()) if _beneath(s.dims, model_dims)]
         return max(found, key=lambda s: len(s.dims), default=None)
 
-    def refuse(self, s: _Series, reason: str):
+    def refuse(self, s: _Series, reason: str, kind: str = "", lane: str = ""):
         self.why.setdefault((s.metric, s.lane), reason)
+        if lane:
+            self.skipped.append((s, kind, lane, reason))
 
     def lanes_of(self, kind: str):
         return self.evidence_lanes.get(kind, [])
@@ -394,6 +493,10 @@ class _Builder:
             if not (rate or cycle):
                 continue
             payload = self.ev.get("win_probability", lane).payload
+            rate0, cycle0 = (
+                rate,
+                cycle,
+            )  # what the plan states here, before any cannot be applied
             stated = [s for s in (rate, cycle) if s]
             if not (
                 isinstance(payload, WinProbability)
@@ -401,7 +504,12 @@ class _Builder:
                 and payload.creation.incidence
             ):
                 for s in stated:
-                    self.refuse(s, f"the evidence has no creation curve for {lane}")
+                    self.refuse(
+                        s,
+                        f"the evidence has no creation curve for {lane}",
+                        "win_probability",
+                        lane,
+                    )
                 continue
             inc = payload.creation.incidence
             win_end, loss_end = inc.win[-1], inc.loss[-1]
@@ -412,6 +520,8 @@ class _Builder:
                     self.refuse(
                         rate,
                         f"the evidence curve of {lane} has no wins or no losses to rescale",
+                        "win_probability",
+                        lane,
                     )
                     rate = None
                 else:
@@ -426,12 +536,19 @@ class _Builder:
                     self.refuse(
                         cycle,
                         f"the evidence median day of a win in {lane} is {median}: no time scale",
+                        "win_probability",
+                        lane,
                     )
                     cycle = None
                 else:
                     tau = cycle.value / median
             if not (rate or cycle):
                 continue
+            self.kept[("win_probability", lane)] = [
+                COMPONENT[m]
+                for m, s in (("win_rate", rate0), ("sales_cycle_median", cycle0))
+                if not s
+            ]
             new = WinProbability(
                 tuple(_rescale_cell(c, k_win, k_loss, tau) for c in payload.cells),
                 _rescale_cell(payload.creation, k_win, k_loss, tau),
@@ -490,6 +607,8 @@ class _Builder:
                 self.refuse(
                     s,
                     f"no offers per admission in the evidence for {lane} to raise opportunities to offers",
+                    "offers_per_mql",
+                    lane,
                 )
                 continue
             self.put(
@@ -610,20 +729,22 @@ class _Builder:
             same = [r.delay for r in old_reqs if r.role == role]
             return (same or [r.delay for r in old_reqs] or [None])[0]
 
-        parts, reqs, applied = [], [], set()
-        stated = {(s.dims["role"], s.dims.get("segment")) for s in planned}
-        team_segment = self.shape.segments_of_team()
-        for r in old_reqs:
-            seg = next(iter(team_segment.get(r.team, ())), None)
-            if (r.role, seg if r.role == "AE" else None) in stated:
-                continue  # the plan's heads stand for this role and segment
-            if r.role in slips:
-                r = dataclasses.replace(r, delay=point(r.role))
-                applied.add(r.role)
-            reqs.append(r)
+        parts, reqs, applied, notes = [], [], set(), []
+        accepted = []
         for s in planned:
             role, seg = s.dims["role"], s.dims.get("segment")
-            team = self.shape.teams.get((role, seg if role == "AE" else None))
+            employed_key = (role, seg if role == "AE" else None)
+            if (
+                role == "BDR"
+                and not seg
+                and not any(self.shape.bdr_by_segment.values())
+            ):
+                self.refuse(
+                    s,
+                    "no BDR is employed in any segment at the freeze date to allocate the planned hires across",
+                )
+                continue
+            team = self.shape.teams.get(employed_key)
             delay = point(role) if role in slips else evidence_delay(role)
             if role not in ("AE", "BDR") or team is None or delay is None:
                 self.refuse(
@@ -633,13 +754,35 @@ class _Builder:
                     else f"no start delay for {role}: neither the plan nor the evidence has one",
                 )
                 continue
+            on_hand = self.shape.employed.get(employed_key, 0)
+            if role == "BDR" and seg:
+                on_hand = self.shape.bdr_by_segment.get(seg, 0)
+            if why := self._reduction(s, on_hand):
+                self.refuse(s, why)
+                continue
+            accepted.append((s, role, seg, team, delay))
+        stated = {(role, seg) for _, role, seg, _, _ in accepted}
+        team_segment = self.shape.segments_of_team()
+        for r in old_reqs:
+            seg = next(iter(team_segment.get(r.team, ())), None)
+            if (r.role, seg if r.role == "AE" else None) in stated:
+                continue  # the plan's heads stand for this role and segment
+            if r.role in slips:
+                r = dataclasses.replace(r, delay=point(r.role))
+                applied.add(r.role)
+            reqs.append(r)
+        for s, role, seg, team, delay in accepted:
             before = self.shape.employed.get((role, seg if role == "AE" else None), 0)
-            n = 0
+            if role == "BDR" and seg:
+                before = self.shape.bdr_by_segment.get(seg, 0)
+            split = (
+                _Split(self.shape.bdr_by_segment) if role == "BDR" and not seg else None
+            )
             for x in s.lines:
                 step = round(x.value) - before
-                before = max(before, round(x.value))
-                for i in range(max(step, 0)):
-                    n += 1
+                before = round(x.value)
+                places = split.allocate(step) if split else [seg] * step
+                for i, place in enumerate(places):
                     elapsed = max(0, (self.as_of - date.fromisoformat(x.period)).days)
                     reqs.append(
                         RequisitionStart(
@@ -649,8 +792,11 @@ class _Builder:
                             x.period,
                             elapsed,
                             delay,
+                            place if role == "BDR" else None,
                         )
                     )
+            if split:
+                notes.append(split.note(s))
             parts.append((s, "volume"))
             if role in slips:
                 applied.add(role)
@@ -660,15 +806,58 @@ class _Builder:
             else:
                 self.refuse(s, f"no requisition of role {role} to apply it to")
         if parts:
+            self.kept["heads", "*"] = [
+                *(f"hire slip ({r})" for r in ("AE", "BDR") if r not in slips and any(q.role == r for q in reqs)),
+                *(
+                    f"planned heads ({role} {seg})" if seg else f"planned heads ({role})"
+                    for role, seg in sorted(self.shape.employed, key=lambda k: (k[0], k[1] or ""))
+                    if role in ("AE", "BDR") and (role, seg) not in stated
+                ),
+            ]  # fmt: skip
             self.put(
                 "heads",
                 "*",
                 Heads(tuple(reqs)),
                 parts,
-                "planned heads become requisitions; stated slip applied as a point mass after the planned start",
+                "planned heads become requisitions; stated slip applied as a point mass after the planned start"
+                + "".join(f"; {n}" for n in notes),
             )
 
     # -- the result -------------------------------------------------------------
+    def components(self) -> list[NotStated]:
+        """The parts of a derived assumption the evidence supplies, and the lanes a used line did not reach."""
+        out = []
+        by_part = defaultdict(list)
+        for (kind, lane), names in self.kept.items():
+            if (kind, lane) in self.out:
+                for name in names:
+                    by_part[kind, name].append(lane)
+        for (kind, name), lanes in sorted(by_part.items()):
+            out.append(
+                NotStated(
+                    kind,
+                    tuple(lanes),
+                    f"{name} not stated by the plan, evidence used",
+                    name,
+                )
+            )
+        missed = defaultdict(list)
+        for s, kind, lane, why in self.skipped:
+            if (kind, lane) in self.out or (s.metric, s.lane) in self.used:
+                missed[kind, COMPONENT.get(s.metric, s.metric), s.lane, why].append(
+                    lane
+                )
+        for (kind, name, plan_lane, why), lanes in sorted(missed.items()):
+            out.append(
+                NotStated(
+                    kind,
+                    tuple(lanes),
+                    f"the plan's line on {plan_lane or '*'} did not reach these lanes: {why}",
+                    name,
+                )
+            )
+        return out
+
     def run(self) -> PlanAssumptions:
         self.read()
         self.win_probability()
@@ -697,6 +886,7 @@ class _Builder:
                         kind, tuple(lanes), "not stated by the plan, evidence used"
                     )
                 )
+        listed.extend(self.components())
         unused = []
         every = [s for ss in self.series.values() for s in ss] + self.unmapped
         for s in every:
@@ -728,8 +918,9 @@ def plan_assumptions(
     evidence: AssumptionSet,
     shape: ModelShape,
     as_of: date | None = None,
+    fiscal_year_start_month: int = 2,
 ) -> PlanAssumptions:
     """The plan's input lines (recorded by the end of `as_of`, default the plan's freeze date) as the
     assumption set the forward model runs on, with what was derived, carried and left unused."""
     as_of = as_of or plan.frozen_on
-    return _Builder(plan, evidence, shape, as_of).run()
+    return _Builder(plan, evidence, shape, as_of, fiscal_year_start_month).run()

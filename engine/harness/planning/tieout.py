@@ -322,7 +322,9 @@ def tie_out(
     options = options or ForecastOptions()
     end = f"{as_of}T23:59:59Z"
     shape = model_shape(snapshot, roster, as_of, end)
-    pa = plan_assumptions(plan_lines, evidence_assumptions, shape, as_of)
+    pa = plan_assumptions(
+        plan_lines, evidence_assumptions, shape, as_of, options.fiscal_year_start_month
+    )
     run_options = (
         dataclasses.replace(options, carry_ramp=pa.carry_ramp)
         if pa.carry_ramp

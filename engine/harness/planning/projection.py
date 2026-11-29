@@ -171,7 +171,14 @@ def positions_at(
         if note:
             flags.append(note)
         out.append(
-            Position(r.role, r.team, team_segment.get(r.team), atoms, None, r.req_id)
+            Position(
+                r.role,
+                r.team,
+                r.segment or team_segment.get(r.team),
+                atoms,
+                None,
+                r.req_id,
+            )
         )
     return tuple(out), tuple(flags)
 

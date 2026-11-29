@@ -182,9 +182,12 @@ def test_a_rate_stated_for_a_segment_and_group_reaches_every_lane_beneath_unchan
     assert any(
         n.kind == "win_probability" and SMB_BDR in n.lanes for n in pa.not_stated
     )
+    # a derived lane is no longer wholly carried; only the cycle (not stated) is listed for it
     assert not any(
-        n.kind == "win_probability" and SMB_PAID in n.lanes for n in pa.not_stated
+        n.kind == "win_probability" and not n.component and SMB_PAID in n.lanes
+        for n in pa.not_stated
     )
+    assert listed(pa, "win_probability", "sales cycle median") >= {SMB_PAID}
 
 
 def test_a_win_rate_changes_the_mix_of_outcomes_not_the_resolved_share():
@@ -439,8 +442,177 @@ def test_every_evidence_key_is_derived_or_carried_and_carried_ones_are_listed():
     ev = evidence()
     assert set(pa.assumptions.keys()) == set(ev.keys())
     derived = {(d.kind, d.lane) for d in pa.derivations}
+    # a whole assumption is carried (listed with no component); a derived one may also list the
+    # components of it the plan did not state, so a key is never both derived and wholly carried
     listed = {(n.kind, lane) for n in pa.not_stated for lane in n.lanes}
-    assert derived | listed == set(ev.keys()) and not derived & listed
+    carried = {
+        (n.kind, lane) for n in pa.not_stated if not n.component for lane in n.lanes
+    }
+    assert derived | carried == set(ev.keys()) and not derived & carried
+    assert carried <= listed
     assert {a.basis for a in pa.assumptions.assumptions} == {
         "plan"
     } and pa.assumptions.basis == "plan"
+
+
+def test_a_series_that_does_not_cover_the_plan_year_is_unused_and_the_evidence_stands():
+    january_only = line("win_rate", "segment=SMB", 0.3, months=MONTHS[-1:])
+    half_year = line("win_rate", "segment=SMB", 0.3, months=MONTHS[:6])
+    for partial in (january_only, half_year):
+        pa = build(partial)
+        assert pa.assumptions == build().assumptions  # the evidence value stands
+        assert ("win_rate", "segment=SMB") not in pa.used
+        why = {(u.metric, u.lane): u.reason for u in pa.unused}
+        assert "cover" in why["win_rate", "segment=SMB"]
+        listed = {(n.kind, lane) for n in pa.not_stated for lane in n.lanes}
+        assert ("win_probability", SMB_PAID) in listed
+
+
+def test_a_constant_series_over_every_month_of_the_plan_year_is_used():
+    pa = build(line("win_rate", "segment=SMB", 0.3))
+    assert ("win_rate", "segment=SMB") in pa.used and not pa.unused
+    assert share(get(pa, "win_probability", SMB_PAID).payload) == pytest.approx(0.3)
+
+
+def test_lines_outside_the_plan_year_do_not_change_a_covered_series():
+    outside = line("win_rate", "segment=SMB", 0.9, months=["2025-01-01"])
+    pa = build(line("win_rate", "segment=SMB", 0.3), outside)
+    assert ("win_rate", "segment=SMB") in pa.used
+    assert share(get(pa, "win_probability", SMB_PAID).payload) == pytest.approx(0.3)
+
+
+def heads_series(role_lane, values):
+    return [
+        x
+        for v, m in zip(values, MONTHS, strict=True)
+        for x in line("provisional_planned_heads", role_lane, v, "count", months=[m])
+    ]
+
+
+def test_a_planned_head_reduction_is_not_partly_applied():
+    # AE SMB has two employed: 2 -> 1 falls below them; 3 -> 2 falls month over month
+    for values in (
+        [2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1],
+        [3, 3, 3, 3, 3, 3, 2, 2, 2, 2, 2, 2],
+    ):
+        pa = build(heads_series("role=AE;segment=SMB", values))
+        key = ("provisional_planned_heads", "role=AE;segment=SMB")
+        assert key not in pa.used
+        why = {(u.metric, u.lane): u.reason for u in pa.unused}
+        assert "planned reductions are not modeled" in why[key]
+        assert get(pa, "heads", "*").payload == evidence().get("heads", "*").payload
+        assert "heads" in {n.kind for n in pa.not_stated}
+
+
+def listed(pa, kind, component):
+    return {
+        lane
+        for n in pa.not_stated
+        if (n.kind, n.component) == (kind, component)
+        for lane in n.lanes
+    }
+
+
+def test_a_cycle_only_plan_lists_the_win_rate_as_not_stated_for_the_lanes_it_reaches():
+    pa = build(line("sales_cycle_median", "segment=SMB", 120, "days"))
+    assert ("sales_cycle_median", "segment=SMB") in pa.used
+    assert listed(pa, "win_probability", "win rate") == {SMB_PAID, SMB_EVENTS, SMB_BDR}
+    assert not listed(pa, "win_probability", "sales cycle median")
+    # a rate-only plan lists the cycle instead; a plan stating both lists neither
+    only_rate = build(line("win_rate", "segment=SMB", 0.3))
+    assert listed(only_rate, "win_probability", "sales cycle median") == {
+        SMB_PAID,
+        SMB_EVENTS,
+        SMB_BDR,
+    }
+    both = build(
+        line("win_rate", "segment=SMB", 0.3),
+        line("sales_cycle_median", "segment=SMB", 120, "days"),
+    )
+    assert not [
+        n for n in both.not_stated if n.kind == "win_probability" and n.component
+    ]
+
+
+def test_a_line_that_reaches_only_some_lanes_beneath_it_lists_the_uncovered_lanes():
+    sh = dataclasses.replace(
+        shape(), offer_ratio={**dict.fromkeys(LANES, 1.25), SMB_EVENTS: None}
+    )
+    pa = build(line("mql_to_opportunity", "segment=SMB", 0.2), sh=sh)
+    assert ("mql_to_opportunity", "segment=SMB") in pa.used
+    assert listed(pa, "offers_per_mql", "mql_to_opportunity") == {SMB_EVENTS}
+    why = next(n.reason for n in pa.not_stated if n.component == "mql_to_opportunity")
+    assert "segment=SMB" in why and "offers per admission" in why
+
+
+def test_stated_heads_list_the_slip_and_the_other_teams_heads_as_not_stated():
+    pa = build(heads_series("role=AE;segment=SMB", [3] * 12))
+    assert listed(pa, "heads", "hire slip (AE)") == {"*"}
+    assert listed(pa, "heads", "planned heads (AE Enterprise)") == {"*"}
+    assert not listed(pa, "heads", "planned heads (AE SMB)")
+
+
+def bdr_shape(by_segment):
+    base = shape()
+    return dataclasses.replace(
+        base,
+        employed={**base.employed, ("BDR", None): sum(by_segment.values())},
+        bdr_by_segment=by_segment,
+    )
+
+
+def test_planned_bdr_hires_stated_above_the_segment_are_allocated_by_employed_bdrs():
+    sh = bdr_shape({"SMB": 3, "Enterprise": 1})
+    pa = build(heads_series("role=BDR", [4, 4, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6]), sh=sh)
+    key = ("provisional_planned_heads", "role=BDR")
+    assert key in pa.used
+    planned = [
+        r
+        for r in get(pa, "heads", "*").payload.requisitions
+        if r.req_id.startswith("PLAN-BDR")
+    ]
+    assert len(planned) == 2  # the plan's count, whole hires
+    assert all(r.team == "BDR-1" and r.role == "BDR" for r in planned)
+    assert sorted(r.segment for r in planned) == ["Enterprise", "SMB"]
+    note = next(
+        d.how for d in pa.derivations if d.metric == key[0] and d.plan_lane == key[1]
+    )
+    assert "in proportion to the BDRs employed" in note and "SMB 3" in note
+
+
+def test_allocated_bdr_hires_sum_back_and_follow_the_employed_split():
+    sh = bdr_shape({"SMB": 3, "Mid-Market": 2, "Enterprise": 1})
+    pa = build(
+        heads_series("role=BDR", [6, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12]), sh=sh
+    )
+    planned = [
+        r
+        for r in get(pa, "heads", "*").payload.requisitions
+        if r.req_id.startswith("PLAN-BDR")
+    ]
+    by = {
+        s: sum(r.segment == s for r in planned)
+        for s in ("SMB", "Mid-Market", "Enterprise")
+    }
+    assert len(planned) == 6 and by == {"SMB": 3, "Mid-Market": 2, "Enterprise": 1}
+
+
+def test_a_segment_stated_bdr_series_keeps_its_segment():
+    sh = bdr_shape({"SMB": 3, "Enterprise": 1})
+    pa = build(heads_series("role=BDR;segment=SMB", [3, 4] + [4] * 10), sh=sh)
+    planned = [
+        r
+        for r in get(pa, "heads", "*").payload.requisitions
+        if r.req_id.startswith("PLAN-BDR")
+    ]
+    assert [r.segment for r in planned] == ["SMB"]
+
+
+def test_planned_bdr_hires_with_no_bdr_employed_are_unused():
+    sh = dataclasses.replace(shape(), bdr_by_segment={})
+    sh = dataclasses.replace(
+        sh, employed={k: v for k, v in sh.employed.items() if k[0] != "BDR"}
+    )
+    pa = build(heads_series("role=BDR", [0, 2] + [2] * 10), sh=sh)
+    why = {(u.metric, u.lane): u.reason for u in pa.unused}
+    assert "no BDR is employed" in why["provisional_planned_heads", "role=BDR"]

@@ -12,7 +12,7 @@ as of T with knowledge K) or a scenario: a sparse overlay on an evidence set tha
 may change values but never structure.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 
 import numpy as np
 
@@ -334,7 +334,7 @@ class StartDelay:
         return value
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class RequisitionStart:
     req_id: str
     team: str
@@ -342,6 +342,16 @@ class RequisitionStart:
     planned_start: str  # YYYY-MM-DD
     elapsed_days: int  # days past the planned start so far (0 if not yet due)
     delay: StartDelay  # the distribution the start date is drawn from, conditioned on the wait
+    segment: str | None = (
+        None  # the segment it sources for; None: derived from its team
+    )
+
+    def __repr__(self) -> str:
+        # a requisition with no segment prints as before, so the fingerprints of existing runs do not move
+        parts = [f"{f.name}={getattr(self, f.name)!r}" for f in fields(self)]
+        if self.segment is None:
+            parts.pop()
+        return f"RequisitionStart({', '.join(parts)})"
 
 
 @dataclass(frozen=True)
