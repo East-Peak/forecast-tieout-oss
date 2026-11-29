@@ -8,9 +8,12 @@ expected fiscal-year bookings of the expectation run (closed actuals, open pipel
 production) against the target.
 
 Each evaluation is one expectation run through the engine on a `Prepared` made once. The search
-brackets the root (the floor at `s = 0`, the forecast at `s = 1`, doubling above), checks as it goes
-that bookings do not fall as `s grows`, and refines with a safeguarded secant (Illinois, with a
-bisection step whenever the secant leaves the bracket) to a tolerance in dollars.
+brackets the root (the floor at `s = 0`, the forecast at `s = 1`, growing by half again above),
+and refines with a safeguarded secant (Illinois, with a bisection step whenever the secant leaves
+the bracket) to a tolerance in dollars. Bookings are non-decreasing in demand until a team fills;
+beyond that they can fall (more demand slows cycle times under load and crowds out dearer deals), so
+the evaluations up to the bracket's upper end are checked after every step and a fall there is
+`not_found` with the evidence, never a root claimed across it.
 
 Three outcomes, never confused:
 
@@ -58,13 +61,13 @@ __all__ = [
     "solve_required_demand",
 ]
 
-DOUBLINGS = (
-    12  # the bracket grows to 4096 times the forecast before the search gives up
-)
+GROWTH = 1.5  # the scale grows by this factor from the forecast while bracketing a higher target
+GROWTH_STEPS = 20  # to about 3,300 times the forecast before the search gives up
 UNLIMITED = 1e6  # demand scale standing for unlimited demand in the infeasibility proof
 MARGINAL_STEP = (
     0.01  # share of a month's forecast demand added for the marginal finite difference
 )
+MONOTONE_SLACK = 1e-3  # a fall in bookings smaller than this share is the engine's own unevenness near a plateau
 FULL = 1e-6  # a team is full when its open stock is within this share of its capacity
 
 
@@ -195,10 +198,11 @@ def implied_spend(assumptions, lane: str, mqls: np.ndarray, shares: np.ndarray):
 
 
 def falls(evaluations, tolerance: float) -> tuple[Evaluation, Evaluation] | None:
-    """Two evaluations where more demand booked less, beyond the tolerance, if there are any."""
+    """Two neighboring evaluations where more demand booked less, by more than the tolerance and
+    the model's own unevenness (`MONOTONE_SLACK` of the bookings), if there are any."""
     ordered = sorted(evaluations, key=lambda e: e.s)
     for a, b in itertools.pairwise(ordered):
-        if b.bookings < a.bookings - tolerance:
+        if b.bookings < a.bookings - max(tolerance, MONOTONE_SLACK * abs(a.bookings)):
             return a, b
     return None
 
@@ -280,14 +284,18 @@ class _Solver:
             binding=binding_teams(fc, self.scaled), required=self.requirement(s, self.marginal_on),
         )  # fmt: skip
 
-    def fell(self) -> Solve | None:
-        pair = falls(self.evaluations, self.tolerance)
+    def fell(self, upto: float = np.inf) -> Solve | None:
+        """Not found, with the evidence, if bookings fell as demand grew among the evaluations up to
+        scale `upto` (a root needs bookings to rise to the target; what happens beyond it is not its concern)."""
+        pair = falls([e for e in self.evaluations if e.s <= upto], self.tolerance)
         if pair is None:
             return None
         a, b = pair
+        peak = max(self.evaluations, key=lambda e: e.bookings)
         return self.result(
             "not_found",
-            f"bookings fell as demand grew (${a.bookings:,.0f} at s = {a.s:g}, ${b.bookings:,.0f} at s = {b.s:g}): no root is claimed",
+            f"bookings fell as demand grew (${a.bookings:,.0f} at s = {a.s:g}, ${b.bookings:,.0f} at s = {b.s:g}): "
+            f"no root is claimed; the most bookings seen is ${peak.bookings:,.0f} at s = {peak.s:g}",
         )  # fmt: skip
 
     def capped(self) -> bool:
@@ -317,18 +325,20 @@ class _Solver:
             ceiling=top, ceiling_run=ceiling_fc, binding=binding,
         )  # fmt: skip
 
-    def bracket_above(self) -> Solve | float:
-        """Double the scale from 1 until the target is reached; the new bracket's upper end, or an outcome."""
-        s, lo = 1.0, 1.0
-        for _ in range(DOUBLINGS):
+    def bracket_above(self) -> Solve | tuple[float, float]:
+        """Grow the scale from 1 until the target is reached: the bracket (lo, hi), or an outcome.
+        Small steps, not doublings: where bookings rise and then fall as demand grows, a large step
+        can jump over the whole rise."""
+        lo = 1.0
+        for _ in range(GROWTH_STEPS):
             if self.capped():
                 return self.result("not_found", f"the iteration cap ({self.max_iterations}) was reached while bracketing the target")  # fmt: skip
-            s *= 2
+            s = lo * GROWTH
             self.at(s)
             if bad := self.fell():
                 return bad
             if self.value[s] >= self.target - self.tolerance:
-                return s
+                return lo, s
             if self.value[s] - self.value[lo] <= max(
                 self.tolerance, 1e-6 * abs(self.value[s])
             ):
@@ -353,8 +363,6 @@ class _Solver:
             if not lo < c < hi:
                 c = 0.5 * (lo + hi)
             self.at(c)
-            if bad := self.fell():
-                return bad
             if g(c) < 0:
                 lo, glo = c, g(c)
                 ghi = ghi / 2 if side == -1 else ghi
@@ -363,6 +371,8 @@ class _Solver:
                 hi, ghi = c, g(c)
                 glo = glo / 2 if side == 1 else glo
                 side = 1
+            if bad := self.fell(hi):
+                return bad
 
     def requirement(self, s: float, marginal: bool) -> Requirement:
         fc, lanes = self.forecasts[s], self.snapshot.lanes
@@ -437,8 +447,8 @@ class _Solver:
             return self.solved(1.0, "the forecast meets the target")
         if self.target < self.value[1.0]:
             return self.refine(0.0, 1.0)
-        above = self.bracket_above()
-        return above if isinstance(above, Solve) else self.refine(above / 2, above)
+        bracket = self.bracket_above()
+        return bracket if isinstance(bracket, Solve) else self.refine(*bracket)
 
 
 def solve_required_demand(

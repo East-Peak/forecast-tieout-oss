@@ -336,3 +336,24 @@ def test_marginal_bookings_per_added_arrival_fall_to_zero_for_demand_too_late_to
     bump = plain(Paid=k, Partner=k)
     added = 0.01 * plain().arrivals[:, p].sum()
     assert (fy(bump) - fy(got.solution)) / added == pytest.approx(marginal[p], rel=1e-6)
+
+
+def humped():
+    """Room for 60 deals and Paid scaled on its own: Partner's deals are worth more per admission, so
+    bookings rise to about s = 1.5 and then fall as Paid crowds Partner out."""
+    snap, deals, roster, _ = world()
+    ev = with_assumptions(
+        evidence(), **{"carrying_ceiling|AE-X": CarryingCeiling(30.0)}
+    )
+    return snap, deals, roster, ev
+
+
+def test_a_root_on_the_rising_side_of_a_hump_is_found_and_a_target_above_the_peak_is_not_found():
+    paid = Scope(lanes=("Paid",))
+    got = solve(2_250_000.0, world_=humped(), scope=paid)
+    assert got.status == "feasible" and 1.0 < got.s < 1.5
+    assert fy(plain(humped(), Paid=got.s)) == pytest.approx(2_250_000.0, abs=TOLERANCE)
+    above = solve(2_400_000.0, world_=humped(), scope=paid)
+    assert above.status == "not_found" and "most bookings seen" in above.reason
+    best = max(above.evaluations, key=lambda e: e.bookings)
+    assert best.bookings < 2_400_000.0 and 1.0 < best.s < 2.0
