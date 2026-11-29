@@ -46,7 +46,9 @@ def test_a_plan_line_names_its_role_and_unit():
         ({"role": "check", "metric": "won_deals", "unit": "count", "value": -1}, "won_deals"),
     ],
 )  # fmt: skip
-def test_a_line_with_the_wrong_unit_or_a_value_out_of_bounds_is_rejected_by_name(over, message):
+def test_a_line_with_the_wrong_unit_or_a_value_out_of_bounds_is_rejected_by_name(
+    over, message
+):
     with pytest.raises(ValueError, match=message):
         line(**over)
 
@@ -125,7 +127,9 @@ def test_a_line_recorded_after_the_knowledge_time_is_not_returned(tmp_path):
     assert len(at_freeze) == len(restated) == len(stated)
 
 
-def test_a_conflicting_copy_of_a_line_in_a_later_extract_is_an_error_not_a_rewrite(tmp_path):
+def test_a_conflicting_copy_of_a_line_in_a_later_extract_is_an_error_not_a_rewrite(
+    tmp_path,
+):
     w = world()
     stated = plan_lines(w.out)
     same_time = stated[0] | {"value": 99.0}  # same key and recorded_at, other content
@@ -136,7 +140,10 @@ def test_a_conflicting_copy_of_a_line_in_a_later_extract_is_an_error_not_a_rewri
             tmp_path / "extracts" / "extract_2025-03-31" / "plan_file",
         ]
     )
-    with pytest.raises(ValueError, match=f"{stated[0]['metric']} on {stated[0]['lane']}.*plan_file-.* and plan_file-"):
+    with pytest.raises(
+        ValueError,
+        match=f"{stated[0]['metric']} on {stated[0]['lane']}.*plan_file-.* and plan_file-",
+    ):
         read_plan_lines(store, "FY25-v1", END_OF_PLAN_DAY)
 
 
