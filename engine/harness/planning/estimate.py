@@ -372,8 +372,8 @@ def _win_and_timing(ctx: _Ctx, deals: DealObservations | None) -> list[Assumptio
             made.parent,
             made.weight,
             complete,
-            "aalen-johansen incidence from creation; stage and age cells pooled along the hierarchy",
-            note,
+            "aalen-johansen incidence from creation; stage and age cells pooled along the hierarchy; pooling strength fitted per cause and 30-day interval",
+            "; ".join(x for x in (note, *made.notes) if x),
         )
         out.append(
             ctx.make(

@@ -94,3 +94,11 @@ EXPIRY_WAIT_PRIOR_DAYS = 14
 # the wait, and a standing queue reaches it. With fewer episodes than this the oldest one says too
 # little (a thin queue is young by chance), so the prior stands.
 EXPIRY_WAIT_MIN_EPISODES = 10
+
+# ---- pooling of incidence curves -----------------------------------------------------------------
+
+# Width in days of the intervals over which a pooling strength is fitted for each cause. Deals are
+# observed at monthly landmarks, so the evidence's own grid is a month; the strength is then the
+# siblings' agreement on how much of the at-risk deals resolve in that month, which is what pooling
+# the curve's timing needs.
+INCIDENCE_INTERVAL_DAYS = 30

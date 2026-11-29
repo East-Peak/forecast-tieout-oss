@@ -24,10 +24,12 @@ child that is negligible and for a thick one the weight on the parent is small.
 
 import math
 from dataclasses import dataclass, field, replace
+from functools import partial
 
 import numpy as np
 
-from .incidence import IncidenceEstimate, Sample, aalen_johansen
+from .incidence import CENSORED, LOSS, WIN, IncidenceEstimate, Sample, aalen_johansen
+from .priors import INCIDENCE_INTERVAL_DAYS
 
 ROOT_PRIOR = 0.5  # Jeffreys prior at a root, which has no parent above it
 
@@ -536,7 +538,9 @@ def pool_normal_mean(
 class PooledIncidence:
     """A node's incidence after shrinkage toward its parent. `estimate` is the curve of the
     combined risk set, with its `n`, `effective_n` and `variance` replaced by the node's own:
-    the parent's pseudo-observations are a shrinkage device, not information."""
+    the parent's pseudo-observations are a shrinkage device, not information. `weight` and
+    `prior_strength` summarize the per-interval strengths at the node's own events. `notes` say
+    where a strength was borrowed from a neighbouring interval or from the win-probability fit."""
 
     node: str
     estimate: IncidenceEstimate
@@ -548,12 +552,136 @@ class PooledIncidence:
     prior_source: str
     sample: Sample = field(repr=False, default=None)
     own_deals: float = 0.0
+    notes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, eq=False)
 class PooledIncidenceSet:
     hierarchy: Hierarchy
     estimates: dict[str, PooledIncidence]
+
+
+def _daily(sample: Sample, size: int):
+    """At risk at the start of each day, and the wins, losses and censorings that end on it."""
+    t, e, w = sample.time, sample.event, sample.weight
+    ends = np.bincount(t, w, minlength=size)[:size]
+    at_risk = float(w.sum()) - np.concatenate(([0.0], np.cumsum(ends)[:-1]))
+    count = lambda ev: np.bincount(t[e == ev], w[e == ev], minlength=size)[:size]
+    return at_risk, count(WIN), count(LOSS), count(CENSORED)
+
+
+def _interval_counts(sample: Sample, size: int, days: int):
+    """Per interval of `days`: exposure (at risk at its start less half those censored in it)
+    and the events of each cause in it."""
+    at_risk, d_win, d_loss, cens = _daily(sample, size)
+    edges = np.arange(0, size, days)
+    sums = lambda x: np.add.reduceat(x, edges)
+    return at_risk[edges] - sums(cens) / 2, sums(d_win), sums(d_loss)
+
+
+def _interval_strengths(
+    siblings: list[Sample],
+    parent: Sample,
+    size: int,
+    fallback_fit,
+    options: PoolOptions,
+):
+    """Prior strength for each cause (win, loss) and interval of `INCIDENCE_INTERVAL_DAYS`, fitted
+    by the beta-binomial on the siblings' own interval hazards around the parent's. An interval
+    with too few siblings or no events to fit borrows the neighbouring interval's (the earlier
+    one first), then the win-probability strength; every borrowing is returned as a note."""
+    days = INCIDENCE_INTERVAL_DAYS
+    k = -(-size // days)
+    sib = [_interval_counts(s, size, days) for s in siblings]
+    par = _interval_counts(parent, size, days)
+    out = np.full((2, k), np.nan)
+    for c in (0, 1):
+        for j in range(k):
+            rows = [
+                Counts(float(x[1 + c][j]), float(x[0][j])) for x in sib if x[0][j] > 0
+            ]
+            mu = par[1 + c][j] / par[0][j] if par[0][j] > 0 else 0.0
+            if options.strength is not None:
+                out[c, j] = options.strength
+            elif len(rows) >= options.min_siblings and sum(r.count for r in rows) > 0:
+                out[c, j] = _strength(
+                    _Beta.loglik(rows, mu),
+                    len(rows),
+                    options.fallback_strength,
+                    options,
+                )[0]
+    notes = []
+    for c, cause in enumerate(("win", "loss")):
+        for j in range(k):
+            if not np.isnan(out[c, j]):
+                continue
+            seen = np.flatnonzero(~np.isnan(out[c]))
+            if len(seen):
+                src = int(seen[np.argmin(np.abs(seen - j) + 1e-3 * (seen > j))])
+                out[c, j] = out[c, src]
+                notes.append(
+                    f"{cause} strength for days {j * days}-{(j + 1) * days - 1} borrowed from days {src * days}-{(src + 1) * days - 1}: too few siblings or events to fit"
+                )
+            else:
+                out[c, j] = fallback_fit()
+                notes.append(
+                    f"{cause} strength for days {j * days}-{(j + 1) * days - 1} is the win-probability fit: no interval had siblings and events to fit"
+                )
+    return out, tuple(notes)
+
+
+def _combine(child: Sample, up: Sample, strength: np.ndarray, min_at_risk: int):
+    """Daily cause-specific hazards of the child's events plus the parent's, whose risk set is
+    scaled to the interval's strength for each cause; returned as an equivalent weighted sample
+    (the pooled curve's own risk set, supported while the child's at-risk plus the pseudo at-risk
+    reaches `min_at_risk`) so that children of this node pool toward it in turn."""
+    size = max(int(child.time.max()), int(up.time.max())) + 1
+    days = INCIDENCE_INTERVAL_DAYS
+    at_c, dw_c, dl_c, _ = _daily(child, size)
+    at_p, dw_p, dl_p, _ = _daily(up, size)
+    k_w, k_l = (np.repeat(strength[c], days)[:size] for c in (0, 1))
+    share = at_p / max(
+        float(up.weight.sum()), 1e-12
+    )  # parent's risk set per unit of strength
+    with np.errstate(divide="ignore", invalid="ignore"):
+        pw = np.where(at_p > 0, dw_p / np.where(at_p > 0, at_p, 1.0), 0.0)
+        pl = np.where(at_p > 0, dl_p / np.where(at_p > 0, at_p, 1.0), 0.0)
+        h_w = (dw_c + k_w * share * pw) / (at_c + k_w * share)
+        h_l = (dl_c + k_l * share * pl) / (at_c + k_l * share)
+    h_w, h_l = np.nan_to_num(h_w), np.nan_to_num(h_l)
+    total = h_w + h_l
+    scale = np.where(total > 1.0, 1.0 / np.maximum(total, 1e-12), 1.0)
+    h_w, h_l = h_w * scale, h_l * scale
+    reach = at_c + np.maximum(k_w, k_l) * share
+    ok = np.flatnonzero(reach >= min_at_risk)
+    if len(ok) == 0:
+        return None
+    end = int(ok[-1])
+    surv = np.cumprod(1.0 - h_w - h_l)
+    before = np.concatenate(([1.0], surv[:-1]))
+    cohort = (min_at_risk + 1.0) / max(float(before[end]), 1e-12)
+    days_ = np.arange(end + 1)
+    rows_t, rows_e, rows_w = [], [], []
+    for event, h in ((WIN, h_w), (LOSS, h_l)):
+        weight = cohort * before[: end + 1] * h[: end + 1]
+        keep = weight > 0
+        rows_t.append(days_[keep])
+        rows_e.append(np.full(int(keep.sum()), event))
+        rows_w.append(weight[keep])
+    rows_t.append(np.array([end]))
+    rows_e.append(np.array([CENSORED]))
+    rows_w.append(np.array([cohort * surv[end]]))
+    return Sample(
+        np.concatenate(rows_t), np.concatenate(rows_e), np.concatenate(rows_w)
+    ).aggregate()
+
+
+def _win_probability_strength(siblings, mu: float, options: PoolOptions) -> float:
+    """The strength of one fit on the siblings' eventual win probabilities (the last fallback)."""
+    counts = [Counts(e.p_win * e.effective_n, e.effective_n) for e in siblings]
+    return _strength(
+        _Beta.loglik(counts, mu), len(counts), options.fallback_strength, options
+    )[0]
 
 
 def pool_incidence(
@@ -564,9 +692,12 @@ def pool_incidence(
     options: PoolOptions = PoolOptions(),
     deals: dict[str, float] | None = None,
 ) -> PooledIncidenceSet:
-    """Shrink censored incidence toward the parent: add the parent's risk set, scaled to total
-    weight m, to the child's, and take the Aalen-Johansen curve of the combination. `deals` gives
-    each leaf's distinct-deal count (the cluster size), used for the weight and the prior strength."""
+    """Shrink censored incidence toward the parent, each cause and each interval of
+    `INCIDENCE_INTERVAL_DAYS` on its own: the parent's risk set, scaled to that interval's
+    strength, is added to the child's and the Aalen-Johansen curve is taken. The strength is the
+    beta-binomial empirical-Bayes fit on the siblings' own hazards in that interval, so a lane
+    keeps a timing its siblings do not share and pools one they do. `deals` gives each leaf's
+    distinct-deal count (the cluster size), used for the weight."""
     h = hierarchy
     empty = Sample(np.zeros(0, int), np.zeros(0, int))
     total = _totals({k: v.aggregate() for k, v in samples.items()}, h, empty)
@@ -609,24 +740,45 @@ def pool_incidence(
                 node, shown(up.estimate, node), 0.0, 0.0, p, 1.0, None, "none", up.sample, 0.0
             )  # fmt: skip
             continue
-        mu = up.estimate.p_win
-        sibs = [
-            Counts(own[c].p_win * own[c].effective_n, own[c].effective_n)
-            for c in h.children(p)
-            if c in own and own[c].effective_n > 0
-        ]
-        m, source = _strength(
-            _Beta.loglik(sibs, mu), len(sibs), options.fallback_strength, options
+        sibs = [c for c in h.children(p) if c in own and own[c].effective_n > 0]
+
+        size = max(int(s.time.max()), int(up.sample.time.max())) + 1
+        strength, notes = _interval_strengths(
+            [total[c] for c in sibs],
+            up.sample,
+            size,
+            partial(
+                _win_probability_strength,
+                [own[c] for c in sibs],
+                up.estimate.p_win,
+                options,
+            ),
+            options,
         )
-        pooled = s.plus(up.sample.scaled(m))
-        fit = aalen_johansen(pooled, horizon_days, min_at_risk)
-        if not fit.supported and up.estimate.supported:
+        pooled = _combine(s, up.sample, strength, min_at_risk)
+        fit = aalen_johansen(pooled, horizon_days, min_at_risk) if pooled else None
+        if fit is None or (not fit.supported and up.estimate.supported):
             # too little weight to support any day even with the prior: take the parent whole
             out[node] = PooledIncidence(
-                node, shown(up.estimate, node), own[node].wins, s.total, p, 1.0, m, "parent", up.sample, units(node)
+                node, shown(up.estimate, node), own[node].wins, s.total, p, 1.0, None, "parent", up.sample, units(node), notes
             )  # fmt: skip
             continue
+        at_risk, d_win, d_loss, _ = _daily(
+            s, strength.shape[1] * INCIDENCE_INTERVAL_DAYS
+        )
+        events = np.add.reduceat(
+            d_win + d_loss, np.arange(0, len(at_risk), INCIDENCE_INTERVAL_DAYS)
+        )
+        mass = events.sum()
+        m = float(
+            np.exp((np.log(strength.mean(axis=0)) * events).sum() / mass)
+            if mass > 0
+            else strength.mean()
+        )
+        source = (
+            "given" if options.strength is not None else "empirical_bayes_by_interval"
+        )
         out[node] = PooledIncidence(
-            node, shown(fit, node), own[node].wins, s.total, p, m / (units(node) + m), m, source, pooled, units(node)
+            node, shown(fit, node), own[node].wins, s.total, p, m / (units(node) + m), m, source, pooled, units(node), notes
         )  # fmt: skip
     return PooledIncidenceSet(h, out)

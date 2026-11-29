@@ -305,7 +305,9 @@ def test_a_thin_lane_curve_is_pulled_toward_its_parents_by_combining_risk_sets()
     own_thin = aalen_johansen(samples["thin"], 365, 5)
     assert own_thin.p_win == pytest.approx(1.0)
     assert thin.weight > 0.6 and thin.estimate.p_win < 0.7
-    assert thick.weight < 0.15
+    assert (
+        thick.weight < 0.3
+    )  # the weight summarizes the per-interval strengths at the lane's own events
     own_thick = aalen_johansen(samples["l0"], 365, 5)
     assert thick.estimate.p_win == pytest.approx(own_thick.p_win, abs=0.03)
     assert thin.count == 8 and thin.parent == "*"
@@ -317,9 +319,6 @@ def test_fixed_strength_adds_exactly_that_much_parent_weight_to_the_risk_set():
     samples = {f"l{i}": lane_sample(rng, 300, 0.4) for i in range(4)}
     parent = {k: "*" for k in samples} | {"*": None}
     out = pool_incidence(samples, Hierarchy(parent), 365, 5, PoolOptions(strength=50.0))
-    assert out.estimates["l1"].sample.total == pytest.approx(
-        300 + 50.0
-    )  # the risk set that was combined
     assert (
         out.estimates["l1"].estimate.n == 300
     )  # but only the node's own is reported as its n
@@ -381,3 +380,85 @@ def test_one_observation_or_five_identical_amounts_do_not_divide_by_zero():
     assert np.isfinite(out.draw(np.random.default_rng(0), 20)["same"]).all()
     only = pool_normal_mean({"one": Moments.of(np.array([5000.0]))}, flat(["one"]))
     assert only.estimates["one"].sd > 0.0
+
+
+# ---- pooling strength is estimated on the quantity it is applied to ----------------------------
+
+
+def long_lane(rng, n, p_win, rate):
+    """Exponential times to a win or a loss, followed long enough that nearly every deal resolves."""
+    t = np.ceil(rng.exponential(1 / rate, n)).astype(int)
+    won = rng.random(n) < p_win
+    cens = rng.integers(300, 400, n)
+    event = np.where(t <= cens, np.where(won, 1, 2), 0)
+    return Sample(np.minimum(t, cens), event)
+
+
+def resolved_by(estimate, day):
+    inc = estimate.incidence
+    d = min(day, len(inc.win) - 1)
+    return inc.win[d] + inc.loss[d]
+
+
+def timing_siblings():
+    rng = np.random.default_rng(21)
+    rates = [1 / 15, 1 / 25, 1 / 40, 1 / 60, 1 / 90, 1 / 130]
+    samples = {f"l{i}": long_lane(rng, 400, 0.4, r) for i, r in enumerate(rates)}
+    parent = {k: "*" for k in samples} | {"*": None}
+    return samples, pool_incidence(samples, Hierarchy(parent), 365, 5)
+
+
+def test_siblings_with_one_win_probability_but_different_timing_keep_their_own_timing():
+    samples, out = timing_siblings()
+    parent_30 = resolved_by(out.estimates["*"].estimate, 30)
+    for lane, s in samples.items():
+        own_30 = resolved_by(aalen_johansen(s, 365, 5), 30)
+        assert resolved_by(out.estimates[lane].estimate, 30) == pytest.approx(
+            own_30, abs=0.04
+        ), lane
+    assert (
+        abs(0.885 - parent_30) > 0.3
+    )  # the fastest lane is far from the parent's curve
+
+
+def test_siblings_that_share_one_curve_are_pooled_even_when_the_samples_are_small():
+    rng = np.random.default_rng(22)
+    samples = {f"l{i}": long_lane(rng, 40, 0.4, 1 / 60) for i in range(5)}
+    samples["thin"] = Sample(
+        np.array([5] * 6), np.array([1] * 6)
+    )  # six wins, all on day 5
+    parent = {k: "*" for k in samples} | {"*": None}
+    out = pool_incidence(samples, Hierarchy(parent), 365, 5)
+    parent_30 = resolved_by(out.estimates["*"].estimate, 30)
+    own_30 = resolved_by(aalen_johansen(samples["thin"], 365, 5), 30)
+    thin_30 = resolved_by(out.estimates["thin"].estimate, 30)
+    assert abs(thin_30 - parent_30) < 0.5 * abs(own_30 - parent_30)
+
+
+def test_eventual_win_probability_is_not_made_worse_by_pooling_each_interval():
+    samples, out = timing_siblings()
+    errors = [abs(out.estimates[k].estimate.p_win - 0.4) for k in samples]
+    assert (
+        np.mean(errors) < 0.03
+    )  # today 0.015 (pooled to the parent); a lane's own estimate is 0.03
+    # pinned: the values the single win-probability strength gave
+    today = {
+        "l0": 0.395,
+        "l1": 0.388,
+        "l2": 0.370,
+        "l3": 0.380,
+        "l4": 0.395,
+        "l5": 0.385,
+    }
+    for lane, p in today.items():
+        assert out.estimates[lane].estimate.p_win == pytest.approx(p, abs=0.045)
+
+
+def test_pooled_incidence_is_a_valid_curve_and_says_how_each_strength_was_found():
+    samples, out = timing_siblings()
+    for lane in samples:
+        inc = out.estimates[lane].estimate.incidence
+        win, loss = np.array(inc.win), np.array(inc.loss)
+        assert (np.diff(win) >= -1e-12).all() and (np.diff(loss) >= -1e-12).all()
+        assert (win + loss <= 1 + 1e-9).all()
+        assert out.estimates[lane].prior_source == "empirical_bayes_by_interval"

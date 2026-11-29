@@ -93,7 +93,10 @@ def test_thin_sibling_lanes_move_together_across_replicates():
 
 
 def test_replicate_spread_for_a_thin_lane_is_wider_than_for_a_thick_one():
-    _, vals = replicate_values([25, 25, 25, 400, 400, 400], seed=5, n=60)
+    # lanes whose win times truly differ: a thin lane has little to pool with, a thick one has its own
+    _, vals = replicate_values(
+        [25, 25, 25, 400, 400, 400], seed=5, n=60, win_means=[40, 80, 160, 40, 80, 160]
+    )
     thin, thick = vals[:, :3].std(axis=0).mean(), vals[:, 3:].std(axis=0).mean()
     assert thin > 1.3 * thick
 
