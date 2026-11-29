@@ -46,7 +46,7 @@ from .inputs import prepare
 from .manifest import MODEL_VERSION, RunManifest, fingerprint, options_fingerprint
 from .plan_assumptions import model_shape, plan_assumptions
 from .projection import make_periods
-from .tieout import _by_lane, _months_after, tie_out
+from .tieout import _by_lane, _cell_cents, _lanes_beneath, _months_after, tie_out
 
 __all__ = ["GapBridge", "Identity", "LaneBridge", "State", "gap_bridge"]
 
@@ -90,6 +90,17 @@ class LaneBridge:
 
 
 @dataclass(frozen=True)
+class Phasing:
+    """Part 2 described, not divided: for a lane, the months of the year closed by T."""
+
+    lane: str
+    closed_cents: int  # bookings of the closed months, as recorded
+    plan_run_same_months_cents: int  # what the plan run B booked in those same months
+    open_pipeline_cents: int  # the open pipeline's expected bookings in C, over the year's forecast months
+    new_demand_cents: int  # the rest of C: demand yet to arrive (with the cells' cent rounding)
+
+
+@dataclass(frozen=True)
 class Identity:
     """One identity the bridge checks: `left` and `right` are equal in cents when it holds."""
 
@@ -113,6 +124,7 @@ class GapBridge:
     runs: tuple[tuple[str, RunManifest], ...]
     unused: tuple = ()  # plan input series that could not be used at T, and why
     unused_at_freeze: tuple = ()
+    phasing: tuple[Phasing, ...] = ()
     items: tuple = ()
     remainder: tuple[tuple[str, int], ...] = ()  # by lane
 
@@ -142,6 +154,17 @@ class GapBridge:
     @property
     def forecast_cents(self) -> int:
         return self.total.forecast_cents
+
+    @property
+    def phasing_total(self) -> Phasing:
+        rows = self.phasing
+        return Phasing(
+            "*",
+            sum(p.closed_cents for p in rows),
+            sum(p.plan_run_same_months_cents for p in rows),
+            sum(p.open_pipeline_cents for p in rows),
+            sum(p.new_demand_cents for p in rows),
+        )
 
     def reconciles(self) -> tuple[Identity, ...]:
         out = []
@@ -184,6 +207,24 @@ def _targets(freeze_tie) -> dict[str, dict[str, int]]:
     for m in freeze_tie.months:
         out.setdefault(m.lane, {})[m.month] = m.target_cents
     return out
+
+
+def _phasing(fc_b: Forecast, fc_c: Forecast, targets, top, c_cents) -> tuple[Phasing, ...]:
+    out = []
+    for lane in top:
+        in_b, in_c = _lanes_beneath(fc_b, lane), _lanes_beneath(fc_c, lane)
+        closed_months = [m for m in targets[lane] if m in fc_c.actual_months]
+        closed = sum(_cell_cents(fc_c, in_c, m) for m in closed_months)
+        same = sum(_cell_cents(fc_b, in_b, m) for m in closed_months)
+        open_pipeline = sum(
+            round(float(fc_c.bookings_open[in_c, fc_c.months.index(m)].sum()) * 100)
+            for m in targets[lane]
+            if m in fc_c.months
+        )
+        out.append(
+            Phasing(lane, closed, same, open_pipeline, c_cents[lane] - closed - open_pipeline)
+        )
+    return tuple(out)
 
 
 def gap_bridge(
@@ -230,4 +271,5 @@ def gap_bridge(
     return GapBridge(
         plan_lines.plan_version, str(frozen), str(as_of), tie.fiscal_year, rows, manifests,
         pa.unused, tie.unused,
+        _phasing(tie.forecast, fc_c, targets, top, {lane: sum(c[lane].values()) for lane in top}),
     )  # fmt: skip
