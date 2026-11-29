@@ -692,6 +692,8 @@ def test_every_run_reports_each_top_lanes_availability_and_fallback_status():
     for s in b.run_status:
         assert isinstance(s.supported_cents, int) and isinstance(s.filled, tuple)
     assert all(x.comparable and x.not_comparable == "" for x in (*b.by_lane, b.total))
+    assert not any(x.fallback_fills_differ for x in (*b.by_lane, b.total))
+    assert all(s.filled_cents == 0 for s in b.run_status)
 
 
 def test_a_lane_unavailable_in_d_but_available_in_c_is_marked_not_comparable_with_the_reason(
@@ -718,3 +720,39 @@ def test_a_lane_unavailable_in_d_but_available_in_c_is_marked_not_comparable_wit
     d = next(s for s in b.run_status if (s.run, s.lane) == ("D", SMB))
     assert d.unavailable == ((bs.SMB, "no demand evidence"),)
     assert all(i.holds for i in b.reconciles())  # the parts are still reported
+
+
+def test_runs_that_differ_only_in_fallback_fills_stay_comparable_and_report_the_dollars_each_carries(
+    monkeypatch,
+):
+    now = bs.state(bs.TODAY)
+    real = bridge_module._Runs.forecast
+
+    def forecast(self, assumptions, options):
+        fc = real(self, assumptions, options)
+        if assumptions is now.evidence:  # D, the evidence forecast at T
+            lane = fc.lanes.index(bs.SMB)
+            filled = np.zeros((len(fc.lanes), len(fc.months)), bool)
+            filled[lane] = True
+            return dataclasses.replace(fc, filled_new=filled)
+        return fc
+
+    monkeypatch.setattr(bridge_module._Runs, "forecast", forecast)
+    b = gap_bridge(bs.state(bs.FREEZE), now, bs.plan(), bs.TODAY, OPTIONS)
+    smb = next(x for x in b.by_lane if x.lane == SMB)
+    mid = next(x for x in b.by_lane if x.lane == MID)
+    assert smb.comparable and smb.not_comparable == "" and b.total.comparable
+    assert smb.fallback_fills_differ and not mid.fallback_fills_differ
+    assert b.total.fallback_fills_differ
+    assert dict(smb.fallback_fill_cents) == {
+        "B": 0,
+        "C0": 0,
+        "C": 0,
+        "D": smb.forecast_cents,
+    }
+    assert smb.forecast_cents > 0  # the whole of D's SMB year rests on the fallback
+    assert set(dict(mid.fallback_fill_cents).values()) == {0}
+    assert dict(b.total.fallback_fill_cents)["D"] == smb.forecast_cents
+    d = next(s for s in b.run_status if (s.run, s.lane) == ("D", SMB))
+    assert d.filled == (bs.SMB,) and d.filled_cents == smb.forecast_cents
+    assert all(i.holds for i in b.reconciles())

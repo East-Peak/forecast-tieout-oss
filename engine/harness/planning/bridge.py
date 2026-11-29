@@ -156,9 +156,15 @@ class LaneBridge:
     forecast_cents: int  # D
     freeze_evidence_from_today_cents: int  # C0
     comparable: bool = (
-        True  # False: the runs differ in which lanes they could forecast or filled
+        True  # False: the runs differ in which model lanes they could forecast
     )
     not_comparable: str = ""  # "not comparable: <what differs>", or empty
+    fallback_fills_differ: bool = (
+        False  # the runs differ in which lanes rest on a fallback
+    )
+    fallback_fill_cents: tuple[
+        tuple[str, int], ...
+    ] = ()  # (run, fiscal-year cents its fallback-filled lanes carry)
 
     @property
     def plan_never_tied(self) -> int:
@@ -201,6 +207,9 @@ class RunStatus:
         int  # actuals plus the evidence-supported forecast, over the target months
     )
     total_cents: int
+    filled_cents: int = (
+        0  # the target months' cents carried by the fallback-filled lanes
+    )
 
 
 @dataclass(frozen=True)
@@ -322,6 +331,7 @@ class GapBridge:
             if len(bad) == 1
             else "; ".join(f"{x.lane}: {x.not_comparable}" for x in bad)
         )
+        runs = dict.fromkeys(r for x in rows for r, _ in x.fallback_fill_cents)
         return LaneBridge(
             "*",
             sum(x.target_cents for x in rows),
@@ -331,6 +341,11 @@ class GapBridge:
             sum(x.freeze_evidence_from_today_cents for x in rows),
             not bad,
             why,
+            any(x.fallback_fills_differ for x in rows),
+            tuple(
+                (r, sum(dict(x.fallback_fill_cents).get(r, 0) for x in rows))
+                for r in runs
+            ),
         )
 
     @property
@@ -947,11 +962,12 @@ def _status(run: str, fc: Forecast, lane: str, targets) -> RunStatus:
     filled_new = (
         fc.filled_new if fc.filled_new is not None else np.zeros((n_lanes, 1), bool)
     )
-    filled = tuple(
-        fc.lanes[i]
+    filled_at = [
+        i
         for i in beneath
         if bool(filled_open[i]) or bool(np.asarray(filled_new[i]).any())
-    )
+    ]
+    filled = tuple(fc.lanes[i] for i in filled_at)
     fills = tuple(
         f"{f.kind} {f.lane} ({f.source})" for f in fc.fills if f.lane in names
     )
@@ -967,26 +983,27 @@ def _status(run: str, fc: Forecast, lane: str, targets) -> RunStatus:
         if m in fc.months
     )
     total = sum(_cell_cents(fc, beneath, m) for m in months)
-    return RunStatus(run, lane, unavailable, filled, fills, flags, supported, total)
+    carried = sum(_cell_cents(fc, filled_at, m) for m in months) if filled_at else 0
+    return RunStatus(
+        run, lane, unavailable, filled, fills, flags, supported, total, carried
+    )
 
 
 def _not_comparable(statuses: list[RunStatus]) -> str:
     """Why the runs on one top lane are not comparable, or empty: they differ in which model lanes
-    have no future production, or in which rest on a fallback."""
-    parts = []
-    for what, of in (
-        ("future unavailable", lambda s: {n for n, _ in s.unavailable}),
-        ("fallback-filled", lambda s: set(s.filled)),
-    ):
-        sets = {s.run: of(s) for s in statuses}
-        if len({frozenset(v) for v in sets.values()}) > 1:
-            parts.append(
-                f"{what} differs: "
-                + ", ".join(
-                    f"{r} {'; '.join(sorted(v)) or 'none'}" for r, v in sets.items()
-                )
-            )
-    return f"not comparable: {'; '.join(parts)}" if parts else ""
+    have no future production (a total then holds their open pipeline alone). Which lanes rest on a
+    fallback is reported apart (`_fills_differ`): every run fills some thin lanes."""
+    sets = {s.run: {n for n, _ in s.unavailable} for s in statuses}
+    if len({frozenset(v) for v in sets.values()}) <= 1:
+        return ""
+    return "not comparable: future unavailable differs: " + ", ".join(
+        f"{r} {'; '.join(sorted(v)) or 'none'}" for r, v in sets.items()
+    )
+
+
+def _fills_differ(statuses: list[RunStatus]) -> bool:
+    """Whether the runs on one top lane differ in which model lanes rest on a fallback."""
+    return len({frozenset(s.filled) for s in statuses}) > 1
 
 
 def _unstated_differences(pa, evidence) -> int:
@@ -1113,6 +1130,8 @@ def gap_bridge(
             lane, b[lane].target_cents, b[lane].implied_cents,
             sum(c[lane].values()), sum(d[lane].values()), sum(c0[lane].values()),
             not why[lane], why[lane],
+            _fills_differ([s for s in status if s.lane == lane]),
+            tuple((s.run, s.filled_cents) for s in status if s.lane == lane),
         )
         for lane in top
     )  # fmt: skip
