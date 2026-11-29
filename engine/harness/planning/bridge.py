@@ -28,12 +28,23 @@ the plan's `target` and `check` lines never enter a run.
 """
 
 import dataclasses
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date
 
 from ..contract.keys import parse_lane_key
 from ..contract.plan import PlanLines
-from .assumptions import AssumptionSet
+from .assumptions import (
+    AeSelfSourcing,
+    AssumptionSet,
+    BdrOutput,
+    CarryingCeiling,
+    DealSize,
+    Heads,
+    OffersPerMql,
+    Ramp,
+    Unestimated,
+    WinProbability,
+)
 from .engine import run
 from .forecast import (
     Forecast,
@@ -44,11 +55,49 @@ from .forecast import (
 )
 from .inputs import prepare
 from .manifest import MODEL_VERSION, RunManifest, fingerprint, options_fingerprint
-from .plan_assumptions import model_shape, plan_assumptions
+from .plan_assumptions import (
+    MONTH_DAYS,
+    _median_day,
+    _plan_year,
+    model_shape,
+    plan_assumptions,
+)
 from .projection import make_periods
 from .tieout import _by_lane, _cell_cents, _lanes_beneath, _months_after, tie_out
 
-__all__ = ["GapBridge", "Identity", "LaneBridge", "State", "gap_bridge"]
+__all__ = [
+    "FUNNEL_LINK",
+    "GapBridge",
+    "Identity",
+    "Item",
+    "LaneBridge",
+    "Phasing",
+    "State",
+    "WhatIf",
+    "funnel_link",
+    "gap_bridge",
+]
+
+# the funnel link of each plan metric: where in the funnel an assumption that is not holding bites
+FUNNEL_LINK = {
+    "mql_to_opportunity": "conversion",
+    "provisional_bdr_opps_per_ramped_month": "demand",
+    "provisional_ae_self_sourced_per_ramped_month": "demand",
+    "provisional_carrying_capacity_per_ae": "capacity",
+    "provisional_ramp_days": "capacity",
+    "provisional_hire_slip_days": "capacity",
+    "provisional_planned_heads": "capacity",
+    "win_rate": "win rate",
+    "average_deal": "deal size",
+    "sales_cycle_median": "cycle",
+}
+
+
+def funnel_link(metric: str) -> str:
+    return FUNNEL_LINK.get(metric, "other")
+
+
+WHAT_IF = "conditional what-if: C less the run with only this item swapped to the evidence at T"
 
 
 @dataclass(frozen=True)
@@ -97,7 +146,44 @@ class Phasing:
     closed_cents: int  # bookings of the closed months, as recorded
     plan_run_same_months_cents: int  # what the plan run B booked in those same months
     open_pipeline_cents: int  # the open pipeline's expected bookings in C, over the year's forecast months
-    new_demand_cents: int  # the rest of C: demand yet to arrive (with the cells' cent rounding)
+    new_demand_cents: (
+        int  # the rest of C: demand yet to arrive (with the cells' cent rounding)
+    )
+
+
+@dataclass(frozen=True)
+class WhatIf:
+    """Dollars of a conditional what-if, never a bare number: C less the run with only this item
+    swapped from the plan's value to the evidence's, every other plan assumption held at the plan's.
+    `cents` is None, with the `reason`, when the swap did not run; its amount then stays in the
+    interaction remainder."""
+
+    cents: int | None
+    by_lane: tuple[tuple[str, int], ...] = ()
+    reason: str = ""
+    kind: str = WHAT_IF
+
+
+@dataclass(frozen=True)
+class Item:
+    """One plan input series (a metric on a plan lane) that is not holding, or is."""
+
+    metric: str
+    plan_lane: str
+    unit: str
+    plan_value: float  # the stated value (for a series that steps, the last month's)
+    evidence_value: (
+        float | None
+    )  # at T, over the model lanes the series reaches; None with `evidence_note`
+    evidence_note: str
+    evidence_count: (
+        float | None
+    )  # events behind the evidence value (provenance), summed over lanes
+    evidence_exposure: float | None  # sample size or exposure behind it
+    model_lanes: tuple[str, ...]
+    dollars: WhatIf
+    owner: str  # the author of the plan line
+    funnel_link: str
 
 
 @dataclass(frozen=True)
@@ -125,8 +211,13 @@ class GapBridge:
     unused: tuple = ()  # plan input series that could not be used at T, and why
     unused_at_freeze: tuple = ()
     phasing: tuple[Phasing, ...] = ()
-    items: tuple = ()
-    remainder: tuple[tuple[str, int], ...] = ()  # by lane
+    items: tuple[Item, ...] = ()
+    remainder: tuple[
+        tuple[str, int], ...
+    ] = ()  # the interaction remainder, by top lane
+    unstated_shared: int = (
+        0  # assumptions the plan does not state that differ between C and D: zero
+    )
 
     @property
     def total(self) -> LaneBridge:
@@ -156,6 +247,11 @@ class GapBridge:
         return self.total.forecast_cents
 
     @property
+    def interaction_remainder(self) -> int:
+        """(C - D) less the sum of the items: its own line, never spread over the items."""
+        return sum(r for _, r in self.remainder)
+
+    @property
     def phasing_total(self) -> Phasing:
         rows = self.phasing
         return Phasing(
@@ -173,10 +269,38 @@ class GapBridge:
                 Identity(
                     "three parts sum to target less forecast",
                     x.lane,
-                    x.plan_never_tied + x.state_against_phasing + x.assumptions_not_holding,
+                    x.plan_never_tied
+                    + x.state_against_phasing
+                    + x.assumptions_not_holding,
                     x.target_cents - x.forecast_cents,
                 )
             )
+        out.append(
+            Identity(
+                "items and the interaction remainder sum to C less D",
+                "*",
+                sum(i.dollars.cents or 0 for i in self.items)
+                + self.interaction_remainder,
+                self.total.assumptions_not_holding,
+            )
+        )
+        for lane, rest in self.remainder:
+            row = next(x for x in self.by_lane if x.lane == lane)
+            got = sum(dict(i.dollars.by_lane).get(lane, 0) for i in self.items)
+            out.append(
+                Identity(
+                    "items and the interaction remainder sum to C less D",
+                    lane, got + rest, row.assumptions_not_holding,
+                )
+            )  # fmt: skip
+        out.append(
+            Identity(
+                "plan states nothing else: C and D share every other assumption",
+                "*",
+                self.unstated_shared,
+                0,
+            )
+        )
         return tuple(out)
 
 
@@ -188,11 +312,19 @@ class _Runs:
         self.periods = make_periods(as_of, horizon)
         self.preps: dict[str, object] = {}
 
-    def forecast(self, assumptions: AssumptionSet, options: ForecastOptions) -> Forecast:
+    def forecast(
+        self, assumptions: AssumptionSet, options: ForecastOptions
+    ) -> Forecast:
         s, key = self.state, options_fingerprint(options)
         if key not in self.preps:
             self.preps[key] = prepare(
-                s.snapshot, s.deals, s.roster, self.as_of, self.known, self.periods, options
+                s.snapshot,
+                s.deals,
+                s.roster,
+                self.as_of,
+                self.known,
+                self.periods,
+                options,
             )
         prep = self.preps[key]
         manifest = RunManifest(
@@ -209,7 +341,239 @@ def _targets(freeze_tie) -> dict[str, dict[str, int]]:
     return out
 
 
-def _phasing(fc_b: Forecast, fc_c: Forecast, targets, top, c_cents) -> tuple[Phasing, ...]:
+def _evidence_value(metric, plan_lane, derivs, evidence, shape):
+    """(value, note, count, exposure): the evidence at T for one plan series, over the model lanes it
+    reaches (an average weighted by each lane's exposure), in the plan's own unit."""
+    values, weights, count, exposure, note = [], [], 0.0, 0.0, ""
+
+    def add(a, v):
+        prov = a.provenance
+        values.append(v)
+        weights.append(prov.exposure)
+
+    def ev(kind, lane):
+        found = evidence.resolve().assumptions.get((kind, lane))
+        return found if found and not isinstance(found.payload, Unestimated) else None
+
+    dims = parse_lane_key(plan_lane) if plan_lane else {}
+    for d in derivs:
+        a = ev(d.kind, d.lane)
+        if a is None:
+            note = f"the evidence at T has no estimate of {d.kind} for {d.lane}"
+            continue
+        p = a.payload
+        v = None
+        if (
+            metric == "win_rate"
+            and isinstance(p, WinProbability)
+            and p.creation
+            and p.creation.incidence
+        ):
+            inc = p.creation.incidence
+            v = inc.win[-1] / (inc.win[-1] + inc.loss[-1])
+        elif (
+            metric == "sales_cycle_median"
+            and isinstance(p, WinProbability)
+            and p.creation
+            and p.creation.incidence
+        ):
+            v = float(_median_day(p.creation.incidence))
+        elif metric == "average_deal" and isinstance(p, DealSize):
+            v = p.expected_dollars * 100.0
+        elif (
+            metric == "mql_to_opportunity"
+            and isinstance(p, OffersPerMql)
+            and shape.offer_ratio.get(d.lane)
+        ):
+            v = p.per_mql / shape.offer_ratio[d.lane]
+        elif metric in (
+            "provisional_bdr_opps_per_ramped_month",
+            "provisional_ae_self_sourced_per_ramped_month",
+        ) and isinstance(p, (BdrOutput, AeSelfSourcing)):
+            v = p.aggregate_rate
+        elif metric == "provisional_carrying_capacity_per_ae" and isinstance(
+            p, CarryingCeiling
+        ):
+            v = p.ceiling
+        elif metric == "provisional_ramp_days" and isinstance(p, Ramp):
+            first = next((m for m, w in enumerate(p.weights, 1) if w >= 0.5), None)
+            if first is not None:
+                v = (first - 0.5) * MONTH_DAYS
+                note = "the midpoint of the first tenure month at which the ramp weight reaches 0.5"
+        elif metric == "provisional_hire_slip_days" and isinstance(p, Heads):
+            mine = [r for r in p.requisitions if r.role == dims.get("role")]
+            if mine:
+                delay = mine[0].delay
+                v = float(
+                    next(
+                        (
+                            x
+                            for x, s in zip(delay.days, delay.survival, strict=True)
+                            if s <= 0.5
+                        ),
+                        delay.days[-1],
+                    )
+                )
+                note = (
+                    "the median start delay of the evidence's requisitions of the role"
+                )
+                count += delay.n_completed
+                exposure += delay.n_completed + delay.n_open
+                values.append(v)
+                weights.append(1.0)
+                continue
+        elif metric == "provisional_planned_heads" and isinstance(p, Heads):
+            n = sum(r.role == dims.get("role") for r in p.requisitions)
+            note = f"the evidence has {n} requisitions of the role: heads planned by month are not one value to compare"
+            count += n
+            continue
+        if v is None:
+            note = (
+                note or f"the evidence at T states no {metric} to set beside the plan's"
+            )
+            continue
+        add(a, v)
+        count += a.provenance.count
+        exposure += a.provenance.exposure
+    if not values:
+        return None, note, (count or None), (exposure or None)
+    total = sum(weights)
+    value = (
+        sum(v * w for v, w in zip(values, weights, strict=True)) / total
+        if total > 0
+        else sum(values) / len(values)
+    )
+    return value, note, count, exposure
+
+
+def _plan_series(plan_lines, metric, lane, as_of, start_month):
+    year = set(_plan_year(as_of, start_month))
+    lines = sorted(
+        (
+            x
+            for x in plan_lines.by_role("input")
+            if (x.metric, x.lane) == (metric, lane)
+            and x.recorded_at <= f"{as_of}T23:59:59Z"
+        ),
+        key=lambda x: x.period,
+    )
+    return [x for x in lines if x.period in year] or lines
+
+
+class _Swaps:
+    """Each plan series swapped alone in C, to the evidence at T, and run again."""
+
+    def __init__(
+        self, plan_lines, today, runs, shape, options, as_of, fc_c, pa_c, targets, top
+    ):
+        self.plan, self.today, self.runs, self.shape = plan_lines, today, runs, shape
+        self.options, self.as_of, self.fc_c, self.pa_c = options, as_of, fc_c, pa_c
+        self.targets, self.top = targets, top
+        self.c = _by_lane(fc_c, targets)
+        self.manifests: list[tuple[str, RunManifest]] = []
+
+    def groups(self):
+        out: dict[tuple[str, str], list] = {}
+        for d in self.pa_c.derivations:
+            out.setdefault((d.metric, d.plan_lane), []).append(d)
+        return out
+
+    def swap(self, metric, plan_lane, derivs) -> WhatIf:
+        label = f"swap {metric} on {plan_lane or '*'}"
+        rest = dataclasses.replace(
+            self.plan,
+            lines=tuple(
+                x
+                for x in self.plan.lines
+                if not (x.role == "input" and (x.metric, x.lane) == (metric, plan_lane))
+            ),
+        )
+        try:
+            pa = plan_assumptions(
+                rest,
+                self.today.evidence,
+                self.shape,
+                self.as_of,
+                self.options.fiscal_year_start_month,
+            )
+            shadowed = [
+                d.lane
+                for d in derivs
+                for e in pa.derivations
+                if (e.kind, e.lane, e.metric) == (d.kind, d.lane, d.metric)
+            ]
+            if shadowed:
+                return WhatIf(
+                    None,
+                    reason=f"a broader plan line of {metric} covers {', '.join(sorted(set(shadowed)))} once this one is out, so the swap would not reach the evidence",
+                )
+            options = (
+                dataclasses.replace(self.options, carry_ramp=pa.carry_ramp)
+                if pa.carry_ramp
+                else self.options
+            )
+            fc = self.runs.forecast(pa.assumptions, options)
+        except (ValueError, KeyError) as error:
+            return WhatIf(None, reason=f"the swap did not run: {error}")
+        lost = sorted(set(fc.unavailable) - set(self.fc_c.unavailable))
+        if lost:
+            return WhatIf(
+                None, reason=f"the swap run has no forecast for {', '.join(lost)}"
+            )
+        self.manifests.append((label, fc.manifest))
+        swapped = _by_lane(fc, self.targets)
+        by_lane = tuple(
+            (lane, sum(self.c[lane].values()) - sum(swapped[lane].values()))
+            for lane in self.top
+        )
+        return WhatIf(sum(v for _, v in by_lane), by_lane)
+
+    def items(self, evidence_shape) -> tuple[Item, ...]:
+        out = []
+        for (metric, plan_lane), derivs in self.groups().items():
+            lines = _plan_series(
+                self.plan,
+                metric,
+                plan_lane,
+                self.as_of,
+                self.options.fiscal_year_start_month,
+            )
+            value, note, count, exposure = _evidence_value(
+                metric, plan_lane, derivs, self.today.evidence, evidence_shape
+            )
+            owners = sorted({x.author for x in lines})
+            out.append(
+                Item(
+                    metric, plan_lane, lines[0].unit, lines[-1].value, value, note, count, exposure,
+                    tuple(sorted({d.lane for d in derivs})), self.swap(metric, plan_lane, derivs),
+                    ", ".join(owners), funnel_link(metric),
+                )
+            )  # fmt: skip
+        out.sort(
+            key=lambda i: (
+                i.dollars.cents is None,
+                -abs(i.dollars.cents or 0),
+                i.metric,
+                i.plan_lane,
+            )
+        )
+        return tuple(out)
+
+
+def _unstated_differences(pa, evidence) -> int:
+    """How many assumptions the plan does not state differ from the evidence at T: none, by construction."""
+    stated = {(d.kind, d.lane) for d in pa.derivations}
+    base = evidence.resolve().assumptions
+    return sum(
+        repr(a.payload) != repr(base[a.key].payload)
+        for a in pa.assumptions.assumptions
+        if a.key not in stated
+    )
+
+
+def _phasing(
+    fc_b: Forecast, fc_c: Forecast, targets, top, c_cents
+) -> tuple[Phasing, ...]:
     out = []
     for lane in top:
         in_b, in_c = _lanes_beneath(fc_b, lane), _lanes_beneath(fc_c, lane)
@@ -222,7 +586,13 @@ def _phasing(fc_b: Forecast, fc_c: Forecast, targets, top, c_cents) -> tuple[Pha
             if m in fc_c.months
         )
         out.append(
-            Phasing(lane, closed, same, open_pipeline, c_cents[lane] - closed - open_pipeline)
+            Phasing(
+                lane,
+                closed,
+                same,
+                open_pipeline,
+                c_cents[lane] - closed - open_pipeline,
+            )
         )
     return tuple(out)
 
@@ -249,7 +619,9 @@ def gap_bridge(
         plan_lines, today.evidence, shape, as_of, options.fiscal_year_start_month
     )
     c_options = (
-        dataclasses.replace(options, carry_ramp=pa.carry_ramp) if pa.carry_ramp else options
+        dataclasses.replace(options, carry_ramp=pa.carry_ramp)
+        if pa.carry_ramp
+        else options
     )
     horizon = max(
         default_horizon_months(as_of, options.fiscal_year_start_month),
@@ -267,9 +639,27 @@ def gap_bridge(
         )
         for lane in top
     )  # fmt: skip
-    manifests = (("B", tie.manifest), ("C", fc_c.manifest), ("D", fc_d.manifest))
+    swaps = _Swaps(
+        plan_lines, today, runs, shape, options, as_of, fc_c, pa, targets, top
+    )
+    items = swaps.items(shape)
+    manifests = (
+        ("B", tie.manifest),
+        ("C", fc_c.manifest),
+        ("D", fc_d.manifest),
+        *swaps.manifests,
+    )
+    remainder = tuple(
+        (
+            x.lane,
+            x.assumptions_not_holding
+            - sum(dict(i.dollars.by_lane).get(x.lane, 0) for i in items),
+        )
+        for x in rows
+    )
     return GapBridge(
         plan_lines.plan_version, str(frozen), str(as_of), tie.fiscal_year, rows, manifests,
         pa.unused, tie.unused,
         _phasing(tie.forecast, fc_c, targets, top, {lane: sum(c[lane].values()) for lane in top}),
+        items, remainder, _unstated_differences(pa, today.evidence),
     )  # fmt: skip

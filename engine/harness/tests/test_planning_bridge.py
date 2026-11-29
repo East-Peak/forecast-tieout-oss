@@ -1,8 +1,11 @@
 """The three-part gap bridge on a hand-built world: the parts, the items, the remainder."""
 
-import numpy as np
+import dataclasses
 
-from engine.harness.planning.bridge import gap_bridge
+import pytest
+
+from engine.harness.planning import bridge as bridge_module
+from engine.harness.planning.bridge import WhatIf, funnel_link, gap_bridge
 from engine.harness.planning.forecast import ForecastOptions
 from engine.harness.planning.tieout import tie_out
 from engine.harness.tests import bridge_support as bs
@@ -20,7 +23,12 @@ def test_the_three_parts_sum_to_target_less_forecast_in_total_and_by_lane():
     b = bridge()
     assert b.target_cents - b.forecast_cents == b.total.gap_cents != 0
     for lane in (*b.by_lane, b.total):
-        assert lane.plan_never_tied + lane.state_against_phasing + lane.assumptions_not_holding == lane.target_cents - lane.forecast_cents
+        assert (
+            lane.plan_never_tied
+            + lane.state_against_phasing
+            + lane.assumptions_not_holding
+            == lane.target_cents - lane.forecast_cents
+        )
     assert sum(x.target_cents for x in b.by_lane) == b.total.target_cents
     assert {x.lane for x in b.by_lane} == {"segment=SMB", "segment=Mid-Market"}
 
@@ -60,16 +68,180 @@ def test_phasing_describes_closed_bookings_and_the_open_pipeline_beside_the_part
     snap = now.snapshot
     assert sorted(p.lane for p in b.phasing) == sorted(x.lane for x in b.by_lane)
     freeze = bs.state(bs.FREEZE)
-    tie = tie_out(freeze.snapshot, freeze.deals, freeze.roster, bs.plan(), freeze.evidence, bs.FREEZE, OPTIONS)
-    closed_months = [m for m in snap.months if "2025-01" < m]  # February through September
+    tie = tie_out(
+        freeze.snapshot,
+        freeze.deals,
+        freeze.roster,
+        bs.plan(),
+        freeze.evidence,
+        bs.FREEZE,
+        OPTIONS,
+    )
+    closed_months = [
+        m for m in snap.months if "2025-01" < m
+    ]  # February through September
     for p in b.phasing:
         i = snap.lanes.index(bs.SMB if p.lane == "segment=SMB" else bs.MID)
         assert p.closed_cents == int(snap.bookings_cents.values[i, 1:].sum())
         assert p.plan_run_same_months_cents == sum(
-            m.implied_cents for m in tie.months if m.lane == p.lane and m.month in closed_months
+            m.implied_cents
+            for m in tie.months
+            if m.lane == p.lane and m.month in closed_months
         )
         assert p.open_pipeline_cents > 0
         assert p.closed_cents + p.open_pipeline_cents + p.new_demand_cents == next(
             x.plan_from_today_cents for x in b.by_lane if x.lane == p.lane
         )
     assert b.phasing_total.closed_cents == sum(p.closed_cents for p in b.phasing)
+
+
+SMB = "segment=SMB"
+MID = "segment=Mid-Market"
+EVIDENCE_WIN_RATE = 1 / 3  # 0.01 / (0.01 + 0.02): the hand-built evidence's win share
+EVIDENCE_DEAL_MID = 2_000_000  # cents: the evidence's $20,000 on the Partner lane
+
+
+def item_of(b, metric, lane):
+    return next(i for i in b.items if i.metric == metric and i.plan_lane == lane)
+
+
+def without_series(plan, metric, lane):
+    return dataclasses.replace(
+        plan,
+        lines=tuple(
+            x
+            for x in plan.lines
+            if not (x.role == "input" and (x.metric, x.lane) == (metric, lane))
+        ),
+    )
+
+
+def implied_at_today(plan):
+    """C less one series, by a tie-out at T on the plan without it: the independent oracle for a swap."""
+    now = bs.state(bs.TODAY)
+    return tie_out(
+        now.snapshot, now.deals, now.roster, plan, now.evidence, bs.TODAY, OPTIONS
+    )
+
+
+def test_with_exactly_one_item_differing_it_carries_the_whole_part_and_the_remainder_is_zero():
+    b = bridge(bs.plan(inputs=bs.win_rate(SMB, 0.5)))
+    (item,) = b.items
+    assert (item.metric, item.plan_lane) == ("win_rate", SMB)
+    assert item.dollars.cents == b.total.assumptions_not_holding != 0
+    assert dict(item.dollars.by_lane) == {
+        SMB: b.by_lane[1].assumptions_not_holding,
+        MID: 0,
+    }
+    assert b.interaction_remainder == 0
+    assert all(r == 0 for _, r in b.remainder)
+
+
+def test_an_item_carries_plan_value_evidence_value_counts_owner_funnel_link_and_typed_dollars():
+    b = bridge(bs.plan(inputs=bs.win_rate(SMB, 0.5, author="A. Planner")))
+    item = item_of(b, "win_rate", SMB)
+    assert item.plan_value == 0.5
+    assert item.evidence_value == pytest.approx(EVIDENCE_WIN_RATE)
+    assert (item.evidence_count, item.evidence_exposure) == (10.0, 10.0)
+    assert item.owner == "A. Planner" and item.funnel_link == "win rate"
+    assert isinstance(item.dollars, WhatIf) and "conditional" in item.dollars.kind
+    assert item.model_lanes == (bs.SMB,)
+
+
+def test_the_funnel_link_is_a_fixed_table_and_an_unknown_metric_is_other():
+    assert funnel_link("average_deal") == "deal size"
+    assert funnel_link("sales_cycle_median") == "cycle"
+    assert funnel_link("provisional_carrying_capacity_per_ae") == "capacity"
+    assert funnel_link("mql_to_opportunity") == "conversion"
+    assert funnel_link("provisional_bdr_opps_per_ramped_month") == "demand"
+    assert funnel_link("no_such_metric") == "other"
+
+
+def test_an_item_whose_plan_value_equals_the_evidence_has_zero_dollars():
+    b = bridge(bs.plan(inputs=bs.average_deal(MID, EVIDENCE_DEAL_MID)))
+    item = item_of(b, "average_deal", MID)
+    assert item.evidence_value == EVIDENCE_DEAL_MID == item.plan_value
+    assert item.dollars.cents == 0 and b.total.assumptions_not_holding == 0
+    assert b.interaction_remainder == 0
+
+
+def test_two_interacting_items_keep_their_own_dollars_and_the_remainder_is_the_interaction():
+    plan = bs.plan(inputs=[*bs.win_rate(SMB, 0.5), *bs.average_deal(SMB, 3_000_000)])
+    b = bridge(plan)
+    c = b.plan_from_today_cents
+    for metric in ("win_rate", "average_deal"):
+        alone = implied_at_today(without_series(plan, metric, SMB)).implied_cents
+        assert (
+            item_of(b, metric, SMB).dollars.cents == c - alone
+        )  # swapped alone, never rescaled
+    items = sum(i.dollars.cents for i in b.items)
+    assert b.interaction_remainder == b.total.assumptions_not_holding - items != 0
+    assert items + b.interaction_remainder == b.total.assumptions_not_holding
+    for lane in b.by_lane:
+        mine = sum(dict(i.dollars.by_lane)[lane.lane] for i in b.items)
+        assert dict(b.remainder)[lane.lane] == lane.assumptions_not_holding - mine
+
+
+def test_items_are_sorted_by_absolute_dollars():
+    plan = bs.plan(
+        inputs=[
+            *bs.win_rate(SMB, 0.5),
+            *bs.average_deal(SMB, 1_000_000),
+            *bs.win_rate(MID, 0.34),
+        ]
+    )
+    cents = [abs(i.dollars.cents) for i in bridge(plan).items]
+    assert cents == sorted(cents, reverse=True) and len(cents) == 3
+
+
+def test_what_the_plan_does_not_state_contributes_nothing_and_every_identity_holds():
+    b = bridge(
+        bs.plan(inputs=[*bs.win_rate(SMB, 0.5), *bs.average_deal(SMB, 3_000_000)])
+    )
+    names = {i.name for i in b.reconciles()}
+    assert "plan states nothing else: C and D share every other assumption" in names
+    assert "items and the interaction remainder sum to C less D" in names
+    assert all(i.holds for i in b.reconciles())
+
+
+def test_a_plan_series_the_model_cannot_use_is_listed_and_is_no_item():
+    b = bridge(bs.plan(inputs=bs.series("provisional_spend", SMB, 5_000_000, "cents")))
+    assert b.items == () and [u.metric for u in b.unused] == ["provisional_spend"]
+
+
+def test_a_swap_that_cannot_run_reports_no_dollars_and_its_amount_stays_in_the_remainder(
+    monkeypatch,
+):
+    plan = bs.plan(inputs=[*bs.win_rate(SMB, 0.5), *bs.average_deal(SMB, 3_000_000)])
+    real = bridge_module.plan_assumptions
+    calls = []
+
+    def flaky(plan_lines, *a, **kw):
+        calls.append(1)
+        if any(x.metric == "win_rate" for x in plan_lines.lines if x.role == "input"):
+            return real(plan_lines, *a, **kw)
+        raise ValueError(
+            "no forecast for this swap"
+        )  # the rerun without win_rate (the deal size alone)
+
+    monkeypatch.setattr(bridge_module, "plan_assumptions", flaky)
+    b = bridge(plan)
+    broken = item_of(b, "win_rate", SMB)
+    assert (
+        broken.dollars.cents is None
+        and "no forecast for this swap" in broken.dollars.reason
+    )
+    ok = item_of(b, "average_deal", SMB)
+    assert ok.dollars.cents is not None
+    assert b.interaction_remainder == b.total.assumptions_not_holding - ok.dollars.cents
+    assert b.items[-1] is broken  # no dollars sorts last
+
+
+def test_a_ramp_item_swaps_the_ramp_the_run_counts_heads_by_as_well():
+    plan = bs.plan(inputs=bs.series("provisional_ramp_days", "role=AE", 400.0, "days"))
+    b = bridge(plan)
+    item = item_of(b, "provisional_ramp_days", "role=AE")
+    assert item.funnel_link == "capacity" and item.dollars.cents is not None
+    alone = implied_at_today(without_series(plan, "provisional_ramp_days", "role=AE"))
+    assert item.dollars.cents == b.plan_from_today_cents - alone.implied_cents
+    assert all(i.holds for i in b.reconciles())

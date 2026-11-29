@@ -18,7 +18,6 @@ from engine.harness.planning.assumptions import AssumptionSet
 from engine.harness.planning.bridge import State
 from engine.harness.tests.forecast_support import (
     evidence,
-    masked_team,
     with_assumptions,
 )
 from engine.harness.tests.forecast_support import world as base_world
@@ -87,14 +86,25 @@ def deals_of(extra_late: int = 4):
     )
 
 
-def state(date_: date, evidence_set: AssumptionSet | None = None, extra_late=4) -> State:
+def state(
+    date_: date, evidence_set: AssumptionSet | None = None, extra_late=4
+) -> State:
     snap, _, _, _ = base_world()
     months = {FREEZE: 6, TODAY: 9}[date_]
     cut = _cut(snap, months)
     return State(cut, deals_of(extra_late), cut.roster, evidence_set or evidence_at())
 
 
-def line(metric, lane, period, value, unit, role, author="Plan author", at="2025-06-30T12:00:00Z"):
+def line(
+    metric,
+    lane,
+    period,
+    value,
+    unit,
+    role,
+    author="Plan author",
+    at="2025-06-30T12:00:00Z",
+):
     return PlanLine("FY25-v1", metric, lane, period, value, unit, role, author, at)
 
 
@@ -124,5 +134,3 @@ def win_rate(lane, value, **kw):
 
 def average_deal(lane, value_cents, **kw):
     return series("average_deal", lane, value_cents, "cents", **kw)
-
-
