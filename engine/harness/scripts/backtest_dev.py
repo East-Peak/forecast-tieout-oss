@@ -97,6 +97,21 @@ class Forecasted:
     hire: dict[str, tuple[str, float, float]] = field(
         default_factory=dict
     )  # team -> (req, base, slipped)
+    mean_open: float = (
+        0.0  # the replicate means of the two forecast parts (they sum to mean - actual)
+    )
+    mean_new: float = 0.0
+    supported: float = 0.0  # the evidence-supported subtotal (point) beside `point`
+    supported_mean: float = 0.0
+    by_segment_mean: dict[str, float] = field(default_factory=dict)
+    fills: tuple[
+        tuple[str, str, str], ...
+    ] = ()  # (input kind, lane, fallback source), any replicate
+    series_months: tuple[str, ...] = ()  # the forecast months of the fiscal year
+    series: dict[str, np.ndarray] = field(
+        default_factory=dict
+    )  # the point forecast's chain, by month
+    teams: tuple[str, ...] = ()
 
 
 # ---- the forecasting path: no truth anywhere in here --------------------------------------------
@@ -199,10 +214,31 @@ def run_forecast(
             )
             hire[team] = (req, fy.total, fiscal_year_bookings(late, FISCAL_YEAR).total)
     book = open_book(deals, as_of, known, snap.lanes, options.incidence)
+    mean_seg: dict[str, float] = {}
+    mean_lane = dist.bookings.mean(axis=0)  # (lane, period)
+    for i, lane in enumerate(fc.lanes):
+        total = fc.actual_bookings_cents[i, cols].sum() / 100.0 + np.nansum(
+            mean_lane[i, rows]
+        )
+        mean_seg[segment_of(lane)] = mean_seg.get(segment_of(lane), 0.0) + float(total)
+    series = {
+        "mqls": np.nansum(fc.mqls[:, rows], axis=0),
+        "offers": np.nansum(fc.arrivals[:, rows], axis=0),
+        "admissions": np.nansum(fc.admissions[:, rows], axis=0),
+        "wins": fc.wins[:, rows].sum(axis=0),
+        "wins_new": np.nansum(fc.wins_new[:, rows], axis=0),
+        "bookings": fc.bookings[:, rows].sum(axis=0),
+        "ramped": fc.ramped_heads[:, rows],
+        "heads": fc.heads[:, rows],
+    }
     return Forecasted(
         variant, seed, label, as_of, fy.total, dist.mean, dist.quantiles[0.1], dist.quantiles[0.5],
         dist.quantiles[0.9], fy.actual, fy.open_pipeline, fy.new_production, by_segment,
         book.deal_id, dict(fc.unavailable), dist.manifest.run_id, draws, time.time() - started, hire,
+        float(dist.fy_open.mean()), float(dist.fy_new.mean()), fy.supported,
+        float(dist.fy_supported.mean()), mean_seg,
+        tuple(sorted({(x.kind, x.lane, x.source) for x in (*fc.fills, *dist.fills)})),
+        tuple(fc.months[i] for i in rows), series, tuple(fc.teams),
     )  # fmt: skip
 
 
@@ -238,6 +274,9 @@ class Row:
     new_truth: float  # the rest of what was booked after T
     actual_truth: float  # booked inside the year up to T
     by_segment: dict[str, float]
+    series: dict[str, np.ndarray] = field(
+        default_factory=dict
+    )  # realized chain, same months
 
     @property
     def error(self) -> float:
@@ -287,9 +326,26 @@ def score(f: Forecasted, truth, final_deals) -> Row:
     opened = min(
         opened, forecast_part
     )  # a deal's win booked before T would be in the actual part
+    where = [truth.months.index(m) for m in f.series_months]
+    realized = {
+        name: getattr(truth, name).values[:, where].sum(axis=0)
+        for name in ("mqls", "admissions", "wins")
+    }
+    realized["offers"] = truth.arrivals.values[:, where].sum(axis=0)
+    realized["bookings"] = truth.bookings_cents.values[:, where].sum(axis=0) / 100.0
+    team_rows = [truth.teams.index(t) for t in f.teams]
+    realized["heads"] = truth.heads.values[team_rows][:, where].astype(float)
     return Row(
-        f, outcome, opened, forecast_part - opened, outcome - forecast_part, by_segment
-    )
+        f, outcome, opened, forecast_part - opened, outcome - forecast_part, by_segment,
+        realized,
+    )  # fmt: skip
+
+
+def realized_ramped(f: Forecasted, omniscient) -> np.ndarray:
+    """Ramped heads by team and forecast month: latent, so read from the omniscient snapshot (scoring only)."""
+    where = [omniscient.months.index(m) for m in f.series_months]
+    rows = [omniscient.teams.index(t) for t in f.teams]
+    return omniscient.ramped_heads.values[rows][:, where].astype(float)
 
 
 def coverage_ok(k: int, n: int) -> bool:
@@ -336,8 +392,8 @@ def print_variant(variant: str, rows: list[Row]) -> None:
         comp = np.array(
             [
                 [
-                    r.f.open_pipeline - r.open_truth,
-                    r.f.new_production - r.new_truth,
+                    r.f.mean_open - r.open_truth,
+                    r.f.mean_new - r.new_truth,
                     r.f.actual - r.actual_truth,
                 ]
                 for r in sel
@@ -351,12 +407,108 @@ def print_variant(variant: str, rows: list[Row]) -> None:
         cells = []
         for s in segs:
             e = np.mean(
-                [r.f.by_segment.get(s, 0.0) - r.by_segment.get(s, 0.0) for r in sel]
+                [
+                    r.f.by_segment_mean.get(s, 0.0) - r.by_segment.get(s, 0.0)
+                    for r in sel
+                ]
             )
             cells.append(f"{s} {e:+,.0f}")
         print("      error by segment (mean $): " + ", ".join(cells))
         gone = sorted({lane for r in sel for lane in r.f.unavailable})
         print(f"      lanes with no future forecast: {len(gone)}")
+
+
+def print_diagnosis(variant: str, rows: list[Row]) -> None:
+    """Where the error sits: the remaining bookings, the chain month by month, the fallbacks."""
+    for label in ("plan", "mid"):
+        sel = [r for r in rows if r.f.label == label]
+        if not sel:
+            continue
+        print(
+            f"\n--- diagnosis: {variant}, {label} ({sel[0].f.as_of}), seeds {[r.f.seed for r in sel]} ---"
+        )
+        remaining_truth = sum(r.outcome - r.actual_truth for r in sel)
+        remaining_fc = sum(r.f.mean - r.f.actual for r in sel)
+        print(
+            f"error on remaining bookings (excluding closed at as-of): {100 * (remaining_fc - remaining_truth) / remaining_truth:+.1f}% "
+            f"({(remaining_fc - remaining_truth) / len(sel):+,.0f} per seed over a realized {remaining_truth / len(sel):,.0f})"
+        )
+        point_err = sum(r.f.point - r.outcome for r in sel) / sum(
+            r.outcome for r in sel
+        )
+        print(
+            f"point forecast (deterministic, no bootstrap) error {100 * point_err:+.1f}% of mean outcome"
+        )
+        parts = {
+            "actuals/revisions": np.mean([r.f.actual - r.actual_truth for r in sel]),
+            "open pipeline": np.mean([r.f.mean_open - r.open_truth for r in sel]),
+            "future production": np.mean([r.f.mean_new - r.new_truth for r in sel]),
+        }
+        total = np.mean([r.f.mean - r.outcome for r in sel])
+        print(
+            "mean error dollars: "
+            + ", ".join(f"{k} {v:+,.0f}" for k, v in parts.items())
+            + f" = {total:+,.0f}"
+        )
+        print(
+            "open pipeline: forecast "
+            f"{np.mean([r.f.mean_open for r in sel]):,.0f} vs realized {np.mean([r.open_truth for r in sel]):,.0f}; "
+            "future production: forecast "
+            f"{np.mean([r.f.mean_new for r in sel]):,.0f} vs realized {np.mean([r.new_truth for r in sel]):,.0f}"
+        )
+        print(
+            f"completed total (point) {np.mean([r.f.point for r in sel]):,.0f} vs evidence-supported subtotal "
+            f"{np.mean([r.f.supported for r in sel]):,.0f} (replicate means {np.mean([r.f.mean for r in sel]):,.0f} / "
+            f"{np.mean([r.f.supported_mean for r in sel]):,.0f}); realized {np.mean([r.outcome for r in sel]):,.0f}"
+        )
+        for seg in sorted({s for r in sel for s in r.by_segment}):
+            fc_v = np.mean([r.f.by_segment_mean.get(seg, 0.0) for r in sel])
+            tr_v = np.mean([r.by_segment.get(seg, 0.0) for r in sel])
+            print(
+                f"  segment {seg:<11} forecast {fc_v:12,.0f} realized {tr_v:12,.0f} error {fc_v - tr_v:+12,.0f} ({100 * (fc_v - tr_v) / tr_v:+.1f}%)"
+            )
+        months = sel[0].f.series_months
+        print(
+            f"  chain, summed over seeds, forecast / realized, by month ({'  '.join(m[2:] for m in months)}):"
+        )
+        for name in ("mqls", "offers", "admissions", "wins", "bookings"):
+            fc_s = sum(r.f.series[name] for r in sel)
+            tr_s = sum(r.series[name] for r in sel)
+            cells = "  ".join(f"{a:,.0f}/{b:,.0f}" for a, b in zip(fc_s, tr_s))
+            print(
+                f"    {name:<10} {cells}   total {fc_s.sum():,.0f}/{tr_s.sum():,.0f} ({100 * (fc_s.sum() - tr_s.sum()) / max(tr_s.sum(), 1e-9):+.1f}%)"
+            )
+        fc_d = sum(r.f.series["bookings"] for r in sel) / np.maximum(
+            sum(r.f.series["wins"] for r in sel), 1e-9
+        )
+        tr_d = sum(r.series["bookings"] for r in sel) / np.maximum(
+            sum(r.series["wins"] for r in sel), 1e-9
+        )
+        print(
+            "    $ per win  "
+            + "  ".join(f"{a:,.0f}/{b:,.0f}" for a, b in zip(fc_d, tr_d))
+        )
+        fc_w = sum(r.f.series["wins_new"] for r in sel)
+        print(
+            f"    (forecast wins from new production alone: {fc_w.sum():,.0f} of {sum(r.f.series['wins'].sum() for r in sel):,.0f})"
+        )
+        for name in ("ramped", "heads"):
+            for t, team in enumerate(sel[0].f.teams):
+                fc_s = sum(r.f.series[name][t] for r in sel)
+                tr_s = sum(r.series[name][t] for r in sel)
+                cells = "  ".join(f"{a:.0f}/{b:.0f}" for a, b in zip(fc_s, tr_s))
+                print(f"    {name} {team:<14} {cells}")
+        tally: dict[tuple[str, str], list] = {}
+        for r in sel:
+            for kind, lane, source in r.f.fills:
+                tally.setdefault((kind, source), []).append((r.f.seed, lane))
+        if not tally:
+            print("  fallback fills: none")
+        for (kind, source), hits in sorted(tally.items()):
+            seeds = sorted({s for s, _ in hits})
+            print(
+                f"  fallback fill: {kind} from {source}: {len(hits)} lane-fills over {len(seeds)} of {len(sel)} seeds"
+            )
 
 
 def hire_table(variant: str, rows: list[Row], effects: dict) -> None:
@@ -438,9 +590,13 @@ def main(argv=None) -> int:
             max(date.fromisoformat(p.parent.name[8:]) for p in folders),
             mode="reconstructed",
         )
-        scored[f.variant].append(score(f, truth, final))
+        row = score(f, truth, final)
+        omniscient = load_truth(root / "truth" / "omniscient_snapshot.json")
+        row.series["ramped"] = realized_ramped(f, omniscient)
+        scored[f.variant].append(row)
     for variant, rows in scored.items():
         print_variant(variant, rows)
+        print_diagnosis(variant, rows)
         plan_rows = [r for r in rows if r.f.hire]
         if plan_rows:
             table = {}

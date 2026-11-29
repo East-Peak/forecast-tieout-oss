@@ -101,6 +101,7 @@ class Run:
     filled_open: np.ndarray | None = (
         None  # (lane,): the open pipeline's curves or sizes do
     )
+    mqls: np.ndarray | None = None  # (lane, period): the MQLs driving an MQL lane
 
 
 def _payload(res, kind, lane):
@@ -222,6 +223,7 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
         np.zeros((L, P)), nan(L, P), np.zeros((L, P)), np.zeros((L, P)), np.zeros((L, P)), np.zeros((L, P)),
         np.zeros((L, P)), np.zeros((T_n, P)), np.zeros((T_n, P)), np.zeros((T_n, P)),
     )  # fmt: skip
+    out.mqls = nan(L, P)
 
     # ---- what each lane's future production needs, lane by lane: estimated, else filled ------------
     fills: list[Fill] = []
@@ -540,6 +542,7 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                         )
                     )
                 demand[lane] = monthly * opm.per_mql * shares
+                out.mqls[i] = monthly * shares
             elif role == "run_rate":
                 rr, src, why = resolved(
                     "run_rate", lane, lambda q: isinstance(q, RunRate)

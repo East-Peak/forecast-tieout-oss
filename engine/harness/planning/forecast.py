@@ -121,6 +121,9 @@ class Forecast:
         default_factory=dict
     )  # team -> floor of an unidentified ceiling
     complete: bool = True  # every lane has a future; False names `unavailable` lanes missing from totals
+    mqls: np.ndarray | None = (
+        None  # (lane, period): MQLs driving an MQL lane, NaN elsewhere
+    )
 
     @property
     def supported_bookings(self) -> np.ndarray:
@@ -185,7 +188,7 @@ def assemble(prep: Prepared, r: Run, manifest: RunManifest, snapshot) -> Forecas
         r.unidentified, r.unidentified_dollars, r.capacity, r.ramped, r.heads, util,
         dict(r.unavailable), snapshot.months, snapshot.bookings_cents.values.copy(), tuple(flags),
         manifest, tuple(p.days for p in prep.periods), len(prep.book), snapshot.lane_team,
-        tuple(r.fills), r.filled_new, r.filled_open, dict(r.floors), not r.unavailable,
+        tuple(r.fills), r.filled_new, r.filled_open, dict(r.floors), not r.unavailable, r.mqls,
     )  # fmt: skip
 
 

@@ -132,6 +132,14 @@ def test_the_mql_schedule_defaults_to_the_trailing_level_and_is_flagged_and_an_o
     )  # a run rate has no driver to override
 
 
+def test_the_forecast_reports_the_mqls_that_drive_an_mql_lane_and_nothing_for_other_lanes():
+    fc = run(
+        horizon=3, options=ForecastOptions(mql_schedule={"Paid": [200.0, 100.0, 50.0]})
+    )
+    assert fc.mqls[0].tolist() == pytest.approx([200.0, 100.0, 50.0])
+    assert np.isnan(fc.mqls[1]).all()  # a run-rate lane has no MQL driver
+
+
 def test_screening_rejects_leave_before_admission_at_the_historical_share():
     fc = run(horizon=2)
     # history: 12 of 60 arrivals left as rejected_fit each month
