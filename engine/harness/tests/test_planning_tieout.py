@@ -8,9 +8,13 @@ from functools import cache
 import numpy as np
 import pytest
 
-from engine.harness.contract.plan import PlanLines
+from engine.harness.contract.plan import PlanLine, PlanLines
 from engine.harness.evidence.plan_reader import read_plan_lines
-from engine.harness.planning.forecast import check_flow, fiscal_year_bookings
+from engine.harness.planning.forecast import (
+    check_flow,
+    default_horizon_months,
+    fiscal_year_bookings,
+)
 from engine.harness.planning.plan_assumptions import model_shape, plan_assumptions
 from engine.harness.planning.tieout import tie_out
 from engine.harness.tests.test_synth_plan import PLAN_DATE
@@ -50,18 +54,233 @@ def base():
     return run()
 
 
+def scaled(x, factor: float) -> float:
+    """The line's value times `factor`, a whole number of cents when the line is money."""
+    return round(x.value * factor) if x.unit == "cents" else x.value * factor
+
+
 def restated(
     plan: PlanLines, role: str, factor: float, metric: str | None = None
 ) -> PlanLines:
     return dataclasses.replace(
         plan,
         lines=tuple(
-            dataclasses.replace(x, value=x.value * factor)
+            dataclasses.replace(x, value=scaled(x, factor))
             if x.role == role and metric in (None, x.metric)
             else x
             for x in plan.lines
         ),
     )
+
+
+def stated(metric, lane, period, value, role, unit="cents"):
+    return PlanLine(
+        "FY25-v1",
+        metric,
+        lane,
+        period,
+        value,
+        unit,
+        role,
+        "test",
+        "2025-01-24T12:00:00Z",
+    )
+
+
+def with_lines(plan: PlanLines, drop, *added: PlanLine) -> PlanLines:
+    """The plan without the lines `drop(line)` selects, plus `added`."""
+    kept = tuple(x for x in plan.lines if not drop(x))
+    return dataclasses.replace(plan, lines=(*kept, *added))
+
+
+def with_targets(*targets) -> PlanLines:
+    """The seed's plan with its bookings targets replaced by (lane, period, cents) lines."""
+    return with_lines(
+        plan_of(),
+        lambda x: x.role == "target",
+        *(stated("bookings", lane, period, cents, "target") for lane, period, cents in targets),
+    )  # fmt: skip
+
+
+def test_a_target_month_beyond_the_default_horizon_extends_the_run_not_zero():
+    t = run(with_targets(("segment=SMB", "2028-06-01", 5_000_00)))
+    assert "2028-06" in t.forecast.months
+    cell = t.months[0]
+    i = t.forecast.months.index("2028-06")
+    smb = [j for j, lane in enumerate(t.forecast.lanes) if "segment=SMB" in lane]
+    assert cell.implied_cents == round(float(t.forecast.bookings[smb, i].sum()) * 100)
+    assert cell.implied_cents > 0
+
+
+def test_a_passed_horizon_that_does_not_cover_a_target_month_is_an_error():
+    with pytest.raises(ValueError, match="horizon.*2025-12|2025-12.*horizon"):
+        run(with_targets(("segment=SMB", "2025-12-01", 5_000_00)), horizon=3)
+
+
+def test_a_check_month_beyond_a_passed_horizon_is_not_compared_never_zero():
+    plan = with_lines(
+        plan_of(),
+        lambda x: False,
+        stated("won_deals", "segment=SMB", "2028-06-01", 4.0, "check", "count"),
+    )
+    horizon = default_horizon_months(PLAN_DATE)
+    beyond = next(
+        c for c in run(plan, horizon=horizon).checks if c.period == "2028-06-01"
+    )
+    assert beyond.implied is None and beyond.difference is None
+    assert "not a forecast month" in beyond.note
+    derived = next(c for c in run(plan).checks if c.period == "2028-06-01")
+    assert derived.implied is not None  # no horizon passed: the run reaches the check
+
+
+MARCH = "2025-03-01"
+PROGRAMS = {"A": 10.0, "B": 20.0, "C": 12.5}
+
+
+def mql_run(*lines):
+    """The seed's plan with its MQL check lines replaced by (lane, value) lines of March 2025."""
+    plan = with_lines(
+        plan_of(),
+        lambda x: x.metric == "mqls",
+        *(stated("mqls", lane, MARCH, v, "check", "count") for lane, v in lines),
+    )
+    return run(plan)
+
+
+def mql_checks(t):
+    return {c.lane: c for c in t.checks if c.metric == "mqls"}
+
+
+def forecast_mqls(t, segment=None):
+    i = t.forecast.months.index("2025-03")
+    rows = [
+        j
+        for j, lane in enumerate(t.forecast.lanes)
+        if segment is None or f"segment={segment};" in lane
+    ]
+    return float(np.nansum(t.forecast.mqls[rows, i]))
+
+
+def programs(prefix="program="):
+    return [(f"{prefix}{name}", v) for name, v in PROGRAMS.items()]
+
+
+SUMMED = "* (summed over programs)"
+
+
+def test_a_program_check_has_no_implied_value_and_says_why():
+    got = mql_checks(mql_run(*programs()))
+    for name in PROGRAMS:
+        c = got[f"program={name}"]
+        assert c.implied is None and "program" in c.note
+
+
+def test_programs_with_no_stated_total_are_not_compared_with_all_mql_lanes():
+    got = mql_checks(mql_run(*programs()))[SUMMED]
+    assert got.stated == sum(PROGRAMS.values())
+    assert got.implied is None and "complete" in got.note and "total" in got.note
+
+
+def test_a_stated_total_equal_to_the_program_sum_makes_the_total_comparable_once():
+    t = mql_run(*programs(), ("*", sum(PROGRAMS.values())))
+    got = mql_checks(t)
+    assert got["*"].stated == sum(PROGRAMS.values())  # the total line itself
+    assert got["*"].implied == pytest.approx(forecast_mqls(t))
+    assert got[SUMMED].stated == sum(
+        PROGRAMS.values()
+    )  # programs only: never plus the total
+    assert got[SUMMED].implied == pytest.approx(forecast_mqls(t))
+
+
+def test_a_stated_total_that_is_not_the_program_sum_leaves_the_programs_unavailable():
+    got = mql_checks(mql_run(*programs(), ("*", 99.0)))
+    assert got[SUMMED].implied is None and "99" in got[SUMMED].note
+    assert got["*"].implied is not None  # the total line stands on its own
+
+
+def test_program_lines_naming_every_mql_fed_source_group_are_a_partition():
+    t = mql_run(*programs("source.group=Marketing;program="))
+    got = mql_checks(t)[SUMMED]
+    assert got.implied == pytest.approx(forecast_mqls(t))
+
+
+def test_program_lines_missing_an_mql_fed_source_are_named_unavailable():
+    got = mql_checks(mql_run(*programs("source=Paid;program=")))[SUMMED]
+    assert got.implied is None
+    assert all(s in got.note for s in ("Events", "Inbound", "ABM"))
+
+
+def test_a_segment_check_is_compared_with_that_segments_lanes_only():
+    t = mql_run(("segment=SMB", 50.0))
+    c = mql_checks(t)["segment=SMB"]
+    assert c.implied == pytest.approx(forecast_mqls(t, "SMB"))
+    assert c.implied < forecast_mqls(t)
+    assert SUMMED not in mql_checks(t)
+
+
+def test_a_check_at_a_grain_the_model_lacks_is_not_compared():
+    c = mql_checks(mql_run(("region=EMEA", 5.0)))["region=EMEA"]
+    assert c.implied is None and "region=EMEA" in c.note
+
+
+def test_targets_on_incomparable_lanes_that_share_cells_are_an_error_naming_both():
+    for a, b in [
+        ("segment=SMB", "source=Paid"),
+        ("source.group=Marketing", "segment=SMB"),
+    ]:
+        with pytest.raises(ValueError, match="overlap") as e:
+            run(with_targets((a, MARCH, 100), (b, MARCH, 100)))
+        assert a in str(e.value) and b in str(e.value)
+
+
+def test_targets_that_share_months_but_neither_contains_the_other_are_an_error():
+    with pytest.raises(ValueError, match="overlap"):
+        run(
+            with_targets(
+                ("*", MARCH, 100),
+                ("*", "2025-04-01", 100),
+                ("segment=SMB", "2025-04-01", 40),
+                ("segment=SMB", "2025-05-01", 40),
+            )
+        )
+
+
+def test_a_company_total_with_segment_parts_counts_once_and_reports_its_difference():
+    t = run(
+        with_targets(
+            ("*", MARCH, 10_000_00),
+            ("segment=SMB", MARCH, 3_000_00),
+            ("segment=Mid-Market", MARCH, 4_000_00),
+            ("segment=Enterprise", MARCH, 2_000_00),
+        )
+    )
+    assert t.target_cents == 10_000_00
+    parts = {b.lane: b for b in t.by_lane if b.lane != "*"}
+    assert t.implied_cents == sum(
+        b.implied_cents for b in parts.values()
+    )  # all lanes, once
+    (beneath,) = t.beneath
+    assert beneath.lane == "*" and {b.lane for b in beneath.parts} == set(parts)
+    assert beneath.difference_cents == 10_000_00 - 9_000_00  # the total less its parts
+    assert beneath.implied_difference_cents == 0
+    assert t.gap_cents == 10_000_00 - t.implied_cents
+
+
+def test_a_source_group_and_one_of_its_sources_count_once():
+    t = run(
+        with_targets(
+            ("source.group=Marketing", MARCH, 5_000_00),
+            ("source=Paid", MARCH, 1_000_00),
+            ("source=Partner", MARCH, 700_00),
+        )
+    )
+    assert (
+        t.target_cents == 5_700_00
+    )  # the group and the unrelated source, not Paid again
+    (beneath,) = t.beneath
+    assert beneath.lane == "source.group=Marketing"
+    assert [b.lane for b in beneath.parts] == ["source=Paid"]
+    assert beneath.difference_cents == 4_000_00
 
 
 def test_the_tie_out_runs_and_reports_the_gap_by_segment():
@@ -172,13 +391,15 @@ def test_every_check_line_is_compared_or_says_why_not():
     lines = {(c.metric, c.lane, c.period) for c in t.checks}
     assert {(x.metric, x.lane, x.period) for x in stated} <= lines
     compared = [c for c in t.checks if c.implied is not None]
-    assert {c.metric for c in compared} >= {
-        "won_deals",
-        "opportunities_created",
-        "provisional_required_heads",
-        "provisional_planned_ramped_heads",
-        "mqls",
-    }
+    assert (
+        {c.metric for c in compared}
+        >= {
+            "won_deals",
+            "opportunities_created",
+            "provisional_required_heads",
+            "provisional_planned_ramped_heads",
+        }
+    )  # the seed's MQL checks are by program: none is comparable, see the mqls tests below
     assert all(c.difference == pytest.approx(c.stated - c.implied) for c in compared)
     assert all(c.note for c in t.checks if c.implied is None)
 
@@ -186,9 +407,7 @@ def test_every_check_line_is_compared_or_says_why_not():
 def test_the_tie_out_at_the_freeze_date_reads_nothing_recorded_after_it():
     t = base()
     later_lines = tuple(
-        dataclasses.replace(
-            x, recorded_at="2025-01-25T01:00:00Z", value=x.value * 3 + 1
-        )
+        dataclasses.replace(x, recorded_at="2025-01-25T01:00:00Z", value=scaled(x, 0.5))
         for x in plan_of().lines
         if x.role in ("input", "target")
     )

@@ -28,7 +28,33 @@ def test_a_plan_line_names_its_role_and_unit():
         line(role="promise")
     with pytest.raises(ValueError, match="unit"):
         line(unit="dollars")
-    assert line(value=3).value == 3.0
+    assert line(value=0.3).value == 0.3
+
+
+@pytest.mark.parametrize(
+    "over, message",
+    [
+        ({"metric": "mql_to_opportunity", "unit": "cents", "value": 0.2}, "mql_to_opportunity"),
+        ({"metric": "average_deal", "unit": "ratio", "value": 0.5}, "average_deal"),
+        ({"value": 1.4}, "win_rate"),
+        ({"value": -0.1}, "win_rate"),
+        ({"metric": "sales_cycle_median", "unit": "days", "value": -3}, "sales_cycle_median"),
+        ({"metric": "average_deal", "unit": "cents", "value": 1250.5}, "average_deal"),
+        ({"metric": "average_deal", "unit": "cents", "value": float("nan")}, "average_deal"),
+        ({"metric": "never_heard_of_it", "unit": "count", "value": float("inf")}, "never_heard_of_it"),
+        ({"role": "target", "metric": "bookings", "unit": "count", "value": 5}, "bookings"),
+        ({"role": "check", "metric": "won_deals", "unit": "count", "value": -1}, "won_deals"),
+    ],
+)  # fmt: skip
+def test_a_line_with_the_wrong_unit_or_a_value_out_of_bounds_is_rejected_by_name(
+    over, message
+):
+    with pytest.raises(ValueError, match=message):
+        line(**over)
+
+
+def test_an_unknown_metric_is_accepted_when_its_value_is_finite():
+    assert line(metric="never_heard_of_it", unit="count", value=-2).value == -2.0
 
 
 def test_plan_lines_hold_one_version_and_split_by_role():
@@ -99,6 +125,41 @@ def test_a_line_recorded_after_the_knowledge_time_is_not_returned(tmp_path):
     k = (stated[0]["metric"], stated[0]["lane"], stated[0]["period"], stated[0]["role"])
     assert at_freeze[k] == stated[0]["value"] and restated[k] == 99.0
     assert len(at_freeze) == len(restated) == len(stated)
+
+
+def test_a_conflicting_copy_of_a_line_in_a_later_extract_is_an_error_not_a_rewrite(
+    tmp_path,
+):
+    w = world()
+    stated = plan_lines(w.out)
+    same_time = stated[0] | {"value": 99.0}  # same key and recorded_at, other content
+    write_plan_files(tmp_path, [date(2025, 3, 31)], date(2025, 3, 31), [same_time])
+    store = load(
+        [
+            *plan_folders(w.out),
+            tmp_path / "extracts" / "extract_2025-03-31" / "plan_file",
+        ]
+    )
+    with pytest.raises(
+        ValueError,
+        match=f"{stated[0]['metric']} on {stated[0]['lane']}.*plan_file-.* and plan_file-",
+    ):
+        read_plan_lines(store, "FY25-v1", END_OF_PLAN_DAY)
+
+
+def test_identical_repeats_of_a_line_across_extracts_are_one_line(tmp_path):
+    w = world()
+    stated = plan_lines(w.out)
+    write_plan_files(tmp_path, [date(2025, 3, 31)], date(2025, 3, 31), [stated[0]])
+    store = load(
+        [
+            *plan_folders(w.out),
+            tmp_path / "extracts" / "extract_2025-03-31" / "plan_file",
+        ]
+    )
+    assert read_plan_lines(store, "FY25-v1", END_OF_PLAN_DAY) == read_plan_lines(
+        w.store, "FY25-v1", END_OF_PLAN_DAY
+    )
 
 
 def test_a_later_plan_version_does_not_change_the_earlier_one(tmp_path):
