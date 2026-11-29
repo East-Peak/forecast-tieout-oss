@@ -158,6 +158,7 @@ class Phasing:
     new_demand_cents: (
         int  # the rest of C: demand yet to arrive (with the cells' cent rounding)
     )
+    current_month_forecast_cents: int = 0  # the forecast of the rest of T's month, when T is mid-month (in the two lines above)
 
 
 @dataclass(frozen=True)
@@ -273,6 +274,7 @@ class GapBridge:
             sum(p.plan_run_same_months_cents for p in rows),
             sum(p.open_pipeline_cents for p in rows),
             sum(p.new_demand_cents for p in rows),
+            sum(p.current_month_forecast_cents for p in rows),
         )
 
     def reconciles(self) -> tuple[Identity, ...]:
@@ -615,7 +617,15 @@ def _phasing(
     for lane in top:
         in_b, in_c = _lanes_beneath(fc_b, lane), _lanes_beneath(fc_c, lane)
         closed_months = [m for m in targets[lane] if m in fc_c.actual_months]
-        closed = sum(_cell_cents(fc_c, in_c, m) for m in closed_months)
+        closed = sum(
+            int(fc_c.actual_bookings_cents[in_c, fc_c.actual_months.index(m)].sum())
+            for m in closed_months
+        )  # as recorded: the rest of T's month, when T is mid-month, is not closed
+        stub = sum(
+            round(float(fc_c.bookings[in_c, fc_c.months.index(m)].sum()) * 100)
+            for m in closed_months
+            if m in fc_c.months
+        )
         same = sum(_cell_cents(fc_b, in_b, m) for m in closed_months)
         open_pipeline = sum(
             round(float(fc_c.bookings_open[in_c, fc_c.months.index(m)].sum()) * 100)
@@ -629,6 +639,7 @@ def _phasing(
                 same,
                 open_pipeline,
                 c_cents[lane] - closed - open_pipeline,
+                stub,
             )
         )
     return tuple(out)

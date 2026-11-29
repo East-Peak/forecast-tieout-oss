@@ -1,7 +1,9 @@
 """The three-part gap bridge on a hand-built world: the parts, the items, the remainder."""
 
 import dataclasses
+from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from engine.harness.planning import bridge as bridge_module
@@ -337,3 +339,29 @@ def test_a_freeze_evidence_run_that_cannot_run_falls_back_to_todays_evidence_wit
     assert any("no freeze-date set for this lane" in n for n in b.notes)
     assert all(x.evidence_refresh_of_unstated_inputs == 0 for x in b.by_lane)
     assert all(i.holds for i in b.reconciles())
+
+
+# ---- phasing when T falls inside a month ----
+
+
+def stub_forecast(actual_cents, forecast_dollars, open_dollars):
+    """A forecast of one lane whose only month is the month T is in: part of it recorded, the rest
+    of it (the stub) forecast."""
+    return SimpleNamespace(
+        lanes=("segment=SMB;source=Paid",),
+        actual_months=("2025-09",),
+        actual_bookings_cents=np.array([[actual_cents]]),
+        months=("2025-09",),
+        bookings=np.array([[forecast_dollars]]),
+        bookings_open=np.array([[open_dollars]]),
+    )
+
+
+def test_closed_is_the_recorded_actuals_and_the_current_month_stub_is_its_own_figure():
+    fc = stub_forecast(actual_cents=100, forecast_dollars=3.0, open_dollars=1.0)
+    (p,) = bridge_module._phasing(fc, fc, {SMB: {"2025-09": 0}}, [SMB], {SMB: 400})
+    assert p.closed_cents == 100
+    assert p.current_month_forecast_cents == 300
+    assert p.open_pipeline_cents == 100
+    assert p.new_demand_cents == 200  # never negative from the stub
+    assert p.closed_cents + p.open_pipeline_cents + p.new_demand_cents == 400
