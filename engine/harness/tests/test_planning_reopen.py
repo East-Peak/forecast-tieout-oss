@@ -378,6 +378,37 @@ def test_the_booked_to_recorded_ratio_scales_a_lost_deals_recorded_amount_but_no
     assert lost_deal_bookings(10_000) == pytest.approx(chance * 8_000, rel=1e-6)
 
 
+def test_reopening_runs_on_calendar_days_since_the_loss_whatever_the_selling_speed(
+    monkeypatch,
+):
+    from engine.harness.planning import engine
+    from engine.harness.tests.test_planning_forecast_engine import stretch
+
+    snap, deals, roster, ev, options = reopening(extra_lost=1)
+    ev = with_assumptions(ev, **{"load_stretch|*": stretch()})
+    monkeypatch.setattr(
+        engine, "stretch_factor", lambda *a, **k: 0.5
+    )  # twice as slow as fitted
+    first = []
+
+    class Recording(engine.Reopenings):
+        def entering(self, start, end):
+            n, dollars = super().entering(start, end)
+            first.append((start, end, n[1, 0]))
+            return n, dollars
+
+    monkeypatch.setattr(engine, "Reopenings", Recording)
+    run_world((snap, deals, roster, ev, options), horizon=1)
+    start, end, lost_book_entering = first[0]
+    assert (start, end) == (
+        0.0,
+        31.0,
+    )  # the first period's days, not its days at selling speed
+    # lost six days before T: half of all losses reopen within 30 days, none after
+    f6 = 1 - 0.5**0.2
+    assert lost_book_entering == pytest.approx((0.5 - f6) / (1 - f6), rel=1e-6)
+
+
 def test_reopened_deals_take_a_slot_and_both_flow_identities_still_hold():
     from engine.harness.planning.forecast import check_flow
 

@@ -772,7 +772,8 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                     f"{team} has no knot or no historical load: its cycles follow the fitted baseline",
                 )
             )
-        clock = np.zeros(P + 1)
+        clock = np.zeros(P + 1)  # selling days from T: cycles run on it
+        calendar = np.zeros(P + 1)  # calendar days from T: reopening is dated on it
         mid = np.zeros(P)
         qstate = prep.queue0[:, qlanes].sum(axis=0) if wait else np.zeros(len(qlanes))
         np.zeros((L, P))
@@ -798,6 +799,7 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
             load = lane_open[lanes].sum() / max(ramped[p], 1.0)
             speed = stretch_factor(load, knot, ls.slope, ref) if use_stretch else 1.0
             clock[p + 1] = clock[p] + per.days * speed
+            calendar[p + 1] = calendar[p] + per.days
             cs, ce = clock[p], clock[p + 1]
             wins_a = np.zeros(L)
             losses_a = np.zeros(L)
@@ -827,7 +829,7 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                 gone = d_l > 0
                 if gone.any():
                     reo.lose(
-                        ln[gone], 0, (cs + ce) / 2, d_l[gone],
+                        ln[gone], 0, (calendar[p] + calendar[p + 1]) / 2, d_l[gone],
                         (d_l * amount[idx] * (r_draw[idx] if sim else 1.0))[gone],
                     )  # fmt: skip
                 stuck = (
@@ -941,7 +943,7 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                         reopened_wins[i] += dw.sum()
                     else:
                         out.bookings_new[i, p] += won
-            entering, entering_dollars = reo.entering(cs, ce)
+            entering, entering_dollars = reo.entering(calendar[p], calendar[p + 1])
             entries = entering.sum(axis=0)
             rmid[p] = (cs + ce) / 2
             rdol[:, :, p] = entering_dollars / np.maximum(entering, EPS)
