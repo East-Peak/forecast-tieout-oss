@@ -132,13 +132,13 @@ def test_with_exactly_one_item_differing_it_carries_the_whole_part_and_the_remai
     b = bridge(bs.plan(inputs=bs.win_rate(SMB, 0.5)))
     (item,) = b.items
     assert (item.metric, item.plan_lane) == ("win_rate", SMB)
-    assert item.dollars.cents == b.total.assumptions_not_holding != 0
-    assert dict(item.dollars.by_lane) == {
+    assert item.removal_dollars.cents == b.total.assumptions_not_holding != 0
+    assert dict(item.removal_dollars.by_lane) == {
         SMB: b.by_lane[1].assumptions_not_holding,
         MID: 0,
     }
-    assert b.interaction_remainder == 0
-    assert all(r == 0 for _, r in b.remainder)
+    assert b.unattributed_remainder == 0
+    assert all(r == 0 for _, r in b.unattributed)
 
 
 def test_an_item_carries_plan_value_evidence_value_counts_owner_funnel_link_and_typed_dollars():
@@ -148,7 +148,10 @@ def test_an_item_carries_plan_value_evidence_value_counts_owner_funnel_link_and_
     assert item.evidence_value == pytest.approx(EVIDENCE_WIN_RATE)
     assert (item.evidence_count, item.evidence_exposure) == (10.0, 10.0)
     assert item.owner == "A. Planner" and item.funnel_link == "win rate"
-    assert isinstance(item.dollars, WhatIf) and "conditional" in item.dollars.kind
+    assert (
+        isinstance(item.removal_dollars, WhatIf)
+        and "conditional" in item.removal_dollars.kind
+    )
     assert item.model_lanes == (bs.SMB,)
 
 
@@ -165,8 +168,8 @@ def test_an_item_whose_plan_value_equals_the_evidence_has_zero_dollars():
     b = bridge(bs.plan(inputs=bs.average_deal(MID, EVIDENCE_DEAL_MID)))
     item = item_of(b, "average_deal", MID)
     assert item.evidence_value == EVIDENCE_DEAL_MID == item.plan_value
-    assert item.dollars.cents == 0 and b.total.assumptions_not_holding == 0
-    assert b.interaction_remainder == 0
+    assert item.removal_dollars.cents == 0 and b.total.assumptions_not_holding == 0
+    assert b.unattributed_remainder == 0
 
 
 def test_two_interacting_items_keep_their_own_dollars_and_the_remainder_is_the_interaction():
@@ -176,14 +179,14 @@ def test_two_interacting_items_keep_their_own_dollars_and_the_remainder_is_the_i
     for metric in ("win_rate", "average_deal"):
         alone = implied_at_today(without_series(plan, metric, SMB)).implied_cents
         assert (
-            item_of(b, metric, SMB).dollars.cents == c - alone
+            item_of(b, metric, SMB).removal_dollars.cents == c - alone
         )  # swapped alone, never rescaled
-    items = sum(i.dollars.cents for i in b.items)
-    assert b.interaction_remainder == b.total.assumptions_not_holding - items != 0
-    assert items + b.interaction_remainder == b.total.assumptions_not_holding
+    items = sum(i.removal_dollars.cents for i in b.items)
+    assert b.unattributed_remainder == b.total.assumptions_not_holding - items != 0
+    assert items + b.unattributed_remainder == b.total.assumptions_not_holding
     for lane in b.by_lane:
-        mine = sum(dict(i.dollars.by_lane)[lane.lane] for i in b.items)
-        assert dict(b.remainder)[lane.lane] == lane.assumptions_not_holding - mine
+        mine = sum(dict(i.removal_dollars.by_lane)[lane.lane] for i in b.items)
+        assert dict(b.unattributed)[lane.lane] == lane.assumptions_not_holding - mine
 
 
 def test_items_are_sorted_by_absolute_dollars():
@@ -194,7 +197,7 @@ def test_items_are_sorted_by_absolute_dollars():
             *bs.win_rate(MID, 0.34),
         ]
     )
-    cents = [abs(i.dollars.cents) for i in bridge(plan).items]
+    cents = [abs(i.removal_dollars.cents) for i in bridge(plan).items]
     assert cents == sorted(cents, reverse=True) and len(cents) == 3
 
 
@@ -204,7 +207,7 @@ def test_what_the_plan_does_not_state_contributes_nothing_and_every_identity_hol
     )
     names = {i.name for i in b.reconciles()}
     assert "plan states nothing else: C and D share every other assumption" in names
-    assert "items and the interaction remainder sum to C less D" in names
+    assert "items and the unattributed remainder sum to C less D" in names
     assert all(i.holds for i in b.reconciles())
 
 
@@ -232,12 +235,15 @@ def test_a_swap_that_cannot_run_reports_no_dollars_and_its_amount_stays_in_the_r
     b = bridge(plan)
     broken = item_of(b, "win_rate", SMB)
     assert (
-        broken.dollars.cents is None
-        and "no forecast for this swap" in broken.dollars.reason
+        broken.removal_dollars.cents is None
+        and "no forecast for this swap" in broken.removal_dollars.reason
     )
     ok = item_of(b, "average_deal", SMB)
-    assert ok.dollars.cents is not None
-    assert b.interaction_remainder == b.total.assumptions_not_holding - ok.dollars.cents
+    assert ok.removal_dollars.cents is not None
+    assert (
+        b.unattributed_remainder
+        == b.total.assumptions_not_holding - ok.removal_dollars.cents
+    )
     assert b.items[-1] is broken  # no dollars sorts last
 
 
@@ -245,10 +251,104 @@ def test_a_ramp_item_swaps_the_ramp_the_run_counts_heads_by_as_well():
     plan = bs.plan(inputs=bs.series("provisional_ramp_days", "role=AE", 400.0, "days"))
     b = bridge(plan)
     item = item_of(b, "provisional_ramp_days", "role=AE")
-    assert item.funnel_link == "capacity" and item.dollars.cents is not None
+    assert item.funnel_link == "capacity" and item.removal_dollars.cents is not None
     alone = implied_at_today(without_series(plan, "provisional_ramp_days", "role=AE"))
-    assert item.dollars.cents == b.plan_from_today_cents - alone.implied_cents
+    assert item.removal_dollars.cents == b.plan_from_today_cents - alone.implied_cents
     assert all(i.holds for i in b.reconciles())
+
+
+# ---- two measures of each item, one anchored on each side ----
+
+
+def only_series(plan, metric, lane):
+    """`plan` with just one input series: the evidence at T with only that item at the plan's value."""
+    return dataclasses.replace(
+        plan,
+        lines=tuple(
+            x
+            for x in plan.lines
+            if x.role != "input" or (x.metric, x.lane) == (metric, lane)
+        ),
+    )
+
+
+def forecast_at_today(plan):
+    """D when the plan states nothing, else the evidence at T with the plan's series laid over it."""
+    return implied_at_today(plan).implied_cents
+
+
+def test_with_one_differing_item_removal_and_add_back_dollars_are_equal_and_both_remainders_zero():
+    b = bridge(bs.plan(inputs=bs.win_rate(SMB, 0.5)))
+    (item,) = b.items
+    assert item.removal_dollars.cents == item.add_back_dollars.cents != 0
+    assert item.removal_dollars.by_lane == item.add_back_dollars.by_lane
+    assert b.unattributed_remainder == 0 == b.add_back_remainder
+    assert all(r == 0 for _, r in (*b.unattributed, *b.add_back_unattributed))
+    assert item.removal_dollars.kind != item.add_back_dollars.kind
+    assert "conditional" in item.add_back_dollars.kind
+    assert "less D" in item.add_back_dollars.kind
+
+
+def test_two_interacting_items_differ_in_the_two_measures_and_each_remainder_is_its_own_interaction():
+    plan = bs.plan(inputs=[*bs.win_rate(SMB, 0.5), *bs.average_deal(SMB, 3_000_000)])
+    b = bridge(plan)
+    c, d = b.plan_from_today_cents, b.forecast_cents
+    assert d == forecast_at_today(
+        without_series(without_series(plan, "win_rate", SMB), "average_deal", SMB)
+    )
+    for metric in ("win_rate", "average_deal"):
+        item = item_of(b, metric, SMB)
+        alone = forecast_at_today(only_series(plan, metric, SMB))
+        assert (
+            item.add_back_dollars.cents == alone - d
+        )  # the evidence with only this one at the plan's
+        assert (
+            item.removal_dollars.cents != item.add_back_dollars.cents
+        )  # they interact
+    removal = sum(i.removal_dollars.cents for i in b.items)
+    add_back = sum(i.add_back_dollars.cents for i in b.items)
+    assert b.unattributed_remainder == c - d - removal
+    assert b.add_back_remainder == c - d - add_back
+    assert b.unattributed_remainder != b.add_back_remainder
+    for lane in b.by_lane:
+        mine = sum(dict(i.add_back_dollars.by_lane)[lane.lane] for i in b.items)
+        assert (
+            dict(b.add_back_unattributed)[lane.lane]
+            == lane.assumptions_not_holding - mine
+        )
+    assert all(i.holds for i in b.reconciles())
+    names = {i.name for i in b.reconciles()}
+    assert "items (add-back) and the add-back remainder sum to C less D" in names
+    assert "items and the unattributed remainder sum to C less D" in names
+
+
+def test_an_add_back_the_evidence_set_cannot_take_alone_reports_none_with_the_reason():
+    inputs = [
+        *bs.series("provisional_hire_slip_days", "role=AE", 10.0, "days"),
+        *bs.stepped("provisional_planned_heads", PLANNED_SMB, "count", 2, {"2025-10-01": 6}),
+    ]  # fmt: skip
+    _, _, b = hiring_bridge(inputs, heads=bs.Heads(()))
+    for item in b.items:
+        assert item.add_back_dollars.cents is None
+        assert (
+            "cannot be imposed on the evidence set alone"
+            in item.add_back_dollars.reason
+        )
+    assert b.add_back_remainder == b.total.assumptions_not_holding
+    assert {(w.item, w.measure) for w in b.items_without_dollars} == {
+        (f"{i.metric} on {i.plan_lane}", m)
+        for i in b.items
+        for m in ("removal", "add_back")
+    }
+    assert all(w.reason for w in b.items_without_dollars)
+
+
+def test_the_unattributed_remainder_is_interactions_between_items_plus_items_with_no_isolated_swap():
+    assert (
+        "interactions between items"
+        in bridge_module.GapBridge.unattributed_remainder.__doc__
+    )
+    assert "no isolated swap" in bridge_module.GapBridge.unattributed_remainder.__doc__
 
 
 # ---- independent items do not block each other ----
@@ -289,11 +389,11 @@ def test_separate_ae_and_bdr_hire_slip_lines_are_each_swapped_and_carry_their_ow
     }
     for lane in ("role=AE", "role=BDR"):
         item = item_of(b, "provisional_hire_slip_days", lane)
-        assert item.dollars.cents is not None, item.dollars.reason
-        assert item.dollars.cents == b.plan_from_today_cents - alone_from(
+        assert item.removal_dollars.cents is not None, item.removal_dollars.reason
+        assert item.removal_dollars.cents == b.plan_from_today_cents - alone_from(
             now, plan, "provisional_hire_slip_days", lane
         )
-    assert any(i.dollars.cents for i in b.items)
+    assert any(i.removal_dollars.cents for i in b.items)
     assert all(i.holds for i in b.reconciles())
 
 
@@ -307,11 +407,11 @@ def test_planned_heads_lines_for_two_segments_are_each_swapped_and_carry_their_o
     plan = bs.plan(inputs=inputs)
     for lane in ("role=AE;segment=SMB", "role=AE;segment=Mid-Market"):
         item = item_of(b, "provisional_planned_heads", lane)
-        assert item.dollars.cents is not None, item.dollars.reason
-        assert item.dollars.cents == b.plan_from_today_cents - alone_from(
+        assert item.removal_dollars.cents is not None, item.removal_dollars.reason
+        assert item.removal_dollars.cents == b.plan_from_today_cents - alone_from(
             now, plan, "provisional_planned_heads", lane
         )
-    assert any(i.dollars.cents for i in b.items)
+    assert any(i.removal_dollars.cents for i in b.items)
     assert all(i.holds for i in b.reconciles())
 
 
@@ -319,8 +419,8 @@ def test_a_truly_broader_line_of_the_same_metric_over_the_same_lanes_still_repor
     plan = bs.plan(inputs=[*bs.win_rate(bs.SMB, 0.5), *bs.win_rate(SMB, 0.4)])
     b = bridge(plan)
     narrow = item_of(b, "win_rate", bs.SMB)
-    assert narrow.dollars.cents is None
-    assert "broader plan line of win_rate" in narrow.dollars.reason
+    assert narrow.removal_dollars.cents is None
+    assert "broader plan line of win_rate" in narrow.removal_dollars.reason
     assert "win_rate" in {
         u.metric for u in b.unused
     }  # the broader line is not used while the narrow one is
@@ -341,17 +441,20 @@ def test_removing_a_slip_that_also_drops_planned_heads_is_no_isolated_swap_and_s
         inputs, heads=bs.Heads(())
     )  # no evidence requisitions: no delay but the slip
     slip = item_of(b, "provisional_hire_slip_days", "role=AE")
-    assert slip.dollars.cents is None
-    assert slip.dollars.reason == (
+    assert slip.removal_dollars.cents is None
+    assert slip.removal_dollars.reason == (
         "an isolated swap is not available: removing provisional_hire_slip_days on role=AE "
         f"also changes provisional_planned_heads on {PLANNED_SMB}"
     )
     heads = item_of(b, "provisional_planned_heads", PLANNED_SMB)
     assert (
-        heads.dollars.cents is None
+        heads.removal_dollars.cents is None
     )  # and the slip has no requisition to apply to without the heads
-    assert "also changes provisional_hire_slip_days on role=AE" in heads.dollars.reason
-    assert b.interaction_remainder == b.total.assumptions_not_holding != 0
+    assert (
+        "also changes provisional_hire_slip_days on role=AE"
+        in heads.removal_dollars.reason
+    )
+    assert b.unattributed_remainder == b.total.assumptions_not_holding != 0
     assert all(i.holds for i in b.reconciles())
 
 
@@ -361,7 +464,7 @@ def test_a_slip_over_evidence_requisitions_stays_isolated_from_planned_heads():
         *bs.stepped("provisional_planned_heads", PLANNED_SMB, "count", 2, {"2025-11-01": 5}),
     ]  # fmt: skip
     _, _, b = hiring_bridge(inputs, roles=("AE",))
-    assert all(i.dollars.cents is not None for i in b.items)
+    assert all(i.removal_dollars.cents is not None for i in b.items)
 
 
 def test_a_ramp_item_declares_both_curves_it_changes_with_their_plan_and_replacement_values():

@@ -41,8 +41,11 @@ def test_the_bridge_runs_and_reconciles_exactly_in_total_and_by_segment():
     ]
     for x in (*b.by_lane, b.total):
         assert x.gap_cents == x.target_cents - x.forecast_cents
-    assert b.items and len(b.runs) == 4 + sum(
-        i.dollars.cents is not None for i in b.items
+    assert b.items
+    assert len(b.runs) == 4 + sum(
+        what.cents is not None
+        for i in b.items
+        for what in (i.removal_dollars, i.add_back_dollars)
     )
     assert b.unused  # spend, source mix and the like: listed, never silently dropped
 
@@ -54,9 +57,11 @@ def test_the_enterprise_target_sits_above_what_its_inputs_and_the_evidence_deliv
         ent.plan_never_tied > 0
     )  # the plan's own inputs never delivered its Enterprise target
     assert ent.gap_cents > 0 and ent.assumptions_not_holding > 0
-    biggest = max(b.items, key=lambda i: abs(dict(i.dollars.by_lane)[ENTERPRISE]))
+    biggest = max(
+        b.items, key=lambda i: abs(dict(i.removal_dollars.by_lane)[ENTERPRISE])
+    )
     assert (
-        dict(biggest.dollars.by_lane)[ENTERPRISE] > 0
+        dict(biggest.removal_dollars.by_lane)[ENTERPRISE] > 0
     )  # the plan's value was the more hopeful
     assert biggest.plan_lane.startswith(ENTERPRISE)
     assert (

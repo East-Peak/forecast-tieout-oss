@@ -21,17 +21,25 @@ The parts sum to A - D exactly, in cents, in total and for every top lane:
    the open pipeline's expected bookings in C. `evidence_refresh_of_unstated_inputs` = C0 - C: what
    re-estimating the evidence the plan does not state, from the freeze date to T, moved.
 3. `assumptions_not_holding` = C - D, itemized: for each plan input series (one metric on one plan
-   lane, as `Derivation` groups them), the dollars from swapping only that series in C from the
-   plan's value to the evidence value at T and running again (C less that run). The dollars are
-   conditional what-ifs (`WhatIf`), each against C with every other plan assumption held, so they do
-   not add up: `interaction_remainder` is (C - D) less their sum, its own line, never spread.
+   lane, as `Derivation` groups them), two conditional what-ifs (`WhatIf`), measured from the two
+   sides and never added up:
+   * `removal_dollars`, anchored on C, what exists now: C less the run with only that series swapped
+     from the plan's value to the evidence value at T, every other plan assumption held;
+   * `add_back_dollars`, anchored on D, the forecast: the evidence set at T with only that item set to
+     the plan's value, run from today's state, less D.
+   Neither is a share of C - D. `unattributed_remainder` is (C - D) less the sum of the removal
+   dollars: interactions between items, plus items with no isolated swap. `add_back_remainder` is
+   (C - D) less the sum of the add-back dollars. Each is its own line, never spread over the items;
+   `items_without_dollars` lists the items with no figure on either side, and why.
 
 A dollar total can hide an incomplete run, so each run carries, per top lane, which model lanes had no
 future production, which rest on a fallback and the evidence-supported subtotal (`RunStatus`); a lane
-whose runs differ in either is `comparable=False`, its parts still reported, marked with what differs.
+whose runs differ in which model lanes have no future is `comparable=False`, its parts still reported,
+marked with what differs. Runs that differ in which lanes rest on a fallback are still comparable, but
+`fallback_fills_differ`, with the fiscal-year dollars each run carries on its fallback-filled lanes.
 
-Runs are expectation runs of the forward model; the number of forward runs is B, C0, C, D and one per
-item. The runs at T share one `prepare` per distinct options. Each run reads what its state's cutoff
+Runs are expectation runs of the forward model; the number of forward runs is B, C0, C, D and up to two
+per item. The runs at T share one `prepare` per distinct options. Each run reads what its state's cutoff
 (`State.known_at`) allows: B the freeze state's, the others today's; a state holding anything newer
 than its own cutoff is an error. The plan's `target` and `check` lines never enter a run.
 """
@@ -92,6 +100,7 @@ __all__ = [
     "Identity",
     "Item",
     "LaneBridge",
+    "NoDollars",
     "Phasing",
     "RunStatus",
     "State",
@@ -120,6 +129,7 @@ def funnel_link(metric: str) -> str:
 
 
 WHAT_IF = "conditional what-if: C less the run with only this item swapped to the evidence at T"
+ADD_BACK = "conditional what-if: the evidence at T with only this item set to the plan's value, less D"
 
 
 @dataclass(frozen=True)
@@ -209,10 +219,8 @@ class Phasing:
 
 @dataclass(frozen=True)
 class WhatIf:
-    """Dollars of a conditional what-if, never a bare number: C less the run with only this item
-    swapped from the plan's value to the evidence's, every other plan assumption held at the plan's.
-    `cents` is None, with the `reason`, when the swap did not run; its amount then stays in the
-    interaction remainder."""
+    """Dollars of a conditional what-if, never a bare number; `kind` says which. `cents` is None, with
+    the `reason`, when the run could not be built; its amount then stays in the remainder."""
 
     cents: int | None
     by_lane: tuple[tuple[str, int], ...] = ()
@@ -249,10 +257,20 @@ class Item:
     )  # events behind the evidence value (provenance), summed over lanes
     evidence_exposure: float | None  # sample size or exposure behind it
     model_lanes: tuple[str, ...]
-    dollars: WhatIf
+    removal_dollars: WhatIf  # anchored on C
+    add_back_dollars: WhatIf  # anchored on D
     owner: str  # the author of the plan line
     funnel_link: str
     curves: tuple[CurveChange, ...] = ()  # a compound item lists each curve it changes
+
+
+@dataclass(frozen=True)
+class NoDollars:
+    """An item's measure ("removal" or "add_back") that gave no figure, and why."""
+
+    item: str
+    measure: str
+    reason: str
 
 
 @dataclass(frozen=True)
@@ -281,9 +299,12 @@ class GapBridge:
     unused_at_freeze: tuple = ()
     phasing: tuple[Phasing, ...] = ()
     items: tuple[Item, ...] = ()
-    remainder: tuple[
+    unattributed: tuple[
         tuple[str, int], ...
-    ] = ()  # the interaction remainder, by top lane
+    ] = ()  # the unattributed remainder (C - D less the removal dollars), by top lane
+    add_back_unattributed: tuple[
+        tuple[str, int], ...
+    ] = ()  # C - D less the add-back dollars, by top lane
     unstated_shared: int = (
         0  # assumptions the plan does not state that differ between C and D: zero
     )
@@ -329,9 +350,29 @@ class GapBridge:
         return self.total.forecast_cents
 
     @property
-    def interaction_remainder(self) -> int:
-        """(C - D) less the sum of the items: its own line, never spread over the items."""
-        return sum(r for _, r in self.remainder)
+    def unattributed_remainder(self) -> int:
+        """(C - D) less the sum of the items' removal dollars: interactions between items, plus items
+        with no isolated swap. Its own line, never spread over the items."""
+        return sum(r for _, r in self.unattributed)
+
+    @property
+    def add_back_remainder(self) -> int:
+        """(C - D) less the sum of the items' add-back dollars, the D-anchored figure beside
+        `unattributed_remainder`: its own line, never spread over the items."""
+        return sum(r for _, r in self.add_back_unattributed)
+
+    @property
+    def items_without_dollars(self) -> tuple[NoDollars, ...]:
+        """Each item and measure that contributed no dollars, with why."""
+        return tuple(
+            NoDollars(f"{i.metric} on {i.plan_lane or '*'}", measure, what.reason)
+            for i in self.items
+            for measure, what in (
+                ("removal", i.removal_dollars),
+                ("add_back", i.add_back_dollars),
+            )
+            if what.cents is None
+        )
 
     @property
     def phasing_total(self) -> Phasing:
@@ -367,24 +408,27 @@ class GapBridge:
                     x.freeze_implied_cents - x.plan_from_today_cents,
                 )
             )
-        out.append(
-            Identity(
-                "items and the interaction remainder sum to C less D",
-                "*",
-                sum(i.dollars.cents or 0 for i in self.items)
-                + self.interaction_remainder,
-                self.total.assumptions_not_holding,
-            )
-        )
-        for lane, rest in self.remainder:
-            row = next(x for x in self.by_lane if x.lane == lane)
-            got = sum(dict(i.dollars.by_lane).get(lane, 0) for i in self.items)
+        for name, measure, rests in (
+            ("items and the unattributed remainder sum to C less D", "removal_dollars", self.unattributed),
+            ("items (add-back) and the add-back remainder sum to C less D", "add_back_dollars", self.add_back_unattributed),
+        ):  # fmt: skip
             out.append(
                 Identity(
-                    "items and the interaction remainder sum to C less D",
-                    lane, got + rest, row.assumptions_not_holding,
+                    name,
+                    "*",
+                    sum(getattr(i, measure).cents or 0 for i in self.items)
+                    + sum(r for _, r in rests),
+                    self.total.assumptions_not_holding,
                 )
-            )  # fmt: skip
+            )
+            for lane, rest in rests:
+                row = next(x for x in self.by_lane if x.lane == lane)
+                got = sum(
+                    dict(getattr(i, measure).by_lane).get(lane, 0) for i in self.items
+                )
+                out.append(
+                    Identity(name, lane, got + rest, row.assumptions_not_holding)
+                )
         out.append(
             Identity(
                 "plan states nothing else: C and D share every other assumption",
@@ -617,15 +661,28 @@ def _derived(d) -> tuple:
 
 
 class _Swaps:
-    """Each plan series swapped alone in C, to the evidence at T, and run again."""
+    """Each plan series measured alone from both sides: swapped in C to the evidence at T and run
+    again (removal), and laid over the evidence at T and run again (add-back)."""
 
     def __init__(
-        self, plan_lines, today, runs, shape, options, as_of, fc_c, pa_c, targets, top
+        self,
+        plan_lines,
+        today,
+        runs,
+        shape,
+        options,
+        as_of,
+        fc_c,
+        pa_c,
+        fc_d,
+        targets,
+        top,
     ):
         self.plan, self.today, self.runs, self.shape = plan_lines, today, runs, shape
         self.options, self.as_of, self.fc_c, self.pa_c = options, as_of, fc_c, pa_c
+        self.fc_d = fc_d
         self.targets, self.top = targets, top
-        self.c = _by_lane(fc_c, targets)
+        self.c, self.d = _by_lane(fc_c, targets), _by_lane(fc_d, targets)
         self.manifests: list[tuple[str, RunManifest]] = []
 
     def groups(self):
@@ -726,6 +783,80 @@ class _Swaps:
         )
         return WhatIf(sum(v for _, v in by_lane), by_lane)
 
+    def add_back(self, metric, plan_lane, derivs) -> WhatIf:
+        """The evidence set at T with only this item set to the plan's value, run from today's state,
+        less D. The plan's value is built alone over the evidence (so a series that needs another plan
+        line to apply cannot be added back alone), then laid only over the assumptions it sets in C."""
+        label = f"add back {_label(metric, plan_lane)}"
+        alone = dataclasses.replace(
+            self.plan,
+            lines=tuple(
+                x
+                for x in self.plan.lines
+                if x.role != "input" or (x.metric, x.lane) == (metric, plan_lane)
+            ),
+        )
+        keys = {(d.kind, d.lane) for d in derivs}
+        try:
+            pa = plan_assumptions(
+                alone,
+                self.today.evidence,
+                self.shape,
+                self.as_of,
+                self.options.fiscal_year_start_month,
+            )
+            missing = {_derived(d) for d in derivs} - {
+                _derived(e) for e in pa.derivations
+            }
+            if missing:
+                why = next(
+                    (
+                        u.reason
+                        for u in pa.unused
+                        if (u.metric, u.lane) == (metric, plan_lane)
+                    ),
+                    "it was not derived without the plan's other lines",
+                )
+                return WhatIf(
+                    None,
+                    reason=f"the plan value cannot be imposed on the evidence set alone: {why}",
+                    kind=ADD_BACK,
+                )
+            base = self.today.evidence.resolve().assumptions
+            laid = AssumptionSet(
+                "plan",
+                tuple(
+                    a
+                    if a.key in keys or a.key not in base
+                    else dataclasses.replace(base[a.key], basis="plan")
+                    for a in pa.assumptions.assumptions
+                ),
+            )
+            options = (
+                dataclasses.replace(self.options, carry_ramp=pa.carry_ramp)
+                if pa.carry_ramp
+                else self.options
+            )
+            fc = self.runs.forecast(laid, options)
+        except (ValueError, KeyError) as error:
+            return WhatIf(
+                None, reason=f"the add-back did not run: {error}", kind=ADD_BACK
+            )
+        lost = sorted(set(fc.unavailable) - set(self.fc_d.unavailable))
+        if lost:
+            return WhatIf(
+                None,
+                reason=f"the add-back run has no forecast for {', '.join(lost)}",
+                kind=ADD_BACK,
+            )
+        self.manifests.append((label, fc.manifest))
+        added = _by_lane(fc, self.targets)
+        by_lane = tuple(
+            (lane, sum(added[lane].values()) - sum(self.d[lane].values()))
+            for lane in self.top
+        )
+        return WhatIf(sum(v for _, v in by_lane), by_lane, kind=ADD_BACK)
+
     def curves(self, metric, plan_lane) -> tuple[CurveChange, ...]:
         """The curves a ramp swap changes. The sourcing ramp goes back to the evidence's estimate;
         the AE ramp is also the one the capacity model counts ramped heads by (`carry_ramp`), which goes
@@ -775,13 +906,13 @@ class _Swaps:
                 Item(
                     metric, plan_lane, lines[0].unit, lines[-1].value, value, note, count, exposure,
                     tuple(sorted({d.lane for d in derivs})), self.swap(metric, plan_lane, derivs),
-                    ", ".join(owners), funnel_link(metric), self.curves(metric, plan_lane),
+                    self.add_back(metric, plan_lane, derivs), ", ".join(owners), funnel_link(metric), self.curves(metric, plan_lane),
                 )
             )  # fmt: skip
         out.sort(
             key=lambda i: (
-                i.dollars.cents is None,
-                -abs(i.dollars.cents or 0),
+                i.removal_dollars.cents is None,
+                -abs(i.removal_dollars.cents or 0),
                 i.metric,
                 i.plan_lane,
             )
@@ -986,7 +1117,7 @@ def gap_bridge(
         for lane in top
     )  # fmt: skip
     swaps = _Swaps(
-        plan_lines, today, runs, shape, options, as_of, fc_c, pa, targets, top
+        plan_lines, today, runs, shape, options, as_of, fc_c, pa, fc_d, targets, top
     )
     items = swaps.items(shape)
     manifests = (
@@ -996,17 +1127,21 @@ def gap_bridge(
         ("D", fc_d.manifest),
         *swaps.manifests,
     )
-    remainder = tuple(
-        (
-            x.lane,
-            x.assumptions_not_holding
-            - sum(dict(i.dollars.by_lane).get(x.lane, 0) for i in items),
+    unattributed, add_back_unattributed = (
+        tuple(
+            (
+                x.lane,
+                x.assumptions_not_holding
+                - sum(dict(getattr(i, measure).by_lane).get(x.lane, 0) for i in items),
+            )
+            for x in rows
         )
-        for x in rows
+        for measure in ("removal_dollars", "add_back_dollars")
     )
     return GapBridge(
         plan_lines.plan_version, str(frozen), str(as_of), tie.fiscal_year, rows, manifests,
         pa.unused, tie.unused,
         _phasing(tie.forecast, fc_c, targets, top, {lane: sum(c[lane].values()) for lane in top}),
-        items, remainder, _unstated_differences(pa, today.evidence), status, tuple(notes),
+        items, unattributed, add_back_unattributed, _unstated_differences(pa, today.evidence),
+        status, tuple(notes),
     )  # fmt: skip
