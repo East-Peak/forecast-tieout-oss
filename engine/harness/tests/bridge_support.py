@@ -65,6 +65,46 @@ def evidence_at(**over) -> AssumptionSet:
     return with_assumptions(renamed, **over) if over else renamed
 
 
+def cutoff(date_: date) -> str:
+    """The knowledge cutoff of a state as of `date_`: the end of that day."""
+    return f"{date_}T23:59:59Z"
+
+
+def stamped(ev: AssumptionSet, date_: date) -> AssumptionSet:
+    """`ev` as if estimated as of `date_` and known by the end of it."""
+    return dataclasses.replace(
+        ev,
+        assumptions=tuple(
+            dataclasses.replace(
+                a,
+                recorded_at=cutoff(date_),
+                provenance=dataclasses.replace(
+                    a.provenance, as_of=str(date_), known_at=cutoff(date_)
+                ),
+            )
+            for a in ev.assumptions
+        ),
+    )
+
+
+def corrected(deals):
+    """`deals` with a correction to a deal that already exists: its amount (deal 0), effective five
+    days before TODAY and recorded after it."""
+    when = np.datetime64(TODAY, "D") - np.timedelta64(5, "D")
+    when_s = when.astype("datetime64[s]")
+    recorded = np.datetime64("2025-10-20T00:00:00")
+    deal = np.concatenate([deals.amount_deal, [0]])
+    effective = np.concatenate([deals.amount_effective, [when_s]])
+    order = np.lexsort((effective, deal))  # sorted by deal, then time
+    return dataclasses.replace(
+        deals,
+        amount_deal=deal[order],
+        amount_cents=np.concatenate([deals.amount_cents, [9_000_000]])[order],
+        amount_effective=effective[order],
+        amount_recorded=np.concatenate([deals.amount_recorded, [recorded]])[order],
+    )
+
+
 def deals_of(extra_late: int = 4):
     """Open deals created before the freeze, deals created before today, and `extra_late` created
     after today (which a run as of today must not read)."""
@@ -87,12 +127,24 @@ def deals_of(extra_late: int = 4):
 
 
 def state(
-    date_: date, evidence_set: AssumptionSet | None = None, extra_late=4
+    date_: date,
+    evidence_set: AssumptionSet | None = None,
+    extra_late=4,
+    corrections=False,
 ) -> State:
+    """The state as of `date_`: the evidence estimated, and known, as of that date."""
     snap, _, _, _ = base_world()
     months = {FREEZE: 6, TODAY: 9}[date_]
     cut = _cut(snap, months)
-    return State(cut, deals_of(extra_late), cut.roster, evidence_set or evidence_at())
+    deals = deals_of(extra_late)
+    return State(
+        cut,
+        corrected(deals) if corrections else deals,
+        cut.roster,
+        stamped(evidence_set or evidence_at(), date_),
+        date_,
+        cutoff(date_),
+    )
 
 
 def line(

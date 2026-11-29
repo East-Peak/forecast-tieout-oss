@@ -27,8 +27,9 @@ The parts sum to A - D exactly, in cents, in total and for every top lane:
    not add up: `interaction_remainder` is (C - D) less their sum, its own line, never spread.
 
 Runs are expectation runs of the forward model; the number of forward runs is B, C0, C, D and one per
-item. The runs at T share one `prepare` per distinct options. Nothing recorded after T is read, and
-the plan's `target` and `check` lines never enter a run.
+item. The runs at T share one `prepare` per distinct options. Each run reads what its state's cutoff
+(`State.known_at`) allows: B the freeze state's, the others today's; a state holding anything newer
+than its own cutoff is an error. The plan's `target` and `check` lines never enter a run.
 """
 
 import dataclasses
@@ -50,11 +51,11 @@ from .assumptions import (
     Unestimated,
     WinProbability,
 )
+from .clock import as_instant, check_clocks
 from .engine import run
 from .forecast import (
     Forecast,
     ForecastOptions,
-    _known_at,
     assemble,
     default_horizon_months,
 )
@@ -68,6 +69,7 @@ from .plan_assumptions import (
     plan_assumptions,
 )
 from .projection import make_periods
+from .roster import month_bounds
 from .tieout import (
     _arrange,
     _by_lane,
@@ -121,6 +123,8 @@ class State:
     deals: object
     roster: object
     evidence: AssumptionSet
+    as_of: date  # T of the state: nothing in it is about a later date
+    known_at: str  # K of the state: nothing in it was recorded after this instant
 
 
 @dataclass(frozen=True)
@@ -371,6 +375,32 @@ def _targets(freeze_tie) -> dict[str, dict[str, int]]:
     for m in freeze_tie.months:
         out.setdefault(m.lane, {})[m.month] = m.target_cents
     return out
+
+
+def _check_state(label: str, state: State) -> None:
+    """A state holds nothing newer than its own cutoff: its evidence (every estimate's provenance and
+    recording time), and a snapshot of months that began by its date. The deals and the roster carry
+    their own two clocks and are read only up to the cutoff (a run filters them at K), so a record
+    entered later is never read; nothing in them is rejected."""
+    check_clocks(state.as_of, state.known_at)
+    cutoff = as_instant(state.known_at)
+    for a in state.evidence.resolve().assumptions.values():
+        p = a.provenance
+        if (
+            as_instant(p.known_at) > cutoff
+            or as_instant(a.recorded_at) > cutoff
+            or p.as_of > str(state.as_of)
+        ):
+            raise ValueError(
+                f"the {label} state's evidence for {a.key} is later than its cutoff "
+                f"(as of {p.as_of}, known at {p.known_at}; the state is as of {state.as_of}, "
+                f"known at {state.known_at})"
+            )
+    ahead = [m for m in state.snapshot.months if month_bounds(m)[0] > state.as_of]
+    if ahead:
+        raise ValueError(
+            f"the {label} state's snapshot holds {ahead[0]}, a month after its date {state.as_of}"
+        )
 
 
 def _resolve_top(targets, *lane_sets) -> list[str]:
@@ -673,9 +703,20 @@ def gap_bridge(
     """The gap bridge as of `as_of` (T): `freeze` is the state as of the plan's freeze date, `today`
     the state as of T; each carries the evidence set estimated as of its date."""
     options = options or ForecastOptions()
+    if options.known_at:
+        raise ValueError(
+            "the bridge takes each run's cutoff from its state, not from options"
+        )
     frozen = plan_lines.frozen_on
+    for label, state, when in (("freeze", freeze, frozen), ("today", today, as_of)):
+        if state.as_of != when:
+            raise ValueError(
+                f"the {label} state is as_of {state.as_of}, but the bridge needs {when}"
+            )
+        _check_state(label, state)
     tie = tie_out(
-        freeze.snapshot, freeze.deals, freeze.roster, plan_lines, freeze.evidence, frozen, options
+        freeze.snapshot, freeze.deals, freeze.roster, plan_lines, freeze.evidence, frozen,
+        dataclasses.replace(options, known_at=freeze.known_at),
     )  # fmt: skip
     targets = _targets(tie)
     top = _resolve_top(targets, freeze.snapshot.lanes, today.snapshot.lanes)
@@ -693,7 +734,7 @@ def gap_bridge(
         default_horizon_months(as_of, options.fiscal_year_start_month),
         *(_months_after(as_of, m) for v in targets.values() for m in v),
     )
-    runs = _Runs(today, as_of, horizon, _known_at(pa.assumptions, as_of, options))
+    runs = _Runs(today, as_of, horizon, today.known_at)
     fc_c = runs.forecast(pa.assumptions, c_options)
     notes: list[str] = []
     ev0, note = _freeze_evidence(freeze.evidence, today.evidence)

@@ -59,7 +59,7 @@ def state(variant: str, when: date, seed: int = 1) -> State:
     evidence = estimate(
         snap, deals, roster, hierarchy, when, f"{when}T23:59:59Z", options
     )
-    return State(snap, deals, roster, evidence)
+    return State(snap, deals, roster, evidence, when, f"{when}T23:59:59Z")
 
 
 @cache

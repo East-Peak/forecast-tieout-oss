@@ -393,3 +393,48 @@ def test_nested_targets_stay_nested_when_a_lane_appears():
         targets, FREEZE_LANES, (*FREEZE_LANES, PARTNER_SMB)
     )
     assert top == ["segment=SMB"]
+
+
+# ---- the knowledge cutoff is a state's own, checked, never inferred ----
+
+
+def test_evidence_known_later_than_the_states_cutoff_raises():
+    now = bs.state(bs.TODAY)
+    late = dataclasses.replace(
+        now, evidence=bs.evidence_at()
+    )  # stamped end of December
+    with pytest.raises(ValueError, match="cutoff"):
+        gap_bridge(bs.state(bs.FREEZE), late, bs.plan(), bs.TODAY, OPTIONS)
+    early = dataclasses.replace(bs.state(bs.FREEZE), evidence=bs.evidence_at())
+    with pytest.raises(ValueError, match="cutoff"):
+        gap_bridge(early, now, bs.plan(), bs.TODAY, OPTIONS)
+
+
+def test_a_snapshot_that_reaches_past_the_states_date_raises():
+    now = bs.state(bs.TODAY)
+    ahead = dataclasses.replace(bs.state(bs.FREEZE), snapshot=now.snapshot)
+    with pytest.raises(ValueError, match="snapshot"):
+        gap_bridge(ahead, now, bs.plan(), bs.TODAY, OPTIONS)
+
+
+def test_the_state_dates_must_be_the_plans_freeze_date_and_the_bridge_date():
+    now = bs.state(bs.TODAY)
+    with pytest.raises(ValueError, match="as_of"):
+        gap_bridge(bs.state(bs.FREEZE), now, bs.plan(), bs.FREEZE, OPTIONS)
+
+
+def test_each_run_reads_what_was_known_by_its_own_states_cutoff():
+    b = bridge()
+    known = {name: m.known_at for name, m in b.runs}
+    assert known["B"] == bs.cutoff(bs.FREEZE)
+    assert {known[n] for n in ("C0", "C", "D")} == {bs.cutoff(bs.TODAY)}
+
+
+def test_a_later_recorded_correction_to_an_existing_deal_leaves_the_bridge_unchanged():
+    freeze = bs.state(bs.FREEZE)
+    plain = gap_bridge(freeze, bs.state(bs.TODAY), bs.plan(), bs.TODAY, OPTIONS)
+    fixed = gap_bridge(
+        freeze, bs.state(bs.TODAY, corrections=True), bs.plan(), bs.TODAY, OPTIONS
+    )
+    assert fixed.by_lane == plain.by_lane
+    assert [m.run_id for _, m in fixed.runs] == [m.run_id for _, m in plain.runs]
