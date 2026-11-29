@@ -182,9 +182,12 @@ def test_a_rate_stated_for_a_segment_and_group_reaches_every_lane_beneath_unchan
     assert any(
         n.kind == "win_probability" and SMB_BDR in n.lanes for n in pa.not_stated
     )
+    # a derived lane is no longer wholly carried; only the cycle (not stated) is listed for it
     assert not any(
-        n.kind == "win_probability" and SMB_PAID in n.lanes for n in pa.not_stated
+        n.kind == "win_probability" and not n.component and SMB_PAID in n.lanes
+        for n in pa.not_stated
     )
+    assert listed(pa, "win_probability", "sales cycle median") >= {SMB_PAID}
 
 
 def test_a_win_rate_changes_the_mix_of_outcomes_not_the_resolved_share():
@@ -439,8 +442,14 @@ def test_every_evidence_key_is_derived_or_carried_and_carried_ones_are_listed():
     ev = evidence()
     assert set(pa.assumptions.keys()) == set(ev.keys())
     derived = {(d.kind, d.lane) for d in pa.derivations}
+    # a whole assumption is carried (listed with no component); a derived one may also list the
+    # components of it the plan did not state, so a key is never both derived and wholly carried
     listed = {(n.kind, lane) for n in pa.not_stated for lane in n.lanes}
-    assert derived | listed == set(ev.keys()) and not derived & listed
+    carried = {
+        (n.kind, lane) for n in pa.not_stated if not n.component for lane in n.lanes
+    }
+    assert derived | carried == set(ev.keys()) and not derived & carried
+    assert carried <= listed
     assert {a.basis for a in pa.assumptions.assumptions} == {
         "plan"
     } and pa.assumptions.basis == "plan"
@@ -493,3 +502,51 @@ def test_a_planned_head_reduction_is_not_partly_applied():
         assert "planned reductions are not modeled" in why[key]
         assert get(pa, "heads", "*").payload == evidence().get("heads", "*").payload
         assert "heads" in {n.kind for n in pa.not_stated}
+
+
+def listed(pa, kind, component):
+    return {
+        lane
+        for n in pa.not_stated
+        if (n.kind, n.component) == (kind, component)
+        for lane in n.lanes
+    }
+
+
+def test_a_cycle_only_plan_lists_the_win_rate_as_not_stated_for_the_lanes_it_reaches():
+    pa = build(line("sales_cycle_median", "segment=SMB", 120, "days"))
+    assert ("sales_cycle_median", "segment=SMB") in pa.used
+    assert listed(pa, "win_probability", "win rate") == {SMB_PAID, SMB_EVENTS, SMB_BDR}
+    assert not listed(pa, "win_probability", "sales cycle median")
+    # a rate-only plan lists the cycle instead; a plan stating both lists neither
+    only_rate = build(line("win_rate", "segment=SMB", 0.3))
+    assert listed(only_rate, "win_probability", "sales cycle median") == {
+        SMB_PAID,
+        SMB_EVENTS,
+        SMB_BDR,
+    }
+    both = build(
+        line("win_rate", "segment=SMB", 0.3),
+        line("sales_cycle_median", "segment=SMB", 120, "days"),
+    )
+    assert not [
+        n for n in both.not_stated if n.kind == "win_probability" and n.component
+    ]
+
+
+def test_a_line_that_reaches_only_some_lanes_beneath_it_lists_the_uncovered_lanes():
+    sh = dataclasses.replace(
+        shape(), offer_ratio={**dict.fromkeys(LANES, 1.25), SMB_EVENTS: None}
+    )
+    pa = build(line("mql_to_opportunity", "segment=SMB", 0.2), sh=sh)
+    assert ("mql_to_opportunity", "segment=SMB") in pa.used
+    assert listed(pa, "offers_per_mql", "mql_to_opportunity") == {SMB_EVENTS}
+    why = next(n.reason for n in pa.not_stated if n.component == "mql_to_opportunity")
+    assert "segment=SMB" in why and "offers per admission" in why
+
+
+def test_stated_heads_list_the_slip_and_the_other_teams_heads_as_not_stated():
+    pa = build(heads_series("role=AE;segment=SMB", [3] * 12))
+    assert listed(pa, "heads", "hire slip (AE)") == {"*"}
+    assert listed(pa, "heads", "planned heads (AE Enterprise)") == {"*"}
+    assert not listed(pa, "heads", "planned heads (AE SMB)")

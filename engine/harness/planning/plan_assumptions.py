@@ -95,6 +95,9 @@ MAPPING = {
     "provisional_hire_slip_days": ("heads", "rate"),
     "provisional_planned_heads": ("heads", "volume"),
 }
+# the parts of a compound assumption a metric states (a metric not here is the whole assumption)
+COMPONENT = {"win_rate": "win rate", "sales_cycle_median": "sales cycle median"}
+COMPOUND = {"win_probability": ("win_rate", "sales_cycle_median")}
 # stated inputs the forward model has no place for, and why
 NOT_MODELED = {
     "provisional_spend": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level",
@@ -184,9 +187,18 @@ class Derivation:
 
 @dataclass(frozen=True)
 class NotStated:
+    """What the plan does not state and the evidence supplies. With no `component`, the whole assumption
+    of each lane; with one, only that part of an assumption the plan does state in part (the win rate of
+    a win probability whose cycle it states), or a stated line that did not reach the lane."""
+
     kind: str
     lanes: tuple[str, ...]
     reason: str
+    component: str = ""
+
+    @property
+    def label(self) -> str:
+        return f"{self.kind}: {self.component}" if self.component else self.kind
 
 
 @dataclass(frozen=True)
@@ -323,6 +335,12 @@ class _Builder:
         self.derivations: list[Derivation] = []
         self.used: set[tuple[str, str]] = set()
         self.why: dict[tuple[str, str], str] = {}
+        self.skipped: list[
+            tuple[_Series, str, str, str]
+        ] = []  # (line, kind, lane, why)
+        self.kept: dict[
+            tuple[str, str], list[str]
+        ] = {}  # (kind, lane) -> components from evidence
         self.carry_ramp: RampCurve | None = None
         self.series: dict[str, list[_Series]] = defaultdict(list)
         self.unmapped: list[_Series] = []
@@ -398,8 +416,10 @@ class _Builder:
         found = [s for s in self.series.get(metric, ()) if _beneath(s.dims, model_dims)]
         return max(found, key=lambda s: len(s.dims), default=None)
 
-    def refuse(self, s: _Series, reason: str):
+    def refuse(self, s: _Series, reason: str, kind: str = "", lane: str = ""):
         self.why.setdefault((s.metric, s.lane), reason)
+        if lane:
+            self.skipped.append((s, kind, lane, reason))
 
     def lanes_of(self, kind: str):
         return self.evidence_lanes.get(kind, [])
@@ -437,6 +457,10 @@ class _Builder:
             if not (rate or cycle):
                 continue
             payload = self.ev.get("win_probability", lane).payload
+            rate0, cycle0 = (
+                rate,
+                cycle,
+            )  # what the plan states here, before any cannot be applied
             stated = [s for s in (rate, cycle) if s]
             if not (
                 isinstance(payload, WinProbability)
@@ -444,7 +468,12 @@ class _Builder:
                 and payload.creation.incidence
             ):
                 for s in stated:
-                    self.refuse(s, f"the evidence has no creation curve for {lane}")
+                    self.refuse(
+                        s,
+                        f"the evidence has no creation curve for {lane}",
+                        "win_probability",
+                        lane,
+                    )
                 continue
             inc = payload.creation.incidence
             win_end, loss_end = inc.win[-1], inc.loss[-1]
@@ -455,6 +484,8 @@ class _Builder:
                     self.refuse(
                         rate,
                         f"the evidence curve of {lane} has no wins or no losses to rescale",
+                        "win_probability",
+                        lane,
                     )
                     rate = None
                 else:
@@ -469,12 +500,19 @@ class _Builder:
                     self.refuse(
                         cycle,
                         f"the evidence median day of a win in {lane} is {median}: no time scale",
+                        "win_probability",
+                        lane,
                     )
                     cycle = None
                 else:
                     tau = cycle.value / median
             if not (rate or cycle):
                 continue
+            self.kept[("win_probability", lane)] = [
+                COMPONENT[m]
+                for m, s in (("win_rate", rate0), ("sales_cycle_median", cycle0))
+                if not s
+            ]
             new = WinProbability(
                 tuple(_rescale_cell(c, k_win, k_loss, tau) for c in payload.cells),
                 _rescale_cell(payload.creation, k_win, k_loss, tau),
@@ -533,6 +571,8 @@ class _Builder:
                 self.refuse(
                     s,
                     f"no offers per admission in the evidence for {lane} to raise opportunities to offers",
+                    "offers_per_mql",
+                    lane,
                 )
                 continue
             self.put(
@@ -708,6 +748,14 @@ class _Builder:
             else:
                 self.refuse(s, f"no requisition of role {role} to apply it to")
         if parts:
+            self.kept["heads", "*"] = [
+                *(f"hire slip ({r})" for r in ("AE", "BDR") if r not in slips and any(q.role == r for q in reqs)),
+                *(
+                    f"planned heads ({role} {seg})" if seg else f"planned heads ({role})"
+                    for role, seg in sorted(self.shape.employed, key=lambda k: (k[0], k[1] or ""))
+                    if role in ("AE", "BDR") and (role, seg) not in stated
+                ),
+            ]  # fmt: skip
             self.put(
                 "heads",
                 "*",
@@ -717,6 +765,40 @@ class _Builder:
             )
 
     # -- the result -------------------------------------------------------------
+    def components(self) -> list[NotStated]:
+        """The parts of a derived assumption the evidence supplies, and the lanes a used line did not reach."""
+        out = []
+        by_part = defaultdict(list)
+        for (kind, lane), names in self.kept.items():
+            if (kind, lane) in self.out:
+                for name in names:
+                    by_part[kind, name].append(lane)
+        for (kind, name), lanes in sorted(by_part.items()):
+            out.append(
+                NotStated(
+                    kind,
+                    tuple(lanes),
+                    f"{name} not stated by the plan, evidence used",
+                    name,
+                )
+            )
+        missed = defaultdict(list)
+        for s, kind, lane, why in self.skipped:
+            if (kind, lane) in self.out or (s.metric, s.lane) in self.used:
+                missed[kind, COMPONENT.get(s.metric, s.metric), s.lane, why].append(
+                    lane
+                )
+        for (kind, name, plan_lane, why), lanes in sorted(missed.items()):
+            out.append(
+                NotStated(
+                    kind,
+                    tuple(lanes),
+                    f"the plan's line on {plan_lane or '*'} did not reach these lanes: {why}",
+                    name,
+                )
+            )
+        return out
+
     def run(self) -> PlanAssumptions:
         self.read()
         self.win_probability()
@@ -745,6 +827,7 @@ class _Builder:
                         kind, tuple(lanes), "not stated by the plan, evidence used"
                     )
                 )
+        listed.extend(self.components())
         unused = []
         every = [s for ss in self.series.values() for s in ss] + self.unmapped
         for s in every:

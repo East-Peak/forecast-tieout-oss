@@ -127,8 +127,12 @@ def test_every_input_line_is_used_or_listed_and_everything_else_is_evidence():
     shape = model_shape(w.snapshot, w.roster, PLAN_DATE, f"{PLAN_DATE}T23:59:59Z")
     pa = plan_assumptions(plan, w.evidence, shape, PLAN_DATE)
     stated = {(d.kind, d.lane) for d in pa.derivations}
-    listed = {(n.kind, lane) for n in t.not_stated for lane in n.lanes}
-    assert stated | listed == set(w.evidence.keys()) and not stated & listed
+    # a derived assumption may still list the components of it the plan did not state; only the
+    # wholly carried ones (no component) are disjoint from the derived
+    carried = {
+        (n.kind, lane) for n in t.not_stated if not n.component for lane in n.lanes
+    }
+    assert stated | carried == set(w.evidence.keys()) and not stated & carried
     assert t.snapshot_inputs
 
 
