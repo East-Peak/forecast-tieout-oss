@@ -12,8 +12,11 @@ with `max_wait` rows is complete: the oldest row is on its last retry.
 """
 
 from dataclasses import dataclass
+from datetime import date
 
 import numpy as np
+
+from .priors import EXPIRY_WAIT_MIN_EPISODES, EXPIRY_WAIT_PRIOR_DAYS
 
 
 @dataclass(frozen=True)
@@ -79,3 +82,50 @@ def step_queue(room, queue, new, max_wait: int, integer: bool) -> QueueStep:
     admitted, left, new_left = serve(room, queue, new, integer)
     expired, queue_end = age(left, new_left, max_wait)
     return QueueStep(admitted, expired, queue_end)
+
+
+# ---- dated sub-steps ------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Stepping:
+    """Options a run may carry (mix into ForecastOptions): admission in sub-steps of `step_days`
+    inside each month, instead of one round per month. 0 keeps the monthly rounds and the
+    configured `queue_max_wait` periods. `expiry_wait_days` overrides the evidence."""
+
+    step_days: int = 0
+    expiry_wait_days: float | None = None
+
+
+def step_days_of(options) -> int:
+    return int(getattr(options, "step_days", 0) or 0)
+
+
+def steps_in(days: int, step_days: int) -> int:
+    """Sub-steps in a period of `days` days (a stub month has fewer): at least one."""
+    return max(1, int(days / step_days + 0.5)) if step_days > 0 else 1
+
+
+def wait_steps_of(wait_days: float, step_days: int) -> int:
+    """Queue rows for a wait of `wait_days`: demand is offered a place at the end of each step, so
+    a wait of k steps is its arrival step plus k-1 more (the queue keeps k-1 rows)."""
+    return max(0, int(wait_days / step_days + 0.5) - 1)
+
+
+def age_days(episode, as_of: date) -> int:
+    return max(0, (as_of - date.fromisoformat(episode.offered_on)).days)
+
+
+def expiry_wait(episodes, as_of: date, options) -> tuple[float, str]:
+    """Days demand waits before it expires: given, else the age of the oldest outstanding episode
+    when enough are outstanding, else the declared prior (priors.py)."""
+    given = getattr(options, "expiry_wait_days", None)
+    if given is not None:
+        return float(given), "given"
+    ages = [age_days(e, as_of) for e in episodes]
+    if len(ages) >= EXPIRY_WAIT_MIN_EPISODES:
+        return float(max(ages)), f"the oldest of {len(ages)} outstanding episodes at T"
+    return (
+        float(EXPIRY_WAIT_PRIOR_DAYS),
+        f"prior: {len(ages)} outstanding episodes, fewer than {EXPIRY_WAIT_MIN_EPISODES} (priors.py)",
+    )

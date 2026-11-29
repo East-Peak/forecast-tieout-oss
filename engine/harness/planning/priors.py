@@ -81,3 +81,16 @@ CARRY_RAMP_WEIGHTS = (0.0, 0.5)
 # scatter: a line through three or four years leaves one or two degrees of freedom, and an
 # estimate that small is as likely to say "no shock" as the truth.
 DEMAND_SHOCK_PRIOR_YEARS = 2
+
+# ---- admission timing (dated sub-steps inside each month) -------------------------------------------
+
+# Days a demand episode waits in the queue before it expires for want of capacity, when the evidence
+# cannot say: two weeks, the usual service window for following up a routed lead (a lead untouched
+# longer is treated as stale). Used only when a run asks for sub-steps and too few episodes are
+# outstanding to read the wait from their ages.
+EXPIRY_WAIT_PRIOR_DAYS = 14
+
+# The wait is read as the age of the oldest outstanding episode at T: no episode can have outlived
+# the wait, and a standing queue reaches it. With fewer episodes than this the oldest one says too
+# little (a thin queue is young by chance), so the prior stands.
+EXPIRY_WAIT_MIN_EPISODES = 10

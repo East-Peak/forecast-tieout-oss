@@ -1,10 +1,25 @@
 """Admission through capacity: the contract's routing, fraction and queue rules, and fixture B reproduced."""
 
+import dataclasses
+from datetime import date
+
 import numpy as np
 import pytest
 
+from engine.harness.contract.snapshot import OutstandingEpisode
 from engine.harness.contract.workload import load_workload_b
-from engine.harness.planning.admission import split_slots, step_queue
+from engine.harness.planning.admission import (
+    Stepping,
+    expiry_wait,
+    split_slots,
+    step_queue,
+    steps_in,
+    wait_steps_of,
+)
+from engine.harness.planning.assumptions import RunRate
+from engine.harness.planning.forecast import ForecastOptions, check_flow, forecast
+from engine.harness.planning.simulate import simulate
+from engine.harness.tests.forecast_support import AS_OF, with_assumptions, world
 
 
 def test_largest_remainder_gives_leftovers_to_the_largest_fractions_ties_to_the_earlier():
@@ -107,3 +122,97 @@ def test_fixture_b_admissions_queue_and_expiry_are_reproduced_exactly():
         assert admitted[k] == want["admissions"], k
         assert got[k]["expired"] == want["exits"]["expired_no_capacity"], k
         assert got[k]["queue_end"] == want["queue_end"], k
+
+
+# ---- dated sub-steps inside each month ---------------------------------------------------------------
+
+
+@dataclasses.dataclass(frozen=True)
+class Weekly(ForecastOptions, Stepping):
+    step_days: int = 7
+    expiry_wait_days: float | None = 14.0
+
+
+def episodes(n, oldest, lane="Partner"):
+    return tuple(
+        OutstandingEpisode(
+            lane,
+            f"L{k}",
+            1,
+            str(
+                date(2025, 12, 31).fromordinal(
+                    date(2025, 12, 31).toordinal()
+                    - (1 + k * (oldest - 1) // max(n - 1, 1))
+                )
+            ),
+            0,
+        )
+        for k in range(n)
+    )
+
+
+def test_a_period_has_a_step_for_each_week_and_a_wait_of_k_steps_keeps_k_minus_one_rows():
+    assert [steps_in(d, 7) for d in (31, 30, 28, 11, 3)] == [4, 4, 4, 2, 1]
+    assert steps_in(31, 0) == 1  # monthly rounds
+    assert [wait_steps_of(d, 7) for d in (14, 13, 7, 3, 21)] == [1, 1, 0, 0, 2]
+
+
+def test_the_expiry_wait_is_the_oldest_outstanding_episode_else_the_declared_prior():
+    many = episodes(12, 13)
+    assert expiry_wait(many, date(2025, 12, 31), ForecastOptions())[0] == 13.0
+    few = episodes(3, 13)
+    wait, how = expiry_wait(few, date(2025, 12, 31), ForecastOptions())
+    assert wait == 14.0 and "prior" in how
+    assert expiry_wait(many, date(2025, 12, 31), Weekly(expiry_wait_days=9.0))[0] == 9.0
+
+
+def busy_partner(options):
+    """Partner offers 30 a month into a team with no room, so everything waits or expires."""
+    snap, deals, roster, ev = world()
+    ev = with_assumptions(ev, **{"run_rate|Partner": RunRate(30.0, 20.0, 40.0)})
+    return forecast(snap, deals, roster, ev, AS_OF, 3, options)
+
+
+def test_with_weekly_steps_demand_expires_inside_the_month_it_waited_in():
+    monthly = busy_partner(ForecastOptions(mql_schedule={"Paid": [0.0] * 3}))
+    weekly = busy_partner(Weekly(mql_schedule={"Paid": [0.0] * 3}))
+    # monthly rounds: month 1's demand waits one whole period before it can expire
+    assert monthly.exits[1, 0, 1] == 0.0
+    # weekly: three of the month's four weekly cohorts (7.5 each) have waited 14 days by month end;
+    # the team admits about 9 of the 30 from them, and the rest leave
+    assert weekly.exits[1, 0, 1] == pytest.approx(30.0 - 7.5 - weekly.admissions[1, 0])
+    assert weekly.queue_end[1, 0] == pytest.approx(
+        7.5
+    )  # only the last week is still waiting
+    assert monthly.queue_end[1, 0] > 20.0  # the whole month waits one more period
+    assert check_flow(weekly)["queue"] < 1e-9
+
+
+def test_outstanding_episodes_enter_the_queue_by_their_age_in_days_and_the_wait_is_flagged():
+    snap, deals, roster, ev = world()
+    queue_end = snap.queue_end.values.copy()
+    queue_end[1, -1] = 12
+    snap = dataclasses.replace(
+        snap,
+        outstanding_episodes=episodes(12, 13),
+        queue_end=dataclasses.replace(snap.queue_end, values=queue_end),
+    )
+    fc = forecast(snap, deals, roster, ev, AS_OF, 2, Weekly(expiry_wait_days=None))
+    assert fc.queue_start[1, 0] == 12.0
+    assert any(f.code == "admission_steps" and "13 days" in f.message for f in fc.flags)
+
+
+def test_a_simulated_run_with_weekly_steps_is_whole_deals_and_keeps_the_queue_identity():
+    snap, deals, roster, ev = world()
+    ev = with_assumptions(ev, **{"run_rate|Partner": RunRate(30.0, 20.0, 40.0)})
+    dist = simulate(
+        snap, deals, roster, [ev] * 10, AS_OF, 3, np.random.default_rng(3),
+        Weekly(mql_schedule={"Paid": [50.0] * 3}), 2025, True,
+    )  # fmt: skip
+    for fc in dist.runs:
+        for name in ("arrivals", "admissions", "queue_end", "exits"):
+            arr = getattr(fc, name)
+            assert np.allclose(
+                arr[np.isfinite(arr)], np.round(arr[np.isfinite(arr)])
+            ), name
+        assert check_flow(fc)["queue"] < 1e-9 and check_flow(fc)["open"] < 1e-9

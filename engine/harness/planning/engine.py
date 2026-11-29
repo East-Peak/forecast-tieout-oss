@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .admission import age, serve, split_slots
+from .admission import age, serve, split_slots, steps_in
 from .assumptions import (
     AeSelfSourcing,
     Attrition,
@@ -674,7 +674,7 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
             )
     ccurves = creation_curves(winp, snap.lanes)
     cap_reasons = prep.capacity_reasons or [0]
-    wait = opt.queue_max_wait
+    wait = prep.wait_steps
     team_index = {t: i for i, t in enumerate(snap.teams)}
 
     for team in snap.teams:
@@ -841,21 +841,30 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                 lam = demand[snap.lanes[i]][p]
                 arrivals[i] = float(rng.poisson(lam)) if sim else lam
             screened = np.zeros((L, R))
-            new = np.zeros(len(qlanes))
+            nsub = steps_in(per.days, prep.step_days)
+            new_s = np.zeros((nsub, len(qlanes)))  # per step, net of fit
             for k, i in enumerate(qlanes):
                 share = screen_share.get(snap.lanes[i])
-                if share is not None and share.sum() > 0:
-                    if sim:
-                        total = rng.binomial(int(arrivals[i]), min(share.sum(), 1.0))
-                        split = (
-                            rng.multinomial(total, share / share.sum())
-                            if total
-                            else np.zeros(R)
-                        )
-                        screened[i] = split
-                    else:
-                        screened[i] = arrivals[i] * share
-                new[k] = arrivals[i] - screened[i].sum()
+                if nsub == 1:
+                    parts = np.array([arrivals[i]])
+                elif sim:
+                    parts = rng.multinomial(int(arrivals[i]), np.full(nsub, 1 / nsub))
+                else:
+                    parts = np.full(nsub, arrivals[i] / nsub)
+                for s_ in range(nsub):
+                    taken = np.zeros(R)
+                    if share is not None and share.sum() > 0:
+                        if sim:
+                            total = rng.binomial(int(parts[s_]), min(share.sum(), 1.0))
+                            taken = (
+                                rng.multinomial(total, share / share.sum())
+                                if total
+                                else np.zeros(R)
+                            )
+                        else:
+                            taken = parts[s_] * share
+                    screened[i] += taken
+                    new_s[s_, k] = parts[s_] - taken.sum()
             # -- admission, in rounds: deals admitted now may resolve within the period, which frees
             #    room for more (the contract counts every win and loss of the month as released room)
             mid[p] = cs + 0.5 * per.days * speed
@@ -868,7 +877,21 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
             admitted = np.zeros(L)
             cohort_w, cohort_l = np.zeros(L), np.zeros(L)
 
-            admitted_q, queue_left, new_left = serve(room, queue, new, sim)
+            # the steps before the last: each serves its room, then ages, so demand can expire
+            # inside the month (a monthly run has one step and none of this)
+            pre = np.zeros(len(qlanes))
+            expired = np.zeros(len(qlanes))
+            carry = 0.0
+            for s_ in range(nsub - 1):
+                room_s = room if np.isinf(room) else room / nsub + carry
+                got, left_s, new_left = serve(room_s, queue, new_s[s_], sim)
+                carry = 0.0 if np.isinf(room) else room_s - got.sum()
+                pre += got
+                gone, queue = age(left_s, new_left, wait)
+                expired += gone
+            room_s = room if np.isinf(room) else room / nsub + carry
+            admitted_q, queue_left, new_left = serve(room_s, queue, new_s[-1], sim)
+            admitted_q = admitted_q + pre
             for _ in range(60 if not sim else 10_000):
                 for k, i in enumerate(qlanes):
                     admitted[i] += admitted_q[k]
@@ -886,7 +909,8 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                 )
                 if admitted_q.sum() <= 0:
                     break
-            expired, queue = age(queue_left, new_left, wait)
+            gone, queue = age(queue_left, new_left, wait)
+            expired += gone
             qs_start = qstate
             for k, i in enumerate(qlanes):
                 out.queue_start[i, p] = qs_start[k]

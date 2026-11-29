@@ -37,6 +37,7 @@ from engine.harness.evidence import load
 from engine.harness.evidence.deal_observations import build_deal_observations
 from engine.harness.evidence.roster_builder import build_roster_observations
 from engine.harness.evidence.snapshot_builder import build_snapshot
+from engine.harness.planning.admission import Stepping
 from engine.harness.planning.assumptions import Heads
 from engine.harness.planning.estimate import (
     SOURCE_ROLES,
@@ -45,6 +46,7 @@ from engine.harness.planning.estimate import (
     estimate_draws,
 )
 from engine.harness.planning.forecast import (
+    ForecastOptions,
     default_horizon_months,
     fiscal_year_bookings,
     forecast,
@@ -70,6 +72,12 @@ SOURCES = {
 BIAS_LIMIT = 0.03
 COVERAGE_BAND = (0.65, 0.95)  # 13 to 19 of 20, as a share of the seeds run
 SLIP_DAYS = 120
+STEP_DAYS = 7  # admission in weekly steps; --step-days 0 runs the monthly rounds
+
+
+@dataclass(frozen=True)
+class SteppedOptions(ForecastOptions, Stepping):
+    """The forecast's options plus the dated admission sub-steps (admission.Stepping)."""
 
 
 @dataclass
@@ -165,6 +173,7 @@ def run_forecast(
     seed: int,
     draws: int,
     hires: dict[str, str],
+    step_days: int = STEP_DAYS,
 ) -> Forecasted:
     """Forecast fiscal-year bookings as of `as_of`, from the extracts known by then. No truth object."""
     started = time.time()
@@ -177,7 +186,8 @@ def run_forecast(
     h, options = _hierarchy(snap.lanes), _estimate_options()
     evidence = estimate(snap, deals, roster, h, as_of, known, options)
     horizon = default_horizon_months(as_of)
-    fc = forecast(snap, deals, roster, evidence, as_of, horizon)
+    stepped = SteppedOptions(step_days=step_days)
+    fc = forecast(snap, deals, roster, evidence, as_of, horizon, stepped)
     fy = fiscal_year_bookings(fc, FISCAL_YEAR)
     replicates = estimate_draws(
         snap,
@@ -192,7 +202,7 @@ def run_forecast(
     )
     dist = simulate(
         snap, deals, roster, replicates, as_of, horizon, np.random.default_rng(1000 + seed),
-        fiscal_year=FISCAL_YEAR,
+        stepped, fiscal_year=FISCAL_YEAR,
     )  # fmt: skip
     by_segment: dict[str, float] = {}
     cols = [i for i, m in enumerate(fc.actual_months) if m in FY_MONTHS]
@@ -210,7 +220,13 @@ def run_forecast(
             r.req_id == req for r in evidence.get("heads", "*").payload.requisitions
         ):
             late = forecast(
-                snap, deals, roster, slipped(evidence, req, SLIP_DAYS), as_of, horizon
+                snap,
+                deals,
+                roster,
+                slipped(evidence, req, SLIP_DAYS),
+                as_of,
+                horizon,
+                stepped,
             )
             hire[team] = (req, fy.total, fiscal_year_bookings(late, FISCAL_YEAR).total)
     book = open_book(deals, as_of, known, snap.lanes, options.incidence)
@@ -244,7 +260,7 @@ def run_forecast(
 
 def run_unit(job) -> list[Forecasted]:
     """One (variant, seed): generate the company, load its extracts, forecast at each date."""
-    variant, seed, workdir, dates, draws, hires = job
+    variant, seed, workdir, dates, draws, hires, step_days = job
     root = generate_company(variant, seed, Path(workdir))
     folders = sorted(p for p in (root / "extracts").glob("extract_*/*") if p.is_dir())
     store, catalog = load(folders), load_catalog(CATALOG_PATH)
@@ -258,6 +274,7 @@ def run_unit(job) -> list[Forecasted]:
             seed,
             draws,
             hires if label == "plan" else {},
+            step_days,
         )
         for label, d in dates.items()
     ]
@@ -539,6 +556,12 @@ def main(argv=None) -> int:
     ap.add_argument("--hire-variants", nargs="*", default=["capacity_constrained"])
     ap.add_argument("--hire-seeds", nargs="*", type=int, default=[1, 2, 3])
     ap.add_argument("--hire-replicates", type=int, default=20)
+    ap.add_argument(
+        "--step-days",
+        type=int,
+        default=STEP_DAYS,
+        help="admission sub-step in days (0: one round a month)",
+    )
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--workdir", type=Path)
     args = ap.parse_args(argv)
@@ -564,7 +587,9 @@ def main(argv=None) -> int:
                     )["named_cases"]["benchmark_hires"].items()
                 }
             hires[(variant, seed)] = named
-            jobs.append((variant, seed, str(workdir), dates, args.draws, named))
+            jobs.append(
+                (variant, seed, str(workdir), dates, args.draws, named, args.step_days)
+            )
     began = time.time()
     if args.workers > 1:
         with multiprocessing.get_context("fork").Pool(args.workers) as pool:

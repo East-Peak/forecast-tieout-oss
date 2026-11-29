@@ -11,6 +11,7 @@ import numpy as np
 
 from engine.harness.contract.snapshot import DealObservations, Snapshot
 
+from .admission import age_days, expiry_wait, step_days_of, wait_steps_of
 from .pipeline import OpenBook, open_book
 from .projection import Period
 from .roster import assignments_at, month_bounds
@@ -46,6 +47,10 @@ class Prepared:
     capacity_reasons: list[int] = field(default_factory=list)
     other_reasons: list[int] = field(default_factory=list)
     flags: list[Flag] = field(default_factory=list)
+    step_days: int = 0  # admission sub-step in days; 0: one round a month
+    wait_steps: int = (
+        1  # queue rows: steps (or periods, when monthly) demand waits after arriving
+    )
 
 
 def _ended(snapshot: Snapshot, as_of) -> list[int]:
@@ -152,14 +157,16 @@ def _seasonal_levels(snapshot, ended, options, periods):
     return out
 
 
-def _queue0(snapshot, wait, flags):
+def _queue0(snapshot, wait, flags, as_of=None, step_days=0):
+    """Outstanding demand by age: whole months, or in sub-steps from the episodes' offer dates."""
     queue = np.zeros((max(wait, 0), len(snapshot.lanes)))
     clipped = 0
     for ep in snapshot.outstanding_episodes:
-        age = min(ep.age_months, wait - 1) if wait > 0 else 0
-        clipped += ep.age_months > age
+        age = ep.age_months if not step_days else age_days(ep, as_of) // step_days
+        row = min(age, wait - 1) if wait > 0 else 0
+        clipped += age > row
         if wait > 0:
-            queue[age, snapshot.lanes.index(ep.lane)] += 1
+            queue[row, snapshot.lanes.index(ep.lane)] += 1
     if clipped:
         flags.append(
             (
@@ -198,6 +205,18 @@ def prepare(snapshot, deals, roster, as_of, known_at, periods, options) -> Prepa
         ok[ended[-options.incidence.recency_months :]] = True
         ok &= ramped >= 1.0
         hist[team] = stock.values[t][ok] / ramped[ok]
+    step_days = step_days_of(options)
+    wait = options.queue_max_wait
+    if step_days:
+        wait_days, how = expiry_wait(snapshot.outstanding_episodes, as_of, options)
+        wait = wait_steps_of(wait_days, step_days)
+        flags.append(
+            (
+                "admission_steps",
+                "*",
+                f"admission runs in {step_days}-day steps; demand expires after {wait_days:.0f} days ({how})",
+            )
+        )
     book = open_book(deals, as_of, known_at, snapshot.lanes, options.incidence)
     if book.dropped_lane:
         flags.append(
@@ -210,8 +229,9 @@ def prepare(snapshot, deals, roster, as_of, known_at, periods, options) -> Prepa
     return Prepared(
         snapshot, deals, T.astype(object), known_at, periods, options, book, people,
         np.array([teams[x] for x in snapshot.lane_team]),
-        _queue0(snapshot, options.queue_max_wait, flags), hist,
+        _queue0(snapshot, wait, flags, as_of, step_days), hist,
         _screen(snapshot, ended, options.recent_months, other),
         _seasonal_levels(snapshot, ended, options, periods),
         _offer_ratio(snapshot, ended, options.recent_months), capacity, other, flags,
+        step_days, wait,
     )  # fmt: skip
