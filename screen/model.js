@@ -104,14 +104,26 @@ function daysBetween(a, b) {
   return Math.round((t(b) - t(a)) / 864e5);
 }
 
-const ACRONYMS = { ae: "AE", bdr: "BDR", mql: "MQL", sql: "SQL" };
-const METRIC_NAMES = { sales_cycle_median: "Sales cycle", average_deal: "Average deal" };
+const METRIC_NAMES = {
+  win_rate: "Win rate",
+  mql_to_opportunity: "MQL to opportunity",
+  mql_to_opportunity_lag: "MQL to opportunity lag",
+  sales_cycle_median: "Sales cycle",
+  average_deal: "Average deal",
+  provisional_ae_self_sourced_per_ramped_month: "AE self-sourced opportunities per ramped month",
+  provisional_bdr_opps_per_ramped_month: "BDR opportunities per ramped month",
+  provisional_carrying_capacity_per_ae: "Carrying capacity per AE",
+  provisional_planned_heads: "Planned heads",
+  provisional_ramp_days: "Ramp days",
+  provisional_hire_slip_days: "Hire slip days",
+  provisional_cost_per_mql: "Cost per MQL",
+  provisional_source_mix: "Source mix",
+  provisional_spend: "Spend",
+};
 
+/** A metric's name from the one map; one the map does not know keeps its id, underscores replaced. */
 export function metricLabel(metric) {
-  if (METRIC_NAMES[metric]) return METRIC_NAMES[metric];
-  const words = metric.replace(/^provisional_/, "").split("_");
-  const text = words.map((w) => ACRONYMS[w] ?? w).join(" ");
-  return text.charAt(0).toUpperCase() + text.slice(1);
+  return METRIC_NAMES[metric] ?? metric.replace(/_/g, " ");
 }
 
 export function laneLabel(planLane) {
@@ -306,6 +318,11 @@ function placeRange(r, unit) {
   return { ...r, left: ITEM_ZERO + lo * unit, width: (r.high - r.low) * unit };
 }
 
+/** A plan and a model measuring different statistics are not compared; the mark says why. */
+function notLikeOf(ev) {
+  return ev && ev.comparable === false ? { text: "not like for like", reason: ev.comparable_reason } : null;
+}
+
 function itemView(doc, item) {
   const evidenceText = fmtValue(item.evidence_value, item.unit);
   const evidence =
@@ -333,6 +350,7 @@ function itemView(doc, item) {
     hasEvidence: !!evidenceOf(doc, item),
     hasDrawer: !!evidenceOf(doc, item) || !!scenarioOf(doc, item),
     live: false,
+    notLikeForLike: notLikeOf(evidenceOf(doc, item)),
   };
 }
 
@@ -592,7 +610,7 @@ function evidenceTable(item, ev) {
 
 // ---- the cell drawers -------------------------------------------------------------------------
 
-const ROLE_NAME = { target: "target", plan: "plan implied", actual: "closed", forecast: "forecast" };
+const ROLE_NAME = { target: "target", plan: "plan’s inputs imply", actual: "closed", forecast: "forecast" };
 
 function barOf(role, v, fmt = fmtMillions) {
   const c = cellView(v, fmt);
@@ -601,24 +619,45 @@ function barOf(role, v, fmt = fmtMillions) {
     : { role, kind: "value", cents: c.cents, text: c.text, pct: 0 };
 }
 
-/** Twelve months (or the closed ones) of bars with an optional target tick, scaled to the tallest value. */
+const KEYS = {
+  target: [["tick", "target"], ["bar", "plan’s inputs imply"]],
+  plan: [["tick", "target"], ["bar", "plan’s inputs imply"]],
+  closed: [["tick", "target"], ["bar", "closed"]],
+  forecast: [["tick", "target"], ["bar", "closed"], ["bar", "forecast"]],
+};
+
+const monthLabel = (index, month) => (index % 3 === 0 ? MONTHS[month - 1] : MONTHS[month - 1][0]);
+
+/** Twelve months (or the closed ones): a filled bar for the cell's own quantity, a tick for the target, scaled to the tallest. */
 function monthChart(doc, name, mode) {
-  const src = doc.monthly[name].filter((m) => mode !== "closed" || m.closed);
-  const months = src.map((m) => {
+  const all = doc.monthly[name];
+  const src = all.filter((m) => mode !== "closed" || m.closed);
+  const months = src.map((m, i) => {
     const [y, mo] = m.month.split("-").map(Number);
     const bars =
       mode === "target"
-        ? [barOf("target", m.target_cents), barOf("plan", m.plan_implied_cents)]
+        ? [barOf("plan", m.plan_implied_cents)]
         : mode === "closed"
           ? [barOf("actual", m.actual_closed_cents)]
           : [m.closed ? barOf("actual", m.actual_closed_cents) : barOf("forecast", m.forecast_cents)];
-    const tick = mode === "target" ? null : barOf("target", m.target_cents);
-    const parts = [...bars, ...(tick ? [tick] : [])].map((b) => `${ROLE_NAME[b.role]} ${b.text}`);
-    return { month: m.month, label: MONTHS[mo - 1][0], closed: m.closed, bars, tick, title: `${MONTHS[mo - 1]} ${y}: ${parts.join(", ")}` };
+    const tick = barOf("target", m.target_cents);
+    const parts = [...bars, tick].map((b) => `${ROLE_NAME[b.role]} ${b.text}`);
+    const fyStart = m.month === all[0].month;
+    return {
+      month: m.month,
+      label: monthLabel(i, mo),
+      fyStart,
+      fyTag: fyStart ? `FY${String(doc.meta.fiscal_year).slice(-2)}` : null,
+      closed: m.closed,
+      bars,
+      tick,
+      title: `${MONTHS[mo - 1]} ${y}: ${parts.join(", ")}`,
+    };
   });
-  const scale = Math.max(1, ...months.flatMap((m) => [...m.bars, ...(m.tick ? [m.tick] : [])].map((b) => b.cents ?? 0)));
-  for (const m of months) for (const b of [...m.bars, ...(m.tick ? [m.tick] : [])]) b.pct = ((b.cents ?? 0) / scale) * 100;
-  return { months, mode };
+  const scale = Math.max(1, ...months.flatMap((m) => [...m.bars, m.tick].map((b) => b.cents ?? 0)));
+  for (const m of months) for (const b of [...m.bars, m.tick]) b.pct = ((b.cents ?? 0) / scale) * 100;
+  const text = scale >= 1e7 ? `$${(scale / 1e8).toFixed(1)}M` : fmtThousands(scale);
+  return { months, mode, scale: { cents: scale, text } };
 }
 
 function inputsView(doc, name) {
@@ -626,6 +665,8 @@ function inputsView(doc, name) {
     const seg = planSegment(i.plan_lane);
     const lane = laneLabel(i.plan_lane);
     return {
+      itemId: i.item_id,
+      hasDrawer: !!evidenceOf(doc, i) || !!scenarioOf(doc, i),
       metric: metricLabel(i.metric),
       lane: name === "Total" && seg ? `${seg}${lane ? `, ${lane}` : ""}` : lane,
       plan: fmtValue(i.plan_value, i.unit),
@@ -655,12 +696,6 @@ function compositionView(doc, name) {
 }
 
 const CELL_TITLES = { target: "Target", plan: "The plan’s own inputs imply", closed: "Closed to date", forecast: "Forecast" };
-const CELL_KEYS = {
-  target: "Solid months are closed; light months are open.",
-  plan: "Solid months are closed; light months are open.",
-  closed: "Bars are closed bookings; the tick is the target.",
-  forecast: "Dark is closed; light is forecast; the tick is the target.",
-};
 
 /** What opens behind a grid cell, or null for the gap cell, which opens the row instead. */
 export function cellDrawer(doc, name, cell, { active = null } = {}) {
@@ -669,12 +704,19 @@ export function cellDrawer(doc, name, cell, { active = null } = {}) {
   const mode = cell === "plan" ? "target" : cell;
   const chart = monthChart(doc, name, mode);
   const closedTarget = sum(doc.monthly[name].filter((m) => m.closed && typeof m.target_cents === "number").map((m) => m.target_cents));
-  const fig = (label, cents) => ({ label, cents, text: fmtMillions(cents) });
+  const fig = (label, cents, wasCents = null) => ({
+    label,
+    cents,
+    text: fmtMillions(cents),
+    was: wasCents !== null && fmtMillions(wasCents) !== fmtMillions(cents) ? { cents: wasCents, text: fmtMillions(wasCents) } : null,
+  });
+  const what = cell === "forecast" ? activeScenario(doc, active) : null;
+  const forecast = what ? fig("Forecast", what.sc.forecast_cents[name], g.forecast_cents) : fig("Forecast", g.forecast_cents);
   const totals = {
     target: [fig("Target", g.target_cents), fig("Plan’s own inputs imply", g.plan_implied_cents)],
     plan: [fig("Target", g.target_cents), fig("Plan’s own inputs imply", g.plan_implied_cents)],
     closed: [fig("Closed to date", g.closed_to_date_cents), fig("Target for those months", closedTarget)],
-    forecast: [fig("Forecast", g.forecast_cents), fig("Target", g.target_cents)],
+    forecast: [forecast, fig("Target", g.target_cents)],
   }[cell];
   return {
     cell,
@@ -682,12 +724,12 @@ export function cellDrawer(doc, name, cell, { active = null } = {}) {
     title: CELL_TITLES[cell],
     subtitle: name === "Total" ? "All segments" : name,
     chart,
-    key: CELL_KEYS[cell],
+    key: KEYS[cell].map(([shape, text]) => ({ shape, text })),
     totals,
     inputs: cell === "plan" ? inputsView(doc, name) : null,
     table: cell === "closed" ? closedTable(doc, name) : cell === "forecast" ? openTable(doc, name) : null,
     composition: cell === "forecast" ? compositionView(doc, name) : null,
-    beforeWhatIf: cell === "forecast" && !!active,
+    beforeWhatIf: !!what,
   };
 }
 
@@ -697,26 +739,26 @@ export function evidenceView(doc, evidenceId) {
   const item = allItems(doc).find((i) => i.evidence_id === evidenceId);
   const ev = item ? evidenceOf(doc, item) : null;
   if (!ev) return null;
-  const unit = item.unit;
+  const unit = ev.unit;
   const metric = item.metric;
   const hasLost = ev.counts.lost !== undefined;
   const total = (c) => c.won + (c.lost ?? 0) + (c.censored ?? 0);
   const tallest = Math.max(...ev.by_fiscal_quarter_of_creation.map(total));
   const share = (c, of) => (of ? ((c ?? 0) / of) * 100 : 0);
-  const modeledValue = ev.modeled_rate ?? ev.modeled_days ?? ev.modeled_cents ?? null;
-  const plan = { text: fmtValue(ev.plan_value, unit), source: `${item.owner ?? ""}, ${fmtDate(doc.meta.freeze_date, false)}` };
+  const modeledValue = metric === "win_rate" ? ev.modeled_rate : ev.evidence_value;
+  const plan = { text: fmtValue(ev.plan_value, unit), source: `${item.owner ?? ""}, ${fmtDate(doc.meta.freeze_date, false)}`, hint: ev.plan_basis ?? null };
   let raw;
   if (metric === "sales_cycle_median") {
     const r = ev.raw_won_cycle_days;
-    raw = { text: fmtValue(r.median, unit), label: "won-deal median", detail: `mean ${fmtValue(r.mean, unit)}, ${r.won} won`, hint: ev.definitions.raw_won_cycle_days ?? null };
+    raw = { text: fmtValue(r.median, unit), label: "won-deal median", detail: `mean ${fmtValue(r.mean, unit)}, ${r.won} won`, hint: ev.definitions.raw_won_cycle_days };
   } else if (metric === "average_deal") {
     const r = ev.raw_won_amount_cents;
-    raw = { text: fmtValue(r.mean, unit), label: "won-deal mean", detail: `median ${fmtValue(r.median, unit)}, ${r.won} won`, hint: ev.definitions.raw_won_amount_cents ?? null };
+    raw = { text: fmtValue(r.mean, unit), label: "won-deal mean", detail: `median ${fmtValue(r.median, unit)}, ${r.won} won`, hint: ev.definitions.raw_won_amount_cents };
   } else {
     const r = ev.raw_resolved_rate;
-    raw = { text: fmtValue(r.value, unit), label: "of resolved deals", detail: `${r.won} of ${r.won + r.lost}`, hint: ev.definitions.raw_resolved_rate ?? null };
+    raw = { text: fmtValue(r.value, unit), label: "of resolved deals", detail: `${r.won} of ${r.won + r.lost}`, hint: ev.definitions.raw_resolved_rate };
   }
-  const modeled = { text: fmtValue(modeledValue, unit), label: "modeled" };
+  const modeled = { text: fmtValue(modeledValue, unit), label: "modeled", hint: ev.modeled_basis ?? null };
   const counts = {
     won: ev.counts.won,
     lost: ev.counts.lost ?? null,
@@ -728,12 +770,6 @@ export function evidenceView(doc, evidenceId) {
     ? `${ev.estimator.method === "aalen_johansen_cumulative_incidence" ? "Aalen-Johansen cumulative incidence" : ev.estimator.method.replace(/_/g, " ")}: ${ev.estimator.rate}; ${ev.estimator.aggregation}.`
     : null;
   const low = (v) => metric === "win_rate" && typeof v === "number" && v < ev.plan_value;
-  // A plan and a model measuring different things are not compared by color.
-  const cmp = ev.comparable;
-  const notLike = cmp === false || (cmp && typeof cmp === "object" && cmp.comparable === false);
-  const notLikeReason = notLike
-    ? ((cmp && typeof cmp === "object" ? cmp.reason : null) ?? ev.comparable_reason ?? ev.not_comparable_reason ?? [ev.plan_basis, ev.modeled_basis].filter(Boolean).join(" against ") ?? "")
-    : null;
   return {
     metric,
     title: metricLabel(metric),
@@ -743,11 +779,11 @@ export function evidenceView(doc, evidenceId) {
     modeled,
     counts,
     boxes: [
-      { label: "The plan assumed", text: plan.text, sub: plan.source, low: false },
+      { label: "The plan assumed", text: plan.text, sub: plan.source, hint: plan.hint, low: false },
+      { label: "Running at, modeled", text: modeled.text, sub: counts.text, hint: modeled.hint ?? estimator, low: low(modeledValue) },
       { label: `Running at, ${raw.label}`, text: raw.text, sub: raw.detail, hint: raw.hint, low: low(ev.raw_resolved_rate?.value) },
-      { label: "Running at, modeled", text: modeled.text, sub: counts.text, hint: estimator, low: low(modeledValue) },
     ],
-    notLikeForLike: notLike ? { text: "not like for like", reason: notLikeReason || "the plan and the model measure different things" } : null,
+    notLikeForLike: notLikeOf(ev),
     hasLost,
     window: w.created_after
       ? `${total(ev.counts)} deals created ${fmtDate(w.created_after, true)} to ${fmtDate(w.created_through, true)}.`
@@ -782,29 +818,25 @@ export function evidenceView(doc, evidenceId) {
 
 // ---- the what-if --------------------------------------------------------------------------------
 
-const WHAT_IF_HOLDING = "holding everything else as observed";
-
 /** The two points of one item's what-if. A compound input (a ramp schedule) has no single number at either point. */
 function whatIfView(doc, item, active) {
   const sc = scenarioOf(doc, item);
   if (!sc) return null;
-  const unit = sc.item.unit ?? item.unit;
+  const { unit, plan_value: plan, evidence_value: observed } = sc.item;
   const compound = sc.kind === "compound";
-  const observedRaw = "evidence_value" in sc.item ? sc.item.evidence_value : sc.item.modeled_rate;
-  const observed = compound
-    ? { text: "" }
-    : cellView(observedRaw ?? null, (v) => fmtValue(v, unit));
-  if (!compound && observed.kind === "na") observed.reason = item.evidence_note ?? observed.reason;
+  const seen = compound ? { text: "" } : cellView(observed, (v) => fmtValue(v, unit));
+  if (seen.kind === "na") seen.reason = item.evidence_note ?? seen.reason;
   return {
     id: item.scenario_id,
     on: !!active && active === item.scenario_id,
     elsewhere: !!active && active !== item.scenario_id,
     name: itemName(item),
-    holding: WHAT_IF_HOLDING,
+    conditional: sc.conditional,
+    baseline: compound ? sc.baseline : null,
     addBack: { cents: sc.add_back_cents, text: fmtSignedThousands(sc.add_back_cents) },
     positions: [
-      { key: "observed", label: "as observed", ...observed },
-      { key: "plan", label: compound && sc.label ? `as planned: ${sc.label}` : "as planned", text: compound ? "" : fmtValue(sc.item.plan_value, unit) },
+      { key: "observed", label: "as observed", ...seen },
+      { key: "plan", label: compound ? `as planned: ${sc.label}` : "as planned", text: compound ? "" : fmtValue(plan, unit) },
     ],
   };
 }
@@ -819,7 +851,7 @@ export function itemDrawer(doc, itemId, { active = null } = {}) {
   const seg = planSegment(item.plan_lane);
   const lane = laneLabel(item.plan_lane);
   const sc = scenarioOf(doc, item);
-  const unit = sc?.item.unit ?? item.unit;
+  const unit = sc ? sc.item.unit : item.unit;
   const observed = toggle?.positions[0];
   return {
     itemId,
@@ -965,7 +997,8 @@ export function buildView(doc, { active = null } = {}) {
       on: true,
       name,
       chip: `What if: ${name} as planned`,
-      holding: WHAT_IF_HOLDING,
+      conditional: act.sc.conditional,
+      hint: act.sc.additive_reason,
       addBack: { cents: act.sc.add_back_cents, text: fmtSignedThousands(act.sc.add_back_cents) },
     },
     barUnit: unit,
