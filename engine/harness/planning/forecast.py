@@ -84,6 +84,13 @@ class ForecastOptions:
     )
     known_at: str | None = None
     seed: int | None = None
+    stretch_beyond_observed: str = "extrapolate"  # "hold": above the highest historical load the stretch stays at its value there
+
+    def __post_init__(self):
+        if self.stretch_beyond_observed not in ("extrapolate", "hold"):
+            raise ValueError(
+                f"stretch_beyond_observed must be 'extrapolate' or 'hold', not {self.stretch_beyond_observed!r}"
+            )
 
 
 @dataclass(frozen=True, eq=False)

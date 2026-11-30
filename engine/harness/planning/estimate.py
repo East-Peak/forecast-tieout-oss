@@ -104,6 +104,7 @@ SOURCE_ROLES = {
     "Unknown": "run_rate",
 }
 ALL_KINDS = None
+THIN_SEGMENT_MIN_COUNT = 5  # wins that define a median for the robust thin-lane rule
 
 
 @dataclass(frozen=True)
@@ -131,6 +132,25 @@ class EstimateOptions:
         None  # lane -> mql | bdr | ae_self | run_rate, overriding the source
     )
     kinds: tuple[str, ...] | None = None  # estimate only these kinds (None: all)
+    thin_lane_amount: str = (
+        "mean"  # "robust": a segment with a few wins still sets its large deals apart
+    )
+
+    def __post_init__(self):
+        if self.thin_lane_amount not in ("mean", "robust"):
+            raise ValueError(
+                f"thin_lane_amount must be 'mean' or 'robust', not {self.thin_lane_amount!r}"
+            )
+
+    @property
+    def size_rule(self) -> LargeDealRule:
+        """The large-deal rule deal size reads: under "robust" a few wins are enough to define the median."""
+        if self.thin_lane_amount == "mean":
+            return self.large_deals
+        return dataclasses.replace(
+            self.large_deals,
+            min_count=min(self.large_deals.min_count, THIN_SEGMENT_MIN_COUNT),
+        )
 
 
 def _blocks(idx: list[int], rng: np.random.Generator, length: int) -> list[int]:
@@ -467,10 +487,10 @@ def _deal_size(ctx: _Ctx, deals: DealObservations | None, upto) -> list[Assumpti
     cuts = (
         frame.cuts
         if frame
-        else large_thresholds(values, ctx.segment, ctx.opt.large_deals)
+        else large_thresholds(values, ctx.segment, ctx.opt.size_rule)
     )
     fixed = (lambda name: frame.shrinkage.get(name)) if frame else (lambda name: None)
-    parts = split_large(values, ctx.segment, ctx.opt.large_deals, cuts)
+    parts = split_large(values, ctx.segment, ctx.opt.size_rule, cuts)
     ordinary = {k: v.ordinary for k, v in parts.items() if v.ordinary.n}
     big = {k: v.large for k, v in parts.items() if v.large.n}
     pool = ctx.opt.pool

@@ -777,6 +777,11 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
         hist = prep.hist_load.get(team)
         use_stretch = knot is not None and hist is not None and len(hist) > 0
         ref = float(np.mean(np.maximum(0.0, hist - knot))) if use_stretch else 0.0
+        load_ceiling = (
+            float(hist.max())
+            if use_stretch and prep.options.stretch_beyond_observed == "hold"
+            else np.inf
+        )
         if isinstance(ls, LoadStretch) and not use_stretch:
             flags.append(
                 (
@@ -810,7 +815,11 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                 )
             out.open_start[lanes, p] = lane_open[lanes]
             load = lane_open[lanes].sum() / max(ramped[p], 1.0)
-            speed = stretch_factor(load, knot, ls.slope, ref) if use_stretch else 1.0
+            speed = (
+                stretch_factor(min(load, load_ceiling), knot, ls.slope, ref)
+                if use_stretch
+                else 1.0
+            )
             clock[p + 1] = clock[p] + per.days * speed
             calendar[p + 1] = calendar[p] + per.days
             cs, ce = clock[p], clock[p + 1]

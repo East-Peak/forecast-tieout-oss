@@ -12,6 +12,7 @@ solve's upper bound uses): no model code changes. Per configuration: bookings by
 it is, the fall from the peak to the last scale, and each team's peak load at each s against its highest
 load in the estimation history. Seeds 101 to 120 are held out and refused."""
 
+import argparse
 import dataclasses
 import sys
 
@@ -42,6 +43,9 @@ CONFIGS = {  # name: (admission step days, stretch on)
     "monthly": (0, True),
     "monthly_stretch_off": (0, False),
 }
+STRETCH_BEYOND_OBSERVED = (
+    "extrapolate"  # set from --stretch-beyond-observed before the companies run
+)
 FLAT = "load stretch off: slope set to zero in a scenario overlay"
 
 
@@ -65,9 +69,17 @@ def horizon_for(as_of, fiscal_year: int, options: ForecastOptions) -> int:
     return max(default_horizon_months(as_of, k), ahead + 12)
 
 
-def sweep(state, assumptions, step_days: int, horizon: int):
+def sweep(
+    state,
+    assumptions,
+    step_days: int,
+    horizon: int,
+    stretch_beyond_observed="extrapolate",
+):
     """(bookings by s, peak load by team and s, highest historical load by team)."""
-    options = ForecastOptions(step_days=step_days)
+    options = ForecastOptions(
+        step_days=step_days, stretch_beyond_observed=stretch_beyond_observed
+    )
     known = _known_at(assumptions, state.as_of, options)
     periods = make_periods(state.as_of, horizon)
     prep = prepare(
@@ -108,7 +120,11 @@ def analyze(root, variant, seed) -> dict:
     configs, history = {}, {}
     for name, (step, on) in CONFIGS.items():
         bookings, load, history = sweep(
-            state, state.evidence if on else flat, step, horizon
+            state,
+            state.evidence if on else flat,
+            step,
+            horizon,
+            STRETCH_BEYOND_OBSERVED,
         )
         configs[name] = config_block(bookings, load)
     return {
@@ -207,8 +223,17 @@ def render(companies: list[dict]) -> str:
 
 
 def main(argv=None) -> int:
+    global STRETCH_BEYOND_OBSERVED
+    own = argparse.ArgumentParser(add_help=False)
+    own.add_argument(
+        "--stretch-beyond-observed",
+        choices=("extrapolate", "hold"),
+        default="extrapolate",
+    )
+    mine, rest = own.parse_known_args(sys.argv[1:] if argv is None else argv)
+    STRETCH_BEYOND_OBSERVED = mine.stretch_beyond_observed
     return rc.drive(
-        __doc__.split("\n")[0], argv, analyze, render, summarize, name="demand_response"
+        __doc__.split("\n")[0], rest, analyze, render, summarize, name="demand_response"
     )
 
 

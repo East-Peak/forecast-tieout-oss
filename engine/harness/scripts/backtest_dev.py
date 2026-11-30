@@ -134,8 +134,10 @@ def _hierarchy(lanes):
     return Hierarchy.by_dimensions(lanes, drop_order=("source", "segment"))
 
 
-def _estimate_options():
-    return EstimateOptions(source_roles=dict(SOURCE_ROLES, **SOURCES))
+def _estimate_options(thin_lane_amount: str = "mean"):
+    return EstimateOptions(
+        source_roles=dict(SOURCE_ROLES, **SOURCES), thin_lane_amount=thin_lane_amount
+    )
 
 
 def slipped(evidence, req_id: str, days: int):
@@ -168,6 +170,8 @@ def run_forecast(
     draws: int,
     hires: dict[str, str],
     step_days: int = STEP_DAYS,
+    thin_lane_amount: str = "mean",
+    stretch_beyond_observed: str = "extrapolate",
 ) -> Forecasted:
     """Forecast fiscal-year bookings as of `as_of`, from the extracts known by then. No truth object."""
     started = time.time()
@@ -177,10 +181,12 @@ def run_forecast(
     )
     roster = build_roster_observations(store, catalog, as_of, mode="contemporaneous")
     known = f"{as_of}T23:59:59Z"
-    h, options = _hierarchy(snap.lanes), _estimate_options()
+    h, options = _hierarchy(snap.lanes), _estimate_options(thin_lane_amount)
     evidence = estimate(snap, deals, roster, h, as_of, known, options)
     horizon = default_horizon_months(as_of)
-    stepped = ForecastOptions(step_days=step_days)
+    stepped = ForecastOptions(
+        step_days=step_days, stretch_beyond_observed=stretch_beyond_observed
+    )
     fc = forecast(snap, deals, roster, evidence, as_of, horizon, stepped)
     fy = fiscal_year_bookings(fc, FISCAL_YEAR)
     replicates = estimate_draws(
@@ -254,7 +260,7 @@ def run_forecast(
 
 def run_unit(job) -> list[Forecasted]:
     """One (variant, seed): generate the company, load its extracts, forecast at each date."""
-    variant, seed, workdir, dates, draws, hires, step_days = job
+    variant, seed, workdir, dates, draws, hires, step_days, thin, hold = job
     root = generate_company(variant, seed, Path(workdir))
     folders = sorted(p for p in (root / "extracts").glob("extract_*/*") if p.is_dir())
     store, catalog = load(folders), load_catalog(CATALOG_PATH)
@@ -269,6 +275,8 @@ def run_unit(job) -> list[Forecasted]:
             draws,
             hires if label == "plan" else {},
             step_days,
+            thin,
+            hold,
         )
         for label, d in dates.items()
     ]
@@ -572,6 +580,18 @@ def main(argv=None) -> int:
         default=STEP_DAYS,
         help="admission sub-step in days (0: one round a month)",
     )
+    ap.add_argument(
+        "--thin-lane-amount",
+        choices=("mean", "robust"),
+        default="mean",
+        help="robust: a thin segment's large deals are a separate component, not part of the ordinary mean",
+    )
+    ap.add_argument(
+        "--stretch-beyond-observed",
+        choices=("extrapolate", "hold"),
+        default="extrapolate",
+        help="hold: above the highest historical load the stretch stays at its value there",
+    )
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--workdir", type=Path)
     args = ap.parse_args(argv)
@@ -598,7 +618,17 @@ def main(argv=None) -> int:
                 }
             hires[(variant, seed)] = named
             jobs.append(
-                (variant, seed, str(workdir), dates, args.draws, named, args.step_days)
+                (
+                    variant,
+                    seed,
+                    str(workdir),
+                    dates,
+                    args.draws,
+                    named,
+                    args.step_days,
+                    args.thin_lane_amount,
+                    args.stretch_beyond_observed,
+                )
             )
     began = time.time()
     if args.workers > 1:
