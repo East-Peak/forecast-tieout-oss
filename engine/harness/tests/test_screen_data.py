@@ -1,13 +1,17 @@
 """The screen document: pure assembly and checks on hand-built inputs, and one real company."""
 
 import copy
+import dataclasses
 import json
 from collections import Counter
 from datetime import date
+from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from engine.harness.planning.bridge import (
+    CurveChange,
     GapBridge,
     Item,
     LaneBridge,
@@ -864,7 +868,19 @@ def test_weights_check_states_its_unit_and_numeric_tolerance():
 def test_scenario_by_item_holds_the_two_point_what_if_for_each_item_with_an_add_back():
     doc = small_doc()
     assert set(doc["scenario_by_item"]) == {WIN_ID, SIZE_ID}
-    assert doc["scenario_by_item"][WIN_ID] == doc["scenario"]
+    win = doc["scenario_by_item"][WIN_ID]
+    assert {k: v for k, v in win.items() if k != "item"} == {
+        k: v for k, v in doc["scenario"].items() if k != "item"
+    }
+    assert (
+        win["item"]["evidence_value"] == 0.1
+        and win["item"]["unit"] == "rate"
+        and "modeled_rate" not in win["item"]
+    )
+    assert (
+        doc["scenario"]["item"]["modeled_rate"] == 0.1
+        and doc["scenario"]["item"]["unit"] == "rate"
+    )
     size = doc["scenario_by_item"][SIZE_ID]
     assert (
         size["add_back_cents"] == dollars(-30)
@@ -1084,7 +1100,9 @@ def test_seed_one_every_traceable_item_has_evidence_and_the_rest_do_not(
     )
     assert focus == doc["evidence"]
     assert doc["scenario_by_item"] and all(
-        s["holds_everything_else_at_evidence"] for s in doc["scenario_by_item"].values()
+        s["holds_everything_else_at_evidence"]
+        for s in doc["scenario_by_item"].values()
+        if s["kind"] == "scalar"
     )
 
 
@@ -1096,3 +1114,178 @@ def test_seed_one_evidence_cohorts_reproduce_the_estimators_own_inputs(
         if "status" not in ev:
             assert f"evidence_cohort_equals_estimator_input_count@{i}" in ran
             assert f"evidence_lane_weights_reproduce_modeled_value@{i}" in ran
+
+
+def test_cycle_evidence_names_each_basis_and_says_they_differ():
+    ev = small_doc()["evidence_by_item"][CYCLE_ID]
+    assert "closed-won" in ev["plan_basis"] and "prior fiscal year" in ev["plan_basis"]
+    assert "supported win" in ev["modeled_basis"]
+    assert ev["comparable"] is False and ev["comparable_reason"]
+    text = json.dumps(ev["definitions"])
+    assert "eventual" not in text and "runs short" not in text
+    assert (ev["unit"], ev["evidence_value"]) == ("days", 60.0)
+    assert ev["support_limit_days_by_lane"]["status"] == "unavailable"
+
+
+def test_cycle_support_limits_are_listed_when_the_estimator_lanes_carry_them():
+    explore = explore_input()
+    for k, lane in enumerate(explore["evidence"][CYCLE_ID]["estimator_lanes"]):
+        lane["support_end_days"] = 300 + k
+    ev = small_doc(explore=explore)["evidence_by_item"][CYCLE_ID]
+    assert ev["support_limit_days_by_lane"] == [
+        {"lane": f"{BETA};source=ABM", "days": 300},
+        {"lane": f"{BETA};source=Paid", "days": 301},
+    ]
+
+
+def compound_doc():
+    b = small_bridge()
+    ramp = dataclasses.replace(
+        item("provisional_ramp_days", "role=AE", what_if(dollars(5), [(ALPHA, dollars(5))]),
+             what_if(dollars(40), [(ALPHA, dollars(25)), (BETA, dollars(15))]), plan=90.0, evidence=60.0),
+        unit="days",
+        curves=(CurveChange("sourcing ramp (AE)", (0.1, 0.5), (0.2, 0.6), "evidence estimate at T"),
+                CurveChange("capacity ramp", (0.1, 0.4), (0.3, 0.7), "option default (options.carry_ramp)")),
+    )  # fmt: skip
+    heads = item("provisional_planned_heads", "role=AE;segment=Alpha", what_if(None, reason="x"),
+                 what_if(dollars(10), [(ALPHA, dollars(10)), (BETA, 0)]), plan=4.0, evidence=None)  # fmt: skip
+    return small_doc(GapBridge(**{**b.__dict__, "items": (*b.items, ramp, heads)}))
+
+
+def test_every_what_if_says_it_cannot_be_added_to_another():
+    doc = compound_doc()
+    blocks = [doc["scenario"], *doc["scenario_by_item"].values()]
+    assert all(
+        x["additive"] is False and "alone" in x["additive_reason"] for x in blocks
+    )
+
+
+def test_a_scalar_what_if_carries_its_two_endpoints_and_unit():
+    size = small_doc()["scenario_by_item"][SIZE_ID]
+    assert size["kind"] == "scalar" and size["changed"] is None
+    assert size["item"] == {"metric": "average_deal", "plan_lane": f"{BETA};source.group=M", "unit": "cents",
+                            "plan_value": 2_500_000.0, "evidence_value": 2_000_000.0}  # fmt: skip
+
+
+def test_an_ae_ramp_what_if_is_compound_and_names_what_it_changed_and_its_baseline():
+    ramp = compound_doc()["scenario_by_item"]["provisional_ramp_days|role=AE"]
+    assert ramp["kind"] == "compound" and ramp["label"] == "the plan's AE ramp schedule"
+    assert (ramp["item"]["plan_value"], ramp["item"]["evidence_value"]) == (None, None)
+    assert [c["curve"] for c in ramp["changed"]] == [
+        "sourcing ramp (AE)",
+        "capacity ramp",
+    ]
+    assert ramp["changed"][1]["source"] == "option default (options.carry_ramp)"
+    assert ramp["holds_everything_else_at_evidence"] is False
+    assert (
+        "option default" in ramp["baseline"] and "option default" in ramp["conditional"]
+    )
+    assert ramp["add_back_cents"] == dollars(40)
+
+
+def test_a_planned_heads_what_if_is_compound_with_a_monthly_series():
+    heads = compound_doc()["scenario_by_item"][
+        "provisional_planned_heads|role=AE;segment=Alpha"
+    ]
+    assert (
+        heads["kind"] == "compound" and heads["label"] == "the plan's monthly headcount"
+    )
+    assert heads["item"]["plan_value"] is None and heads["changed"][0]["series"]
+
+
+def test_every_evidence_block_names_its_unit_and_value():
+    doc = small_doc()
+    assert doc["evidence"]["unit"] == "rate" and "evidence_value" not in doc["evidence"]
+    for i in (SIZE_ID, CYCLE_ID):
+        ev = doc["evidence_by_item"][i]
+        assert ev["unit"] and ev["evidence_value"] is not None
+
+
+def deals_with_correction():
+    day = lambda t: np.datetime64(t, "D")
+    sec = lambda t: np.datetime64(t, "s")
+    return SimpleNamespace(
+        spell_deal=np.array([0]), spell_outcome=np.array([screen_data.WON]), spell_seq=np.array([1]),
+        spell_close_date=np.array([day("2025-03-01")]), spell_start=np.array([day("2025-01-01")]),
+        spell_end_recorded_at=np.array([sec("2025-03-01T10:00:00")]),
+        amount_deal=np.array([0, 0]), amount_cents=np.array([10_000, 12_000]),
+        amount_effective=np.array([sec("2025-01-10T00:00:00"), sec("2025-03-01T00:00:00")]),
+        amount_recorded=np.array([sec("2025-01-10T00:00:00"), sec("2025-05-01T00:00:00")]),
+        lane_deal=np.array([0]), lane_valid_from=np.array([day("2025-01-01")]),
+        lane_recorded_at=np.array([sec("2025-01-01T00:00:00")]), lane_index=np.array([0]),
+        lanes=(f"{ALPHA};source=ABM",), created=np.array([day("2025-01-01")]), deal_ids=np.array(["d1"], dtype=object),
+    )  # fmt: skip
+
+
+def test_the_amount_at_close_is_the_one_known_at_the_knowledge_cutoff():
+    deals, after, through = (
+        deals_with_correction(),
+        np.datetime64("2025-01-01", "D"),
+        np.datetime64("2025-07-31", "D"),
+    )
+    (late,) = screen_data._won_spells(
+        deals, np.datetime64("2025-07-31T23:59:59"), after, through
+    )
+    assert (late["cents"], late["latest"]) == (12_000, 12_000)
+    (early,) = screen_data._won_spells(
+        deals, np.datetime64("2025-04-01T00:00:00"), after, through
+    )
+    assert (early["cents"], early["latest"]) == (10_000, 10_000)
+
+
+def test_the_size_evidence_states_the_knowledge_cutoff_in_its_row_basis_and_window():
+    ev = small_doc()["evidence_by_item"][SIZE_ID]
+    assert (
+        "effective at the close" in ev["row_basis"]
+        and "knowledge cutoff" in ev["row_basis"]
+    )
+    assert "recorded by the close" not in ev["row_basis"]
+
+
+def _won_for_row(recorded_amount):
+    deals = deals_with_correction()
+    deals.amount_deal = np.array([0])
+    deals.amount_cents = np.array([recorded_amount])
+    deals.amount_effective = np.array([np.datetime64("2025-03-10T00:00:00")])
+    deals.amount_recorded = np.array([np.datetime64("2025-03-10T00:00:00")])
+    return deals
+
+
+def test_a_zero_recorded_amount_is_zero_and_a_missing_one_is_null():
+    as_of = np.datetime64("2025-07-31", "D")
+    deals = deals_with_correction()
+    deals.amount_deal = np.array([0])
+    deals.amount_cents = np.array([0])
+    deals.amount_effective = np.array([np.datetime64("2025-01-02T00:00:00")])
+    deals.amount_recorded = np.array([np.datetime64("2025-01-02T00:00:00")])
+    mid = SimpleNamespace(deals=deals)
+    w = {"deal": 0, "spell": 0, "created": "2025-01-01", "closed": "2025-03-01", "cents": 0, "latest": 0,
+         "lane": f"{ALPHA};source=ABM", "amounts": (0, 1)}  # fmt: skip
+    assert screen_data._won_row(mid, w, as_of)["recorded_amount_cents"] == 0
+    late = _won_for_row(500)
+    w2 = {**w, "amounts": (0, 1)}
+    assert (
+        screen_data._won_row(SimpleNamespace(deals=late), w2, as_of)[
+            "recorded_amount_cents"
+        ]
+        is None
+    )
+
+
+def test_seed_one_compound_what_ifs_are_the_ramp_and_planned_heads(seed_one_document):
+    scen = seed_one_document["scenario_by_item"]
+    kinds = Counter((i.split("|")[0], s["kind"]) for i, s in scen.items())
+    assert {m for m, k in kinds if k == "compound"} == {
+        "provisional_ramp_days",
+        "provisional_planned_heads",
+    }
+    assert all(s["additive"] is False for s in scen.values())
+    cycle = next(
+        v
+        for v in seed_one_document["evidence_by_item"].values()
+        if v["metric"] == "sales_cycle_median"
+    )
+    assert (
+        isinstance(cycle["support_limit_days_by_lane"], list)
+        and cycle["comparable"] is False
+    )
