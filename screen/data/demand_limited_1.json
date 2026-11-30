@@ -7,7 +7,7 @@
   "freeze_date": "2025-01-24",
   "plan_version": "FY25-v1",
   "fiscal_year": 2025,
-  "commit": "ccc8966317c6b485d2185620dfcaca8e198b3b3e",
+  "commit": "0d90ef6d3dc0cb3fea390eaed781ff26392bb9f7",
   "synthetic": true,
   "focus_segment": "Enterprise"
  },
@@ -3901,6 +3901,8 @@
   "Enterprise": {
    "closed_to_date_cents": 112260000,
    "from_open_deals_cents": 106019307,
+   "from_open_deals_currently_open_cents": 105834402,
+   "from_reopen_expectation_cents": 184905,
    "from_future_pipeline_cents": 18966805,
    "part_month_actual_cents": 0,
    "model_lanes_without_future_production": []
@@ -3908,6 +3910,8 @@
   "Mid-Market": {
    "closed_to_date_cents": 304720000,
    "from_open_deals_cents": 139327776,
+   "from_open_deals_currently_open_cents": 137746321,
+   "from_reopen_expectation_cents": 1581455,
    "from_future_pipeline_cents": 197242584,
    "part_month_actual_cents": 0,
    "model_lanes_without_future_production": []
@@ -3915,6 +3919,8 @@
   "SMB": {
    "closed_to_date_cents": 165460000,
    "from_open_deals_cents": 38596805,
+   "from_open_deals_currently_open_cents": 38146495,
+   "from_reopen_expectation_cents": 450308,
    "from_future_pipeline_cents": 138022443,
    "part_month_actual_cents": 0,
    "model_lanes_without_future_production": []
@@ -3922,12 +3928,16 @@
   "Total": {
    "closed_to_date_cents": 582440000,
    "from_open_deals_cents": 283943888,
+   "from_open_deals_currently_open_cents": 281727218,
+   "from_reopen_expectation_cents": 2216668,
    "from_future_pipeline_cents": 354231832,
    "part_month_actual_cents": 0,
    "model_lanes_without_future_production": [],
    "definitions": {
     "closed_to_date_cents": "bookings of the fiscal year's months closed by the as-of date, as measured",
     "from_open_deals_cents": "expected bookings this fiscal year from deals open at the as-of date, including the expected reopening of deals lost shortly before it (the engine books those in the open pipeline and does not separate them)",
+    "from_open_deals_currently_open_cents": "the part of from_open_deals_cents expected from the deals open at the as-of date (the sum of the open deal rows' expected_cents_fiscal_year)",
+    "from_reopen_expectation_cents": "the part of from_open_deals_cents expected from deals lost shortly before the as-of date that reopen and win",
     "from_future_pipeline_cents": "expected bookings this fiscal year from deals not yet created at the as-of date",
     "part_month_actual_cents": "measured bookings of a month still open at the as-of date, zero when the as-of date is a month end"
    }
@@ -3937,7 +3947,7 @@
   "known_at": "2025-07-31T23:59:59Z",
   "definitions": {
    "closed_won": "every deal won in the fiscal year to the as-of date, in the lane it held at the close; amount_cents is the latest amount recorded by the knowledge time, which the snapshot counts; amount_at_close_cents is the amount in effect at the close, which the deal size estimate books; recorded_amount_cents is the amount on record at the last monthly landmark before the close, null when the deal was not open at one",
-   "open": "every deal open at the as-of date; amount_cents is the amount on record by the knowledge time, null (with amount: unavailable) when none is recorded",
+   "open": "every deal open at the as-of date; amount_cents is the amount on record by the knowledge time, null (with amount: unavailable) when none is recorded; win_probability_fiscal_year and expected_cents_fiscal_year are the expectation run's chance of a win booked in the months of the fiscal year still ahead and the cents it expects, expected_uses_lane_average_size is true where the engine books the lane's expected deal size because no amount is recorded",
    "reconciliation": "closed_won_rows_cents counts wins in months closed by the as-of date and reconciles to the grid's closed to date; wins in the open month are reported apart"
   },
   "closed_won": [
@@ -6282,7 +6292,10 @@
     "stage": "Proposal",
     "created": "2025-03-03",
     "age_days": 150,
-    "amount_cents": 2510000
+    "amount_cents": 2510000,
+    "win_probability_fiscal_year": 0.7349920256473936,
+    "expected_cents_fiscal_year": 1729147,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003257",
@@ -6291,7 +6304,10 @@
     "stage": "Proposal",
     "created": "2025-03-05",
     "age_days": 148,
-    "amount_cents": 29670000
+    "amount_cents": 29670000,
+    "win_probability_fiscal_year": 0.39578746084284655,
+    "expected_cents_fiscal_year": 10999641,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003265",
@@ -6300,7 +6316,10 @@
     "stage": "Proposal",
     "created": "2025-03-07",
     "age_days": 146,
-    "amount_cents": 27000000
+    "amount_cents": 27000000,
+    "win_probability_fiscal_year": 0.3754753721920889,
+    "expected_cents_fiscal_year": 9290974,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003314",
@@ -6309,7 +6328,10 @@
     "stage": "Proposal",
     "created": "2025-03-22",
     "age_days": 131,
-    "amount_cents": 41730000
+    "amount_cents": 41730000,
+    "win_probability_fiscal_year": 0.415036577478826,
+    "expected_cents_fiscal_year": 16223094,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003321",
@@ -6318,7 +6340,10 @@
     "stage": "Negotiation",
     "created": "2025-03-23",
     "age_days": 130,
-    "amount_cents": 19840000
+    "amount_cents": 19840000,
+    "win_probability_fiscal_year": 0.6690477507042939,
+    "expected_cents_fiscal_year": 12433623,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003330",
@@ -6327,7 +6352,10 @@
     "stage": "Negotiation",
     "created": "2025-03-24",
     "age_days": 129,
-    "amount_cents": 6720000
+    "amount_cents": 6720000,
+    "win_probability_fiscal_year": 0.6690600306937617,
+    "expected_cents_fiscal_year": 4211466,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003368",
@@ -6336,7 +6364,10 @@
     "stage": "Proposal",
     "created": "2025-03-31",
     "age_days": 122,
-    "amount_cents": 43370000
+    "amount_cents": 43370000,
+    "win_probability_fiscal_year": 0.3752303115447094,
+    "expected_cents_fiscal_year": 14914317,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003381",
@@ -6345,7 +6376,10 @@
     "stage": "Proposal",
     "created": "2025-04-02",
     "age_days": 120,
-    "amount_cents": 14590000
+    "amount_cents": 14590000,
+    "win_probability_fiscal_year": 0.42459692294298435,
+    "expected_cents_fiscal_year": 5779836,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003463",
@@ -6354,7 +6388,10 @@
     "stage": "Negotiation",
     "created": "2025-04-19",
     "age_days": 103,
-    "amount_cents": 11430000
+    "amount_cents": 11430000,
+    "win_probability_fiscal_year": 0.8145821891078553,
+    "expected_cents_fiscal_year": 8726831,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003478",
@@ -6363,7 +6400,10 @@
     "stage": "Evaluation",
     "created": "2025-04-22",
     "age_days": 100,
-    "amount_cents": 20590000
+    "amount_cents": 20590000,
+    "win_probability_fiscal_year": 0.2394073038980249,
+    "expected_cents_fiscal_year": 4517621,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003520",
@@ -6372,7 +6412,10 @@
     "stage": "Negotiation",
     "created": "2025-04-30",
     "age_days": 92,
-    "amount_cents": 2230000
+    "amount_cents": 2230000,
+    "win_probability_fiscal_year": 0.7987898416068978,
+    "expected_cents_fiscal_year": 1669602,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003521",
@@ -6381,7 +6424,10 @@
     "stage": "Negotiation",
     "created": "2025-04-30",
     "age_days": 92,
-    "amount_cents": 4580000
+    "amount_cents": 4580000,
+    "win_probability_fiscal_year": 0.8269398195288573,
+    "expected_cents_fiscal_year": 3549889,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003522",
@@ -6390,7 +6436,10 @@
     "stage": "Proposal",
     "created": "2025-04-30",
     "age_days": 92,
-    "amount_cents": 6600000
+    "amount_cents": 6600000,
+    "win_probability_fiscal_year": 0.3754983218976928,
+    "expected_cents_fiscal_year": 2271266,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003524",
@@ -6399,7 +6448,10 @@
     "stage": "Evaluation",
     "created": "2025-05-01",
     "age_days": 91,
-    "amount_cents": 19960000
+    "amount_cents": 19960000,
+    "win_probability_fiscal_year": 0.20773398815730654,
+    "expected_cents_fiscal_year": 3883891,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003538",
@@ -6408,7 +6460,10 @@
     "stage": "Proposal",
     "created": "2025-05-05",
     "age_days": 87,
-    "amount_cents": 880000
+    "amount_cents": 880000,
+    "win_probability_fiscal_year": 0.5331195131052849,
+    "expected_cents_fiscal_year": 439727,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003564",
@@ -6417,7 +6472,10 @@
     "stage": "Negotiation",
     "created": "2025-05-12",
     "age_days": 80,
-    "amount_cents": 9720000
+    "amount_cents": 9720000,
+    "win_probability_fiscal_year": 0.8419636051558673,
+    "expected_cents_fiscal_year": 7670701,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003574",
@@ -6426,7 +6484,10 @@
     "stage": "Negotiation",
     "created": "2025-05-14",
     "age_days": 78,
-    "amount_cents": 1130000
+    "amount_cents": 1130000,
+    "win_probability_fiscal_year": 0.8317304663629864,
+    "expected_cents_fiscal_year": 880920,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003575",
@@ -6435,7 +6496,10 @@
     "stage": "Proposal",
     "created": "2025-05-14",
     "age_days": 78,
-    "amount_cents": 2260000
+    "amount_cents": 2260000,
+    "win_probability_fiscal_year": 0.5507426470125627,
+    "expected_cents_fiscal_year": 1166629,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003579",
@@ -6444,7 +6508,10 @@
     "stage": "Evaluation",
     "created": "2025-05-15",
     "age_days": 77,
-    "amount_cents": 1720000
+    "amount_cents": 1720000,
+    "win_probability_fiscal_year": 0.5452492127551658,
+    "expected_cents_fiscal_year": 879020,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003591",
@@ -6453,7 +6520,10 @@
     "stage": "Proposal",
     "created": "2025-05-18",
     "age_days": 74,
-    "amount_cents": 4390000
+    "amount_cents": 4390000,
+    "win_probability_fiscal_year": 0.5507148317389946,
+    "expected_cents_fiscal_year": 2266036,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003596",
@@ -6462,7 +6532,10 @@
     "stage": "Proposal",
     "created": "2025-05-20",
     "age_days": 72,
-    "amount_cents": 2790000
+    "amount_cents": 2790000,
+    "win_probability_fiscal_year": 0.5507075132514152,
+    "expected_cents_fiscal_year": 1440127,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003602",
@@ -6471,7 +6544,10 @@
     "stage": "Proposal",
     "created": "2025-05-21",
     "age_days": 71,
-    "amount_cents": 3650000
+    "amount_cents": 3650000,
+    "win_probability_fiscal_year": 0.5506681814312981,
+    "expected_cents_fiscal_year": 1883902,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003609",
@@ -6480,7 +6556,10 @@
     "stage": "Negotiation",
     "created": "2025-05-23",
     "age_days": 69,
-    "amount_cents": 1010000
+    "amount_cents": 1010000,
+    "win_probability_fiscal_year": 0.7704044606612621,
+    "expected_cents_fiscal_year": 729316,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003617",
@@ -6489,7 +6568,10 @@
     "stage": "Evaluation",
     "created": "2025-05-24",
     "age_days": 68,
-    "amount_cents": 9660000
+    "amount_cents": 9660000,
+    "win_probability_fiscal_year": 0.3065837516835333,
+    "expected_cents_fiscal_year": 2761576,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003620",
@@ -6498,7 +6580,10 @@
     "stage": "Negotiation",
     "created": "2025-05-26",
     "age_days": 66,
-    "amount_cents": 960000
+    "amount_cents": 960000,
+    "win_probability_fiscal_year": 0.7699045709280907,
+    "expected_cents_fiscal_year": 692761,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003637",
@@ -6507,7 +6592,10 @@
     "stage": "Negotiation",
     "created": "2025-05-30",
     "age_days": 62,
-    "amount_cents": 760000
+    "amount_cents": 760000,
+    "win_probability_fiscal_year": 0.7707374534687896,
+    "expected_cents_fiscal_year": 549029,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003638",
@@ -6516,7 +6604,10 @@
     "stage": "Proposal",
     "created": "2025-05-30",
     "age_days": 62,
-    "amount_cents": 1460000
+    "amount_cents": 1460000,
+    "win_probability_fiscal_year": 0.5507426470125628,
+    "expected_cents_fiscal_year": 753663,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003642",
@@ -6525,7 +6616,10 @@
     "stage": "Discovery",
     "created": "2025-05-31",
     "age_days": 61,
-    "amount_cents": 35850000
+    "amount_cents": 35850000,
+    "win_probability_fiscal_year": 0.10711975717171866,
+    "expected_cents_fiscal_year": 3582962,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003654",
@@ -6534,7 +6628,10 @@
     "stage": "Evaluation",
     "created": "2025-06-03",
     "age_days": 58,
-    "amount_cents": 3580000
+    "amount_cents": 3580000,
+    "win_probability_fiscal_year": 0.3777646596134532,
+    "expected_cents_fiscal_year": 1267593,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003658",
@@ -6543,7 +6640,10 @@
     "stage": "Proposal",
     "created": "2025-06-04",
     "age_days": 57,
-    "amount_cents": 7210000
+    "amount_cents": 7210000,
+    "win_probability_fiscal_year": 0.5507416092030217,
+    "expected_cents_fiscal_year": 3721848,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003667",
@@ -6552,7 +6652,10 @@
     "stage": "Negotiation",
     "created": "2025-06-06",
     "age_days": 55,
-    "amount_cents": 1300000
+    "amount_cents": 1300000,
+    "win_probability_fiscal_year": 0.7709933689621519,
+    "expected_cents_fiscal_year": 939441,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003671",
@@ -6561,7 +6664,10 @@
     "stage": "Evaluation",
     "created": "2025-06-07",
     "age_days": 54,
-    "amount_cents": 10310000
+    "amount_cents": 10310000,
+    "win_probability_fiscal_year": 0.3777646596134532,
+    "expected_cents_fiscal_year": 3650526,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003672",
@@ -6570,7 +6676,10 @@
     "stage": "Evaluation",
     "created": "2025-06-07",
     "age_days": 54,
-    "amount_cents": 11630000
+    "amount_cents": 11630000,
+    "win_probability_fiscal_year": 0.3946255750077348,
+    "expected_cents_fiscal_year": 4337102,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003678",
@@ -6579,7 +6688,10 @@
     "stage": "Negotiation",
     "created": "2025-06-09",
     "age_days": 52,
-    "amount_cents": 530000
+    "amount_cents": 530000,
+    "win_probability_fiscal_year": 0.7707264061979735,
+    "expected_cents_fiscal_year": 382870,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003681",
@@ -6588,7 +6700,10 @@
     "stage": "Proposal",
     "created": "2025-06-09",
     "age_days": 52,
-    "amount_cents": 1740000
+    "amount_cents": 1740000,
+    "win_probability_fiscal_year": 0.5507426470125627,
+    "expected_cents_fiscal_year": 898201,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003684",
@@ -6597,7 +6712,10 @@
     "stage": "Proposal",
     "created": "2025-06-10",
     "age_days": 51,
-    "amount_cents": 4960000
+    "amount_cents": 4960000,
+    "win_probability_fiscal_year": 0.5507416092030217,
+    "expected_cents_fiscal_year": 2560383,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003691",
@@ -6606,7 +6724,10 @@
     "stage": "Negotiation",
     "created": "2025-06-12",
     "age_days": 49,
-    "amount_cents": 770000
+    "amount_cents": 770000,
+    "win_probability_fiscal_year": 0.773000216132201,
+    "expected_cents_fiscal_year": 557886,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003697",
@@ -6615,7 +6736,10 @@
     "stage": "Negotiation",
     "created": "2025-06-13",
     "age_days": 48,
-    "amount_cents": 1480000
+    "amount_cents": 1480000,
+    "win_probability_fiscal_year": 0.7709282990145174,
+    "expected_cents_fiscal_year": 1069427,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003710",
@@ -6624,7 +6748,10 @@
     "stage": "Evaluation",
     "created": "2025-06-14",
     "age_days": 47,
-    "amount_cents": 7310000
+    "amount_cents": 7310000,
+    "win_probability_fiscal_year": 0.47441642010647456,
+    "expected_cents_fiscal_year": 3250518,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003711",
@@ -6633,7 +6760,10 @@
     "stage": "Proposal",
     "created": "2025-06-14",
     "age_days": 47,
-    "amount_cents": 2470000
+    "amount_cents": 2470000,
+    "win_probability_fiscal_year": 0.5507456949668502,
+    "expected_cents_fiscal_year": 1275039,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003714",
@@ -6642,7 +6772,10 @@
     "stage": "Proposal",
     "created": "2025-06-15",
     "age_days": 46,
-    "amount_cents": 3280000
+    "amount_cents": 3280000,
+    "win_probability_fiscal_year": 0.5507075132514153,
+    "expected_cents_fiscal_year": 1693052,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003715",
@@ -6651,7 +6784,10 @@
     "stage": "Proposal",
     "created": "2025-06-15",
     "age_days": 46,
-    "amount_cents": 1990000
+    "amount_cents": 1990000,
+    "win_probability_fiscal_year": 0.5507416092030217,
+    "expected_cents_fiscal_year": 1027251,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003719",
@@ -6660,7 +6796,10 @@
     "stage": "Negotiation",
     "created": "2025-06-16",
     "age_days": 45,
-    "amount_cents": 6840000
+    "amount_cents": 6840000,
+    "win_probability_fiscal_year": 0.8269911137497096,
+    "expected_cents_fiscal_year": 5301911,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003731",
@@ -6669,7 +6808,10 @@
     "stage": "Evaluation",
     "created": "2025-06-20",
     "age_days": 41,
-    "amount_cents": 6650000
+    "amount_cents": 6650000,
+    "win_probability_fiscal_year": 0.3777646596134532,
+    "expected_cents_fiscal_year": 2354607,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003732",
@@ -6678,7 +6820,10 @@
     "stage": "Proposal",
     "created": "2025-06-20",
     "age_days": 41,
-    "amount_cents": 11850000
+    "amount_cents": 11850000,
+    "win_probability_fiscal_year": 0.5507426470125627,
+    "expected_cents_fiscal_year": 6117057,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003733",
@@ -6687,7 +6832,10 @@
     "stage": "Proposal",
     "created": "2025-06-20",
     "age_days": 41,
-    "amount_cents": 2430000
+    "amount_cents": 2430000,
+    "win_probability_fiscal_year": 0.5507426470125627,
+    "expected_cents_fiscal_year": 1254384,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003735",
@@ -6696,7 +6844,10 @@
     "stage": "Evaluation",
     "created": "2025-06-20",
     "age_days": 41,
-    "amount_cents": 2760000
+    "amount_cents": 2760000,
+    "win_probability_fiscal_year": 0.4116025811510653,
+    "expected_cents_fiscal_year": 1064787,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003736",
@@ -6705,7 +6856,10 @@
     "stage": "Proposal",
     "created": "2025-06-20",
     "age_days": 41,
-    "amount_cents": 1190000
+    "amount_cents": 1190000,
+    "win_probability_fiscal_year": 0.5507426470125627,
+    "expected_cents_fiscal_year": 614287,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003737",
@@ -6714,7 +6868,10 @@
     "stage": "Evaluation",
     "created": "2025-06-20",
     "age_days": 41,
-    "amount_cents": 6110000
+    "amount_cents": 6110000,
+    "win_probability_fiscal_year": 0.47441642010647456,
+    "expected_cents_fiscal_year": 2716917,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003740",
@@ -6723,7 +6880,10 @@
     "stage": "Proposal",
     "created": "2025-06-21",
     "age_days": 40,
-    "amount_cents": 4760000
+    "amount_cents": 4760000,
+    "win_probability_fiscal_year": 0.5331195131052848,
+    "expected_cents_fiscal_year": 2378521,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003742",
@@ -6732,7 +6892,10 @@
     "stage": "Negotiation",
     "created": "2025-06-21",
     "age_days": 40,
-    "amount_cents": 1670000
+    "amount_cents": 1670000,
+    "win_probability_fiscal_year": 0.7709232459638119,
+    "expected_cents_fiscal_year": 1206710,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003743",
@@ -6741,7 +6904,10 @@
     "stage": "Negotiation",
     "created": "2025-06-21",
     "age_days": 40,
-    "amount_cents": 1420000
+    "amount_cents": 1420000,
+    "win_probability_fiscal_year": 0.7721524526745203,
+    "expected_cents_fiscal_year": 1027701,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003744",
@@ -6750,7 +6916,10 @@
     "stage": "Evaluation",
     "created": "2025-06-21",
     "age_days": 40,
-    "amount_cents": 10480000
+    "amount_cents": 10480000,
+    "win_probability_fiscal_year": 0.3777646596134532,
+    "expected_cents_fiscal_year": 3710719,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003745",
@@ -6759,7 +6928,10 @@
     "stage": "Negotiation",
     "created": "2025-06-21",
     "age_days": 40,
-    "amount_cents": 4780000
+    "amount_cents": 4780000,
+    "win_probability_fiscal_year": 0.8272014975166484,
+    "expected_cents_fiscal_year": 3706079,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003746",
@@ -6768,7 +6940,10 @@
     "stage": "Evaluation",
     "created": "2025-06-22",
     "age_days": 39,
-    "amount_cents": 1730000
+    "amount_cents": 1730000,
+    "win_probability_fiscal_year": 0.3950412891316828,
+    "expected_cents_fiscal_year": 640566,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003747",
@@ -6777,7 +6952,10 @@
     "stage": "Proposal",
     "created": "2025-06-22",
     "age_days": 39,
-    "amount_cents": 1280000
+    "amount_cents": 1280000,
+    "win_probability_fiscal_year": 0.5331393467063371,
+    "expected_cents_fiscal_year": 639626,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003748",
@@ -6786,7 +6964,10 @@
     "stage": "Proposal",
     "created": "2025-06-22",
     "age_days": 39,
-    "amount_cents": 2410000
+    "amount_cents": 2410000,
+    "win_probability_fiscal_year": 0.5330976927517357,
+    "expected_cents_fiscal_year": 1204202,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003749",
@@ -6795,7 +6976,10 @@
     "stage": "Evaluation",
     "created": "2025-06-22",
     "age_days": 39,
-    "amount_cents": 1220000
+    "amount_cents": 1220000,
+    "win_probability_fiscal_year": 0.3777646596134532,
+    "expected_cents_fiscal_year": 431973,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003750",
@@ -6804,7 +6988,10 @@
     "stage": "Negotiation",
     "created": "2025-06-22",
     "age_days": 39,
-    "amount_cents": 1550000
+    "amount_cents": 1550000,
+    "win_probability_fiscal_year": 0.7706020869339059,
+    "expected_cents_fiscal_year": 1119534,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003757",
@@ -6813,7 +7000,10 @@
     "stage": "Evaluation",
     "created": "2025-06-24",
     "age_days": 37,
-    "amount_cents": 4550000
+    "amount_cents": 4550000,
+    "win_probability_fiscal_year": 0.4623889789725443,
+    "expected_cents_fiscal_year": 1971943,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003758",
@@ -6822,7 +7012,10 @@
     "stage": "Evaluation",
     "created": "2025-06-24",
     "age_days": 37,
-    "amount_cents": 6760000
+    "amount_cents": 6760000,
+    "win_probability_fiscal_year": 0.4160319644544301,
+    "expected_cents_fiscal_year": 2636021,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003759",
@@ -6831,7 +7024,10 @@
     "stage": "Proposal",
     "created": "2025-06-27",
     "age_days": 34,
-    "amount_cents": 2480000
+    "amount_cents": 2480000,
+    "win_probability_fiscal_year": 0.5331195131052852,
+    "expected_cents_fiscal_year": 1239229,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003760",
@@ -6840,7 +7036,10 @@
     "stage": "Evaluation",
     "created": "2025-06-27",
     "age_days": 34,
-    "amount_cents": 690000
+    "amount_cents": 690000,
+    "win_probability_fiscal_year": 0.3203954405996165,
+    "expected_cents_fiscal_year": 207210,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003762",
@@ -6849,7 +7048,10 @@
     "stage": "Evaluation",
     "created": "2025-06-27",
     "age_days": 34,
-    "amount_cents": 870000
+    "amount_cents": 870000,
+    "win_probability_fiscal_year": 0.4453696633285689,
+    "expected_cents_fiscal_year": 363174,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003765",
@@ -6858,7 +7060,10 @@
     "stage": "Proposal",
     "created": "2025-06-27",
     "age_days": 34,
-    "amount_cents": 2450000
+    "amount_cents": 2450000,
+    "win_probability_fiscal_year": 0.5507075132514153,
+    "expected_cents_fiscal_year": 1264627,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003766",
@@ -6867,7 +7072,10 @@
     "stage": "Evaluation",
     "created": "2025-06-27",
     "age_days": 34,
-    "amount_cents": 1300000
+    "amount_cents": 1300000,
+    "win_probability_fiscal_year": 0.4116025811510653,
+    "expected_cents_fiscal_year": 501530,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003769",
@@ -6876,7 +7084,10 @@
     "stage": "Negotiation",
     "created": "2025-06-28",
     "age_days": 33,
-    "amount_cents": 1190000
+    "amount_cents": 1190000,
+    "win_probability_fiscal_year": 0.7714433798842109,
+    "expected_cents_fiscal_year": 860452,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003772",
@@ -6885,7 +7096,10 @@
     "stage": "Negotiation",
     "created": "2025-06-28",
     "age_days": 33,
-    "amount_cents": 4780000
+    "amount_cents": 4780000,
+    "win_probability_fiscal_year": 0.8611371636277115,
+    "expected_cents_fiscal_year": 3858120,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003774",
@@ -6894,7 +7108,10 @@
     "stage": "Proposal",
     "created": "2025-06-29",
     "age_days": 32,
-    "amount_cents": 1900000
+    "amount_cents": 1900000,
+    "win_probability_fiscal_year": 0.5331195131052853,
+    "expected_cents_fiscal_year": 949410,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003775",
@@ -6903,7 +7120,10 @@
     "stage": "Proposal",
     "created": "2025-06-29",
     "age_days": 32,
-    "amount_cents": 1070000
+    "amount_cents": 1070000,
+    "win_probability_fiscal_year": 0.5331195131052853,
+    "expected_cents_fiscal_year": 534668,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003782",
@@ -6912,7 +7132,10 @@
     "stage": "Evaluation",
     "created": "2025-06-30",
     "age_days": 31,
-    "amount_cents": 3440000
+    "amount_cents": 3440000,
+    "win_probability_fiscal_year": 0.4116025811510653,
+    "expected_cents_fiscal_year": 1327125,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003787",
@@ -6921,7 +7144,10 @@
     "stage": "Evaluation",
     "created": "2025-07-01",
     "age_days": 30,
-    "amount_cents": 2800000
+    "amount_cents": 2800000,
+    "win_probability_fiscal_year": 0.3777646596134532,
+    "expected_cents_fiscal_year": 991413,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003788",
@@ -6930,7 +7156,10 @@
     "stage": "Evaluation",
     "created": "2025-07-01",
     "age_days": 30,
-    "amount_cents": 14370000
+    "amount_cents": 14370000,
+    "win_probability_fiscal_year": 0.4116025811510653,
+    "expected_cents_fiscal_year": 5543835,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003800",
@@ -6939,7 +7168,10 @@
     "stage": "Evaluation",
     "created": "2025-07-03",
     "age_days": 28,
-    "amount_cents": 2200000
+    "amount_cents": 2200000,
+    "win_probability_fiscal_year": 0.4160319644544301,
+    "expected_cents_fiscal_year": 857877,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003801",
@@ -6948,7 +7180,10 @@
     "stage": "Proposal",
     "created": "2025-07-04",
     "age_days": 27,
-    "amount_cents": 790000
+    "amount_cents": 790000,
+    "win_probability_fiscal_year": 0.5331195131052854,
+    "expected_cents_fiscal_year": 394755,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003802",
@@ -6957,7 +7192,10 @@
     "stage": "Proposal",
     "created": "2025-07-04",
     "age_days": 27,
-    "amount_cents": 630000
+    "amount_cents": 630000,
+    "win_probability_fiscal_year": 0.5331195131052854,
+    "expected_cents_fiscal_year": 314804,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003807",
@@ -6966,7 +7204,10 @@
     "stage": "Proposal",
     "created": "2025-07-05",
     "age_days": 26,
-    "amount_cents": 840000
+    "amount_cents": 840000,
+    "win_probability_fiscal_year": 0.5331195131052856,
+    "expected_cents_fiscal_year": 419739,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003810",
@@ -6975,7 +7216,10 @@
     "stage": "Proposal",
     "created": "2025-07-06",
     "age_days": 25,
-    "amount_cents": 2330000
+    "amount_cents": 2330000,
+    "win_probability_fiscal_year": 0.5330976927517361,
+    "expected_cents_fiscal_year": 1164228,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003813",
@@ -6984,7 +7228,10 @@
     "stage": "Evaluation",
     "created": "2025-07-06",
     "age_days": 25,
-    "amount_cents": 10780000
+    "amount_cents": 10780000,
+    "win_probability_fiscal_year": 0.3777646596134532,
+    "expected_cents_fiscal_year": 3816942,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003814",
@@ -6993,7 +7240,10 @@
     "stage": "Proposal",
     "created": "2025-07-07",
     "age_days": 24,
-    "amount_cents": 660000
+    "amount_cents": 660000,
+    "win_probability_fiscal_year": 0.5330976927517361,
+    "expected_cents_fiscal_year": 329781,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003815",
@@ -7002,7 +7252,10 @@
     "stage": "Evaluation",
     "created": "2025-07-07",
     "age_days": 24,
-    "amount_cents": 3140000
+    "amount_cents": 3140000,
+    "win_probability_fiscal_year": 0.47441642010647456,
+    "expected_cents_fiscal_year": 1396255,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003816",
@@ -7011,7 +7264,10 @@
     "stage": "Evaluation",
     "created": "2025-07-07",
     "age_days": 24,
-    "amount_cents": 560000
+    "amount_cents": 560000,
+    "win_probability_fiscal_year": 0.47441642010647456,
+    "expected_cents_fiscal_year": 249014,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003818",
@@ -7020,7 +7276,10 @@
     "stage": "Proposal",
     "created": "2025-07-08",
     "age_days": 23,
-    "amount_cents": 1170000
+    "amount_cents": 1170000,
+    "win_probability_fiscal_year": 0.5330976927517361,
+    "expected_cents_fiscal_year": 584613,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003819",
@@ -7029,7 +7288,10 @@
     "stage": "Evaluation",
     "created": "2025-07-08",
     "age_days": 23,
-    "amount_cents": 6100000
+    "amount_cents": 6100000,
+    "win_probability_fiscal_year": 0.4116025811510653,
+    "expected_cents_fiscal_year": 2353333,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003822",
@@ -7038,7 +7300,10 @@
     "stage": "Evaluation",
     "created": "2025-07-09",
     "age_days": 22,
-    "amount_cents": 1980000
+    "amount_cents": 1980000,
+    "win_probability_fiscal_year": 0.3777646596134532,
+    "expected_cents_fiscal_year": 701071,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003825",
@@ -7047,7 +7312,10 @@
     "stage": "Evaluation",
     "created": "2025-07-11",
     "age_days": 20,
-    "amount_cents": 640000
+    "amount_cents": 640000,
+    "win_probability_fiscal_year": 0.3203954405996165,
+    "expected_cents_fiscal_year": 192195,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003826",
@@ -7056,7 +7324,10 @@
     "stage": "Proposal",
     "created": "2025-07-11",
     "age_days": 20,
-    "amount_cents": 1930000
+    "amount_cents": 1930000,
+    "win_probability_fiscal_year": 0.5331393467063376,
+    "expected_cents_fiscal_year": 964436,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003827",
@@ -7065,7 +7336,10 @@
     "stage": "Evaluation",
     "created": "2025-07-11",
     "age_days": 20,
-    "amount_cents": 5870000
+    "amount_cents": 5870000,
+    "win_probability_fiscal_year": 0.415118130613918,
+    "expected_cents_fiscal_year": 2283943,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003830",
@@ -7074,7 +7348,10 @@
     "stage": "Evaluation",
     "created": "2025-07-12",
     "age_days": 19,
-    "amount_cents": 980000
+    "amount_cents": 980000,
+    "win_probability_fiscal_year": 0.4453696633285689,
+    "expected_cents_fiscal_year": 409093,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003831",
@@ -7083,7 +7360,10 @@
     "stage": "Evaluation",
     "created": "2025-07-12",
     "age_days": 19,
-    "amount_cents": 3690000
+    "amount_cents": 3690000,
+    "win_probability_fiscal_year": 0.3777646596134532,
+    "expected_cents_fiscal_year": 1306541,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003832",
@@ -7092,7 +7372,10 @@
     "stage": "Evaluation",
     "created": "2025-07-12",
     "age_days": 19,
-    "amount_cents": 3500000
+    "amount_cents": 3500000,
+    "win_probability_fiscal_year": 0.47441642010647456,
+    "expected_cents_fiscal_year": 1556335,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003833",
@@ -7101,7 +7384,10 @@
     "stage": "Evaluation",
     "created": "2025-07-13",
     "age_days": 18,
-    "amount_cents": 1340000
+    "amount_cents": 1340000,
+    "win_probability_fiscal_year": 0.4453696633285689,
+    "expected_cents_fiscal_year": 559372,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003835",
@@ -7110,7 +7396,10 @@
     "stage": "Evaluation",
     "created": "2025-07-13",
     "age_days": 18,
-    "amount_cents": 850000
+    "amount_cents": 850000,
+    "win_probability_fiscal_year": 0.5660010601618197,
+    "expected_cents_fiscal_year": 450933,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003836",
@@ -7119,7 +7408,10 @@
     "stage": "Evaluation",
     "created": "2025-07-14",
     "age_days": 17,
-    "amount_cents": 660000
+    "amount_cents": 660000,
+    "win_probability_fiscal_year": 0.389380721569789,
+    "expected_cents_fiscal_year": 240876,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003837",
@@ -7128,7 +7420,10 @@
     "stage": "Proposal",
     "created": "2025-07-14",
     "age_days": 17,
-    "amount_cents": 870000
+    "amount_cents": 870000,
+    "win_probability_fiscal_year": 0.5331195131052855,
+    "expected_cents_fiscal_year": 434730,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003838",
@@ -7137,7 +7432,10 @@
     "stage": "Discovery",
     "created": "2025-07-14",
     "age_days": 17,
-    "amount_cents": 4180000
+    "amount_cents": 4180000,
+    "win_probability_fiscal_year": 0.31313681813443994,
+    "expected_cents_fiscal_year": 1226834,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003839",
@@ -7146,7 +7444,10 @@
     "stage": "Evaluation",
     "created": "2025-07-14",
     "age_days": 17,
-    "amount_cents": 8270000
+    "amount_cents": 8270000,
+    "win_probability_fiscal_year": 0.4160319644544301,
+    "expected_cents_fiscal_year": 3224836,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003841",
@@ -7155,7 +7456,10 @@
     "stage": "Discovery",
     "created": "2025-07-15",
     "age_days": 16,
-    "amount_cents": 6420000
+    "amount_cents": 6420000,
+    "win_probability_fiscal_year": 0.18820638009376814,
+    "expected_cents_fiscal_year": 1132517,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003842",
@@ -7164,7 +7468,10 @@
     "stage": "Evaluation",
     "created": "2025-07-16",
     "age_days": 15,
-    "amount_cents": 1560000
+    "amount_cents": 1560000,
+    "win_probability_fiscal_year": 0.389380721569789,
+    "expected_cents_fiscal_year": 569344,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003843",
@@ -7173,7 +7480,10 @@
     "stage": "Discovery",
     "created": "2025-07-16",
     "age_days": 15,
-    "amount_cents": 4460000
+    "amount_cents": 4460000,
+    "win_probability_fiscal_year": 0.314008661917585,
+    "expected_cents_fiscal_year": 1312659,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003844",
@@ -7182,7 +7492,10 @@
     "stage": "Discovery",
     "created": "2025-07-16",
     "age_days": 15,
-    "amount_cents": 2870000
+    "amount_cents": 2870000,
+    "win_probability_fiscal_year": 0.27474518226665795,
+    "expected_cents_fiscal_year": 739073,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003847",
@@ -7191,7 +7504,10 @@
     "stage": "Discovery",
     "created": "2025-07-17",
     "age_days": 14,
-    "amount_cents": 3360000
+    "amount_cents": 3360000,
+    "win_probability_fiscal_year": 0.22825394392191622,
+    "expected_cents_fiscal_year": 718841,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003848",
@@ -7200,7 +7516,10 @@
     "stage": "Discovery",
     "created": "2025-07-17",
     "age_days": 14,
-    "amount_cents": 30840000
+    "amount_cents": 30840000,
+    "win_probability_fiscal_year": 0.18096148891298783,
+    "expected_cents_fiscal_year": 5203928,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003849",
@@ -7209,7 +7528,10 @@
     "stage": "Evaluation",
     "created": "2025-07-18",
     "age_days": 13,
-    "amount_cents": 1940000
+    "amount_cents": 1940000,
+    "win_probability_fiscal_year": 0.389380721569789,
+    "expected_cents_fiscal_year": 708030,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003850",
@@ -7218,7 +7540,10 @@
     "stage": "Evaluation",
     "created": "2025-07-18",
     "age_days": 13,
-    "amount_cents": 1110000
+    "amount_cents": 1110000,
+    "win_probability_fiscal_year": 0.4453696633285689,
+    "expected_cents_fiscal_year": 463361,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003851",
@@ -7227,7 +7552,10 @@
     "stage": "Evaluation",
     "created": "2025-07-18",
     "age_days": 13,
-    "amount_cents": 1900000
+    "amount_cents": 1900000,
+    "win_probability_fiscal_year": 0.5660010601618197,
+    "expected_cents_fiscal_year": 1007967,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003852",
@@ -7236,7 +7564,10 @@
     "stage": "Evaluation",
     "created": "2025-07-18",
     "age_days": 13,
-    "amount_cents": 4020000
+    "amount_cents": 4020000,
+    "win_probability_fiscal_year": 0.3777646596134532,
+    "expected_cents_fiscal_year": 1423386,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003853",
@@ -7245,7 +7576,10 @@
     "stage": "Evaluation",
     "created": "2025-07-18",
     "age_days": 13,
-    "amount_cents": 5230000
+    "amount_cents": 5230000,
+    "win_probability_fiscal_year": 0.47441642010647456,
+    "expected_cents_fiscal_year": 2325610,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003854",
@@ -7254,7 +7588,10 @@
     "stage": "Evaluation",
     "created": "2025-07-19",
     "age_days": 12,
-    "amount_cents": 1060000
+    "amount_cents": 1060000,
+    "win_probability_fiscal_year": 0.389380721569789,
+    "expected_cents_fiscal_year": 386862,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003855",
@@ -7263,7 +7600,10 @@
     "stage": "Evaluation",
     "created": "2025-07-19",
     "age_days": 12,
-    "amount_cents": 930000
+    "amount_cents": 930000,
+    "win_probability_fiscal_year": 0.389380721569789,
+    "expected_cents_fiscal_year": 339416,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003856",
@@ -7272,7 +7612,10 @@
     "stage": "Discovery",
     "created": "2025-07-19",
     "age_days": 12,
-    "amount_cents": 5100000
+    "amount_cents": 5100000,
+    "win_probability_fiscal_year": 0.31313681813443994,
+    "expected_cents_fiscal_year": 1496855,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003857",
@@ -7281,7 +7624,10 @@
     "stage": "Discovery",
     "created": "2025-07-19",
     "age_days": 12,
-    "amount_cents": 32060000
+    "amount_cents": 32060000,
+    "win_probability_fiscal_year": 0.17899865357843514,
+    "expected_cents_fiscal_year": 5423105,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003860",
@@ -7290,7 +7636,10 @@
     "stage": "Evaluation",
     "created": "2025-07-20",
     "age_days": 11,
-    "amount_cents": 540000
+    "amount_cents": 540000,
+    "win_probability_fiscal_year": 0.389380721569789,
+    "expected_cents_fiscal_year": 197080,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003861",
@@ -7299,7 +7648,10 @@
     "stage": "Evaluation",
     "created": "2025-07-20",
     "age_days": 11,
-    "amount_cents": 510000
+    "amount_cents": 510000,
+    "win_probability_fiscal_year": 0.3950412891316828,
+    "expected_cents_fiscal_year": 188837,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003864",
@@ -7308,7 +7660,10 @@
     "stage": "Evaluation",
     "created": "2025-07-20",
     "age_days": 11,
-    "amount_cents": 4950000
+    "amount_cents": 4950000,
+    "win_probability_fiscal_year": 0.4116025811510653,
+    "expected_cents_fiscal_year": 1909672,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003865",
@@ -7317,7 +7672,10 @@
     "stage": "Proposal",
     "created": "2025-07-21",
     "age_days": 10,
-    "amount_cents": 410000
+    "amount_cents": 410000,
+    "win_probability_fiscal_year": 0.5330820132245466,
+    "expected_cents_fiscal_year": 204858,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003866",
@@ -7326,7 +7684,10 @@
     "stage": "Evaluation",
     "created": "2025-07-21",
     "age_days": 10,
-    "amount_cents": 1390000
+    "amount_cents": 1390000,
+    "win_probability_fiscal_year": 0.3950412891316828,
+    "expected_cents_fiscal_year": 514675,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003868",
@@ -7335,7 +7696,10 @@
     "stage": "Discovery",
     "created": "2025-07-21",
     "age_days": 10,
-    "amount_cents": 3060000
+    "amount_cents": 3060000,
+    "win_probability_fiscal_year": 0.3172929900030317,
+    "expected_cents_fiscal_year": 910033,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003869",
@@ -7344,7 +7708,10 @@
     "stage": "Evaluation",
     "created": "2025-07-21",
     "age_days": 10,
-    "amount_cents": 680000
+    "amount_cents": 680000,
+    "win_probability_fiscal_year": 0.5452492127551658,
+    "expected_cents_fiscal_year": 347520,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003870",
@@ -7353,7 +7720,10 @@
     "stage": "Discovery",
     "created": "2025-07-22",
     "age_days": 9,
-    "amount_cents": 1410000
+    "amount_cents": 1410000,
+    "win_probability_fiscal_year": 0.33179770715309137,
+    "expected_cents_fiscal_year": 438498,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003871",
@@ -7362,7 +7732,10 @@
     "stage": "Evaluation",
     "created": "2025-07-22",
     "age_days": 9,
-    "amount_cents": 1720000
+    "amount_cents": 1720000,
+    "win_probability_fiscal_year": 0.389380721569789,
+    "expected_cents_fiscal_year": 627738,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003873",
@@ -7371,7 +7744,10 @@
     "stage": "Evaluation",
     "created": "2025-07-22",
     "age_days": 9,
-    "amount_cents": 1070000
+    "amount_cents": 1070000,
+    "win_probability_fiscal_year": 0.389380721569789,
+    "expected_cents_fiscal_year": 390511,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003875",
@@ -7380,7 +7756,10 @@
     "stage": "Discovery",
     "created": "2025-07-22",
     "age_days": 9,
-    "amount_cents": 3710000
+    "amount_cents": 3710000,
+    "win_probability_fiscal_year": 0.22825394392191622,
+    "expected_cents_fiscal_year": 793721,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003876",
@@ -7389,7 +7768,10 @@
     "stage": "Discovery",
     "created": "2025-07-23",
     "age_days": 8,
-    "amount_cents": 1040000
+    "amount_cents": 1040000,
+    "win_probability_fiscal_year": 0.33179770715309137,
+    "expected_cents_fiscal_year": 323431,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003877",
@@ -7398,7 +7780,10 @@
     "stage": "Discovery",
     "created": "2025-07-23",
     "age_days": 8,
-    "amount_cents": 1130000
+    "amount_cents": 1130000,
+    "win_probability_fiscal_year": 0.3148310032696571,
+    "expected_cents_fiscal_year": 333451,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003878",
@@ -7407,7 +7792,10 @@
     "stage": "Evaluation",
     "created": "2025-07-23",
     "age_days": 8,
-    "amount_cents": 560000
+    "amount_cents": 560000,
+    "win_probability_fiscal_year": 0.5660010601618197,
+    "expected_cents_fiscal_year": 297085,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003879",
@@ -7416,7 +7804,10 @@
     "stage": "Discovery",
     "created": "2025-07-23",
     "age_days": 8,
-    "amount_cents": 2490000
+    "amount_cents": 2490000,
+    "win_probability_fiscal_year": 0.31313681813443994,
+    "expected_cents_fiscal_year": 730817,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003880",
@@ -7425,7 +7816,10 @@
     "stage": "Discovery",
     "created": "2025-07-23",
     "age_days": 8,
-    "amount_cents": 4830000
+    "amount_cents": 4830000,
+    "win_probability_fiscal_year": 0.22825394392191622,
+    "expected_cents_fiscal_year": 1033334,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003881",
@@ -7434,7 +7828,10 @@
     "stage": "Evaluation",
     "created": "2025-07-24",
     "age_days": 7,
-    "amount_cents": 450000
+    "amount_cents": 450000,
+    "win_probability_fiscal_year": 0.389380721569789,
+    "expected_cents_fiscal_year": 164234,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003882",
@@ -7443,7 +7840,10 @@
     "stage": "Evaluation",
     "created": "2025-07-24",
     "age_days": 7,
-    "amount_cents": 2110000
+    "amount_cents": 2110000,
+    "win_probability_fiscal_year": 0.389380721569789,
+    "expected_cents_fiscal_year": 770074,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003883",
@@ -7452,7 +7852,10 @@
     "stage": "Evaluation",
     "created": "2025-07-24",
     "age_days": 7,
-    "amount_cents": 1100000
+    "amount_cents": 1100000,
+    "win_probability_fiscal_year": 0.3950412891316828,
+    "expected_cents_fiscal_year": 407296,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003884",
@@ -7461,7 +7864,10 @@
     "stage": "Discovery",
     "created": "2025-07-25",
     "age_days": 6,
-    "amount_cents": 1420000
+    "amount_cents": 1420000,
+    "win_probability_fiscal_year": 0.318391028262226,
+    "expected_cents_fiscal_year": 423765,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003885",
@@ -7470,7 +7876,10 @@
     "stage": "Discovery",
     "created": "2025-07-25",
     "age_days": 6,
-    "amount_cents": 5100000
+    "amount_cents": 5100000,
+    "win_probability_fiscal_year": 0.31313681813443994,
+    "expected_cents_fiscal_year": 1496855,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003886",
@@ -7479,7 +7888,10 @@
     "stage": "Discovery",
     "created": "2025-07-25",
     "age_days": 6,
-    "amount_cents": 2890000
+    "amount_cents": 2890000,
+    "win_probability_fiscal_year": 0.31313681813443994,
+    "expected_cents_fiscal_year": 848218,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003887",
@@ -7488,7 +7900,10 @@
     "stage": "Discovery",
     "created": "2025-07-25",
     "age_days": 6,
-    "amount_cents": 2100000
+    "amount_cents": 2100000,
+    "win_probability_fiscal_year": 0.31313681813443994,
+    "expected_cents_fiscal_year": 616352,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003888",
@@ -7497,7 +7912,10 @@
     "stage": "Discovery",
     "created": "2025-07-25",
     "age_days": 6,
-    "amount_cents": 2250000
+    "amount_cents": 2250000,
+    "win_probability_fiscal_year": 0.30120851143170385,
+    "expected_cents_fiscal_year": 635222,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003889",
@@ -7506,7 +7924,10 @@
     "stage": "Evaluation",
     "created": "2025-07-26",
     "age_days": 5,
-    "amount_cents": 980000
+    "amount_cents": 980000,
+    "win_probability_fiscal_year": 0.389380721569789,
+    "expected_cents_fiscal_year": 357665,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003890",
@@ -7515,7 +7936,10 @@
     "stage": "Discovery",
     "created": "2025-07-26",
     "age_days": 5,
-    "amount_cents": 680000
+    "amount_cents": 680000,
+    "win_probability_fiscal_year": 0.33179770715309137,
+    "expected_cents_fiscal_year": 211474,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003891",
@@ -7524,7 +7948,10 @@
     "stage": "Discovery",
     "created": "2025-07-26",
     "age_days": 5,
-    "amount_cents": 4350000
+    "amount_cents": 4350000,
+    "win_probability_fiscal_year": 0.3172929900030317,
+    "expected_cents_fiscal_year": 1293675,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003892",
@@ -7533,7 +7960,10 @@
     "stage": "Discovery",
     "created": "2025-07-26",
     "age_days": 5,
-    "amount_cents": 2570000
+    "amount_cents": 2570000,
+    "win_probability_fiscal_year": 0.18820638009376814,
+    "expected_cents_fiscal_year": 453360,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003893",
@@ -7542,7 +7972,10 @@
     "stage": "Discovery",
     "created": "2025-07-27",
     "age_days": 4,
-    "amount_cents": 920000
+    "amount_cents": 920000,
+    "win_probability_fiscal_year": 0.3148310032696571,
+    "expected_cents_fiscal_year": 271482,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003895",
@@ -7551,7 +7984,10 @@
     "stage": "Discovery",
     "created": "2025-07-27",
     "age_days": 4,
-    "amount_cents": 2890000
+    "amount_cents": 2890000,
+    "win_probability_fiscal_year": 0.314008661917585,
+    "expected_cents_fiscal_year": 850580,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003896",
@@ -7560,7 +7996,10 @@
     "stage": "Discovery",
     "created": "2025-07-28",
     "age_days": 3,
-    "amount_cents": 5170000
+    "amount_cents": 5170000,
+    "win_probability_fiscal_year": 0.22825394392191622,
+    "expected_cents_fiscal_year": 1106074,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003897",
@@ -7569,7 +8008,10 @@
     "stage": "Discovery",
     "created": "2025-07-28",
     "age_days": 3,
-    "amount_cents": 6420000
+    "amount_cents": 6420000,
+    "win_probability_fiscal_year": 0.18820638009376814,
+    "expected_cents_fiscal_year": 1132517,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003898",
@@ -7578,7 +8020,10 @@
     "stage": "Discovery",
     "created": "2025-07-29",
     "age_days": 2,
-    "amount_cents": 1490000
+    "amount_cents": 1490000,
+    "win_probability_fiscal_year": 0.33179770715309137,
+    "expected_cents_fiscal_year": 463378,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003899",
@@ -7587,7 +8032,10 @@
     "stage": "Discovery",
     "created": "2025-07-30",
     "age_days": 1,
-    "amount_cents": 620000
+    "amount_cents": 620000,
+    "win_probability_fiscal_year": 0.2944083709327649,
+    "expected_cents_fiscal_year": 171087,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003900",
@@ -7596,7 +8044,10 @@
     "stage": "Discovery",
     "created": "2025-07-31",
     "age_days": 0,
-    "amount_cents": 930000
+    "amount_cents": 930000,
+    "win_probability_fiscal_year": 0.33179770715309137,
+    "expected_cents_fiscal_year": 289222,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003901",
@@ -7605,7 +8056,10 @@
     "stage": "Discovery",
     "created": "2025-07-31",
     "age_days": 0,
-    "amount_cents": 1060000
+    "amount_cents": 1060000,
+    "win_probability_fiscal_year": 0.2944083709327649,
+    "expected_cents_fiscal_year": 292504,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003902",
@@ -7614,7 +8068,10 @@
     "stage": "Discovery",
     "created": "2025-07-31",
     "age_days": 0,
-    "amount_cents": 910000
+    "amount_cents": 910000,
+    "win_probability_fiscal_year": 0.2944083709327649,
+    "expected_cents_fiscal_year": 251112,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003903",
@@ -7623,7 +8080,10 @@
     "stage": "Discovery",
     "created": "2025-07-31",
     "age_days": 0,
-    "amount_cents": 2130000
+    "amount_cents": 2130000,
+    "win_probability_fiscal_year": 0.2944083709327649,
+    "expected_cents_fiscal_year": 587767,
+    "expected_uses_lane_average_size": false
    },
    {
     "id": "006SY0000003904",
@@ -7632,12 +8092,15 @@
     "stage": "Discovery",
     "created": "2025-07-31",
     "age_days": 0,
-    "amount_cents": 1600000
+    "amount_cents": 1600000,
+    "win_probability_fiscal_year": 0.2944083709327649,
+    "expected_cents_fiscal_year": 441515,
+    "expected_uses_lane_average_size": false
    }
   ],
   "expected_by_deal": {
-   "status": "unavailable",
-   "reason": "the engine reports expected wins and bookings by lane and month only; per-deal expectations would need the run to keep each open deal's curve outcome by period"
+   "available": true,
+   "basis": "each open deal row carries the expectation run's chance that the deal wins in a month of the fiscal year still ahead (win_probability_fiscal_year) and the cents that books (expected_cents_fiscal_year: the chance in each month times the amount the engine books, the recorded amount at the lane's booked-to-recorded ratio); win_probability_ever is omitted because the forecast's horizon ends before every deal has resolved, so a chance of ever winning would rest on the assumed tail"
   },
   "reconciliation": {
    "Enterprise": {
@@ -47560,6 +48023,105 @@
    "tolerance": 0
   },
   {
+   "name": "open_deal_expectation_rows_equal_currently_open:Enterprise",
+   "ok": true,
+   "kind": "independent",
+   "basis": "the per-deal expectations summed over the segment's open deal rows against the run's bookings_open less its reopen part by lane; each row rounds once and each month of the lane totals rounds apart",
+   "difference_cents": 0,
+   "tolerance_cents": 27,
+   "unit": "cents",
+   "difference": 0,
+   "tolerance": 27
+  },
+  {
+   "name": "open_deals_split_sums_to_from_open_deals:Enterprise",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 12,
+   "unit": "cents",
+   "difference": 0,
+   "tolerance": 12
+  },
+  {
+   "name": "open_deal_expectation_rows_equal_currently_open:Mid-Market",
+   "ok": true,
+   "kind": "independent",
+   "basis": "the per-deal expectations summed over the segment's open deal rows against the run's bookings_open less its reopen part by lane; each row rounds once and each month of the lane totals rounds apart",
+   "difference_cents": 2,
+   "tolerance_cents": 81,
+   "unit": "cents",
+   "difference": 2,
+   "tolerance": 81
+  },
+  {
+   "name": "open_deals_split_sums_to_from_open_deals:Mid-Market",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 12,
+   "unit": "cents",
+   "difference": 0,
+   "tolerance": 12
+  },
+  {
+   "name": "open_deal_expectation_rows_equal_currently_open:SMB",
+   "ok": true,
+   "kind": "independent",
+   "basis": "the per-deal expectations summed over the segment's open deal rows against the run's bookings_open less its reopen part by lane; each row rounds once and each month of the lane totals rounds apart",
+   "difference_cents": 1,
+   "tolerance_cents": 79,
+   "unit": "cents",
+   "difference": 1,
+   "tolerance": 79
+  },
+  {
+   "name": "open_deals_split_sums_to_from_open_deals:SMB",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": -2,
+   "tolerance_cents": 12,
+   "unit": "cents",
+   "difference": -2,
+   "tolerance": 12
+  },
+  {
+   "name": "open_deal_expectation_rows_equal_currently_open:Total",
+   "ok": true,
+   "kind": "independent",
+   "basis": "the per-deal expectations summed over the segment's open deal rows against the run's bookings_open less its reopen part by lane; each row rounds once and each month of the lane totals rounds apart",
+   "difference_cents": 3,
+   "tolerance_cents": 163,
+   "unit": "cents",
+   "difference": 3,
+   "tolerance": 163
+  },
+  {
+   "name": "open_deals_split_sums_to_from_open_deals:Total",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": -2,
+   "tolerance_cents": 12,
+   "unit": "cents",
+   "difference": -2,
+   "tolerance": 12
+  },
+  {
+   "name": "open_deal_win_probabilities_within_zero_and_one",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0.0,
+   "tolerance_cents": 1e-09,
+   "unit": "probability",
+   "difference": 0.0,
+   "tolerance": 1e-09
+  },
+  {
    "name": "forecast_equals_d_run_lane_totals:Enterprise",
    "ok": true,
    "kind": "independent",
@@ -48310,11 +48872,6 @@
    "path": "monthly.Total.11.actual_closed_cents",
    "status": "unavailable",
    "reason": "the month is not closed at the as-of date"
-  },
-  {
-   "path": "deals.expected_by_deal",
-   "status": "unavailable",
-   "reason": "the engine reports expected wins and bookings by lane and month only; per-deal expectations would need the run to keep each open deal's curve outcome by period"
   }
  ]
 }
