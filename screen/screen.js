@@ -24,6 +24,7 @@ const $drawer = document.getElementById("drawer");
 
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const CHEVRON = `<svg class="chev" aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 1.5L7 5L3.5 8.5"/></svg>`;
 const pctStyle = (left, width) => `left:${left}%;width:${width}%`;
 
 /** A figure, or a quiet "not available" with its reason on hover. */
@@ -46,7 +47,7 @@ function renderHeader(v) {
     <span class="fill"></span>
     ${whatIf}
     <span class="plan">${esc(h.plan)}</span>
-    <span>${esc(h.asOf)}</span>
+    <span class="asof">${esc(h.asOf)}</span>
     <span class="synthetic">${esc(h.synthetic)}</span>
   </header>`;
 }
@@ -80,6 +81,7 @@ function renderTop(v) {
       ${figure(hd.forecastLabel, hd.forecast, { was: hd.forecastWas, title: why || rangeWhy })}
       ${figure(hd.gapLabel, hd.gap, { tone: hd.gap.tone === "neutral" ? "" : hd.gap.tone, was: hd.gapWas })}
     </div>
+    <p class="hintline">Every underlined number opens what is behind it.</p>
   </section>`;
 }
 
@@ -105,7 +107,7 @@ function renderRow(v, r) {
   const cls = `grid row${r.isTotal ? " total" : ""}${r.focus ? " focus" : ""}`;
   const cellBtn = (kind, extra, inner, title = "") => {
     const on = state.drawer?.kind === "cell" && state.drawer.segment === r.name && state.drawer.cell === kind;
-    return `<button type="button" class="cell ${extra}" data-action="cell" data-cell="${kind}" data-segment="${esc(r.name)}" aria-expanded="${on}"${title ? ` title="${esc(title)}"` : ""}>${inner}</button>`;
+    return `<button type="button" class="cell ${extra}" data-action="cell" data-cell="${kind}" data-segment="${esc(r.name)}" aria-expanded="${on}"${title ? ` title="${esc(title)}"` : ""}>${CHEVRON}${inner}</button>`;
   };
   return `<div class="${cls}">
     <div class="name"><i class="dot ${r.tone}"></i><span>${r.isTotal ? "All segments" : esc(r.name)}</span></div>
@@ -117,10 +119,10 @@ function renderRow(v, r) {
     ${cellBtn("forecast", tint(r.forecast.tone), `<div class="num">${esc(r.forecast.text)}${was(r.forecastWas)}</div>
       <div class="line2"><b class="${ink(r.forecast.tone)}">${esc(r.forecastPct)}</b> of target</div>
       <div class="fbar"><i class="c" style="${pctStyle(r.fbar.closed.left, r.fbar.closed.width)}"></i><i class="t" style="${pctStyle(r.fbar.rest.left, r.fbar.rest.width)}"></i><i class="tick" style="left:${r.fbar.tick}%"></i></div>`, rangeWhy)}
-    <button type="button" class="cell" data-action="expand" data-segment="${esc(r.name)}" aria-expanded="${open}">
+    <button type="button" class="cell" data-action="expand" data-segment="${esc(r.name)}" aria-expanded="${open}">${CHEVRON}
       <div class="num ${r.gap.tone === "neutral" ? "" : r.gap.tone}">${esc(r.gap.text)}${was(r.gapWas)}</div>
       <div class="line3">${esc(r.gapNote)}</div></button>
-    <button type="button" class="cell why" data-action="expand" data-segment="${esc(r.name)}" aria-expanded="${open}" aria-label="Where the gap comes from, ${esc(r.name)}">
+    <button type="button" class="cell why" data-action="expand" data-segment="${esc(r.name)}" aria-expanded="${open}" aria-label="Where the gap comes from, ${esc(r.name)}">${CHEVRON}
       <div class="dbar"><i class="zero" style="left:${v.barZero}%"></i>${segs}</div>
       <div class="line3">${esc(r.why)}</div></button>
   </div>${open ? renderExpansion(v, r) : ""}`;
@@ -140,7 +142,7 @@ function renderItem(v, it, d, extra = "") {
   const count = it.count ? ` <span class="lane">${esc(it.count)}</span>` : "";
   const evNote = it.evidence.note ? ` title="${esc(it.evidence.note)}"` : "";
   const unlike = it.notLikeForLike ? `<span class="nl" title="${esc(it.notLikeForLike.reason)}">${esc(it.notLikeForLike.text)}</span>` : "";
-  const body = `<span><span style="font-weight:${live ? 600 : 500}">${esc(it.name)}</span> <span class="lane">${esc(it.lane)}</span>${unlike}</span>
+  const body = `<span><span class="${it.hasDrawer ? "opens" : ""}" style="font-weight:${live ? 600 : 500}">${esc(it.name)}</span> <span class="lane">${esc(it.lane)}</span>${unlike}</span>
     <span class="r plan">${esc(it.plan.text)}</span>
     <span class="r"><b style="font-weight:600"${evNote}>${it.evidence.kind === "na" ? show(it.evidence) : esc(it.evidence.text)}</b>${count}</span>
     <span class="rangecell">${bar}${rangeText}</span>`;
@@ -309,7 +311,7 @@ function renderCellDrawer(d) {
     ? `<div class="inputs"><h3 style="padding-bottom:6px">Plan’s stated inputs</h3>${d.inputs
         .map((i) =>
           i.hasDrawer
-            ? `<button type="button" class="inrow" data-action="item" data-from-drawer data-item-id="${esc(i.itemId)}"><span>${esc(i.metric)}</span><span class="small">${esc(i.lane)}</span><b>${esc(i.plan)}</b></button>`
+            ? `<button type="button" class="inrow" data-action="item" data-from-drawer data-item-id="${esc(i.itemId)}"><span class="opens">${esc(i.metric)}</span><span class="small">${esc(i.lane)}</span><b>${esc(i.plan)}</b></button>`
             : `<div class="inrow"><span>${esc(i.metric)}</span><span class="small">${esc(i.lane)}</span><b>${esc(i.plan)}</b></div>`,
         )
         .join("")}</div>`

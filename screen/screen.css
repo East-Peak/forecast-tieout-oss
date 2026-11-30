@@ -40,14 +40,17 @@ a { color: var(--brand); }
 .alert ul { margin: 4px 0 0; padding-left: 18px; font-weight: 400; }
 .bar { background: var(--brand); color: #fff; min-height: 52px; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px 18px; padding: 0 28px; }
 .bar > * { white-space: nowrap; flex: none; }
-.bar > .plan, .bar > .synthetic, .bar > .whatif { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.bar > .plan, .bar > .asof { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.bar > .synthetic { flex: none; }
+.bar > .whatif { flex: 0 1000 auto; min-width: 16ch; }
+.bar .whatif button { flex: none; }
 .bar .chip { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .bar .brand { font: 600 17px var(--display); }
 .bar .dim { opacity: 0.75; }
 .bar .fill { flex-grow: 1; }
 .bar .plan { color: #cfeedd; }
 .bar .synthetic { color: #cfeedd; opacity: 0.8; font-size: 12px; }
-.bar .whatif { display: flex; flex: 0 1 auto; align-items: center; gap: 10px; color: #cfeedd; }
+.bar .whatif { display: flex; align-items: center; gap: 10px; color: #cfeedd; }
 .bar .whatif button { background: transparent; color: #fff; border: 1px solid rgba(255, 255, 255, 0.45); border-radius: 4px; padding: 3px 10px; cursor: pointer; }
 
 /* the headline */
@@ -272,3 +275,11 @@ button.inrow:hover, button.inrow:focus-visible { background: var(--wash); outlin
   body.drawer-open .figures { flex-wrap: nowrap; gap: 14px 24px; }
   body.drawer-open .figure { min-width: 0; }
 }
+
+/* what opens: a dotted underline at rest, a chevron on hover and focus */
+.hintline { margin: 8px 0 0; font-size: 12px; color: var(--text3); }
+button.cell .num, .opens { text-decoration: underline dotted var(--text3); text-decoration-thickness: 1px; text-underline-offset: 4px; }
+button.cell, button.item, button.inrow { cursor: pointer; }
+button.cell { position: relative; }
+.chev { position: absolute; top: 5px; right: 5px; color: var(--text3); opacity: 0; pointer-events: none; }
+button.cell:hover .chev, button.cell:focus-visible .chev, button.cell[aria-expanded="true"] .chev { opacity: 1; }
