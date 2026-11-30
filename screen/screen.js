@@ -224,7 +224,7 @@ function renderPage() {
 
 // ---- the drawers ------------------------------------------------------------------------------
 
-const COL_WIDTH = { id: "112px", source: "minmax(0,1fr)", stage: "minmax(0,1fr)", created: "74px", closed: "74px", cycle: "48px", days: "48px", age: "40px", amount: "74px", prob: "54px", expected: "88px" };
+const COL_WIDTH = { id: "106px", source: "minmax(0,1.3fr)", stage: "minmax(0,1fr)", created: "74px", closed: "74px", cycle: "48px", days: "48px", age: "40px", amount: "74px", prob: "54px", expected: "88px" };
 const SORT_FIRST = { id: "asc", source: "asc", stage: "asc" };
 
 function head(title, subtitle) {
@@ -281,8 +281,8 @@ function renderTable(table) {
     .join("");
   const filters =
     a.filterOptions.length > 1
-      ? `<span class="seg" role="group" aria-label="Filter">${a.filterOptions
-          .map((o) => `<button type="button" data-action="filter" data-value="${esc(o.value ?? "")}" aria-pressed="${a.filter === o.value}">${esc(o.label)} ${o.count}${o.expected ? ` · ${esc(o.expected.text)}` : ""}</button>`)
+      ? `<span class="seg filters" role="group" aria-label="Filter">${a.filterOptions
+          .map((o) => `<button type="button" data-action="filter" data-value="${esc(o.value ?? "")}" aria-pressed="${a.filter === o.value}">${esc(o.label)} ${o.count}${o.expected ? ` <span class="fx">${esc(o.expected.text)}</span>` : ""}</button>`)
           .join("")}</span>`
       : "";
   return `<div class="dtable">

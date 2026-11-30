@@ -598,7 +598,7 @@ function openTable(doc, name) {
       const row = dealRow(d, {
         cells: {
           stage: { kind: "value", text: d.stage },
-          age: age.cell,
+          age: { ...age.cell, detail: `Created ${fmtDate(d.created, true)}` },
           prob,
           expected,
         },
@@ -608,7 +608,7 @@ function openTable(doc, name) {
       return { ...row, expected: d.expected_cents_fiscal_year };
     });
   return makeTable({
-    columns: [COL.id, COL.source, COL.stage, COL.created, COL.age, COL.amount, { key: "prob", label: "Win this FY", align: "r", hint: basis }, { key: "expected", label: "Expected", align: "r" }],
+    columns: [COL.id, COL.source, COL.stage, COL.age, COL.amount, { key: "prob", label: "Win this FY", align: "r", hint: basis }, { key: "expected", label: "Expected", align: "r" }],
     rows,
     defaultSort: { key: "expected", dir: "desc" },
     filterField: "stage",

@@ -705,7 +705,7 @@ test("forecast: open deals sum to the listed amount, sortable, filterable by sta
     const all = arrangeTable(t, {});
     assert.equal(all.total.cents, doc.grid[name].open_amount_cents, name);
     assert.equal(all.total.count, doc.grid[name].open_deal_count, name);
-    assert.deepEqual(t.columns.map((c) => c.key), ["id", "source", "stage", "created", "age", "amount", "prob", "expected"]);
+    assert.deepEqual(t.columns.map((c) => c.key), ["id", "source", "stage", "age", "amount", "prob", "expected"]);
   }
   const t = cellDrawer(doc, "Total", "forecast").table;
   assert.equal(t.filterField, "stage");
@@ -947,7 +947,7 @@ test("open deals: expected values per segment add up to the forecast's open-deal
 
 test("open deals table: win probability and expected after the amount, expected descending first", () => {
   const t = cellDrawer(doc, "Total", "forecast").table;
-  assert.deepEqual(t.columns.map((c) => c.key), ["id", "source", "stage", "created", "age", "amount", "prob", "expected"]);
+  assert.deepEqual(t.columns.map((c) => c.key), ["id", "source", "stage", "age", "amount", "prob", "expected"]);
   assert.deepEqual([t.defaultSort.key, t.defaultSort.dir], ["expected", "desc"]);
   const a = arrangeTable(t, {}).rows.map((r) => r.sort.expected);
   assert.deepEqual(a, [...a].sort((x, y) => y - x));
@@ -1054,4 +1054,12 @@ test("the closed cell's sub-line adds the expected dollars from open deals", () 
     assert.equal(r.open.expected, `${fmtMillions(c.from_open_deals_cents)} expected`);
     assert.equal(r.open.text, `${r.open.count} open · ${r.open.amount.text} listed · ${fmtMillions(c.from_open_deals_cents)} expected`);
   }
+});
+
+test("the open deals table has no created column; the created date rides on the age cell", () => {
+  const t = cellDrawer(doc, "Total", "forecast").table;
+  assert.equal(t.columns.some((c) => c.key === "created"), false);
+  const src = doc.deals.open.find((d) => d.id === t.rows[0].id);
+  assert.equal(t.rows[0].cells.age.detail, `Created ${fmtDate(src.created, true)}`);
+  assert.equal(t.rows[0].cells.age.text, `${src.age_days} d`);
 });
