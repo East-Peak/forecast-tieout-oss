@@ -486,3 +486,100 @@ def test_an_unfitted_interval_borrows_from_the_nearest_originally_fitted_one(
     )
     assert out[0].tolist() == [1.0, 1.0, 1.0, 5.0, 5.0, 5.0]
     assert out[1].tolist() == [10.0, 10.0, 10.0, 50.0, 50.0, 50.0]
+
+
+# ---- the prior strength is the least pooling the likelihood cannot tell from the best ------------
+
+
+def search(loglik, bounds=(0.5, 1e5)):
+    from engine.harness.planning import pooling
+
+    options = PoolOptions(strength_bounds=bounds)
+    return pooling._strength(loglik, 9, 20.0, options)[0]
+
+
+def random_siblings(rng, kind):
+    """One sibling set: dispersed, binomially noisy, or near-identical (a likelihood that is nearly flat)."""
+    k = int(rng.integers(3, 25))
+    n = rng.integers(5, 2000, k).astype(float)
+    if kind == "flat":
+        p = np.full(k, 0.3) + rng.normal(0, 1e-4, k)
+    else:
+        m = float(np.exp(rng.uniform(np.log(1), np.log(5000))))
+        p = rng.beta(m * 0.3, m * 0.7, k)
+    return [Counts(float(rng.binomial(int(x), q)), float(x)) for x, q in zip(n, p)]
+
+
+def test_noise_far_below_the_tolerance_never_moves_the_estimate():
+    from engine.harness.planning import pooling
+
+    rng = np.random.default_rng(2024)
+    noise = np.random.default_rng(7)
+    moved = []
+    for i in range(240):
+        sibs = random_siblings(rng, "flat" if i % 6 == 0 else "dispersed")
+        if i % 2:
+            ll = pooling._Beta.loglik(sibs, 0.3)
+        else:
+            ll = pooling._Gamma.loglik(sibs, 0.3)
+        noisy = lambda m, ll=ll: ll(m) + noise.uniform(-1e-9, 1e-9)
+        if search(ll) != search(noisy):
+            moved.append(i)
+    assert not moved, moved
+
+
+def test_a_sharply_peaked_likelihood_gives_a_strength_within_one_percent_of_the_maximizer():
+    from engine.harness.planning import pooling
+
+    rng = np.random.default_rng(11)
+    p = rng.beta(40 * 0.3, 40 * 0.7, 60)
+    sibs = [Counts(float(rng.binomial(3000, q)), 3000.0) for q in p]
+    ll = pooling._Beta.loglik(sibs, 0.3)
+    lo, hi = np.log(0.5), np.log(1e5)
+    for _ in range(
+        200
+    ):  # ternary search: unimodal here, and exact far beyond the grid's 1%
+        u, v = lo + (hi - lo) / 3, hi - (hi - lo) / 3
+        lo, hi = (u, hi) if ll(float(np.exp(u))) < ll(float(np.exp(v))) else (lo, v)
+    exact = float(np.exp((lo + hi) / 2))
+    assert search(ll) == pytest.approx(exact, rel=0.01)
+    assert 5 < exact < 1e4  # a real interior peak, not a bound
+
+
+def test_a_flat_likelihood_takes_the_smallest_strength_in_bounds():
+    assert search(lambda m: 0.0) == pytest.approx(0.5, rel=1e-12)
+    assert search(lambda m: 0.0, bounds=(2.0, 50.0)) == pytest.approx(2.0, rel=1e-12)
+
+
+def test_a_difference_below_the_tolerance_is_no_reason_to_pool_more():
+    peak = 400.0
+    ll = lambda m: -1e-7 * ((np.log(m) - np.log(peak)) ** 2)
+    assert search(ll) < peak  # within 1e-6 of the best from well below it
+    assert search(lambda m: -((np.log(m) - np.log(peak)) ** 2)) == pytest.approx(
+        peak, rel=0.01
+    )
+
+
+def test_a_search_costs_a_few_hundred_evaluations_not_a_thousand():
+    from engine.harness.planning import pooling
+
+    sibs = random_siblings(np.random.default_rng(3), "dispersed")
+    ll = pooling._Beta.loglik(sibs, 0.3)
+    calls = []
+    search(lambda m: calls.append(m) or ll(m))
+    assert len(calls) <= 400
+
+
+def test_the_log_gamma_rise_is_stable_where_log_gamma_itself_cancels():
+    import math
+
+    from engine.harness.planning import pooling
+
+    for x, n in ((0.003, 7.0), (0.4, 120.0), (3.0, 2.5), (35.0, 4000.0)):
+        assert pooling._rise(x, n) == pytest.approx(
+            math.lgamma(x + n) - math.lgamma(x), rel=1e-11, abs=1e-11
+        )
+    for x in (25.0, 3e3, 1e5):  # a whole number of steps is a sum of logs
+        direct = math.fsum(math.log(x + k) for k in range(5000))
+        assert pooling._rise(x, 5000.0) == pytest.approx(direct, rel=1e-13)
+    assert pooling._rise(7.0, 0.0) == 0.0

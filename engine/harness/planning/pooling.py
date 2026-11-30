@@ -25,6 +25,7 @@ child that is negligible and for a thick one the weight on the parent is small.
 import math
 from dataclasses import dataclass, field, replace
 from functools import partial
+from math import lgamma, log, log1p
 
 import numpy as np
 
@@ -191,22 +192,67 @@ class PooledSet:
 # ---- empirical Bayes ---------------------------------------------------------------------
 
 
-def _golden_max(f, lo: float, hi: float, iters: int = 80) -> float:
-    """Maximize a unimodal f on [lo, hi] by golden section."""
-    g = (math.sqrt(5) - 1) / 2
-    a, b = lo, hi
-    c, d = b - g * (b - a), a + g * (b - a)
-    fc, fd = f(c), f(d)
-    for _ in range(iters):
-        if fc > fd:
-            b, d, fd = d, c, fc
-            c = b - g * (b - a)
-            fc = f(c)
-        else:
-            a, c, fc = c, d, fd
-            d = a + g * (b - a)
-            fd = f(d)
-    return (a + b) / 2
+STRENGTH_STEP = 0.01  # the grid's spacing in strength: 1%
+STRENGTH_TOLERANCE = (
+    1e-6  # log-likelihood differences below this say nothing about the strength
+)
+_COARSE = 8  # the global pass looks at every eighth grid point
+
+
+def _grid_max(ll, lo: float, hi: float) -> float:
+    """The smallest grid strength in [lo, hi] whose log-likelihood is within the tolerance of the grid's best.
+
+    Differences in log-likelihood below the tolerance carry no information about the strength, so the estimate
+    must not depend on them (last-bit noise in `lgamma` moves a flat peak's argmax, never a tolerance band).
+    Among indistinguishable strengths the least pooling is taken, so a lane keeps its own evidence unless the
+    data ask for more. The grid is fixed (steps of 1% from `lo`); a coarse pass finds where the likelihood is
+    within the tolerance of its best, and only there is the fine grid evaluated (exact for a unimodal likelihood).
+    """
+    low, span = math.log(lo), math.log(hi / lo)
+    steps = _COARSE * max(1, math.ceil(span / math.log1p(STRENGTH_STEP) / _COARSE))
+    seen: dict[int, float] = {}
+
+    def at(i: int) -> float:
+        if i not in seen:
+            seen[i] = ll(math.exp(low + span * i / steps))
+        return seen[i]
+
+    coarse = range(0, steps + 1, _COARSE)
+    best = max(at(i) for i in coarse)
+    for i in coarse:
+        if seen[i] >= best - STRENGTH_TOLERANCE:
+            for j in range(max(0, i - _COARSE + 1), min(steps, i + _COARSE - 1) + 1):
+                at(j)
+    top = max(seen.values())
+    first = min(i for i, v in seen.items() if v >= top - STRENGTH_TOLERANCE)
+    return math.exp(low + span * first / steps)
+
+
+_STIRLING = 20.0  # from here the Stirling series is exact to about 1e-13
+_SMALL = 100.0  # below this lgamma is below 360, so its platform-to-platform noise is far below the tolerance
+
+
+def _rise(x: float, n: float) -> float:
+    """lgamma(x + n) - lgamma(x) without the cancellation of two large lgamma values."""
+    y = x + n
+    if y < _SMALL and n > 0:
+        return lgamma(y) - lgamma(x)
+    if n == 0:
+        return 0.0
+    if n < 0:
+        return -_rise(y, -n)
+    if x < _STIRLING:
+        return _stirling(y) - lgamma(x)
+    x2, y2 = x * x, y * y
+    series = (1 / y - 1 / x) / 12 - (1 / (y * y2) - 1 / (x * x2)) / 360
+    series += (1 / (y * y2 * y2) - 1 / (x * x2 * x2)) / 1260
+    return (x - 0.5) * log1p(n / x) + n * log(y) - n + series
+
+
+def _stirling(y: float) -> float:
+    """lgamma(y) from the Stirling series, for y of 20 or more."""
+    series = 1 / (12 * y) - 1 / (360 * y**3) + 1 / (1260 * y**5)
+    return (y - 0.5) * log(y) - y + 0.9189385332046727 + series
 
 
 def _strength(
@@ -217,9 +263,7 @@ def _strength(
     if siblings < options.min_siblings:
         return fallback, "fallback"
     lo, hi = options.strength_bounds
-    return math.exp(
-        _golden_max(lambda x: loglik(math.exp(x)), math.log(lo), math.log(hi))
-    ), "empirical_bayes"
+    return _grid_max(loglik, lo, hi), "empirical_bayes"
 
 
 def _totals(data: dict, h: Hierarchy, zero) -> dict:
@@ -258,8 +302,7 @@ class _Beta:
         def ll(m: float) -> float:
             a, b = m * mu, m * (1 - mu)
             return sum(
-                math.lgamma(c.count + a) + math.lgamma(c.exposure - c.count + b)
-                - math.lgamma(c.exposure + m) - math.lgamma(a) - math.lgamma(b) + math.lgamma(m)
+                _rise(a, c.count) + _rise(b, c.exposure - c.count) - _rise(m, c.exposure)
                 for c in sibs
             )  # fmt: skip
 
@@ -305,8 +348,8 @@ class _Gamma:
         def ll(m: float) -> float:
             a, b = m * mu, m
             return sum(
-                math.lgamma(c.count + a) - math.lgamma(a)
-                + a * math.log(b / (b + c.exposure)) + c.count * math.log(c.exposure / (b + c.exposure))
+                _rise(a, c.count) - a * math.log1p(c.exposure / b)
+                + c.count * math.log(c.exposure / (b + c.exposure))
                 for c in sibs
             )  # fmt: skip
 

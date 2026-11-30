@@ -1066,16 +1066,18 @@ def test_seed_one_demand_limited_reconciles_and_reproduces_the_known_figures(
     assert not screen_data.blocking(doc["checks"]), screen_data.blocking(doc["checks"])
     grid = doc["grid"]
     whole = lambda cents: round(cents / 100)
-    # Engine dollars are pinned from macOS and differ on Linux: about $14 on the $13.5M runs and
-    # about $4.6K on the scenario run (0.04%; cause not yet traced). Plan lines are exact everywhere.
-    near = lambda cents, dollars: abs(whole(cents) - dollars) <= dollars * 0.001
+    # Engine dollars are the same on macOS and Linux to far better than a dollar in a million; the
+    # relative tolerance only absorbs the rounding to whole dollars. Plan lines are exact.
+    near = lambda cents, dollars: abs(whole(cents) - dollars) <= dollars * 1e-6
     assert whole(grid["Total"]["target_cents"]) == 13_574_366
     assert whole(grid["Enterprise"]["target_cents"]) == 5_475_554
-    assert near(grid["Total"]["plan_implied_cents"], 13_495_499)
-    assert near(grid["Total"]["forecast_cents"], 12_206_157)
-    assert near(grid["Enterprise"]["plan_implied_cents"], 3_567_965)
-    assert near(grid["Enterprise"]["forecast_cents"], 2_372_461)
-    assert near(doc["scenario"]["forecast_cents"]["Total"], 12_698_326)
+    # Re-pinned with the grid-searched prior strength; before: Total plan_implied 13_495_499, forecast 12_206_157;
+    # Enterprise plan_implied 3_567_965, forecast 2_372_461; scenario forecast 12_698_326.
+    assert near(grid["Total"]["plan_implied_cents"], 13_496_102)
+    assert near(grid["Total"]["forecast_cents"], 12_206_256)
+    assert near(grid["Enterprise"]["plan_implied_cents"], 3_568_426)
+    assert near(grid["Enterprise"]["forecast_cents"], 2_372_560)
+    assert near(doc["scenario"]["forecast_cents"]["Total"], 12_762_806)
     assert doc["evidence"]["metric"] == "win_rate"
     assert doc["evidence"]["plan_lane"] == "segment=Enterprise;source.group=Marketing"
     assert doc["meta"]["synthetic"] is True
@@ -1123,13 +1125,14 @@ def test_seed_one_monthly_composition_and_deals_reconcile_to_the_grid(
             "forecast_composition_sums_to_forecast:Total", "closed_won_equals_closed_to_date:SMB",
             "open_deal_rows_equal_forecast_open_book"} <= names  # fmt: skip
     comp = doc["forecast_composition"]["Total"]
-    near = lambda cents, dollars: abs(round(cents / 100) - dollars) <= dollars * 0.001
+    near = lambda cents, dollars: abs(round(cents / 100) - dollars) <= dollars * 1e-6
+    # re-pinned with the grid-searched prior strength; before: open deals 2_839_439, future pipeline 3_542_318
     assert (
         comp["closed_to_date_cents"] == 582_440_000
         and comp["part_month_actual_cents"] == 0
     )
-    assert near(comp["from_open_deals_cents"], 2_839_439) and near(
-        comp["from_future_pipeline_cents"], 3_542_318
+    assert near(comp["from_open_deals_cents"], 2_839_523) and near(
+        comp["from_future_pipeline_cents"], 3_542_333
     )
     deals = doc["deals"]
     assert (len(deals["closed_won"]), len(deals["open"])) == (212, 151)

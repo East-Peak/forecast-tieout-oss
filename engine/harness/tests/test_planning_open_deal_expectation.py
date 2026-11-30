@@ -1,7 +1,6 @@
 """What the point forecast expects from each open deal, and the reopen expectation, kept beside `bookings_open`."""
 
 import dataclasses
-import sys
 
 import numpy as np
 import pytest
@@ -20,17 +19,22 @@ from engine.harness.tests.test_planning_reopen import reopening, run_world
 
 NONE = {"Paid": [0.0] * 3, "Partner": [0.0] * 3}
 REL = 1e-6
-# the cached seed-1 demand_limited point run at the mid-year date, captured from origin/main before this change
+# the cached seed-1 demand_limited point run at the mid-year date. Re-pinned when the prior strength moved to a
+# tolerance-banded grid search (it no longer depends on the last bit of lgamma). Old values, from the golden-section
+# search on macOS: bookings_open 3046536.1588455103, bookings_new 22361929.54579069, bookings 25408465.7046362,
+# wins_open 71.44979720983216, wins_new 827.479492904885, losses 2642.293104850664,
+# unidentified 2.4198335122988857, unidentified_dollars 445762.68171004433.
 PINNED_TOTALS = {
-    "bookings_open": 3046536.1588455103,
-    "bookings_new": 22361929.54579069,
-    "bookings": 25408465.7046362,
-    "wins_open": 71.44979720983216,
-    "wins_new": 827.479492904885,
-    "losses": 2642.293104850664,
-    "unidentified": 2.4198335122988857,
-    "unidentified_dollars": 445762.68171004433,
+    "bookings_open": 3031454.0097612715,
+    "bookings_new": 22327479.41328172,
+    "bookings": 25358933.42304299,
+    "wins_open": 71.40600829790063,
+    "wins_new": 827.3384322874376,
+    "losses": 2642.529955240344,
+    "unidentified": 2.238898772878384,
+    "unidentified_dollars": 388137.18996469816,
 }
+PIN_REL = 1e-9  # the same on macOS and Linux
 OPTIONS_FINGERPRINT = "205e10f68903ecb1"
 
 
@@ -213,11 +217,7 @@ def test_seed_one_identity_and_defaults_unchanged():
     assert_identity(fc)
     assert fc.bookings_reopen_of_open.sum() > 0 and fc.bookings_reopen_of_lost.sum() > 0
     assert fc.bookings_reopen is fc.bookings_reopen_of_open
-    # The pins were taken on macOS before the change. Linux gives slightly different totals (up to
-    # 0.6% on the smallest; cause not yet traced), so the before-and-after equality is asserted
-    # only where it was pinned; the identity and the fingerprint hold everywhere.
-    if sys.platform == "darwin":
-        for name, want in PINNED_TOTALS.items():
-            got = float(np.nansum(getattr(fc, name)))
-            assert abs(got - want) <= 1e-12 * abs(want), name
+    for name, want in PINNED_TOTALS.items():
+        got = float(np.nansum(getattr(fc, name)))
+        assert abs(got - want) <= PIN_REL * abs(want), name
     assert fc.manifest.options_fingerprint == OPTIONS_FINGERPRINT
