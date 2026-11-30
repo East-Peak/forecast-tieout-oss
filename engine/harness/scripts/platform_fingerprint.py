@@ -100,7 +100,9 @@ def _scalar(name: str, v) -> dict:
 
 
 def _is_scalar(v) -> bool:
-    return v is None or isinstance(v, (bool, int, float, str, date, datetime, np.generic))
+    return v is None or isinstance(
+        v, (bool, int, float, str, date, datetime, np.generic)
+    )
 
 
 def sequence_record(name: str, seq) -> dict:
