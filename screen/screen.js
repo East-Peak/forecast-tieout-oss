@@ -10,6 +10,7 @@ const state = {
   expanded: null, // the segment whose row is open
   drawer: null, // { kind: "cell", segment, cell } or { kind: "item", id }
   opener: null, // selector of what opened the drawer, to give focus back
+  back: null, // the drawer this one was opened from, one level: { drawer, opener }
   active: null, // the one what-if that is on: a scenario id, or null
   table: {}, // the open drawer's table: { sortKey, dir, filter, all }
   how: false,
@@ -37,7 +38,7 @@ function show(cell) {
 function renderHeader(v) {
   const h = v.header;
   const whatIf = v.scenario?.on
-    ? `<span class="whatif"><span>${esc(v.scenario.chip)}</span><button type="button" data-action="reset">Reset</button></span>`
+    ? `<span class="whatif"><span title="${esc(v.scenario.hint)}">${esc(v.scenario.chip)}</span><button type="button" data-action="reset">Reset</button></span>`
     : "";
   return `<header class="bar">
     <span class="brand">${esc(h.name)}</span>
@@ -70,13 +71,13 @@ function figure(label, value, { tone = "", was = null, title = "", sub = "" } = 
 function renderTop(v) {
   const hd = v.headline;
   const rangeWhy = hd.forecastRange.kind === "na" ? `No range: ${hd.forecastRange.reason}` : "";
-  const holding = v.scenario?.on ? v.scenario.holding : "";
+  const why = v.scenario?.on ? v.scenario.conditional : "";
   return `<section class="top">
     <h1>${esc(v.title)}</h1>
     <div class="figures">
       ${figure("Target", hd.target)}
       ${figure("The plan’s own inputs imply", hd.planImplied)}
-      ${figure(hd.forecastLabel, hd.forecast, { was: hd.forecastWas, title: rangeWhy, sub: holding })}
+      ${figure(hd.forecastLabel, hd.forecast, { was: hd.forecastWas, title: why || rangeWhy })}
       ${figure(hd.gapLabel, hd.gap, { tone: hd.gap.tone === "neutral" ? "" : hd.gap.tone, was: hd.gapWas })}
     </div>
   </section>`;
@@ -138,7 +139,8 @@ function renderItem(v, it, d, extra = "") {
       : `<span class="rangetext ${rg.tone === "neutral" ? "" : rg.tone}">${rg.kind === "na" ? show(rg) : esc(rg.text)}</span>`;
   const count = it.count ? ` <span class="lane">${esc(it.count)}</span>` : "";
   const evNote = it.evidence.note ? ` title="${esc(it.evidence.note)}"` : "";
-  const body = `<span><span style="font-weight:${live ? 600 : 500}">${esc(it.name)}</span> <span class="lane">${esc(it.lane)}</span></span>
+  const unlike = it.notLikeForLike ? ` <span class="nl" title="${esc(it.notLikeForLike.reason)}">${esc(it.notLikeForLike.text)}</span>` : "";
+  const body = `<span><span style="font-weight:${live ? 600 : 500}">${esc(it.name)}</span> <span class="lane">${esc(it.lane)}</span>${unlike}</span>
     <span class="r plan">${esc(it.plan.text)}</span>
     <span class="r"><b style="font-weight:600"${evNote}>${it.evidence.kind === "na" ? show(it.evidence) : esc(it.evidence.text)}</b>${count}</span>
     <span class="rangecell">${bar}${rangeText}</span>`;
@@ -224,7 +226,8 @@ const COL_WIDTH = { id: "122px", source: "minmax(0,1fr)", stage: "minmax(0,1fr)"
 const SORT_FIRST = { id: "asc", source: "asc", stage: "asc" };
 
 function head(title, subtitle) {
-  return `<div class="dhead"><div class="grow"><div class="small">${esc(subtitle)}</div><h2 id="dtitle">${esc(title)}</h2></div>
+  const back = state.back ? `<button type="button" class="link back" data-action="back">Back</button>` : "";
+  return `<div class="dhead"><div class="grow">${back}<div class="small">${esc(subtitle)}</div><h2 id="dtitle">${esc(title)}</h2></div>
     <button type="button" class="close" data-action="close" aria-label="Close"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linecap="round"><path d="M2 2l10 10M12 2L2 12"/></svg></button></div>`;
 }
 
@@ -233,14 +236,20 @@ function renderChart(chart, key) {
     b.kind === "na"
       ? `<i class="b na" title="${esc(b.reason)}"></i>`
       : `<i class="b ${b.role}" style="height:${b.pct}%"></i>`;
+  const tick = (t) => (t.kind === "na" ? `<i class="tk na" title="${esc(t.reason)}"></i>` : `<i class="tk" style="bottom:${t.pct}%"></i>`);
   const cols = chart.months
     .map(
       (m) => `<div class="mc-col ${m.closed ? "shut" : "ahead"}" title="${esc(m.title)}">
-        <div class="mc-bars">${m.bars.map(bar).join("")}${m.tick ? (m.tick.kind === "na" ? "" : `<i class="tk" style="bottom:${m.tick.pct}%"></i>`) : ""}</div>
-        <div class="mc-l">${esc(m.label)}</div></div>`,
+        <div class="mc-bars">${m.bars.map(bar).join("")}${tick(m.tick)}</div>
+        <div class="mc-l">${esc(m.label)}${m.fyTag ? `<b>${esc(m.fyTag)}</b>` : ""}</div></div>`,
     )
     .join("");
-  return `<div class="chart"><div class="mchart mode-${chart.mode}" style="--n:${chart.months.length}">${cols}</div><div class="small">${esc(key)}</div></div>`;
+  const legend = key
+    .map((k) => `<span><i class="ks ks-${k.shape} ${k.role}"></i>${esc(k.text)}</span>`)
+    .join("");
+  return `<div class="chart"><div class="mc-top">${esc(chart.scale.text)}</div>
+    <div class="mchart mode-${chart.mode}">${cols}</div>
+    <div class="key mc-key">${legend}${chart.mode === "target" ? "<span>light months are open</span>" : ""}</div></div>`;
 }
 
 function renderTable(table) {
@@ -293,13 +302,19 @@ function renderComposition(c) {
 }
 
 function renderCellDrawer(d) {
-  const figs = d.totals.map((f) => `<div><span class="label">${esc(f.label)}</span><span class="big">${esc(f.text)}</span></div>`).join("");
+  const figs = d.totals
+    .map((f) => `<div><span class="label">${esc(f.label)}</span><span class="big">${esc(f.text)}${f.was ? ` <span class="strike">${esc(f.was.text)}</span>` : ""}</span></div>`)
+    .join("");
   const inputs = d.inputs
-    ? `<div><h3 style="padding-bottom:6px">Plan’s stated inputs</h3>${d.inputs
-        .map((i) => `<div class="inrow"><span>${esc(i.metric)}</span><span class="small">${esc(i.lane)}</span><b>${esc(i.plan)}</b></div>`)
+    ? `<div class="inputs"><h3 style="padding-bottom:6px">Plan’s stated inputs</h3>${d.inputs
+        .map((i) =>
+          i.hasDrawer
+            ? `<button type="button" class="inrow" data-action="item" data-from-drawer data-item-id="${esc(i.itemId)}"><span>${esc(i.metric)}</span><span class="small">${esc(i.lane)}</span><b>${esc(i.plan)}</b></button>`
+            : `<div class="inrow"><span>${esc(i.metric)}</span><span class="small">${esc(i.lane)}</span><b>${esc(i.plan)}</b></div>`,
+        )
         .join("")}</div>`
     : "";
-  const note = d.beforeWhatIf ? `<div class="small">Shown before the what-if.</div>` : "";
+  const note = d.beforeWhatIf ? `<div class="small">The composition is before the what-if.</div>` : "";
   return `${head(d.title, d.subtitle)}
     <div class="rates two">${figs}</div>
     ${d.composition ? renderComposition(d.composition) : ""}${note}
@@ -319,7 +334,7 @@ function renderToggle(t) {
     <span class="small">What if it ran</span>
     <span class="seg" role="group" aria-label="What if">${pos}</span>
     <button type="button" class="btn" data-action="reset"${state.active ? "" : " disabled"}>Reset</button>
-    <span class="small" style="flex-basis:100%">${t.on ? `${esc(t.addBack.text)} to the forecast, ` : ""}${esc(t.holding)}.${t.elsewhere ? " Turning this on replaces the other what-if." : ""}</span>
+    <span class="small" style="flex-basis:100%"${t.baseline ? ` title="${esc(t.baseline)}"` : ""}>${t.on ? `${esc(t.addBack.text)} to the forecast. ` : ""}${esc(t.conditional)}${t.elsewhere ? " Turning this on replaces the other what-if." : ""}</span>
   </div>`;
 }
 
@@ -327,7 +342,7 @@ function renderItemDrawer(d) {
   const boxes = d.hasEvidence
     ? d.boxes
         .map(
-          (b, i) => `<div${b.low ? ' class="low"' : ""}><span class="label">${esc(b.label)}${i === 2 && d.notLikeForLike ? ` <span class="nl" title="${esc(d.notLikeForLike.reason)}">${esc(d.notLikeForLike.text)}</span>` : ""}</span>
+          (b, i) => `<div${b.low ? ' class="low"' : ""}><span class="label">${esc(b.label)}${i === 1 && d.notLikeForLike ? ` <span class="nl" title="${esc(d.notLikeForLike.reason)}">${esc(d.notLikeForLike.text)}</span>` : ""}</span>
             <span class="big"${b.hint ? ` title="${esc(b.hint)}"` : ""}>${esc(b.text)}</span><span class="small">${esc(b.sub)}</span></div>`,
         )
         .join("")
@@ -380,24 +395,26 @@ function renderDrawer() {
     : dr.kind === "cell"
       ? cellDrawer(state.doc, dr.segment, dr.cell, { active: state.active })
       : itemDrawer(state.doc, dr.id, { active: state.active });
+  document.body.classList.toggle("drawer-open", !!model);
   if (!model) {
     $drawer.innerHTML = "";
     return;
   }
   const keep = $drawer.querySelector(".drawer")?.scrollTop ?? 0;
-  $drawer.innerHTML = `<div class="scrim" data-action="close"></div>
-  <aside class="drawer" role="dialog" aria-modal="false" aria-labelledby="dtitle">${dr.kind === "cell" ? renderCellDrawer(model) : renderItemDrawer(model)}</aside>`;
+  $drawer.innerHTML = `<aside class="drawer" role="dialog" aria-modal="false" aria-labelledby="dtitle">${dr.kind === "cell" ? renderCellDrawer(model) : renderItemDrawer(model)}</aside>`;
   const panel = $drawer.querySelector(".drawer");
   if (panel) panel.scrollTop = keep;
 }
 
 // ---- events -----------------------------------------------------------------------------------
 
-function openDrawer(drawer, opener) {
+function openDrawer(drawer, opener, { fromDrawer = false } = {}) {
   const same = JSON.stringify(drawer) === JSON.stringify(state.drawer);
   if (!same) state.table = {};
+  // one level of way back, only when the new view was opened from inside the old one
+  state.back = fromDrawer && state.drawer && !same ? { drawer: state.drawer, opener: state.opener } : fromDrawer ? state.back : null;
   state.drawer = drawer;
-  state.opener = opener;
+  state.opener = fromDrawer && state.back ? state.back.opener : opener;
   state.how = false;
   renderPage();
   $drawer.querySelector(".close")?.focus();
@@ -407,8 +424,21 @@ function closeDrawer() {
   if (!state.drawer) return;
   const back = state.opener;
   state.drawer = null;
+  state.back = null;
   renderPage();
   if (back) document.querySelector(back)?.focus();
+}
+
+function goBack() {
+  if (!state.back) return;
+  const { drawer, opener } = state.back;
+  state.back = null;
+  state.drawer = drawer;
+  state.opener = opener;
+  state.table = {};
+  state.how = false;
+  renderPage();
+  $drawer.querySelector(".close")?.focus();
 }
 
 const redrawDrawer = () => renderDrawer();
@@ -427,9 +457,10 @@ const actions = {
   },
   item(el) {
     const id = el.dataset.itemId;
-    openDrawer({ kind: "item", id }, `[data-action="item"][data-item-id="${CSS.escape(id)}"]`);
+    openDrawer({ kind: "item", id }, `[data-action="item"][data-item-id="${CSS.escape(id)}"]`, { fromDrawer: "fromDrawer" in el.dataset });
   },
   close: closeDrawer,
+  back: goBack,
   scenario(el) {
     state.active = toggleScenario(state.active, el.dataset.id, el.dataset.value);
     renderPage();
@@ -487,7 +518,6 @@ function arrangeTableState(key) {
 document.addEventListener("click", (event) => {
   const el = event.target.closest("[data-action]");
   if (el) actions[el.dataset.action]?.(el);
-  else if (state.drawer && !event.target.closest(".drawer")) closeDrawer(); // the page behind the scrim
 });
 
 document.addEventListener("keydown", (event) => {
