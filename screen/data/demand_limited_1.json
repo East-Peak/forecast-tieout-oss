@@ -1,0 +1,4056 @@
+{
+ "schema_version": 1,
+ "meta": {
+  "variant": "demand_limited",
+  "seed": 1,
+  "as_of": "2025-07-31",
+  "freeze_date": "2025-01-24",
+  "plan_version": "FY25-v1",
+  "fiscal_year": 2025,
+  "commit": "b8d6275b1cd81975ada0ddbaa44336eb7b00e7f5",
+  "synthetic": true,
+  "focus_segment": "Enterprise"
+ },
+ "notes": [],
+ "unused_plan_inputs": [
+  {
+   "status": "unavailable",
+   "reason": "MQL-to-opportunity lag: no forward-model input reads a delay between an MQL and its offer",
+   "metric": "mql_to_opportunity_lag",
+   "lane": "source=ABM",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "MQL-to-opportunity lag: no forward-model input reads a delay between an MQL and its offer",
+   "metric": "mql_to_opportunity_lag",
+   "lane": "source=Events",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "MQL-to-opportunity lag: no forward-model input reads a delay between an MQL and its offer",
+   "metric": "mql_to_opportunity_lag",
+   "lane": "source=Inbound",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "MQL-to-opportunity lag: no forward-model input reads a delay between an MQL and its offer",
+   "metric": "mql_to_opportunity_lag",
+   "lane": "source=Paid",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing",
+   "metric": "provisional_cost_per_mql",
+   "lane": "program=ABM Named Accounts",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing",
+   "metric": "provisional_cost_per_mql",
+   "lane": "program=ABM Strategic",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing",
+   "metric": "provisional_cost_per_mql",
+   "lane": "program=Content Library",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing",
+   "metric": "provisional_cost_per_mql",
+   "lane": "program=Organic Web SMB",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing",
+   "metric": "provisional_cost_per_mql",
+   "lane": "program=Paid Search MM",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing",
+   "metric": "provisional_cost_per_mql",
+   "lane": "program=Paid Search SMB",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing",
+   "metric": "provisional_cost_per_mql",
+   "lane": "program=Paid Social",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing",
+   "metric": "provisional_cost_per_mql",
+   "lane": "program=Regional Trade Shows",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing",
+   "metric": "provisional_cost_per_mql",
+   "lane": "program=Webinar Series",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "planned reductions are not modeled (heads fall from 6 to 5 in 2025-02); the evidence's requisitions stand",
+   "metric": "provisional_planned_heads",
+   "lane": "role=AE;segment=Mid-Market",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "planned reductions are not modeled (heads fall from 7 to 6 in 2025-02); the evidence's requisitions stand",
+   "metric": "provisional_planned_heads",
+   "lane": "role=AE;segment=SMB",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "planned reductions are not modeled (heads fall from 7 to 6 in 2025-02); the evidence's requisitions stand",
+   "metric": "provisional_planned_heads",
+   "lane": "role=BDR",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=Enterprise;source=ABM",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=Enterprise;source=AE Self-Sourced",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=Enterprise;source=BDR Outbound",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=Enterprise;source=Events",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=Enterprise;source=Inbound",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=Enterprise;source=Paid",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=Enterprise;source=Partner",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=Mid-Market;source=ABM",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=Mid-Market;source=AE Self-Sourced",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=Mid-Market;source=BDR Outbound",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=Mid-Market;source=Events",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=Mid-Market;source=Inbound",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=Mid-Market;source=Paid",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=Mid-Market;source=Partner",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=SMB;source=ABM",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=SMB;source=AE Self-Sourced",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=SMB;source=BDR Outbound",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=SMB;source=Events",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=SMB;source=Inbound",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=SMB;source=Paid",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=SMB;source=Partner",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level",
+   "metric": "provisional_spend",
+   "lane": "program=ABM Named Accounts",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level",
+   "metric": "provisional_spend",
+   "lane": "program=ABM Strategic",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level",
+   "metric": "provisional_spend",
+   "lane": "program=Content Library",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level",
+   "metric": "provisional_spend",
+   "lane": "program=Organic Web SMB",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level",
+   "metric": "provisional_spend",
+   "lane": "program=Paid Search MM",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level",
+   "metric": "provisional_spend",
+   "lane": "program=Paid Search SMB",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level",
+   "metric": "provisional_spend",
+   "lane": "program=Paid Social",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level",
+   "metric": "provisional_spend",
+   "lane": "program=Regional Trade Shows",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level",
+   "metric": "provisional_spend",
+   "lane": "program=Webinar Series",
+   "lines": 12,
+   "when": "as_of"
+  },
+  {
+   "status": "unavailable",
+   "reason": "MQL-to-opportunity lag: no forward-model input reads a delay between an MQL and its offer",
+   "metric": "mql_to_opportunity_lag",
+   "lane": "source=ABM",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "MQL-to-opportunity lag: no forward-model input reads a delay between an MQL and its offer",
+   "metric": "mql_to_opportunity_lag",
+   "lane": "source=Events",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "MQL-to-opportunity lag: no forward-model input reads a delay between an MQL and its offer",
+   "metric": "mql_to_opportunity_lag",
+   "lane": "source=Inbound",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "MQL-to-opportunity lag: no forward-model input reads a delay between an MQL and its offer",
+   "metric": "mql_to_opportunity_lag",
+   "lane": "source=Paid",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing",
+   "metric": "provisional_cost_per_mql",
+   "lane": "program=ABM Named Accounts",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing",
+   "metric": "provisional_cost_per_mql",
+   "lane": "program=ABM Strategic",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing",
+   "metric": "provisional_cost_per_mql",
+   "lane": "program=Content Library",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing",
+   "metric": "provisional_cost_per_mql",
+   "lane": "program=Organic Web SMB",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing",
+   "metric": "provisional_cost_per_mql",
+   "lane": "program=Paid Search MM",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing",
+   "metric": "provisional_cost_per_mql",
+   "lane": "program=Paid Search SMB",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing",
+   "metric": "provisional_cost_per_mql",
+   "lane": "program=Paid Social",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing",
+   "metric": "provisional_cost_per_mql",
+   "lane": "program=Regional Trade Shows",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing",
+   "metric": "provisional_cost_per_mql",
+   "lane": "program=Webinar Series",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=Enterprise;source=ABM",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=Enterprise;source=AE Self-Sourced",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=Enterprise;source=BDR Outbound",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=Enterprise;source=Events",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=Enterprise;source=Inbound",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=Enterprise;source=Paid",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=Enterprise;source=Partner",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=Mid-Market;source=ABM",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=Mid-Market;source=AE Self-Sourced",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=Mid-Market;source=BDR Outbound",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=Mid-Market;source=Events",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=Mid-Market;source=Inbound",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=Mid-Market;source=Paid",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=Mid-Market;source=Partner",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=SMB;source=ABM",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=SMB;source=AE Self-Sourced",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=SMB;source=BDR Outbound",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=SMB;source=Events",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=SMB;source=Inbound",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=SMB;source=Paid",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
+   "metric": "provisional_source_mix",
+   "lane": "segment=SMB;source=Partner",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level",
+   "metric": "provisional_spend",
+   "lane": "program=ABM Named Accounts",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level",
+   "metric": "provisional_spend",
+   "lane": "program=ABM Strategic",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level",
+   "metric": "provisional_spend",
+   "lane": "program=Content Library",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level",
+   "metric": "provisional_spend",
+   "lane": "program=Organic Web SMB",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level",
+   "metric": "provisional_spend",
+   "lane": "program=Paid Search MM",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level",
+   "metric": "provisional_spend",
+   "lane": "program=Paid Search SMB",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level",
+   "metric": "provisional_spend",
+   "lane": "program=Paid Social",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level",
+   "metric": "provisional_spend",
+   "lane": "program=Regional Trade Shows",
+   "lines": 12,
+   "when": "freeze"
+  },
+  {
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level",
+   "metric": "provisional_spend",
+   "lane": "program=Webinar Series",
+   "lines": 12,
+   "when": "freeze"
+  }
+ ],
+ "open_deals_without_known_lane": 0,
+ "grid": {
+  "Enterprise": {
+   "target_cents": 547555400,
+   "plan_implied_cents": 356796536,
+   "forecast_cents": 237246112,
+   "forecast_range": {
+    "status": "unavailable",
+    "reason": "the forecast is an expectation run; the engine's simulation quantiles are not part of the bridge"
+   },
+   "gap_cents": 310309288,
+   "closed_to_date_cents": 112260000,
+   "open_deal_count": 15,
+   "open_amount_cents": 350110000,
+   "open_amount_known_cents": 350110000,
+   "open_deals_missing_amount": 0,
+   "comparable": true
+  },
+  "Mid-Market": {
+   "target_cents": 513205600,
+   "plan_implied_cents": 620224246,
+   "forecast_cents": 641290360,
+   "forecast_range": {
+    "status": "unavailable",
+    "reason": "the forecast is an expectation run; the engine's simulation quantiles are not part of the bridge"
+   },
+   "gap_cents": -128084760,
+   "closed_to_date_cents": 304720000,
+   "open_deal_count": 69,
+   "open_amount_cents": 316020000,
+   "open_amount_known_cents": 316020000,
+   "open_deals_missing_amount": 0,
+   "comparable": true
+  },
+  "SMB": {
+   "target_cents": 296675600,
+   "plan_implied_cents": 372529070,
+   "forecast_cents": 342079246,
+   "forecast_range": {
+    "status": "unavailable",
+    "reason": "the forecast is an expectation run; the engine's simulation quantiles are not part of the bridge"
+   },
+   "gap_cents": -45403646,
+   "closed_to_date_cents": 165460000,
+   "open_deal_count": 67,
+   "open_amount_cents": 83730000,
+   "open_amount_known_cents": 83730000,
+   "open_deals_missing_amount": 0,
+   "comparable": true
+  },
+  "Total": {
+   "target_cents": 1357436600,
+   "plan_implied_cents": 1349549852,
+   "forecast_cents": 1220615718,
+   "forecast_range": {
+    "status": "unavailable",
+    "reason": "the forecast is an expectation run; the engine's simulation quantiles are not part of the bridge"
+   },
+   "gap_cents": 136820882,
+   "closed_to_date_cents": 582440000,
+   "open_deal_count": 151,
+   "open_amount_cents": 749860000,
+   "open_amount_known_cents": 749860000,
+   "open_deals_missing_amount": 0,
+   "comparable": true
+  }
+ },
+ "bridge": {
+  "Enterprise": {
+   "runs": {
+    "A": 547555400,
+    "B": 356796536,
+    "C0": 236471146,
+    "C": 287229205,
+    "D": 237246112
+   },
+   "parts": {
+    "plan_never_tied": 190758864,
+    "state_against_phasing": 120325390,
+    "evidence_refresh_of_unstated_inputs": -50758059,
+    "assumptions_not_holding": 49983093
+   },
+   "comparable": true,
+   "not_comparable": null,
+   "notes": [],
+   "run_status": [
+    {
+     "run": "B",
+     "supported_cents": 307467209,
+     "total_cents": 356796536,
+     "filled_cents": 59411849,
+     "unavailable_model_lanes": [],
+     "fallback_filled_model_lanes": [
+      "segment=Enterprise;source=BDR Outbound"
+     ],
+     "flags": [
+      "demand_model",
+      "offers_grossed_up",
+      "self_sourcing_creation"
+     ]
+    },
+    {
+     "run": "C0",
+     "supported_cents": 235055766,
+     "total_cents": 236471146,
+     "filled_cents": 28765838,
+     "unavailable_model_lanes": [],
+     "fallback_filled_model_lanes": [
+      "segment=Enterprise;source=BDR Outbound"
+     ],
+     "flags": [
+      "demand_model",
+      "offers_grossed_up",
+      "self_sourcing_creation"
+     ]
+    },
+    {
+     "run": "C",
+     "supported_cents": 287229205,
+     "total_cents": 287229205,
+     "filled_cents": 0,
+     "unavailable_model_lanes": [],
+     "fallback_filled_model_lanes": [],
+     "flags": [
+      "demand_model",
+      "offers_grossed_up",
+      "self_sourcing_creation"
+     ]
+    },
+    {
+     "run": "D",
+     "supported_cents": 237246112,
+     "total_cents": 237246112,
+     "filled_cents": 0,
+     "unavailable_model_lanes": [],
+     "fallback_filled_model_lanes": [
+      "segment=Enterprise;source=Paid",
+      "segment=Enterprise;source=Inbound"
+     ],
+     "flags": [
+      "demand_model",
+      "fallback_input",
+      "offers_grossed_up",
+      "self_sourcing_creation"
+     ]
+    }
+   ],
+   "assumptions": {
+    "items": [
+     {
+      "metric": "win_rate",
+      "plan_lane": "segment=Enterprise;source.group=Marketing",
+      "unit": "ratio",
+      "plan_value": 0.28,
+      "evidence_value": 0.1262011594284287,
+      "evidence_note": null,
+      "evidence_count": 8.0,
+      "evidence_exposure": 56.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "win rate",
+      "removal_cents": 46810518,
+      "add_back_cents": 49216904
+     },
+     {
+      "metric": "mql_to_opportunity",
+      "plan_lane": "source=Events",
+      "unit": "ratio",
+      "plan_value": 0.19,
+      "evidence_value": 0.2676063540450996,
+      "evidence_note": null,
+      "evidence_count": 856.0,
+      "evidence_exposure": 739.0,
+      "owner": "Marketing (fictional)",
+      "funnel_link": "conversion",
+      "removal_cents": -15643937,
+      "add_back_cents": -2163045
+     },
+     {
+      "metric": "sales_cycle_median",
+      "plan_lane": "segment=Enterprise;source.group=Marketing",
+      "unit": "days",
+      "plan_value": 250.0,
+      "evidence_value": 200.80357142857142,
+      "evidence_note": null,
+      "evidence_count": 8.0,
+      "evidence_exposure": 56.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "cycle",
+      "removal_cents": -21611766,
+      "add_back_cents": -10091549
+     },
+     {
+      "metric": "sales_cycle_median",
+      "plan_lane": "segment=Enterprise;source.group=Sales",
+      "unit": "days",
+      "plan_value": 265.0,
+      "evidence_value": 152.75510204081633,
+      "evidence_note": null,
+      "evidence_count": 3.0,
+      "evidence_exposure": 49.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "cycle",
+      "removal_cents": -19342114,
+      "add_back_cents": -9505080
+     },
+     {
+      "metric": "win_rate",
+      "plan_lane": "segment=Enterprise;source.group=Sales",
+      "unit": "ratio",
+      "plan_value": 0.13,
+      "evidence_value": 0.09501934720113862,
+      "evidence_note": null,
+      "evidence_count": 3.0,
+      "evidence_exposure": 49.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "win rate",
+      "removal_cents": 17283664,
+      "add_back_cents": 19064882
+     },
+     {
+      "metric": "average_deal",
+      "plan_lane": "segment=Enterprise;source.group=Marketing",
+      "unit": "cents",
+      "plan_value": 58000000.0,
+      "evidence_value": 23519508.093589026,
+      "evidence_note": null,
+      "evidence_count": 16.0,
+      "evidence_exposure": 16.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "deal size",
+      "removal_cents": 12624640,
+      "add_back_cents": 16097000
+     },
+     {
+      "metric": "sales_cycle_median",
+      "plan_lane": "segment=Enterprise;source.group=Partner",
+      "unit": "days",
+      "plan_value": 265.0,
+      "evidence_value": 196.0,
+      "evidence_note": null,
+      "evidence_count": 2.0,
+      "evidence_exposure": 14.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "cycle",
+      "removal_cents": -8967042,
+      "add_back_cents": -4721984
+     },
+     {
+      "metric": "average_deal",
+      "plan_lane": "segment=Enterprise;source.group=Partner",
+      "unit": "cents",
+      "plan_value": 58000000.0,
+      "evidence_value": 19436564.872023743,
+      "evidence_note": null,
+      "evidence_count": 3.0,
+      "evidence_exposure": 3.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "deal size",
+      "removal_cents": 4209441,
+      "add_back_cents": 4864455
+     },
+     {
+      "metric": "average_deal",
+      "plan_lane": "segment=Enterprise;source.group=Sales",
+      "unit": "cents",
+      "plan_value": 58000000.0,
+      "evidence_value": 18001321.41097768,
+      "evidence_note": null,
+      "evidence_count": 6.0,
+      "evidence_exposure": 6.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "deal size",
+      "removal_cents": 3780144,
+      "add_back_cents": 10670851
+     },
+     {
+      "metric": "mql_to_opportunity",
+      "plan_lane": "source=ABM",
+      "unit": "ratio",
+      "plan_value": 0.36,
+      "evidence_value": 0.4276756048445085,
+      "evidence_note": "the evidence at T has no estimate of offers_per_mql for segment=SMB;source=ABM",
+      "evidence_count": 175.0,
+      "evidence_exposure": 156.0,
+      "owner": "Marketing (fictional)",
+      "funnel_link": "conversion",
+      "removal_cents": -1125866,
+      "add_back_cents": -2032964
+     },
+     {
+      "metric": "win_rate",
+      "plan_lane": "segment=Enterprise;source.group=Partner",
+      "unit": "ratio",
+      "plan_value": 0.21,
+      "evidence_value": 0.14953672450168098,
+      "evidence_note": null,
+      "evidence_count": 2.0,
+      "evidence_exposure": 14.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "win rate",
+      "removal_cents": 3155854,
+      "add_back_cents": 3578129
+     },
+     {
+      "metric": "provisional_ae_self_sourced_per_ramped_month",
+      "plan_lane": "segment=Enterprise",
+      "unit": "count",
+      "plan_value": 0.3,
+      "evidence_value": 0.4439266426703168,
+      "evidence_note": null,
+      "evidence_count": 7.0,
+      "evidence_exposure": 22.965092402464066,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "demand",
+      "removal_cents": -2160721,
+      "add_back_cents": -998520
+     },
+     {
+      "metric": "provisional_ramp_days",
+      "plan_lane": "role=AE",
+      "unit": "days",
+      "plan_value": 75.0,
+      "evidence_value": 106.53125,
+      "evidence_note": "the midpoint of the first tenure month at which the ramp weight reaches 0.5",
+      "evidence_count": 187.82751540041068,
+      "evidence_exposure": 268.97741273100615,
+      "owner": "Sales Leadership (fictional)",
+      "funnel_link": "capacity",
+      "removal_cents": -117381,
+      "add_back_cents": 106944
+     },
+     {
+      "metric": "provisional_bdr_opps_per_ramped_month",
+      "plan_lane": "segment=Enterprise",
+      "unit": "count",
+      "plan_value": 1.0,
+      "evidence_value": 1.321779952036765,
+      "evidence_note": null,
+      "evidence_count": 9.0,
+      "evidence_exposure": 8.37782340862423,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "demand",
+      "removal_cents": -336738,
+      "add_back_cents": -452059
+     },
+     {
+      "metric": "provisional_carrying_capacity_per_ae",
+      "plan_lane": "segment=Enterprise",
+      "unit": "count",
+      "plan_value": 7.0,
+      "evidence_value": 15.5,
+      "evidence_note": null,
+      "evidence_count": 3.0,
+      "evidence_exposure": 42.0,
+      "owner": "Sales Leadership (fictional)",
+      "funnel_link": "capacity",
+      "removal_cents": 0,
+      "add_back_cents": 0
+     },
+     {
+      "metric": "provisional_planned_heads",
+      "plan_lane": "role=AE;segment=Enterprise",
+      "unit": "count",
+      "plan_value": 4.0,
+      "evidence_value": null,
+      "evidence_note": "the evidence has 2 requisitions of the role: heads planned by month are not one value to compare",
+      "evidence_count": 2.0,
+      "evidence_exposure": null,
+      "owner": "Sales Leadership (fictional)",
+      "funnel_link": "capacity",
+      "removal_cents": 0,
+      "add_back_cents": 0
+     }
+    ],
+    "items_without_dollars": [],
+    "removal_remainder_cents": 31424397,
+    "add_back_remainder_cents": -23650871
+   }
+  },
+  "Mid-Market": {
+   "runs": {
+    "A": 513205600,
+    "B": 620224246,
+    "C0": 621549689,
+    "C": 637155541,
+    "D": 641290360
+   },
+   "parts": {
+    "plan_never_tied": -107018646,
+    "state_against_phasing": -1325443,
+    "evidence_refresh_of_unstated_inputs": -15605852,
+    "assumptions_not_holding": -4134819
+   },
+   "comparable": true,
+   "not_comparable": null,
+   "notes": [],
+   "run_status": [
+    {
+     "run": "B",
+     "supported_cents": 575439709,
+     "total_cents": 620224246,
+     "filled_cents": 52625280,
+     "unavailable_model_lanes": [],
+     "fallback_filled_model_lanes": [
+      "segment=Mid-Market;source=BDR Outbound"
+     ],
+     "flags": [
+      "demand_model",
+      "offers_grossed_up",
+      "self_sourcing_creation"
+     ]
+    },
+    {
+     "run": "C0",
+     "supported_cents": 596433719,
+     "total_cents": 621549689,
+     "filled_cents": 60716739,
+     "unavailable_model_lanes": [],
+     "fallback_filled_model_lanes": [
+      "segment=Mid-Market;source=BDR Outbound"
+     ],
+     "flags": [
+      "demand_model",
+      "offers_grossed_up",
+      "self_sourcing_creation"
+     ]
+    },
+    {
+     "run": "C",
+     "supported_cents": 637155541,
+     "total_cents": 637155541,
+     "filled_cents": 0,
+     "unavailable_model_lanes": [],
+     "fallback_filled_model_lanes": [],
+     "flags": [
+      "demand_model",
+      "offers_grossed_up",
+      "self_sourcing_creation"
+     ]
+    },
+    {
+     "run": "D",
+     "supported_cents": 641290360,
+     "total_cents": 641290360,
+     "filled_cents": 0,
+     "unavailable_model_lanes": [],
+     "fallback_filled_model_lanes": [],
+     "flags": [
+      "demand_model",
+      "offers_grossed_up",
+      "self_sourcing_creation"
+     ]
+    }
+   ],
+   "assumptions": {
+    "items": [
+     {
+      "metric": "mql_to_opportunity",
+      "plan_lane": "source=Paid",
+      "unit": "ratio",
+      "plan_value": 0.17,
+      "evidence_value": 0.21575415365193956,
+      "evidence_note": "the evidence at T has no estimate of offers_per_mql for segment=Enterprise;source=Paid",
+      "evidence_count": 2874.0,
+      "evidence_exposure": 2483.0,
+      "owner": "Marketing (fictional)",
+      "funnel_link": "conversion",
+      "removal_cents": -19841892,
+      "add_back_cents": -16723554
+     },
+     {
+      "metric": "mql_to_opportunity",
+      "plan_lane": "source=Events",
+      "unit": "ratio",
+      "plan_value": 0.19,
+      "evidence_value": 0.2676063540450996,
+      "evidence_note": null,
+      "evidence_count": 856.0,
+      "evidence_exposure": 739.0,
+      "owner": "Marketing (fictional)",
+      "funnel_link": "conversion",
+      "removal_cents": -12136510,
+      "add_back_cents": -9363302
+     },
+     {
+      "metric": "mql_to_opportunity",
+      "plan_lane": "source=Inbound",
+      "unit": "ratio",
+      "plan_value": 0.19,
+      "evidence_value": 0.23536704604310466,
+      "evidence_note": "the evidence at T has no estimate of offers_per_mql for segment=Enterprise;source=Inbound",
+      "evidence_count": 970.0,
+      "evidence_exposure": 841.0,
+      "owner": "Marketing (fictional)",
+      "funnel_link": "conversion",
+      "removal_cents": -6171273,
+      "add_back_cents": -7002961
+     },
+     {
+      "metric": "win_rate",
+      "plan_lane": "segment=Mid-Market;source.group=Partner",
+      "unit": "ratio",
+      "plan_value": 0.5,
+      "evidence_value": 0.256863750288792,
+      "evidence_note": null,
+      "evidence_count": 7.0,
+      "evidence_exposure": 27.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "win rate",
+      "removal_cents": 11021759,
+      "add_back_cents": 10128125
+     },
+     {
+      "metric": "win_rate",
+      "plan_lane": "segment=Mid-Market;source.group=Marketing",
+      "unit": "ratio",
+      "plan_value": 0.28,
+      "evidence_value": 0.2660913921284357,
+      "evidence_note": null,
+      "evidence_count": 161.0,
+      "evidence_exposure": 694.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "win rate",
+      "removal_cents": 9650710,
+      "add_back_cents": 11366891
+     },
+     {
+      "metric": "sales_cycle_median",
+      "plan_lane": "segment=Mid-Market;source.group=Sales",
+      "unit": "days",
+      "plan_value": 60.0,
+      "evidence_value": 72.46478873239437,
+      "evidence_note": null,
+      "evidence_count": 31.0,
+      "evidence_exposure": 142.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "cycle",
+      "removal_cents": 4474234,
+      "add_back_cents": 4102053
+     },
+     {
+      "metric": "win_rate",
+      "plan_lane": "segment=Mid-Market;source.group=Sales",
+      "unit": "ratio",
+      "plan_value": 0.23,
+      "evidence_value": 0.246417511996635,
+      "evidence_note": null,
+      "evidence_count": 31.0,
+      "evidence_exposure": 142.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "win rate",
+      "removal_cents": -3417121,
+      "add_back_cents": -2484326
+     },
+     {
+      "metric": "mql_to_opportunity",
+      "plan_lane": "source=ABM",
+      "unit": "ratio",
+      "plan_value": 0.36,
+      "evidence_value": 0.4276756048445085,
+      "evidence_note": "the evidence at T has no estimate of offers_per_mql for segment=SMB;source=ABM",
+      "evidence_count": 175.0,
+      "evidence_exposure": 156.0,
+      "owner": "Marketing (fictional)",
+      "funnel_link": "conversion",
+      "removal_cents": -2134314,
+      "add_back_cents": -2850564
+     },
+     {
+      "metric": "provisional_bdr_opps_per_ramped_month",
+      "plan_lane": "segment=Mid-Market",
+      "unit": "count",
+      "plan_value": 2.75,
+      "evidence_value": 2.496479590063987,
+      "evidence_note": null,
+      "evidence_count": 41.0,
+      "evidence_exposure": 17.018480492813143,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "demand",
+      "removal_cents": 2637641,
+      "add_back_cents": 2209655
+     },
+     {
+      "metric": "provisional_ae_self_sourced_per_ramped_month",
+      "plan_lane": "segment=Mid-Market",
+      "unit": "count",
+      "plan_value": 0.55,
+      "evidence_value": 0.4439401668589449,
+      "evidence_note": null,
+      "evidence_count": 19.0,
+      "evidence_exposure": 46.94866529774127,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "demand",
+      "removal_cents": 2488990,
+      "add_back_cents": 2443452
+     },
+     {
+      "metric": "average_deal",
+      "plan_lane": "segment=Mid-Market;source.group=Marketing",
+      "unit": "cents",
+      "plan_value": 4050000.0,
+      "evidence_value": 4159409.302376459,
+      "evidence_note": null,
+      "evidence_count": 197.0,
+      "evidence_exposure": 197.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "deal size",
+      "removal_cents": -2424981,
+      "add_back_cents": -2112886
+     },
+     {
+      "metric": "sales_cycle_median",
+      "plan_lane": "segment=Mid-Market;source.group=Marketing",
+      "unit": "days",
+      "plan_value": 75.0,
+      "evidence_value": 77.2593659942363,
+      "evidence_note": null,
+      "evidence_count": 161.0,
+      "evidence_exposure": 694.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "cycle",
+      "removal_cents": 2100728,
+      "add_back_cents": 3934998
+     },
+     {
+      "metric": "average_deal",
+      "plan_lane": "segment=Mid-Market;source.group=Sales",
+      "unit": "cents",
+      "plan_value": 3950000.0,
+      "evidence_value": 3818561.8613027385,
+      "evidence_note": null,
+      "evidence_count": 35.0,
+      "evidence_exposure": 35.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "deal size",
+      "removal_cents": 2074717,
+      "add_back_cents": 1890321
+     },
+     {
+      "metric": "provisional_ramp_days",
+      "plan_lane": "role=AE",
+      "unit": "days",
+      "plan_value": 75.0,
+      "evidence_value": 106.53125,
+      "evidence_note": "the midpoint of the first tenure month at which the ramp weight reaches 0.5",
+      "evidence_count": 187.82751540041068,
+      "evidence_exposure": 268.97741273100615,
+      "owner": "Sales Leadership (fictional)",
+      "funnel_link": "capacity",
+      "removal_cents": 1610695,
+      "add_back_cents": 2902315
+     },
+     {
+      "metric": "average_deal",
+      "plan_lane": "segment=Mid-Market;source.group=Partner",
+      "unit": "cents",
+      "plan_value": 4050000.0,
+      "evidence_value": 3415907.9485642132,
+      "evidence_note": null,
+      "evidence_count": 9.0,
+      "evidence_exposure": 9.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "deal size",
+      "removal_cents": 1711398,
+      "add_back_cents": 870721
+     },
+     {
+      "metric": "provisional_hire_slip_days",
+      "plan_lane": "role=AE",
+      "unit": "days",
+      "plan_value": 0.0,
+      "evidence_value": 21.0,
+      "evidence_note": "the median start delay of the evidence's requisitions of the role",
+      "evidence_count": 12.0,
+      "evidence_exposure": 12.0,
+      "owner": "Sales Leadership (fictional)",
+      "funnel_link": "capacity",
+      "removal_cents": 306859,
+      "add_back_cents": 153842
+     },
+     {
+      "metric": "sales_cycle_median",
+      "plan_lane": "segment=Mid-Market;source.group=Partner",
+      "unit": "days",
+      "plan_value": 75.0,
+      "evidence_value": 76.0,
+      "evidence_note": null,
+      "evidence_count": 7.0,
+      "evidence_exposure": 27.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "cycle",
+      "removal_cents": 119319,
+      "add_back_cents": 127604
+     },
+     {
+      "metric": "provisional_carrying_capacity_per_ae",
+      "plan_lane": "segment=Mid-Market",
+      "unit": "count",
+      "plan_value": 15.0,
+      "evidence_value": 25.083333333333332,
+      "evidence_note": null,
+      "evidence_count": 8.0,
+      "evidence_exposure": 42.0,
+      "owner": "Sales Leadership (fictional)",
+      "funnel_link": "capacity",
+      "removal_cents": 0,
+      "add_back_cents": 0
+     }
+    ],
+    "items_without_dollars": [],
+    "removal_remainder_cents": 3794222,
+    "add_back_remainder_cents": -3727203
+   }
+  },
+  "SMB": {
+   "runs": {
+    "A": 296675600,
+    "B": 372529070,
+    "C0": 354625856,
+    "C": 342350211,
+    "D": 342079246
+   },
+   "parts": {
+    "plan_never_tied": -75853470,
+    "state_against_phasing": 17903214,
+    "evidence_refresh_of_unstated_inputs": 12275645,
+    "assumptions_not_holding": 270965
+   },
+   "comparable": true,
+   "not_comparable": null,
+   "notes": [],
+   "run_status": [
+    {
+     "run": "B",
+     "supported_cents": 290375155,
+     "total_cents": 372529070,
+     "filled_cents": 90089439,
+     "unavailable_model_lanes": [],
+     "fallback_filled_model_lanes": [
+      "segment=SMB;source=BDR Outbound"
+     ],
+     "flags": [
+      "demand_model",
+      "offers_grossed_up",
+      "self_sourcing_creation"
+     ]
+    },
+    {
+     "run": "C0",
+     "supported_cents": 323503108,
+     "total_cents": 354625856,
+     "filled_cents": 104754913,
+     "unavailable_model_lanes": [],
+     "fallback_filled_model_lanes": [
+      "segment=SMB;source=BDR Outbound"
+     ],
+     "flags": [
+      "demand_model",
+      "offers_grossed_up",
+      "self_sourcing_creation"
+     ]
+    },
+    {
+     "run": "C",
+     "supported_cents": 342350211,
+     "total_cents": 342350211,
+     "filled_cents": 0,
+     "unavailable_model_lanes": [],
+     "fallback_filled_model_lanes": [],
+     "flags": [
+      "demand_model",
+      "offers_grossed_up",
+      "self_sourcing_creation"
+     ]
+    },
+    {
+     "run": "D",
+     "supported_cents": 342079246,
+     "total_cents": 342079246,
+     "filled_cents": 0,
+     "unavailable_model_lanes": [],
+     "fallback_filled_model_lanes": [
+      "segment=SMB;source=ABM"
+     ],
+     "flags": [
+      "demand_model",
+      "fallback_input",
+      "offers_grossed_up",
+      "self_sourcing_creation"
+     ]
+    }
+   ],
+   "assumptions": {
+    "items": [
+     {
+      "metric": "mql_to_opportunity",
+      "plan_lane": "source=Paid",
+      "unit": "ratio",
+      "plan_value": 0.17,
+      "evidence_value": 0.21575415365193956,
+      "evidence_note": "the evidence at T has no estimate of offers_per_mql for segment=Enterprise;source=Paid",
+      "evidence_count": 2874.0,
+      "evidence_exposure": 2483.0,
+      "owner": "Marketing (fictional)",
+      "funnel_link": "conversion",
+      "removal_cents": -12638000,
+      "add_back_cents": -9502727
+     },
+     {
+      "metric": "mql_to_opportunity",
+      "plan_lane": "source=Events",
+      "unit": "ratio",
+      "plan_value": 0.19,
+      "evidence_value": 0.2676063540450996,
+      "evidence_note": null,
+      "evidence_count": 856.0,
+      "evidence_exposure": 739.0,
+      "owner": "Marketing (fictional)",
+      "funnel_link": "conversion",
+      "removal_cents": -4076990,
+      "add_back_cents": -2552973
+     },
+     {
+      "metric": "win_rate",
+      "plan_lane": "segment=SMB;source.group=Marketing",
+      "unit": "ratio",
+      "plan_value": 0.32,
+      "evidence_value": 0.24041633688190986,
+      "evidence_note": null,
+      "evidence_count": 222.0,
+      "evidence_exposure": 1010.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "win rate",
+      "removal_cents": 25928669,
+      "add_back_cents": 30786125
+     },
+     {
+      "metric": "win_rate",
+      "plan_lane": "segment=SMB;source.group=Sales",
+      "unit": "ratio",
+      "plan_value": 0.2,
+      "evidence_value": 0.2543048220722451,
+      "evidence_note": null,
+      "evidence_count": 111.0,
+      "evidence_exposure": 485.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "win rate",
+      "removal_cents": -11532727,
+      "add_back_cents": -12143994
+     },
+     {
+      "metric": "mql_to_opportunity",
+      "plan_lane": "source=Inbound",
+      "unit": "ratio",
+      "plan_value": 0.19,
+      "evidence_value": 0.23536704604310466,
+      "evidence_note": "the evidence at T has no estimate of offers_per_mql for segment=Enterprise;source=Inbound",
+      "evidence_count": 970.0,
+      "evidence_exposure": 841.0,
+      "owner": "Marketing (fictional)",
+      "funnel_link": "conversion",
+      "removal_cents": -5078361,
+      "add_back_cents": -3978997
+     },
+     {
+      "metric": "win_rate",
+      "plan_lane": "segment=SMB;source.group=Partner",
+      "unit": "ratio",
+      "plan_value": 0.38,
+      "evidence_value": 0.271605291767788,
+      "evidence_note": null,
+      "evidence_count": 33.0,
+      "evidence_exposure": 95.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "win rate",
+      "removal_cents": 3178092,
+      "add_back_cents": 3100265
+     },
+     {
+      "metric": "provisional_bdr_opps_per_ramped_month",
+      "plan_lane": "segment=SMB",
+      "unit": "count",
+      "plan_value": 9.75,
+      "evidence_value": 10.290184934866147,
+      "evidence_note": null,
+      "evidence_count": 187.0,
+      "evidence_exposure": 17.93839835728953,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "demand",
+      "removal_cents": -1727501,
+      "add_back_cents": -2135450
+     },
+     {
+      "metric": "provisional_ramp_days",
+      "plan_lane": "role=AE",
+      "unit": "days",
+      "plan_value": 75.0,
+      "evidence_value": 106.53125,
+      "evidence_note": "the midpoint of the first tenure month at which the ramp weight reaches 0.5",
+      "evidence_count": 187.82751540041068,
+      "evidence_exposure": 268.97741273100615,
+      "owner": "Sales Leadership (fictional)",
+      "funnel_link": "capacity",
+      "removal_cents": 223709,
+      "add_back_cents": 303291
+     },
+     {
+      "metric": "average_deal",
+      "plan_lane": "segment=SMB;source.group=Marketing",
+      "unit": "cents",
+      "plan_value": 1350000.0,
+      "evidence_value": 1339462.1847932448,
+      "evidence_note": null,
+      "evidence_count": 238.0,
+      "evidence_exposure": 238.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "deal size",
+      "removal_cents": 1176791,
+      "add_back_cents": 1080903
+     },
+     {
+      "metric": "sales_cycle_median",
+      "plan_lane": "segment=SMB;source.group=Sales",
+      "unit": "days",
+      "plan_value": 40.0,
+      "evidence_value": 36.22680412371134,
+      "evidence_note": null,
+      "evidence_count": 111.0,
+      "evidence_exposure": 485.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "cycle",
+      "removal_cents": -1094542,
+      "add_back_cents": -1442928
+     },
+     {
+      "metric": "average_deal",
+      "plan_lane": "segment=SMB;source.group=Sales",
+      "unit": "cents",
+      "plan_value": 1250000.0,
+      "evidence_value": 1226096.582934643,
+      "evidence_note": null,
+      "evidence_count": 122.0,
+      "evidence_exposure": 122.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "deal size",
+      "removal_cents": 973867,
+      "add_back_cents": 1308752
+     },
+     {
+      "metric": "provisional_hire_slip_days",
+      "plan_lane": "role=AE",
+      "unit": "days",
+      "plan_value": 0.0,
+      "evidence_value": 21.0,
+      "evidence_note": "the median start delay of the evidence's requisitions of the role",
+      "evidence_count": 12.0,
+      "evidence_exposure": 12.0,
+      "owner": "Sales Leadership (fictional)",
+      "funnel_link": "capacity",
+      "removal_cents": 100506,
+      "add_back_cents": 116542
+     },
+     {
+      "metric": "provisional_ae_self_sourced_per_ramped_month",
+      "plan_lane": "segment=SMB",
+      "unit": "count",
+      "plan_value": 0.4,
+      "evidence_value": 0.4440089473009364,
+      "evidence_note": null,
+      "evidence_count": 33.0,
+      "evidence_exposure": 62.98151950718686,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "demand",
+      "removal_cents": -397313,
+      "add_back_cents": -586840
+     },
+     {
+      "metric": "sales_cycle_median",
+      "plan_lane": "segment=SMB;source.group=Marketing",
+      "unit": "days",
+      "plan_value": 35.0,
+      "evidence_value": 35.72673267326733,
+      "evidence_note": null,
+      "evidence_count": 222.0,
+      "evidence_exposure": 1010.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "cycle",
+      "removal_cents": 284824,
+      "add_back_cents": 268220
+     },
+     {
+      "metric": "sales_cycle_median",
+      "plan_lane": "segment=SMB;source.group=Partner",
+      "unit": "days",
+      "plan_value": 35.0,
+      "evidence_value": 38.0,
+      "evidence_note": null,
+      "evidence_count": 33.0,
+      "evidence_exposure": 95.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "cycle",
+      "removal_cents": 138498,
+      "add_back_cents": 98484
+     },
+     {
+      "metric": "average_deal",
+      "plan_lane": "segment=SMB;source.group=Partner",
+      "unit": "cents",
+      "plan_value": 1300000.0,
+      "evidence_value": 1280567.2632029853,
+      "evidence_note": null,
+      "evidence_count": 38.0,
+      "evidence_exposure": 38.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "deal size",
+      "removal_cents": 134857,
+      "add_back_cents": 95409
+     },
+     {
+      "metric": "provisional_carrying_capacity_per_ae",
+      "plan_lane": "segment=SMB",
+      "unit": "count",
+      "plan_value": 11.0,
+      "evidence_value": null,
+      "evidence_note": "the evidence at T states no provisional_carrying_capacity_per_ae to set beside the plan's",
+      "evidence_count": null,
+      "evidence_exposure": null,
+      "owner": "Sales Leadership (fictional)",
+      "funnel_link": "capacity",
+      "removal_cents": 0,
+      "add_back_cents": 0
+     }
+    ],
+    "items_without_dollars": [],
+    "removal_remainder_cents": 4676586,
+    "add_back_remainder_cents": -4543117
+   }
+  },
+  "Total": {
+   "runs": {
+    "A": 1357436600,
+    "B": 1349549852,
+    "C0": 1212646691,
+    "C": 1266734957,
+    "D": 1220615718
+   },
+   "parts": {
+    "plan_never_tied": 7886748,
+    "state_against_phasing": 136903161,
+    "evidence_refresh_of_unstated_inputs": -54088266,
+    "assumptions_not_holding": 46119239
+   },
+   "comparable": true,
+   "not_comparable": null,
+   "notes": [],
+   "run_status": [
+    {
+     "run": "B",
+     "supported_cents": 307467209,
+     "total_cents": 356796536,
+     "filled_cents": 59411849,
+     "unavailable_model_lanes": [],
+     "fallback_filled_model_lanes": [
+      "segment=Enterprise;source=BDR Outbound"
+     ],
+     "flags": [
+      "demand_model",
+      "offers_grossed_up",
+      "self_sourcing_creation"
+     ]
+    },
+    {
+     "run": "C0",
+     "supported_cents": 235055766,
+     "total_cents": 236471146,
+     "filled_cents": 28765838,
+     "unavailable_model_lanes": [],
+     "fallback_filled_model_lanes": [
+      "segment=Enterprise;source=BDR Outbound"
+     ],
+     "flags": [
+      "demand_model",
+      "offers_grossed_up",
+      "self_sourcing_creation"
+     ]
+    },
+    {
+     "run": "C",
+     "supported_cents": 287229205,
+     "total_cents": 287229205,
+     "filled_cents": 0,
+     "unavailable_model_lanes": [],
+     "fallback_filled_model_lanes": [],
+     "flags": [
+      "demand_model",
+      "offers_grossed_up",
+      "self_sourcing_creation"
+     ]
+    },
+    {
+     "run": "D",
+     "supported_cents": 237246112,
+     "total_cents": 237246112,
+     "filled_cents": 0,
+     "unavailable_model_lanes": [],
+     "fallback_filled_model_lanes": [
+      "segment=Enterprise;source=Paid",
+      "segment=Enterprise;source=Inbound"
+     ],
+     "flags": [
+      "demand_model",
+      "fallback_input",
+      "offers_grossed_up",
+      "self_sourcing_creation"
+     ]
+    },
+    {
+     "run": "B",
+     "supported_cents": 575439709,
+     "total_cents": 620224246,
+     "filled_cents": 52625280,
+     "unavailable_model_lanes": [],
+     "fallback_filled_model_lanes": [
+      "segment=Mid-Market;source=BDR Outbound"
+     ],
+     "flags": [
+      "demand_model",
+      "offers_grossed_up",
+      "self_sourcing_creation"
+     ]
+    },
+    {
+     "run": "C0",
+     "supported_cents": 596433719,
+     "total_cents": 621549689,
+     "filled_cents": 60716739,
+     "unavailable_model_lanes": [],
+     "fallback_filled_model_lanes": [
+      "segment=Mid-Market;source=BDR Outbound"
+     ],
+     "flags": [
+      "demand_model",
+      "offers_grossed_up",
+      "self_sourcing_creation"
+     ]
+    },
+    {
+     "run": "C",
+     "supported_cents": 637155541,
+     "total_cents": 637155541,
+     "filled_cents": 0,
+     "unavailable_model_lanes": [],
+     "fallback_filled_model_lanes": [],
+     "flags": [
+      "demand_model",
+      "offers_grossed_up",
+      "self_sourcing_creation"
+     ]
+    },
+    {
+     "run": "D",
+     "supported_cents": 641290360,
+     "total_cents": 641290360,
+     "filled_cents": 0,
+     "unavailable_model_lanes": [],
+     "fallback_filled_model_lanes": [],
+     "flags": [
+      "demand_model",
+      "offers_grossed_up",
+      "self_sourcing_creation"
+     ]
+    },
+    {
+     "run": "B",
+     "supported_cents": 290375155,
+     "total_cents": 372529070,
+     "filled_cents": 90089439,
+     "unavailable_model_lanes": [],
+     "fallback_filled_model_lanes": [
+      "segment=SMB;source=BDR Outbound"
+     ],
+     "flags": [
+      "demand_model",
+      "offers_grossed_up",
+      "self_sourcing_creation"
+     ]
+    },
+    {
+     "run": "C0",
+     "supported_cents": 323503108,
+     "total_cents": 354625856,
+     "filled_cents": 104754913,
+     "unavailable_model_lanes": [],
+     "fallback_filled_model_lanes": [
+      "segment=SMB;source=BDR Outbound"
+     ],
+     "flags": [
+      "demand_model",
+      "offers_grossed_up",
+      "self_sourcing_creation"
+     ]
+    },
+    {
+     "run": "C",
+     "supported_cents": 342350211,
+     "total_cents": 342350211,
+     "filled_cents": 0,
+     "unavailable_model_lanes": [],
+     "fallback_filled_model_lanes": [],
+     "flags": [
+      "demand_model",
+      "offers_grossed_up",
+      "self_sourcing_creation"
+     ]
+    },
+    {
+     "run": "D",
+     "supported_cents": 342079246,
+     "total_cents": 342079246,
+     "filled_cents": 0,
+     "unavailable_model_lanes": [],
+     "fallback_filled_model_lanes": [
+      "segment=SMB;source=ABM"
+     ],
+     "flags": [
+      "demand_model",
+      "fallback_input",
+      "offers_grossed_up",
+      "self_sourcing_creation"
+     ]
+    }
+   ],
+   "assumptions": {
+    "items": [
+     {
+      "metric": "win_rate",
+      "plan_lane": "segment=Enterprise;source.group=Marketing",
+      "unit": "ratio",
+      "plan_value": 0.28,
+      "evidence_value": 0.1262011594284287,
+      "evidence_note": null,
+      "evidence_count": 8.0,
+      "evidence_exposure": 56.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "win rate",
+      "removal_cents": 46810518,
+      "add_back_cents": 49216904
+     },
+     {
+      "metric": "mql_to_opportunity",
+      "plan_lane": "source=Paid",
+      "unit": "ratio",
+      "plan_value": 0.17,
+      "evidence_value": 0.21575415365193956,
+      "evidence_note": "the evidence at T has no estimate of offers_per_mql for segment=Enterprise;source=Paid",
+      "evidence_count": 2874.0,
+      "evidence_exposure": 2483.0,
+      "owner": "Marketing (fictional)",
+      "funnel_link": "conversion",
+      "removal_cents": -32479892,
+      "add_back_cents": -26226281
+     },
+     {
+      "metric": "mql_to_opportunity",
+      "plan_lane": "source=Events",
+      "unit": "ratio",
+      "plan_value": 0.19,
+      "evidence_value": 0.2676063540450996,
+      "evidence_note": null,
+      "evidence_count": 856.0,
+      "evidence_exposure": 739.0,
+      "owner": "Marketing (fictional)",
+      "funnel_link": "conversion",
+      "removal_cents": -31857437,
+      "add_back_cents": -14079320
+     },
+     {
+      "metric": "win_rate",
+      "plan_lane": "segment=SMB;source.group=Marketing",
+      "unit": "ratio",
+      "plan_value": 0.32,
+      "evidence_value": 0.24041633688190986,
+      "evidence_note": null,
+      "evidence_count": 222.0,
+      "evidence_exposure": 1010.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "win rate",
+      "removal_cents": 25928669,
+      "add_back_cents": 30786125
+     },
+     {
+      "metric": "sales_cycle_median",
+      "plan_lane": "segment=Enterprise;source.group=Marketing",
+      "unit": "days",
+      "plan_value": 250.0,
+      "evidence_value": 200.80357142857142,
+      "evidence_note": null,
+      "evidence_count": 8.0,
+      "evidence_exposure": 56.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "cycle",
+      "removal_cents": -21611766,
+      "add_back_cents": -10091549
+     },
+     {
+      "metric": "sales_cycle_median",
+      "plan_lane": "segment=Enterprise;source.group=Sales",
+      "unit": "days",
+      "plan_value": 265.0,
+      "evidence_value": 152.75510204081633,
+      "evidence_note": null,
+      "evidence_count": 3.0,
+      "evidence_exposure": 49.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "cycle",
+      "removal_cents": -19342114,
+      "add_back_cents": -9505080
+     },
+     {
+      "metric": "win_rate",
+      "plan_lane": "segment=Enterprise;source.group=Sales",
+      "unit": "ratio",
+      "plan_value": 0.13,
+      "evidence_value": 0.09501934720113862,
+      "evidence_note": null,
+      "evidence_count": 3.0,
+      "evidence_exposure": 49.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "win rate",
+      "removal_cents": 17283664,
+      "add_back_cents": 19064882
+     },
+     {
+      "metric": "average_deal",
+      "plan_lane": "segment=Enterprise;source.group=Marketing",
+      "unit": "cents",
+      "plan_value": 58000000.0,
+      "evidence_value": 23519508.093589026,
+      "evidence_note": null,
+      "evidence_count": 16.0,
+      "evidence_exposure": 16.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "deal size",
+      "removal_cents": 12624640,
+      "add_back_cents": 16097000
+     },
+     {
+      "metric": "win_rate",
+      "plan_lane": "segment=SMB;source.group=Sales",
+      "unit": "ratio",
+      "plan_value": 0.2,
+      "evidence_value": 0.2543048220722451,
+      "evidence_note": null,
+      "evidence_count": 111.0,
+      "evidence_exposure": 485.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "win rate",
+      "removal_cents": -11532727,
+      "add_back_cents": -12143994
+     },
+     {
+      "metric": "mql_to_opportunity",
+      "plan_lane": "source=Inbound",
+      "unit": "ratio",
+      "plan_value": 0.19,
+      "evidence_value": 0.23536704604310466,
+      "evidence_note": "the evidence at T has no estimate of offers_per_mql for segment=Enterprise;source=Inbound",
+      "evidence_count": 970.0,
+      "evidence_exposure": 841.0,
+      "owner": "Marketing (fictional)",
+      "funnel_link": "conversion",
+      "removal_cents": -11249634,
+      "add_back_cents": -10981958
+     },
+     {
+      "metric": "win_rate",
+      "plan_lane": "segment=Mid-Market;source.group=Partner",
+      "unit": "ratio",
+      "plan_value": 0.5,
+      "evidence_value": 0.256863750288792,
+      "evidence_note": null,
+      "evidence_count": 7.0,
+      "evidence_exposure": 27.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "win rate",
+      "removal_cents": 11021759,
+      "add_back_cents": 10128125
+     },
+     {
+      "metric": "win_rate",
+      "plan_lane": "segment=Mid-Market;source.group=Marketing",
+      "unit": "ratio",
+      "plan_value": 0.28,
+      "evidence_value": 0.2660913921284357,
+      "evidence_note": null,
+      "evidence_count": 161.0,
+      "evidence_exposure": 694.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "win rate",
+      "removal_cents": 9650710,
+      "add_back_cents": 11366891
+     },
+     {
+      "metric": "sales_cycle_median",
+      "plan_lane": "segment=Enterprise;source.group=Partner",
+      "unit": "days",
+      "plan_value": 265.0,
+      "evidence_value": 196.0,
+      "evidence_note": null,
+      "evidence_count": 2.0,
+      "evidence_exposure": 14.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "cycle",
+      "removal_cents": -8967042,
+      "add_back_cents": -4721984
+     },
+     {
+      "metric": "sales_cycle_median",
+      "plan_lane": "segment=Mid-Market;source.group=Sales",
+      "unit": "days",
+      "plan_value": 60.0,
+      "evidence_value": 72.46478873239437,
+      "evidence_note": null,
+      "evidence_count": 31.0,
+      "evidence_exposure": 142.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "cycle",
+      "removal_cents": 4474234,
+      "add_back_cents": 4102053
+     },
+     {
+      "metric": "average_deal",
+      "plan_lane": "segment=Enterprise;source.group=Partner",
+      "unit": "cents",
+      "plan_value": 58000000.0,
+      "evidence_value": 19436564.872023743,
+      "evidence_note": null,
+      "evidence_count": 3.0,
+      "evidence_exposure": 3.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "deal size",
+      "removal_cents": 4209441,
+      "add_back_cents": 4864455
+     },
+     {
+      "metric": "average_deal",
+      "plan_lane": "segment=Enterprise;source.group=Sales",
+      "unit": "cents",
+      "plan_value": 58000000.0,
+      "evidence_value": 18001321.41097768,
+      "evidence_note": null,
+      "evidence_count": 6.0,
+      "evidence_exposure": 6.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "deal size",
+      "removal_cents": 3780144,
+      "add_back_cents": 10670851
+     },
+     {
+      "metric": "win_rate",
+      "plan_lane": "segment=Mid-Market;source.group=Sales",
+      "unit": "ratio",
+      "plan_value": 0.23,
+      "evidence_value": 0.246417511996635,
+      "evidence_note": null,
+      "evidence_count": 31.0,
+      "evidence_exposure": 142.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "win rate",
+      "removal_cents": -3417121,
+      "add_back_cents": -2484326
+     },
+     {
+      "metric": "mql_to_opportunity",
+      "plan_lane": "source=ABM",
+      "unit": "ratio",
+      "plan_value": 0.36,
+      "evidence_value": 0.4276756048445085,
+      "evidence_note": "the evidence at T has no estimate of offers_per_mql for segment=SMB;source=ABM",
+      "evidence_count": 175.0,
+      "evidence_exposure": 156.0,
+      "owner": "Marketing (fictional)",
+      "funnel_link": "conversion",
+      "removal_cents": -3260180,
+      "add_back_cents": -4883528
+     },
+     {
+      "metric": "win_rate",
+      "plan_lane": "segment=SMB;source.group=Partner",
+      "unit": "ratio",
+      "plan_value": 0.38,
+      "evidence_value": 0.271605291767788,
+      "evidence_note": null,
+      "evidence_count": 33.0,
+      "evidence_exposure": 95.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "win rate",
+      "removal_cents": 3178092,
+      "add_back_cents": 3100265
+     },
+     {
+      "metric": "win_rate",
+      "plan_lane": "segment=Enterprise;source.group=Partner",
+      "unit": "ratio",
+      "plan_value": 0.21,
+      "evidence_value": 0.14953672450168098,
+      "evidence_note": null,
+      "evidence_count": 2.0,
+      "evidence_exposure": 14.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "win rate",
+      "removal_cents": 3155854,
+      "add_back_cents": 3578129
+     },
+     {
+      "metric": "provisional_bdr_opps_per_ramped_month",
+      "plan_lane": "segment=Mid-Market",
+      "unit": "count",
+      "plan_value": 2.75,
+      "evidence_value": 2.496479590063987,
+      "evidence_note": null,
+      "evidence_count": 41.0,
+      "evidence_exposure": 17.018480492813143,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "demand",
+      "removal_cents": 2637641,
+      "add_back_cents": 2209655
+     },
+     {
+      "metric": "provisional_ae_self_sourced_per_ramped_month",
+      "plan_lane": "segment=Mid-Market",
+      "unit": "count",
+      "plan_value": 0.55,
+      "evidence_value": 0.4439401668589449,
+      "evidence_note": null,
+      "evidence_count": 19.0,
+      "evidence_exposure": 46.94866529774127,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "demand",
+      "removal_cents": 2488990,
+      "add_back_cents": 2443452
+     },
+     {
+      "metric": "average_deal",
+      "plan_lane": "segment=Mid-Market;source.group=Marketing",
+      "unit": "cents",
+      "plan_value": 4050000.0,
+      "evidence_value": 4159409.302376459,
+      "evidence_note": null,
+      "evidence_count": 197.0,
+      "evidence_exposure": 197.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "deal size",
+      "removal_cents": -2424981,
+      "add_back_cents": -2112886
+     },
+     {
+      "metric": "provisional_ae_self_sourced_per_ramped_month",
+      "plan_lane": "segment=Enterprise",
+      "unit": "count",
+      "plan_value": 0.3,
+      "evidence_value": 0.4439266426703168,
+      "evidence_note": null,
+      "evidence_count": 7.0,
+      "evidence_exposure": 22.965092402464066,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "demand",
+      "removal_cents": -2160721,
+      "add_back_cents": -998520
+     },
+     {
+      "metric": "sales_cycle_median",
+      "plan_lane": "segment=Mid-Market;source.group=Marketing",
+      "unit": "days",
+      "plan_value": 75.0,
+      "evidence_value": 77.2593659942363,
+      "evidence_note": null,
+      "evidence_count": 161.0,
+      "evidence_exposure": 694.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "cycle",
+      "removal_cents": 2100728,
+      "add_back_cents": 3934998
+     },
+     {
+      "metric": "average_deal",
+      "plan_lane": "segment=Mid-Market;source.group=Sales",
+      "unit": "cents",
+      "plan_value": 3950000.0,
+      "evidence_value": 3818561.8613027385,
+      "evidence_note": null,
+      "evidence_count": 35.0,
+      "evidence_exposure": 35.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "deal size",
+      "removal_cents": 2074717,
+      "add_back_cents": 1890321
+     },
+     {
+      "metric": "provisional_bdr_opps_per_ramped_month",
+      "plan_lane": "segment=SMB",
+      "unit": "count",
+      "plan_value": 9.75,
+      "evidence_value": 10.290184934866147,
+      "evidence_note": null,
+      "evidence_count": 187.0,
+      "evidence_exposure": 17.93839835728953,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "demand",
+      "removal_cents": -1727501,
+      "add_back_cents": -2135450
+     },
+     {
+      "metric": "provisional_ramp_days",
+      "plan_lane": "role=AE",
+      "unit": "days",
+      "plan_value": 75.0,
+      "evidence_value": 106.53125,
+      "evidence_note": "the midpoint of the first tenure month at which the ramp weight reaches 0.5",
+      "evidence_count": 187.82751540041068,
+      "evidence_exposure": 268.97741273100615,
+      "owner": "Sales Leadership (fictional)",
+      "funnel_link": "capacity",
+      "removal_cents": 1717023,
+      "add_back_cents": 3312550
+     },
+     {
+      "metric": "average_deal",
+      "plan_lane": "segment=Mid-Market;source.group=Partner",
+      "unit": "cents",
+      "plan_value": 4050000.0,
+      "evidence_value": 3415907.9485642132,
+      "evidence_note": null,
+      "evidence_count": 9.0,
+      "evidence_exposure": 9.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "deal size",
+      "removal_cents": 1711398,
+      "add_back_cents": 870721
+     },
+     {
+      "metric": "average_deal",
+      "plan_lane": "segment=SMB;source.group=Marketing",
+      "unit": "cents",
+      "plan_value": 1350000.0,
+      "evidence_value": 1339462.1847932448,
+      "evidence_note": null,
+      "evidence_count": 238.0,
+      "evidence_exposure": 238.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "deal size",
+      "removal_cents": 1176791,
+      "add_back_cents": 1080903
+     },
+     {
+      "metric": "sales_cycle_median",
+      "plan_lane": "segment=SMB;source.group=Sales",
+      "unit": "days",
+      "plan_value": 40.0,
+      "evidence_value": 36.22680412371134,
+      "evidence_note": null,
+      "evidence_count": 111.0,
+      "evidence_exposure": 485.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "cycle",
+      "removal_cents": -1094542,
+      "add_back_cents": -1442928
+     },
+     {
+      "metric": "average_deal",
+      "plan_lane": "segment=SMB;source.group=Sales",
+      "unit": "cents",
+      "plan_value": 1250000.0,
+      "evidence_value": 1226096.582934643,
+      "evidence_note": null,
+      "evidence_count": 122.0,
+      "evidence_exposure": 122.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "deal size",
+      "removal_cents": 973867,
+      "add_back_cents": 1308752
+     },
+     {
+      "metric": "provisional_hire_slip_days",
+      "plan_lane": "role=AE",
+      "unit": "days",
+      "plan_value": 0.0,
+      "evidence_value": 21.0,
+      "evidence_note": "the median start delay of the evidence's requisitions of the role",
+      "evidence_count": 12.0,
+      "evidence_exposure": 12.0,
+      "owner": "Sales Leadership (fictional)",
+      "funnel_link": "capacity",
+      "removal_cents": 407365,
+      "add_back_cents": 270384
+     },
+     {
+      "metric": "provisional_ae_self_sourced_per_ramped_month",
+      "plan_lane": "segment=SMB",
+      "unit": "count",
+      "plan_value": 0.4,
+      "evidence_value": 0.4440089473009364,
+      "evidence_note": null,
+      "evidence_count": 33.0,
+      "evidence_exposure": 62.98151950718686,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "demand",
+      "removal_cents": -397313,
+      "add_back_cents": -586840
+     },
+     {
+      "metric": "provisional_bdr_opps_per_ramped_month",
+      "plan_lane": "segment=Enterprise",
+      "unit": "count",
+      "plan_value": 1.0,
+      "evidence_value": 1.321779952036765,
+      "evidence_note": null,
+      "evidence_count": 9.0,
+      "evidence_exposure": 8.37782340862423,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "demand",
+      "removal_cents": -336738,
+      "add_back_cents": -452059
+     },
+     {
+      "metric": "sales_cycle_median",
+      "plan_lane": "segment=SMB;source.group=Marketing",
+      "unit": "days",
+      "plan_value": 35.0,
+      "evidence_value": 35.72673267326733,
+      "evidence_note": null,
+      "evidence_count": 222.0,
+      "evidence_exposure": 1010.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "cycle",
+      "removal_cents": 284824,
+      "add_back_cents": 268220
+     },
+     {
+      "metric": "sales_cycle_median",
+      "plan_lane": "segment=SMB;source.group=Partner",
+      "unit": "days",
+      "plan_value": 35.0,
+      "evidence_value": 38.0,
+      "evidence_note": null,
+      "evidence_count": 33.0,
+      "evidence_exposure": 95.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "cycle",
+      "removal_cents": 138498,
+      "add_back_cents": 98484
+     },
+     {
+      "metric": "average_deal",
+      "plan_lane": "segment=SMB;source.group=Partner",
+      "unit": "cents",
+      "plan_value": 1300000.0,
+      "evidence_value": 1280567.2632029853,
+      "evidence_note": null,
+      "evidence_count": 38.0,
+      "evidence_exposure": 38.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "deal size",
+      "removal_cents": 134857,
+      "add_back_cents": 95409
+     },
+     {
+      "metric": "sales_cycle_median",
+      "plan_lane": "segment=Mid-Market;source.group=Partner",
+      "unit": "days",
+      "plan_value": 75.0,
+      "evidence_value": 76.0,
+      "evidence_note": null,
+      "evidence_count": 7.0,
+      "evidence_exposure": 27.0,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "cycle",
+      "removal_cents": 119319,
+      "add_back_cents": 127604
+     },
+     {
+      "metric": "provisional_carrying_capacity_per_ae",
+      "plan_lane": "segment=Enterprise",
+      "unit": "count",
+      "plan_value": 7.0,
+      "evidence_value": 15.5,
+      "evidence_note": null,
+      "evidence_count": 3.0,
+      "evidence_exposure": 42.0,
+      "owner": "Sales Leadership (fictional)",
+      "funnel_link": "capacity",
+      "removal_cents": 0,
+      "add_back_cents": 0
+     },
+     {
+      "metric": "provisional_carrying_capacity_per_ae",
+      "plan_lane": "segment=Mid-Market",
+      "unit": "count",
+      "plan_value": 15.0,
+      "evidence_value": 25.083333333333332,
+      "evidence_note": null,
+      "evidence_count": 8.0,
+      "evidence_exposure": 42.0,
+      "owner": "Sales Leadership (fictional)",
+      "funnel_link": "capacity",
+      "removal_cents": 0,
+      "add_back_cents": 0
+     },
+     {
+      "metric": "provisional_carrying_capacity_per_ae",
+      "plan_lane": "segment=SMB",
+      "unit": "count",
+      "plan_value": 11.0,
+      "evidence_value": null,
+      "evidence_note": "the evidence at T states no provisional_carrying_capacity_per_ae to set beside the plan's",
+      "evidence_count": null,
+      "evidence_exposure": null,
+      "owner": "Sales Leadership (fictional)",
+      "funnel_link": "capacity",
+      "removal_cents": 0,
+      "add_back_cents": 0
+     },
+     {
+      "metric": "provisional_planned_heads",
+      "plan_lane": "role=AE;segment=Enterprise",
+      "unit": "count",
+      "plan_value": 4.0,
+      "evidence_value": null,
+      "evidence_note": "the evidence has 2 requisitions of the role: heads planned by month are not one value to compare",
+      "evidence_count": 2.0,
+      "evidence_exposure": null,
+      "owner": "Sales Leadership (fictional)",
+      "funnel_link": "capacity",
+      "removal_cents": 0,
+      "add_back_cents": 0
+     }
+    ],
+    "items_without_dollars": [],
+    "removal_remainder_cents": 39895205,
+    "add_back_remainder_cents": -31921191
+   }
+  }
+ },
+ "evidence": {
+  "metric": "win_rate",
+  "plan_lane": "segment=Enterprise;source.group=Marketing",
+  "plan_value": 0.28,
+  "modeled_rate": 0.1262011594284287,
+  "raw_resolved_rate": {
+   "won": 8,
+   "lost": 40,
+   "value": 0.16666666666666666
+  },
+  "estimator": {
+   "method": "aalen_johansen_cumulative_incidence",
+   "pools_toward_parent": true,
+   "rate": "win incidence over win plus loss incidence at the last supported day, from creation",
+   "aggregation": "exposure-weighted average over the model lanes",
+   "by_model_lane": [
+    {
+     "lane": "segment=Enterprise;source=ABM",
+     "modeled_rate": 0.186343806373912,
+     "exposure": 20.0,
+     "count": 5.0,
+     "parent": "segment=Enterprise",
+     "weight_on_parent": 0.9920132573048435,
+     "wins": 5,
+     "losses": 12,
+     "censored": 3,
+     "exposure_weight": 0.35714285714285715
+    },
+    {
+     "lane": "segment=Enterprise;source=Events",
+     "modeled_rate": 0.09215903659056121,
+     "exposure": 35.0,
+     "count": 3.0,
+     "parent": "segment=Enterprise",
+     "weight_on_parent": 0.9929334658903759,
+     "wins": 3,
+     "losses": 27,
+     "censored": 5,
+     "exposure_weight": 0.625
+    },
+    {
+     "lane": "segment=Enterprise;source=Inbound",
+     "modeled_rate": 0.1148225198441244,
+     "exposure": 1.0,
+     "count": 0.0,
+     "parent": "segment=Enterprise",
+     "weight_on_parent": 0.9884244366673272,
+     "wins": 0,
+     "losses": 1,
+     "censored": 0,
+     "exposure_weight": 0.017857142857142856
+    },
+    {
+     "lane": "segment=Enterprise;source=Paid",
+     "modeled_rate": 0.1159821001121373,
+     "exposure": 0.0,
+     "count": 0.0,
+     "parent": "segment=Enterprise",
+     "weight_on_parent": 1.0,
+     "wins": 0,
+     "losses": 0,
+     "censored": 0,
+     "exposure_weight": 0.0
+    }
+   ]
+  },
+  "row_basis": "each row is one deal's first spell, from the creation date, in a model lane beneath the plan lane",
+  "definitions": {
+   "won": "closed Won, with the closing recorded by the as-of knowledge time and on or before the censor date",
+   "lost": "closed Lost, on the same terms as won",
+   "censored": "not resolved within the observation window (still open, deleted, or closed after the censor date); not necessarily open at the as-of date",
+   "raw_resolved_rate": "won over won plus lost among the rows; a count, not the model's estimate",
+   "modeled_rate": "the exposure-weighted average over the model lanes of each lane's pooled cumulative-incidence win rate; compare with the raw rate only through the estimator block"
+  },
+  "estimation_window": {
+   "created_after": "2023-07-31",
+   "created_through": "2025-07-21",
+   "recency_months": 24
+  },
+  "counts": {
+   "won": 8,
+   "lost": 40,
+   "censored": 8
+  },
+  "by_fiscal_quarter_of_creation": [
+   {
+    "quarter": "FY2023 Q3",
+    "won": 2,
+    "lost": 5,
+    "censored": 0
+   },
+   {
+    "quarter": "FY2023 Q4",
+    "won": 0,
+    "lost": 6,
+    "censored": 0
+   },
+   {
+    "quarter": "FY2024 Q1",
+    "won": 0,
+    "lost": 2,
+    "censored": 0
+   },
+   {
+    "quarter": "FY2024 Q2",
+    "won": 2,
+    "lost": 3,
+    "censored": 0
+   },
+   {
+    "quarter": "FY2024 Q3",
+    "won": 2,
+    "lost": 9,
+    "censored": 0
+   },
+   {
+    "quarter": "FY2024 Q4",
+    "won": 2,
+    "lost": 7,
+    "censored": 0
+   },
+   {
+    "quarter": "FY2025 Q1",
+    "won": 0,
+    "lost": 7,
+    "censored": 4
+   },
+   {
+    "quarter": "FY2025 Q2",
+    "won": 0,
+    "lost": 1,
+    "censored": 4
+   }
+  ],
+  "by_source_lane": [
+   {
+    "source_lane": "segment=Enterprise;source=ABM",
+    "won": 5,
+    "lost": 12,
+    "censored": 3
+   },
+   {
+    "source_lane": "segment=Enterprise;source=Events",
+    "won": 3,
+    "lost": 27,
+    "censored": 5
+   },
+   {
+    "source_lane": "segment=Enterprise;source=Inbound",
+    "won": 0,
+    "lost": 1,
+    "censored": 0
+   }
+  ],
+  "deals": [
+   {
+    "id": "006SY0000003484",
+    "source_lane": "segment=Enterprise;source=Events",
+    "created": "2025-04-23",
+    "closed": "2025-07-18",
+    "outcome": "lost",
+    "amount_cents": 41700000
+   },
+   {
+    "id": "006SY0000003773",
+    "source_lane": "segment=Enterprise;source=Events",
+    "created": "2025-06-28",
+    "closed": "2025-07-13",
+    "outcome": "lost",
+    "amount_cents": 7140000
+   },
+   {
+    "id": "006SY0000002564",
+    "source_lane": "segment=Enterprise;source=Events",
+    "created": "2024-09-23",
+    "closed": "2025-06-16",
+    "outcome": "won",
+    "amount_cents": 3940000
+   },
+   {
+    "id": "006SY0000003161",
+    "source_lane": "segment=Enterprise;source=Events",
+    "created": "2025-02-14",
+    "closed": "2025-06-12",
+    "outcome": "lost",
+    "amount_cents": 19250000
+   },
+   {
+    "id": "006SY0000002975",
+    "source_lane": "segment=Enterprise;source=ABM",
+    "created": "2024-12-31",
+    "closed": "2025-05-24",
+    "outcome": "won",
+    "amount_cents": 19210000
+   },
+   {
+    "id": "006SY0000003507",
+    "source_lane": "segment=Enterprise;source=Events",
+    "created": "2025-04-27",
+    "closed": "2025-05-10",
+    "outcome": "lost",
+    "amount_cents": 23690000
+   },
+   {
+    "id": "006SY0000003433",
+    "source_lane": "segment=Enterprise;source=Events",
+    "created": "2025-04-13",
+    "closed": "2025-04-29",
+    "outcome": "lost",
+    "amount_cents": 15310000
+   },
+   {
+    "id": "006SY0000002729",
+    "source_lane": "segment=Enterprise;source=Events",
+    "created": "2024-11-01",
+    "closed": "2025-04-27",
+    "outcome": "lost",
+    "amount_cents": 10540000
+   },
+   {
+    "id": "006SY0000003006",
+    "source_lane": "segment=Enterprise;source=Events",
+    "created": "2025-01-09",
+    "closed": "2025-04-24",
+    "outcome": "lost",
+    "amount_cents": 44630000
+   },
+   {
+    "id": "006SY0000003310",
+    "source_lane": "segment=Enterprise;source=ABM",
+    "created": "2025-03-20",
+    "closed": "2025-04-17",
+    "outcome": "lost",
+    "amount_cents": 10460000
+   },
+   {
+    "id": "006SY0000003252",
+    "source_lane": "segment=Enterprise;source=ABM",
+    "created": "2025-03-04",
+    "closed": "2025-03-25",
+    "outcome": "lost",
+    "amount_cents": 17720000
+   },
+   {
+    "id": "006SY0000003150",
+    "source_lane": "segment=Enterprise;source=Events",
+    "created": "2025-02-12",
+    "closed": "2025-03-10",
+    "outcome": "lost",
+    "amount_cents": 8100000
+   },
+   {
+    "id": "006SY0000002260",
+    "source_lane": "segment=Enterprise;source=Events",
+    "created": "2024-06-26",
+    "closed": "2025-02-27",
+    "outcome": "won",
+    "amount_cents": 27900000
+   },
+   {
+    "id": "006SY0000002955",
+    "source_lane": "segment=Enterprise;source=ABM",
+    "created": "2024-12-27",
+    "closed": "2025-02-16",
+    "outcome": "lost",
+    "amount_cents": 10590000
+   },
+   {
+    "id": "006SY0000002937",
+    "source_lane": "segment=Enterprise;source=Events",
+    "created": "2024-12-23",
+    "closed": "2025-02-08",
+    "outcome": "lost",
+    "amount_cents": 8500000
+   },
+   {
+    "id": "006SY0000002733",
+    "source_lane": "segment=Enterprise;source=ABM",
+    "created": "2024-11-02",
+    "closed": "2025-01-29",
+    "outcome": "won",
+    "amount_cents": 25220000
+   },
+   {
+    "id": "006SY0000001236",
+    "source_lane": "segment=Enterprise;source=ABM",
+    "created": "2023-08-06",
+    "closed": "2025-01-23",
+    "outcome": "won",
+    "amount_cents": 13240000
+   },
+   {
+    "id": "006SY0000002867",
+    "source_lane": "segment=Enterprise;source=Events",
+    "created": "2024-12-03",
+    "closed": "2025-01-12",
+    "outcome": "lost",
+    "amount_cents": 9220000
+   },
+   {
+    "id": "006SY0000002422",
+    "source_lane": "segment=Enterprise;source=ABM",
+    "created": "2024-08-15",
+    "closed": "2025-01-03",
+    "outcome": "won",
+    "amount_cents": 26060000
+   },
+   {
+    "id": "006SY0000002682",
+    "source_lane": "segment=Enterprise;source=ABM",
+    "created": "2024-10-22",
+    "closed": "2024-12-27",
+    "outcome": "lost",
+    "amount_cents": 7180000
+   },
+   {
+    "id": "006SY0000002798",
+    "source_lane": "segment=Enterprise;source=Events",
+    "created": "2024-11-17",
+    "closed": "2024-12-08",
+    "outcome": "lost",
+    "amount_cents": 27810000
+   },
+   {
+    "id": "006SY0000002824",
+    "source_lane": "segment=Enterprise;source=Events",
+    "created": "2024-11-22",
+    "closed": "2024-12-01",
+    "outcome": "lost",
+    "amount_cents": 8060000
+   },
+   {
+    "id": "006SY0000002512",
+    "source_lane": "segment=Enterprise;source=Events",
+    "created": "2024-09-10",
+    "closed": "2024-11-30",
+    "outcome": "lost",
+    "amount_cents": 28060000
+   },
+   {
+    "id": "006SY0000002709",
+    "source_lane": "segment=Enterprise;source=Events",
+    "created": "2024-10-28",
+    "closed": "2024-11-16",
+    "outcome": "lost",
+    "amount_cents": 8960000
+   },
+   {
+    "id": "006SY0000002658",
+    "source_lane": "segment=Enterprise;source=Events",
+    "created": "2024-10-16",
+    "closed": "2024-10-31",
+    "outcome": "lost",
+    "amount_cents": 16540000
+   },
+   {
+    "id": "006SY0000002643",
+    "source_lane": "segment=Enterprise;source=ABM",
+    "created": "2024-10-14",
+    "closed": "2024-10-24",
+    "outcome": "lost",
+    "amount_cents": 17020000
+   },
+   {
+    "id": "006SY0000002558",
+    "source_lane": "segment=Enterprise;source=ABM",
+    "created": "2024-09-21",
+    "closed": "2024-10-07",
+    "outcome": "lost",
+    "amount_cents": 26230000
+   },
+   {
+    "id": "006SY0000001370",
+    "source_lane": "segment=Enterprise;source=Events",
+    "created": "2023-09-16",
+    "closed": "2024-09-14",
+    "outcome": "lost",
+    "amount_cents": 27220000
+   },
+   {
+    "id": "006SY0000002446",
+    "source_lane": "segment=Enterprise;source=ABM",
+    "created": "2024-08-22",
+    "closed": "2024-09-13",
+    "outcome": "lost",
+    "amount_cents": 12080000
+   },
+   {
+    "id": "006SY0000002192",
+    "source_lane": "segment=Enterprise;source=Events",
+    "created": "2024-06-05",
+    "closed": "2024-09-04",
+    "outcome": "lost",
+    "amount_cents": 12770000
+   },
+   {
+    "id": "006SY0000002431",
+    "source_lane": "segment=Enterprise;source=ABM",
+    "created": "2024-08-17",
+    "closed": "2024-09-03",
+    "outcome": "lost",
+    "amount_cents": 18170000
+   },
+   {
+    "id": "006SY0000002392",
+    "source_lane": "segment=Enterprise;source=ABM",
+    "created": "2024-08-05",
+    "closed": "2024-08-27",
+    "outcome": "lost",
+    "amount_cents": 2570000
+   },
+   {
+    "id": "006SY0000002131",
+    "source_lane": "segment=Enterprise;source=ABM",
+    "created": "2024-05-18",
+    "closed": "2024-08-22",
+    "outcome": "won",
+    "amount_cents": 16180000
+   },
+   {
+    "id": "006SY0000002117",
+    "source_lane": "segment=Enterprise;source=Events",
+    "created": "2024-05-14",
+    "closed": "2024-08-05",
+    "outcome": "lost",
+    "amount_cents": 7810000
+   },
+   {
+    "id": "006SY0000002149",
+    "source_lane": "segment=Enterprise;source=Events",
+    "created": "2024-05-22",
+    "closed": "2024-07-30",
+    "outcome": "lost",
+    "amount_cents": 4740000
+   },
+   {
+    "id": "006SY0000001707",
+    "source_lane": "segment=Enterprise;source=Events",
+    "created": "2023-12-31",
+    "closed": "2024-05-20",
+    "outcome": "lost",
+    "amount_cents": 22590000
+   },
+   {
+    "id": "006SY0000001815",
+    "source_lane": "segment=Enterprise;source=Events",
+    "created": "2024-02-11",
+    "closed": "2024-05-05",
+    "outcome": "lost",
+    "amount_cents": 9800000
+   },
+   {
+    "id": "006SY0000001568",
+    "source_lane": "segment=Enterprise;source=Events",
+    "created": "2023-11-19",
+    "closed": "2024-03-21",
+    "outcome": "lost",
+    "amount_cents": 61530000
+   },
+   {
+    "id": "006SY0000001825",
+    "source_lane": "segment=Enterprise;source=Events",
+    "created": "2024-02-14",
+    "closed": "2024-03-05",
+    "outcome": "lost",
+    "amount_cents": 4720000
+   },
+   {
+    "id": "006SY0000001765",
+    "source_lane": "segment=Enterprise;source=Events",
+    "created": "2024-01-20",
+    "closed": "2024-02-09",
+    "outcome": "lost",
+    "amount_cents": 28220000
+   },
+   {
+    "id": "006SY0000001477",
+    "source_lane": "segment=Enterprise;source=Events",
+    "created": "2023-10-22",
+    "closed": "2024-01-20",
+    "outcome": "won",
+    "amount_cents": 16130000
+   },
+   {
+    "id": "006SY0000001564",
+    "source_lane": "segment=Enterprise;source=Events",
+    "created": "2023-11-17",
+    "closed": "2024-01-11",
+    "outcome": "lost",
+    "amount_cents": 25670000
+   },
+   {
+    "id": "006SY0000001418",
+    "source_lane": "segment=Enterprise;source=ABM",
+    "created": "2023-10-01",
+    "closed": "2023-12-12",
+    "outcome": "lost",
+    "amount_cents": 5930000
+   },
+   {
+    "id": "006SY0000001545",
+    "source_lane": "segment=Enterprise;source=Events",
+    "created": "2023-11-13",
+    "closed": "2023-12-01",
+    "outcome": "lost",
+    "amount_cents": 12180000
+   },
+   {
+    "id": "006SY0000001553",
+    "source_lane": "segment=Enterprise;source=ABM",
+    "created": "2023-11-14",
+    "closed": "2023-11-14",
+    "outcome": "lost",
+    "amount_cents": 28720000
+   },
+   {
+    "id": "006SY0000001397",
+    "source_lane": "segment=Enterprise;source=ABM",
+    "created": "2023-09-24",
+    "closed": "2023-11-14",
+    "outcome": "lost",
+    "amount_cents": 37940000
+   },
+   {
+    "id": "006SY0000001428",
+    "source_lane": "segment=Enterprise;source=Inbound",
+    "created": "2023-10-04",
+    "closed": "2023-10-21",
+    "outcome": "lost",
+    "amount_cents": 3250000
+   },
+   {
+    "id": "006SY0000001239",
+    "source_lane": "segment=Enterprise;source=Events",
+    "created": "2023-08-07",
+    "closed": "2023-10-06",
+    "outcome": "lost",
+    "amount_cents": 32840000
+   }
+  ]
+ },
+ "scenario": {
+  "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+  "holds_everything_else_at_evidence": true,
+  "item": {
+   "metric": "win_rate",
+   "plan_lane": "segment=Enterprise;source.group=Marketing",
+   "plan_value": 0.28,
+   "modeled_rate": 0.1262011594284287
+  },
+  "add_back_cents": 49216904,
+  "forecast_cents": {
+   "Enterprise": 286463016,
+   "Mid-Market": 641290360,
+   "SMB": 342079246,
+   "Total": 1269832622
+  },
+  "gap_cents": {
+   "Enterprise": 261092384,
+   "Mid-Market": -128084760,
+   "SMB": -45403646,
+   "Total": 87603978
+  },
+  "reset_forecast_cents": {
+   "Enterprise": 237246112,
+   "Mid-Market": 641290360,
+   "SMB": 342079246,
+   "Total": 1220615718
+  }
+ },
+ "reconciliation_sources": {
+  "forecast_run_cents": {
+   "Enterprise": 237246112,
+   "Mid-Market": 641290360,
+   "SMB": 342079246,
+   "Total": 1220615719
+  },
+  "plan_target_cents": {
+   "Enterprise": 547555400,
+   "Mid-Market": 513205600,
+   "SMB": 296675600,
+   "Total": 1357436600
+  },
+  "snapshot_closed_cents": {
+   "Enterprise": 112260000,
+   "Mid-Market": 304720000,
+   "SMB": 165460000,
+   "Total": 582440000
+  },
+  "forecast_open_book_deals": 151,
+  "open_deals_without_known_lane": 0
+ },
+ "checks": [
+  {
+   "name": "parts_sum_to_target_less_forecast:Enterprise",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents"
+  },
+  {
+   "name": "grid_gap_equals_bridge_parts:Enterprise",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents"
+  },
+  {
+   "name": "parts_sum_to_target_less_forecast:Mid-Market",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents"
+  },
+  {
+   "name": "grid_gap_equals_bridge_parts:Mid-Market",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents"
+  },
+  {
+   "name": "parts_sum_to_target_less_forecast:SMB",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents"
+  },
+  {
+   "name": "grid_gap_equals_bridge_parts:SMB",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents"
+  },
+  {
+   "name": "parts_sum_to_target_less_forecast:Total",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents"
+  },
+  {
+   "name": "grid_gap_equals_bridge_parts:Total",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents"
+  },
+  {
+   "name": "segments_sum_to_total:target",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents"
+  },
+  {
+   "name": "segments_sum_to_total:plan_implied",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents"
+  },
+  {
+   "name": "segments_sum_to_total:forecast",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents"
+  },
+  {
+   "name": "segments_sum_to_total:closed_to_date",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents"
+  },
+  {
+   "name": "segments_sum_to_total:open_deal_count",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "count"
+  },
+  {
+   "name": "segments_sum_to_total:open_amount_known",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents"
+  },
+  {
+   "name": "segments_sum_to_total:open_deals_missing_amount",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "count"
+  },
+  {
+   "name": "scenario_less_base_equals_add_back",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents"
+  },
+  {
+   "name": "scenario_segments_sum_to_total:forecast",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents"
+  },
+  {
+   "name": "scenario_segments_sum_to_total:gap",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents"
+  },
+  {
+   "name": "scenario_gap_equals_target_less_forecast:Enterprise",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents"
+  },
+  {
+   "name": "scenario_base_equals_grid_forecast:Enterprise",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents"
+  },
+  {
+   "name": "scenario_gap_equals_target_less_forecast:Mid-Market",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents"
+  },
+  {
+   "name": "scenario_base_equals_grid_forecast:Mid-Market",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents"
+  },
+  {
+   "name": "scenario_gap_equals_target_less_forecast:SMB",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents"
+  },
+  {
+   "name": "scenario_base_equals_grid_forecast:SMB",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents"
+  },
+  {
+   "name": "scenario_gap_equals_target_less_forecast:Total",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents"
+  },
+  {
+   "name": "scenario_base_equals_grid_forecast:Total",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents"
+  },
+  {
+   "name": "evidence_counts_equal_deal_rows",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "count"
+  },
+  {
+   "name": "evidence_by_fiscal_quarter_of_creation_sum_to_counts:won",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "count"
+  },
+  {
+   "name": "evidence_by_fiscal_quarter_of_creation_sum_to_counts:lost",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "count"
+  },
+  {
+   "name": "evidence_by_fiscal_quarter_of_creation_sum_to_counts:censored",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "count"
+  },
+  {
+   "name": "evidence_by_source_lane_sum_to_counts:won",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "count"
+  },
+  {
+   "name": "evidence_by_source_lane_sum_to_counts:lost",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "count"
+  },
+  {
+   "name": "evidence_by_source_lane_sum_to_counts:censored",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "count"
+  },
+  {
+   "name": "forecast_equals_d_run_lane_totals:Enterprise",
+   "ok": true,
+   "kind": "independent",
+   "basis": "the bridge's D by target lane against a second D run's cells summed over the segment's model lanes",
+   "difference_cents": 0,
+   "tolerance_cents": 100,
+   "unit": "cents"
+  },
+  {
+   "name": "forecast_equals_d_run_lane_totals:Mid-Market",
+   "ok": true,
+   "kind": "independent",
+   "basis": "the bridge's D by target lane against a second D run's cells summed over the segment's model lanes",
+   "difference_cents": 0,
+   "tolerance_cents": 100,
+   "unit": "cents"
+  },
+  {
+   "name": "forecast_equals_d_run_lane_totals:SMB",
+   "ok": true,
+   "kind": "independent",
+   "basis": "the bridge's D by target lane against a second D run's cells summed over the segment's model lanes",
+   "difference_cents": 0,
+   "tolerance_cents": 100,
+   "unit": "cents"
+  },
+  {
+   "name": "forecast_equals_d_run_lane_totals:Total",
+   "ok": true,
+   "kind": "independent",
+   "basis": "the bridge's D by target lane against a second D run's cells summed over the segment's model lanes",
+   "difference_cents": -1,
+   "tolerance_cents": 100,
+   "unit": "cents"
+  },
+  {
+   "name": "target_equals_plan_lines:Enterprise",
+   "ok": true,
+   "kind": "independent",
+   "basis": "the bridge's target against the plan's target lines read directly",
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents"
+  },
+  {
+   "name": "target_equals_plan_lines:Mid-Market",
+   "ok": true,
+   "kind": "independent",
+   "basis": "the bridge's target against the plan's target lines read directly",
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents"
+  },
+  {
+   "name": "target_equals_plan_lines:SMB",
+   "ok": true,
+   "kind": "independent",
+   "basis": "the bridge's target against the plan's target lines read directly",
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents"
+  },
+  {
+   "name": "target_equals_plan_lines:Total",
+   "ok": true,
+   "kind": "independent",
+   "basis": "the bridge's target against the plan's target lines read directly",
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents"
+  },
+  {
+   "name": "closed_to_date_equals_snapshot_bookings:Enterprise",
+   "ok": true,
+   "kind": "independent",
+   "basis": "bookings of closed months from the bridge's phasing against the snapshot's bookings summed directly",
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents"
+  },
+  {
+   "name": "closed_to_date_equals_snapshot_bookings:Mid-Market",
+   "ok": true,
+   "kind": "independent",
+   "basis": "bookings of closed months from the bridge's phasing against the snapshot's bookings summed directly",
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents"
+  },
+  {
+   "name": "closed_to_date_equals_snapshot_bookings:SMB",
+   "ok": true,
+   "kind": "independent",
+   "basis": "bookings of closed months from the bridge's phasing against the snapshot's bookings summed directly",
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents"
+  },
+  {
+   "name": "closed_to_date_equals_snapshot_bookings:Total",
+   "ok": true,
+   "kind": "independent",
+   "basis": "bookings of closed months from the bridge's phasing against the snapshot's bookings summed directly",
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents"
+  },
+  {
+   "name": "open_deal_count_equals_forecast_open_book",
+   "ok": true,
+   "kind": "independent",
+   "basis": "open deals counted from the open book against the forecast's own count",
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "count"
+  },
+  {
+   "name": "evidence_cohort_equals_estimator_input_count",
+   "ok": true,
+   "kind": "independent",
+   "basis": "deal rows traced from the observations against the counts the estimator itself used",
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "count"
+  }
+ ],
+ "unavailable": [
+  {
+   "path": "unused_plan_inputs.0",
+   "status": "unavailable",
+   "reason": "MQL-to-opportunity lag: no forward-model input reads a delay between an MQL and its offer"
+  },
+  {
+   "path": "unused_plan_inputs.1",
+   "status": "unavailable",
+   "reason": "MQL-to-opportunity lag: no forward-model input reads a delay between an MQL and its offer"
+  },
+  {
+   "path": "unused_plan_inputs.2",
+   "status": "unavailable",
+   "reason": "MQL-to-opportunity lag: no forward-model input reads a delay between an MQL and its offer"
+  },
+  {
+   "path": "unused_plan_inputs.3",
+   "status": "unavailable",
+   "reason": "MQL-to-opportunity lag: no forward-model input reads a delay between an MQL and its offer"
+  },
+  {
+   "path": "unused_plan_inputs.4",
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing"
+  },
+  {
+   "path": "unused_plan_inputs.5",
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing"
+  },
+  {
+   "path": "unused_plan_inputs.6",
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing"
+  },
+  {
+   "path": "unused_plan_inputs.7",
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing"
+  },
+  {
+   "path": "unused_plan_inputs.8",
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing"
+  },
+  {
+   "path": "unused_plan_inputs.9",
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing"
+  },
+  {
+   "path": "unused_plan_inputs.10",
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing"
+  },
+  {
+   "path": "unused_plan_inputs.11",
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing"
+  },
+  {
+   "path": "unused_plan_inputs.12",
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing"
+  },
+  {
+   "path": "unused_plan_inputs.13",
+   "status": "unavailable",
+   "reason": "planned reductions are not modeled (heads fall from 6 to 5 in 2025-02); the evidence's requisitions stand"
+  },
+  {
+   "path": "unused_plan_inputs.14",
+   "status": "unavailable",
+   "reason": "planned reductions are not modeled (heads fall from 7 to 6 in 2025-02); the evidence's requisitions stand"
+  },
+  {
+   "path": "unused_plan_inputs.15",
+   "status": "unavailable",
+   "reason": "planned reductions are not modeled (heads fall from 7 to 6 in 2025-02); the evidence's requisitions stand"
+  },
+  {
+   "path": "unused_plan_inputs.16",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.17",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.18",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.19",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.20",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.21",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.22",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.23",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.24",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.25",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.26",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.27",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.28",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.29",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.30",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.31",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.32",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.33",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.34",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.35",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.36",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.37",
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level"
+  },
+  {
+   "path": "unused_plan_inputs.38",
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level"
+  },
+  {
+   "path": "unused_plan_inputs.39",
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level"
+  },
+  {
+   "path": "unused_plan_inputs.40",
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level"
+  },
+  {
+   "path": "unused_plan_inputs.41",
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level"
+  },
+  {
+   "path": "unused_plan_inputs.42",
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level"
+  },
+  {
+   "path": "unused_plan_inputs.43",
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level"
+  },
+  {
+   "path": "unused_plan_inputs.44",
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level"
+  },
+  {
+   "path": "unused_plan_inputs.45",
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level"
+  },
+  {
+   "path": "unused_plan_inputs.46",
+   "status": "unavailable",
+   "reason": "MQL-to-opportunity lag: no forward-model input reads a delay between an MQL and its offer"
+  },
+  {
+   "path": "unused_plan_inputs.47",
+   "status": "unavailable",
+   "reason": "MQL-to-opportunity lag: no forward-model input reads a delay between an MQL and its offer"
+  },
+  {
+   "path": "unused_plan_inputs.48",
+   "status": "unavailable",
+   "reason": "MQL-to-opportunity lag: no forward-model input reads a delay between an MQL and its offer"
+  },
+  {
+   "path": "unused_plan_inputs.49",
+   "status": "unavailable",
+   "reason": "MQL-to-opportunity lag: no forward-model input reads a delay between an MQL and its offer"
+  },
+  {
+   "path": "unused_plan_inputs.50",
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing"
+  },
+  {
+   "path": "unused_plan_inputs.51",
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing"
+  },
+  {
+   "path": "unused_plan_inputs.52",
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing"
+  },
+  {
+   "path": "unused_plan_inputs.53",
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing"
+  },
+  {
+   "path": "unused_plan_inputs.54",
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing"
+  },
+  {
+   "path": "unused_plan_inputs.55",
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing"
+  },
+  {
+   "path": "unused_plan_inputs.56",
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing"
+  },
+  {
+   "path": "unused_plan_inputs.57",
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing"
+  },
+  {
+   "path": "unused_plan_inputs.58",
+   "status": "unavailable",
+   "reason": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing"
+  },
+  {
+   "path": "unused_plan_inputs.59",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.60",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.61",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.62",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.63",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.64",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.65",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.66",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.67",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.68",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.69",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.70",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.71",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.72",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.73",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.74",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.75",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.76",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.77",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.78",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.79",
+   "status": "unavailable",
+   "reason": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input"
+  },
+  {
+   "path": "unused_plan_inputs.80",
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level"
+  },
+  {
+   "path": "unused_plan_inputs.81",
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level"
+  },
+  {
+   "path": "unused_plan_inputs.82",
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level"
+  },
+  {
+   "path": "unused_plan_inputs.83",
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level"
+  },
+  {
+   "path": "unused_plan_inputs.84",
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level"
+  },
+  {
+   "path": "unused_plan_inputs.85",
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level"
+  },
+  {
+   "path": "unused_plan_inputs.86",
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level"
+  },
+  {
+   "path": "unused_plan_inputs.87",
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level"
+  },
+  {
+   "path": "unused_plan_inputs.88",
+   "status": "unavailable",
+   "reason": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level"
+  },
+  {
+   "path": "grid.Enterprise.forecast_range",
+   "status": "unavailable",
+   "reason": "the forecast is an expectation run; the engine's simulation quantiles are not part of the bridge"
+  },
+  {
+   "path": "grid.Mid-Market.forecast_range",
+   "status": "unavailable",
+   "reason": "the forecast is an expectation run; the engine's simulation quantiles are not part of the bridge"
+  },
+  {
+   "path": "grid.SMB.forecast_range",
+   "status": "unavailable",
+   "reason": "the forecast is an expectation run; the engine's simulation quantiles are not part of the bridge"
+  },
+  {
+   "path": "grid.Total.forecast_range",
+   "status": "unavailable",
+   "reason": "the forecast is an expectation run; the engine's simulation quantiles are not part of the bridge"
+  }
+ ]
+}
