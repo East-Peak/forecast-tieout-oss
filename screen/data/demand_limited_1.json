@@ -7,7 +7,7 @@
   "freeze_date": "2025-01-24",
   "plan_version": "FY25-v1",
   "fiscal_year": 2025,
-  "commit": "c51007900fca6cf824cd5bf891fc44ad6141dbcc",
+  "commit": "ccc8966317c6b485d2185620dfcaca8e198b3b3e",
   "synthetic": true,
   "focus_segment": "Enterprise"
  },
@@ -2856,6 +2856,7 @@
   "plan_lane": "segment=Enterprise;source.group=Marketing",
   "plan_value": 0.28,
   "modeled_rate": 0.1262011594284287,
+  "unit": "rate",
   "raw_resolved_rate": {
    "won": 8,
    "lost": 40,
@@ -2928,7 +2929,8 @@
   "estimation_window": {
    "created_after": "2023-07-31",
    "created_through": "2025-07-21",
-   "recency_months": 24
+   "recency_months": 24,
+   "known_at": "2025-07-31T23:59:59Z"
   },
   "counts": {
    "won": 8,
@@ -3393,12 +3395,20 @@
   ]
  },
  "scenario": {
+  "kind": "scalar",
   "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+  "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+  "baseline": "the evidence forecast (run D)",
+  "changed": null,
+  "additive": false,
+  "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
   "holds_everything_else_at_evidence": true,
   "item": {
    "metric": "win_rate",
    "plan_lane": "segment=Enterprise;source.group=Marketing",
+   "unit": "rate",
    "plan_value": 0.28,
+   "evidence_value": 0.1262011594284287,
    "modeled_rate": 0.1262011594284287
   },
   "add_back_cents": 49216904,
@@ -7682,6 +7692,7 @@
    "plan_lane": "segment=Enterprise;source.group=Marketing",
    "plan_value": 0.28,
    "modeled_rate": 0.1262011594284287,
+   "unit": "rate",
    "raw_resolved_rate": {
     "won": 8,
     "lost": 40,
@@ -7754,7 +7765,8 @@
    "estimation_window": {
     "created_after": "2023-07-31",
     "created_through": "2025-07-21",
-    "recency_months": 24
+    "recency_months": 24,
+    "known_at": "2025-07-31T23:59:59Z"
    },
    "counts": {
     "won": 8,
@@ -8223,6 +8235,7 @@
    "plan_lane": "segment=SMB;source.group=Marketing",
    "plan_value": 0.32,
    "modeled_rate": 0.24041633688190986,
+   "unit": "rate",
    "raw_resolved_rate": {
     "won": 222,
     "lost": 750,
@@ -8295,7 +8308,8 @@
    "estimation_window": {
     "created_after": "2023-07-31",
     "created_through": "2025-07-21",
-    "recency_months": 24
+    "recency_months": 24,
+    "known_at": "2025-07-31T23:59:59Z"
    },
    "counts": {
     "won": 222,
@@ -16156,6 +16170,30 @@
    "plan_lane": "segment=Enterprise;source.group=Marketing",
    "plan_value": 250.0,
    "modeled_days": 200.80357142857142,
+   "evidence_value": 200.80357142857142,
+   "unit": "days",
+   "plan_basis": "the synthetic plan's value is the median days from creation to close of the deals closed-won in the prior fiscal year, at segment and source group (at segment alone where the group has fewer than 4 wins)",
+   "modeled_basis": "median day of supported win mass: each model lane's median of its pooled win incidence up to its support limit, exposure-weighted across the lanes",
+   "support_limit_days_by_lane": [
+    {
+     "lane": "segment=Enterprise;source=ABM",
+     "days": 536
+    },
+    {
+     "lane": "segment=Enterprise;source=Events",
+     "days": 536
+    },
+    {
+     "lane": "segment=Enterprise;source=Inbound",
+     "days": 536
+    },
+    {
+     "lane": "segment=Enterprise;source=Paid",
+     "days": 536
+    }
+   ],
+   "comparable": false,
+   "comparable_reason": "the plan's figure is a median over closed-won deals' days and the modeled figure a median over supported win incidence by lane, so they are not the same statistic",
    "raw_won_cycle_days": {
     "won": 8,
     "median": 142.5,
@@ -16170,6 +16208,7 @@
      {
       "lane": "segment=Enterprise;source=ABM",
       "modeled_days": 141.0,
+      "support_end_days": 536,
       "exposure": 20.0,
       "count": 5.0,
       "parent": "segment=Enterprise",
@@ -16182,6 +16221,7 @@
      {
       "lane": "segment=Enterprise;source=Events",
       "modeled_days": 236.0,
+      "support_end_days": 536,
       "exposure": 35.0,
       "count": 3.0,
       "parent": "segment=Enterprise",
@@ -16194,6 +16234,7 @@
      {
       "lane": "segment=Enterprise;source=Inbound",
       "modeled_days": 165.0,
+      "support_end_days": 536,
       "exposure": 1.0,
       "count": 0.0,
       "parent": "segment=Enterprise",
@@ -16206,6 +16247,7 @@
      {
       "lane": "segment=Enterprise;source=Paid",
       "modeled_days": 165.0,
+      "support_end_days": 536,
       "exposure": 0.0,
       "count": 0.0,
       "parent": "segment=Enterprise",
@@ -16224,13 +16266,14 @@
     "censored": "not resolved within the observation window (still open, deleted, or closed after the censor date); not necessarily open at the as-of date",
     "raw_resolved_rate": "won over won plus lost among the rows; a count, not the model's estimate",
     "modeled_rate": "the exposure-weighted average over the model lanes of each lane's pooled cumulative-incidence win rate; compare with the raw rate only through the estimator block",
-    "modeled_days": "the exposure-weighted average over the model lanes of each lane's median day: the first day by which half of the lane's eventual win incidence has accrued, from creation",
-    "raw_won_cycle_days": "median and mean days from creation to close of the won deals in the cohort; resolved wins only, so it runs short of the modeled days while slow deals are still open"
+    "modeled_days": "the exposure-weighted average over the model lanes of each lane's median day of the supported win mass: the first day, from creation, by which half of the win incidence at the lane's support limit has accrued (the forecast's tail beyond the limit is not in it)",
+    "raw_won_cycle_days": "median and mean days from creation to close of the won deals in the cohort; resolved wins only; a count of days, not the model's estimate"
    },
    "estimation_window": {
     "created_after": "2023-07-31",
     "created_through": "2025-07-21",
-    "recency_months": 24
+    "recency_months": 24,
+    "known_at": "2025-07-31T23:59:59Z"
    },
    "counts": {
     "won": 8,
@@ -16387,6 +16430,22 @@
    "plan_lane": "segment=Enterprise;source.group=Sales",
    "plan_value": 265.0,
    "modeled_days": 152.75510204081633,
+   "evidence_value": 152.75510204081633,
+   "unit": "days",
+   "plan_basis": "the synthetic plan's value is the median days from creation to close of the deals closed-won in the prior fiscal year, at segment and source group (at segment alone where the group has fewer than 4 wins)",
+   "modeled_basis": "median day of supported win mass: each model lane's median of its pooled win incidence up to its support limit, exposure-weighted across the lanes",
+   "support_limit_days_by_lane": [
+    {
+     "lane": "segment=Enterprise;source=AE Self-Sourced",
+     "days": 536
+    },
+    {
+     "lane": "segment=Enterprise;source=BDR Outbound",
+     "days": 536
+    }
+   ],
+   "comparable": false,
+   "comparable_reason": "the plan's figure is a median over closed-won deals' days and the modeled figure a median over supported win incidence by lane, so they are not the same statistic",
    "raw_won_cycle_days": {
     "won": 3,
     "median": 236,
@@ -16401,6 +16460,7 @@
      {
       "lane": "segment=Enterprise;source=AE Self-Sourced",
       "modeled_days": 165.0,
+      "support_end_days": 536,
       "exposure": 24.0,
       "count": 0.0,
       "parent": "segment=Enterprise",
@@ -16413,6 +16473,7 @@
      {
       "lane": "segment=Enterprise;source=BDR Outbound",
       "modeled_days": 141.0,
+      "support_end_days": 536,
       "exposure": 25.0,
       "count": 3.0,
       "parent": "segment=Enterprise",
@@ -16431,13 +16492,14 @@
     "censored": "not resolved within the observation window (still open, deleted, or closed after the censor date); not necessarily open at the as-of date",
     "raw_resolved_rate": "won over won plus lost among the rows; a count, not the model's estimate",
     "modeled_rate": "the exposure-weighted average over the model lanes of each lane's pooled cumulative-incidence win rate; compare with the raw rate only through the estimator block",
-    "modeled_days": "the exposure-weighted average over the model lanes of each lane's median day: the first day by which half of the lane's eventual win incidence has accrued, from creation",
-    "raw_won_cycle_days": "median and mean days from creation to close of the won deals in the cohort; resolved wins only, so it runs short of the modeled days while slow deals are still open"
+    "modeled_days": "the exposure-weighted average over the model lanes of each lane's median day of the supported win mass: the first day, from creation, by which half of the win incidence at the lane's support limit has accrued (the forecast's tail beyond the limit is not in it)",
+    "raw_won_cycle_days": "median and mean days from creation to close of the won deals in the cohort; resolved wins only; a count of days, not the model's estimate"
    },
    "estimation_window": {
     "created_after": "2023-07-31",
     "created_through": "2025-07-21",
-    "recency_months": 24
+    "recency_months": 24,
+    "known_at": "2025-07-31T23:59:59Z"
    },
    "counts": {
     "won": 3,
@@ -16543,6 +16605,7 @@
    "plan_lane": "segment=Enterprise;source.group=Sales",
    "plan_value": 0.13,
    "modeled_rate": 0.09501934720113862,
+   "unit": "rate",
    "raw_resolved_rate": {
     "won": 3,
     "lost": 39,
@@ -16591,7 +16654,8 @@
    "estimation_window": {
     "created_after": "2023-07-31",
     "created_through": "2025-07-21",
-    "recency_months": 24
+    "recency_months": 24,
+    "known_at": "2025-07-31T23:59:59Z"
    },
    "counts": {
     "won": 3,
@@ -17006,6 +17070,8 @@
    "plan_lane": "segment=Enterprise;source.group=Marketing",
    "plan_value": 58000000.0,
    "modeled_cents": 23519508.093589026,
+   "evidence_value": 23519508.093589026,
+   "unit": "cents",
    "raw_won_amount_cents": {
     "won": 16,
     "median": 20915000.0,
@@ -17063,7 +17129,7 @@
      }
     ]
    },
-   "row_basis": "each row is one deal won in the window, in the lane it was in at the close, at the amount recorded by the close",
+   "row_basis": "each row is one deal won in the window, in the lane it was in at the close, at the amount effective at the close, as known at the as-of knowledge cutoff",
    "definitions": {
     "modeled_cents": "the exposure-weighted average over the model lanes of each lane's expected booked dollars per win (ordinary mean and large-deal share, pooled along the lane hierarchy)",
     "raw_won_amount_cents": "mean and median amount booked at the close, over the won deals in the estimator's trailing window; a count of dollars, not the model's estimate"
@@ -17071,7 +17137,8 @@
    "estimation_window": {
     "closed_after": "2023-07-31",
     "closed_through": "2025-07-21",
-    "size_months": 24
+    "size_months": 24,
+    "known_at": "2025-07-31T23:59:59Z"
    },
    "counts": {
     "won": 16
@@ -17256,6 +17323,7 @@
    "plan_lane": "segment=SMB;source.group=Sales",
    "plan_value": 0.2,
    "modeled_rate": 0.2543048220722451,
+   "unit": "rate",
    "raw_resolved_rate": {
     "won": 111,
     "lost": 350,
@@ -17304,7 +17372,8 @@
    "estimation_window": {
     "created_after": "2023-07-31",
     "created_through": "2025-07-21",
-    "recency_months": 24
+    "recency_months": 24,
+    "known_at": "2025-07-31T23:59:59Z"
    },
    "counts": {
     "won": 111,
@@ -21071,6 +21140,7 @@
    "plan_lane": "segment=Mid-Market;source.group=Partner",
    "plan_value": 0.5,
    "modeled_rate": 0.256863750288792,
+   "unit": "rate",
    "raw_resolved_rate": {
     "won": 7,
     "lost": 14,
@@ -21107,7 +21177,8 @@
    "estimation_window": {
     "created_after": "2023-07-31",
     "created_through": "2025-07-21",
-    "recency_months": 24
+    "recency_months": 24,
+    "known_at": "2025-07-31T23:59:59Z"
    },
    "counts": {
     "won": 7,
@@ -21342,6 +21413,7 @@
    "plan_lane": "segment=Mid-Market;source.group=Marketing",
    "plan_value": 0.28,
    "modeled_rate": 0.2660913921284357,
+   "unit": "rate",
    "raw_resolved_rate": {
     "won": 161,
     "lost": 481,
@@ -21414,7 +21486,8 @@
    "estimation_window": {
     "created_after": "2023-07-31",
     "created_through": "2025-07-21",
-    "recency_months": 24
+    "recency_months": 24,
+    "known_at": "2025-07-31T23:59:59Z"
    },
    "counts": {
     "won": 161,
@@ -26641,6 +26714,18 @@
    "plan_lane": "segment=Enterprise;source.group=Partner",
    "plan_value": 265.0,
    "modeled_days": 196.0,
+   "evidence_value": 196.0,
+   "unit": "days",
+   "plan_basis": "the synthetic plan's value is the median days from creation to close of the deals closed-won in the prior fiscal year, at segment and source group (at segment alone where the group has fewer than 4 wins)",
+   "modeled_basis": "median day of supported win mass: each model lane's median of its pooled win incidence up to its support limit, exposure-weighted across the lanes",
+   "support_limit_days_by_lane": [
+    {
+     "lane": "segment=Enterprise;source=Partner",
+     "days": 536
+    }
+   ],
+   "comparable": false,
+   "comparable_reason": "the plan's figure is a median over closed-won deals' days and the modeled figure a median over supported win incidence by lane, so they are not the same statistic",
    "raw_won_cycle_days": {
     "won": 2,
     "median": 180.5,
@@ -26655,6 +26740,7 @@
      {
       "lane": "segment=Enterprise;source=Partner",
       "modeled_days": 196.0,
+      "support_end_days": 536,
       "exposure": 14.0,
       "count": 2.0,
       "parent": "segment=Enterprise",
@@ -26673,13 +26759,14 @@
     "censored": "not resolved within the observation window (still open, deleted, or closed after the censor date); not necessarily open at the as-of date",
     "raw_resolved_rate": "won over won plus lost among the rows; a count, not the model's estimate",
     "modeled_rate": "the exposure-weighted average over the model lanes of each lane's pooled cumulative-incidence win rate; compare with the raw rate only through the estimator block",
-    "modeled_days": "the exposure-weighted average over the model lanes of each lane's median day: the first day by which half of the lane's eventual win incidence has accrued, from creation",
-    "raw_won_cycle_days": "median and mean days from creation to close of the won deals in the cohort; resolved wins only, so it runs short of the modeled days while slow deals are still open"
+    "modeled_days": "the exposure-weighted average over the model lanes of each lane's median day of the supported win mass: the first day, from creation, by which half of the win incidence at the lane's support limit has accrued (the forecast's tail beyond the limit is not in it)",
+    "raw_won_cycle_days": "median and mean days from creation to close of the won deals in the cohort; resolved wins only; a count of days, not the model's estimate"
    },
    "estimation_window": {
     "created_after": "2023-07-31",
     "created_through": "2025-07-21",
-    "recency_months": 24
+    "recency_months": 24,
+    "known_at": "2025-07-31T23:59:59Z"
    },
    "counts": {
     "won": 2,
@@ -26770,6 +26857,22 @@
    "plan_lane": "segment=Mid-Market;source.group=Sales",
    "plan_value": 60.0,
    "modeled_days": 72.46478873239437,
+   "evidence_value": 72.46478873239437,
+   "unit": "days",
+   "plan_basis": "the synthetic plan's value is the median days from creation to close of the deals closed-won in the prior fiscal year, at segment and source group (at segment alone where the group has fewer than 4 wins)",
+   "modeled_basis": "median day of supported win mass: each model lane's median of its pooled win incidence up to its support limit, exposure-weighted across the lanes",
+   "support_limit_days_by_lane": [
+    {
+     "lane": "segment=Mid-Market;source=AE Self-Sourced",
+     "days": 265
+    },
+    {
+     "lane": "segment=Mid-Market;source=BDR Outbound",
+     "days": 265
+    }
+   ],
+   "comparable": false,
+   "comparable_reason": "the plan's figure is a median over closed-won deals' days and the modeled figure a median over supported win incidence by lane, so they are not the same statistic",
    "raw_won_cycle_days": {
     "won": 31,
     "median": 56,
@@ -26784,6 +26887,7 @@
      {
       "lane": "segment=Mid-Market;source=AE Self-Sourced",
       "modeled_days": 74.0,
+      "support_end_days": 265,
       "exposure": 33.0,
       "count": 12.0,
       "parent": "segment=Mid-Market",
@@ -26796,6 +26900,7 @@
      {
       "lane": "segment=Mid-Market;source=BDR Outbound",
       "modeled_days": 72.0,
+      "support_end_days": 265,
       "exposure": 109.0,
       "count": 19.0,
       "parent": "segment=Mid-Market",
@@ -26814,13 +26919,14 @@
     "censored": "not resolved within the observation window (still open, deleted, or closed after the censor date); not necessarily open at the as-of date",
     "raw_resolved_rate": "won over won plus lost among the rows; a count, not the model's estimate",
     "modeled_rate": "the exposure-weighted average over the model lanes of each lane's pooled cumulative-incidence win rate; compare with the raw rate only through the estimator block",
-    "modeled_days": "the exposure-weighted average over the model lanes of each lane's median day: the first day by which half of the lane's eventual win incidence has accrued, from creation",
-    "raw_won_cycle_days": "median and mean days from creation to close of the won deals in the cohort; resolved wins only, so it runs short of the modeled days while slow deals are still open"
+    "modeled_days": "the exposure-weighted average over the model lanes of each lane's median day of the supported win mass: the first day, from creation, by which half of the win incidence at the lane's support limit has accrued (the forecast's tail beyond the limit is not in it)",
+    "raw_won_cycle_days": "median and mean days from creation to close of the won deals in the cohort; resolved wins only; a count of days, not the model's estimate"
    },
    "estimation_window": {
     "created_after": "2023-07-31",
     "created_through": "2025-07-21",
-    "recency_months": 24
+    "recency_months": 24,
+    "known_at": "2025-07-31T23:59:59Z"
    },
    "counts": {
     "won": 31,
@@ -27178,6 +27284,8 @@
    "plan_lane": "segment=Enterprise;source.group=Partner",
    "plan_value": 58000000.0,
    "modeled_cents": 19436564.872023743,
+   "evidence_value": 19436564.872023743,
+   "unit": "cents",
    "raw_won_amount_cents": {
     "won": 3,
     "median": 13590000,
@@ -27202,7 +27310,7 @@
      }
     ]
    },
-   "row_basis": "each row is one deal won in the window, in the lane it was in at the close, at the amount recorded by the close",
+   "row_basis": "each row is one deal won in the window, in the lane it was in at the close, at the amount effective at the close, as known at the as-of knowledge cutoff",
    "definitions": {
     "modeled_cents": "the exposure-weighted average over the model lanes of each lane's expected booked dollars per win (ordinary mean and large-deal share, pooled along the lane hierarchy)",
     "raw_won_amount_cents": "mean and median amount booked at the close, over the won deals in the estimator's trailing window; a count of dollars, not the model's estimate"
@@ -27210,7 +27318,8 @@
    "estimation_window": {
     "closed_after": "2023-07-31",
     "closed_through": "2025-07-21",
-    "size_months": 24
+    "size_months": 24,
+    "known_at": "2025-07-31T23:59:59Z"
    },
    "counts": {
     "won": 3
@@ -27267,6 +27376,8 @@
    "plan_lane": "segment=Enterprise;source.group=Sales",
    "plan_value": 58000000.0,
    "modeled_cents": 18001321.41097768,
+   "evidence_value": 18001321.41097768,
+   "unit": "cents",
    "raw_won_amount_cents": {
     "won": 6,
     "median": 11530000.0,
@@ -27302,7 +27413,7 @@
      }
     ]
    },
-   "row_basis": "each row is one deal won in the window, in the lane it was in at the close, at the amount recorded by the close",
+   "row_basis": "each row is one deal won in the window, in the lane it was in at the close, at the amount effective at the close, as known at the as-of knowledge cutoff",
    "definitions": {
     "modeled_cents": "the exposure-weighted average over the model lanes of each lane's expected booked dollars per win (ordinary mean and large-deal share, pooled along the lane hierarchy)",
     "raw_won_amount_cents": "mean and median amount booked at the close, over the won deals in the estimator's trailing window; a count of dollars, not the model's estimate"
@@ -27310,7 +27421,8 @@
    "estimation_window": {
     "closed_after": "2023-07-31",
     "closed_through": "2025-07-21",
-    "size_months": 24
+    "size_months": 24,
+    "known_at": "2025-07-31T23:59:59Z"
    },
    "counts": {
     "won": 6
@@ -27403,6 +27515,7 @@
    "plan_lane": "segment=Mid-Market;source.group=Sales",
    "plan_value": 0.23,
    "modeled_rate": 0.246417511996635,
+   "unit": "rate",
    "raw_resolved_rate": {
     "won": 31,
     "lost": 109,
@@ -27451,7 +27564,8 @@
    "estimation_window": {
     "created_after": "2023-07-31",
     "created_through": "2025-07-21",
-    "recency_months": 24
+    "recency_months": 24,
+    "known_at": "2025-07-31T23:59:59Z"
    },
    "counts": {
     "won": 31,
@@ -28650,6 +28764,7 @@
    "plan_lane": "segment=SMB;source.group=Partner",
    "plan_value": 0.38,
    "modeled_rate": 0.271605291767788,
+   "unit": "rate",
    "raw_resolved_rate": {
     "won": 33,
     "lost": 59,
@@ -28686,7 +28801,8 @@
    "estimation_window": {
     "created_after": "2023-07-31",
     "created_through": "2025-07-21",
-    "recency_months": 24
+    "recency_months": 24,
+    "known_at": "2025-07-31T23:59:59Z"
    },
    "counts": {
     "won": 33,
@@ -29495,6 +29611,7 @@
    "plan_lane": "segment=Enterprise;source.group=Partner",
    "plan_value": 0.21,
    "modeled_rate": 0.14953672450168098,
+   "unit": "rate",
    "raw_resolved_rate": {
     "won": 2,
     "lost": 10,
@@ -29531,7 +29648,8 @@
    "estimation_window": {
     "created_after": "2023-07-31",
     "created_through": "2025-07-21",
-    "recency_months": 24
+    "recency_months": 24,
+    "known_at": "2025-07-31T23:59:59Z"
    },
    "counts": {
     "won": 2,
@@ -29700,6 +29818,8 @@
    "plan_lane": "segment=Mid-Market;source.group=Marketing",
    "plan_value": 4050000.0,
    "modeled_cents": 4159409.302376459,
+   "evidence_value": 4159409.302376459,
+   "unit": "cents",
    "raw_won_amount_cents": {
     "won": 197,
     "median": 3380000,
@@ -29757,7 +29877,7 @@
      }
     ]
    },
-   "row_basis": "each row is one deal won in the window, in the lane it was in at the close, at the amount recorded by the close",
+   "row_basis": "each row is one deal won in the window, in the lane it was in at the close, at the amount effective at the close, as known at the as-of knowledge cutoff",
    "definitions": {
     "modeled_cents": "the exposure-weighted average over the model lanes of each lane's expected booked dollars per win (ordinary mean and large-deal share, pooled along the lane hierarchy)",
     "raw_won_amount_cents": "mean and median amount booked at the close, over the won deals in the estimator's trailing window; a count of dollars, not the model's estimate"
@@ -29765,7 +29885,8 @@
    "estimation_window": {
     "closed_after": "2023-07-31",
     "closed_through": "2025-07-21",
-    "size_months": 24
+    "size_months": 24,
+    "known_at": "2025-07-31T23:59:59Z"
    },
    "counts": {
     "won": 197
@@ -31422,6 +31543,30 @@
    "plan_lane": "segment=Mid-Market;source.group=Marketing",
    "plan_value": 75.0,
    "modeled_days": 77.2593659942363,
+   "evidence_value": 77.2593659942363,
+   "unit": "days",
+   "plan_basis": "the synthetic plan's value is the median days from creation to close of the deals closed-won in the prior fiscal year, at segment and source group (at segment alone where the group has fewer than 4 wins)",
+   "modeled_basis": "median day of supported win mass: each model lane's median of its pooled win incidence up to its support limit, exposure-weighted across the lanes",
+   "support_limit_days_by_lane": [
+    {
+     "lane": "segment=Mid-Market;source=ABM",
+     "days": 265
+    },
+    {
+     "lane": "segment=Mid-Market;source=Events",
+     "days": 265
+    },
+    {
+     "lane": "segment=Mid-Market;source=Inbound",
+     "days": 265
+    },
+    {
+     "lane": "segment=Mid-Market;source=Paid",
+     "days": 265
+    }
+   ],
+   "comparable": false,
+   "comparable_reason": "the plan's figure is a median over closed-won deals' days and the modeled figure a median over supported win incidence by lane, so they are not the same statistic",
    "raw_won_cycle_days": {
     "won": 161,
     "median": 76,
@@ -31436,6 +31581,7 @@
      {
       "lane": "segment=Mid-Market;source=ABM",
       "modeled_days": 76.0,
+      "support_end_days": 265,
       "exposure": 90.0,
       "count": 27.0,
       "parent": "segment=Mid-Market",
@@ -31448,6 +31594,7 @@
      {
       "lane": "segment=Mid-Market;source=Events",
       "modeled_days": 78.0,
+      "support_end_days": 265,
       "exposure": 179.0,
       "count": 40.0,
       "parent": "segment=Mid-Market",
@@ -31460,6 +31607,7 @@
      {
       "lane": "segment=Mid-Market;source=Inbound",
       "modeled_days": 80.0,
+      "support_end_days": 265,
       "exposure": 129.0,
       "count": 32.0,
       "parent": "segment=Mid-Market",
@@ -31472,6 +31620,7 @@
      {
       "lane": "segment=Mid-Market;source=Paid",
       "modeled_days": 76.0,
+      "support_end_days": 265,
       "exposure": 296.0,
       "count": 62.0,
       "parent": "segment=Mid-Market",
@@ -31490,13 +31639,14 @@
     "censored": "not resolved within the observation window (still open, deleted, or closed after the censor date); not necessarily open at the as-of date",
     "raw_resolved_rate": "won over won plus lost among the rows; a count, not the model's estimate",
     "modeled_rate": "the exposure-weighted average over the model lanes of each lane's pooled cumulative-incidence win rate; compare with the raw rate only through the estimator block",
-    "modeled_days": "the exposure-weighted average over the model lanes of each lane's median day: the first day by which half of the lane's eventual win incidence has accrued, from creation",
-    "raw_won_cycle_days": "median and mean days from creation to close of the won deals in the cohort; resolved wins only, so it runs short of the modeled days while slow deals are still open"
+    "modeled_days": "the exposure-weighted average over the model lanes of each lane's median day of the supported win mass: the first day, from creation, by which half of the win incidence at the lane's support limit has accrued (the forecast's tail beyond the limit is not in it)",
+    "raw_won_cycle_days": "median and mean days from creation to close of the won deals in the cohort; resolved wins only; a count of days, not the model's estimate"
    },
    "estimation_window": {
     "created_after": "2023-07-31",
     "created_through": "2025-07-21",
-    "recency_months": 24
+    "recency_months": 24,
+    "known_at": "2025-07-31T23:59:59Z"
    },
    "counts": {
     "won": 161,
@@ -33036,6 +33186,8 @@
    "plan_lane": "segment=Mid-Market;source.group=Sales",
    "plan_value": 3950000.0,
    "modeled_cents": 3818561.8613027385,
+   "evidence_value": 3818561.8613027385,
+   "unit": "cents",
    "raw_won_amount_cents": {
     "won": 35,
     "median": 3330000,
@@ -33071,7 +33223,7 @@
      }
     ]
    },
-   "row_basis": "each row is one deal won in the window, in the lane it was in at the close, at the amount recorded by the close",
+   "row_basis": "each row is one deal won in the window, in the lane it was in at the close, at the amount effective at the close, as known at the as-of knowledge cutoff",
    "definitions": {
     "modeled_cents": "the exposure-weighted average over the model lanes of each lane's expected booked dollars per win (ordinary mean and large-deal share, pooled along the lane hierarchy)",
     "raw_won_amount_cents": "mean and median amount booked at the close, over the won deals in the estimator's trailing window; a count of dollars, not the model's estimate"
@@ -33079,7 +33231,8 @@
    "estimation_window": {
     "closed_after": "2023-07-31",
     "closed_through": "2025-07-21",
-    "size_months": 24
+    "size_months": 24,
+    "known_at": "2025-07-31T23:59:59Z"
    },
    "counts": {
     "won": 35
@@ -33416,6 +33569,8 @@
    "plan_lane": "segment=Mid-Market;source.group=Partner",
    "plan_value": 4050000.0,
    "modeled_cents": 3415907.9485642132,
+   "evidence_value": 3415907.9485642132,
+   "unit": "cents",
    "raw_won_amount_cents": {
     "won": 9,
     "median": 3040000,
@@ -33440,7 +33595,7 @@
      }
     ]
    },
-   "row_basis": "each row is one deal won in the window, in the lane it was in at the close, at the amount recorded by the close",
+   "row_basis": "each row is one deal won in the window, in the lane it was in at the close, at the amount effective at the close, as known at the as-of knowledge cutoff",
    "definitions": {
     "modeled_cents": "the exposure-weighted average over the model lanes of each lane's expected booked dollars per win (ordinary mean and large-deal share, pooled along the lane hierarchy)",
     "raw_won_amount_cents": "mean and median amount booked at the close, over the won deals in the estimator's trailing window; a count of dollars, not the model's estimate"
@@ -33448,7 +33603,8 @@
    "estimation_window": {
     "closed_after": "2023-07-31",
     "closed_through": "2025-07-21",
-    "size_months": 24
+    "size_months": 24,
+    "known_at": "2025-07-31T23:59:59Z"
    },
    "counts": {
     "won": 9
@@ -33565,6 +33721,8 @@
    "plan_lane": "segment=SMB;source.group=Marketing",
    "plan_value": 1350000.0,
    "modeled_cents": 1339462.1847932448,
+   "evidence_value": 1339462.1847932448,
+   "unit": "cents",
    "raw_won_amount_cents": {
     "won": 238,
     "median": 1090000.0,
@@ -33622,7 +33780,7 @@
      }
     ]
    },
-   "row_basis": "each row is one deal won in the window, in the lane it was in at the close, at the amount recorded by the close",
+   "row_basis": "each row is one deal won in the window, in the lane it was in at the close, at the amount effective at the close, as known at the as-of knowledge cutoff",
    "definitions": {
     "modeled_cents": "the exposure-weighted average over the model lanes of each lane's expected booked dollars per win (ordinary mean and large-deal share, pooled along the lane hierarchy)",
     "raw_won_amount_cents": "mean and median amount booked at the close, over the won deals in the estimator's trailing window; a count of dollars, not the model's estimate"
@@ -33630,7 +33788,8 @@
    "estimation_window": {
     "closed_after": "2023-07-31",
     "closed_through": "2025-07-21",
-    "size_months": 24
+    "size_months": 24,
+    "known_at": "2025-07-31T23:59:59Z"
    },
    "counts": {
     "won": 238
@@ -35607,6 +35766,22 @@
    "plan_lane": "segment=SMB;source.group=Sales",
    "plan_value": 40.0,
    "modeled_days": 36.22680412371134,
+   "evidence_value": 36.22680412371134,
+   "unit": "days",
+   "plan_basis": "the synthetic plan's value is the median days from creation to close of the deals closed-won in the prior fiscal year, at segment and source group (at segment alone where the group has fewer than 4 wins)",
+   "modeled_basis": "median day of supported win mass: each model lane's median of its pooled win incidence up to its support limit, exposure-weighted across the lanes",
+   "support_limit_days_by_lane": [
+    {
+     "lane": "segment=SMB;source=AE Self-Sourced",
+     "days": 536
+    },
+    {
+     "lane": "segment=SMB;source=BDR Outbound",
+     "days": 536
+    }
+   ],
+   "comparable": false,
+   "comparable_reason": "the plan's figure is a median over closed-won deals' days and the modeled figure a median over supported win incidence by lane, so they are not the same statistic",
    "raw_won_cycle_days": {
     "won": 111,
     "median": 36,
@@ -35621,6 +35796,7 @@
      {
       "lane": "segment=SMB;source=AE Self-Sourced",
       "modeled_days": 38.0,
+      "support_end_days": 536,
       "exposure": 55.0,
       "count": 17.0,
       "parent": "segment=SMB",
@@ -35633,6 +35809,7 @@
      {
       "lane": "segment=SMB;source=BDR Outbound",
       "modeled_days": 36.0,
+      "support_end_days": 536,
       "exposure": 430.0,
       "count": 94.0,
       "parent": "segment=SMB",
@@ -35651,13 +35828,14 @@
     "censored": "not resolved within the observation window (still open, deleted, or closed after the censor date); not necessarily open at the as-of date",
     "raw_resolved_rate": "won over won plus lost among the rows; a count, not the model's estimate",
     "modeled_rate": "the exposure-weighted average over the model lanes of each lane's pooled cumulative-incidence win rate; compare with the raw rate only through the estimator block",
-    "modeled_days": "the exposure-weighted average over the model lanes of each lane's median day: the first day by which half of the lane's eventual win incidence has accrued, from creation",
-    "raw_won_cycle_days": "median and mean days from creation to close of the won deals in the cohort; resolved wins only, so it runs short of the modeled days while slow deals are still open"
+    "modeled_days": "the exposure-weighted average over the model lanes of each lane's median day of the supported win mass: the first day, from creation, by which half of the win incidence at the lane's support limit has accrued (the forecast's tail beyond the limit is not in it)",
+    "raw_won_cycle_days": "median and mean days from creation to close of the won deals in the cohort; resolved wins only; a count of days, not the model's estimate"
    },
    "estimation_window": {
     "created_after": "2023-07-31",
     "created_through": "2025-07-21",
-    "recency_months": 24
+    "recency_months": 24,
+    "known_at": "2025-07-31T23:59:59Z"
    },
    "counts": {
     "won": 111,
@@ -36735,6 +36913,8 @@
    "plan_lane": "segment=SMB;source.group=Sales",
    "plan_value": 1250000.0,
    "modeled_cents": 1226096.582934643,
+   "evidence_value": 1226096.582934643,
+   "unit": "cents",
    "raw_won_amount_cents": {
     "won": 122,
     "median": 1075000.0,
@@ -36770,7 +36950,7 @@
      }
     ]
    },
-   "row_basis": "each row is one deal won in the window, in the lane it was in at the close, at the amount recorded by the close",
+   "row_basis": "each row is one deal won in the window, in the lane it was in at the close, at the amount effective at the close, as known at the as-of knowledge cutoff",
    "definitions": {
     "modeled_cents": "the exposure-weighted average over the model lanes of each lane's expected booked dollars per win (ordinary mean and large-deal share, pooled along the lane hierarchy)",
     "raw_won_amount_cents": "mean and median amount booked at the close, over the won deals in the estimator's trailing window; a count of dollars, not the model's estimate"
@@ -36778,7 +36958,8 @@
    "estimation_window": {
     "closed_after": "2023-07-31",
     "closed_through": "2025-07-21",
-    "size_months": 24
+    "size_months": 24,
+    "known_at": "2025-07-31T23:59:59Z"
    },
    "counts": {
     "won": 122
@@ -37815,6 +37996,30 @@
    "plan_lane": "segment=SMB;source.group=Marketing",
    "plan_value": 35.0,
    "modeled_days": 35.72673267326733,
+   "evidence_value": 35.72673267326733,
+   "unit": "days",
+   "plan_basis": "the synthetic plan's value is the median days from creation to close of the deals closed-won in the prior fiscal year, at segment and source group (at segment alone where the group has fewer than 4 wins)",
+   "modeled_basis": "median day of supported win mass: each model lane's median of its pooled win incidence up to its support limit, exposure-weighted across the lanes",
+   "support_limit_days_by_lane": [
+    {
+     "lane": "segment=SMB;source=ABM",
+     "days": 536
+    },
+    {
+     "lane": "segment=SMB;source=Events",
+     "days": 536
+    },
+    {
+     "lane": "segment=SMB;source=Inbound",
+     "days": 536
+    },
+    {
+     "lane": "segment=SMB;source=Paid",
+     "days": 536
+    }
+   ],
+   "comparable": false,
+   "comparable_reason": "the plan's figure is a median over closed-won deals' days and the modeled figure a median over supported win incidence by lane, so they are not the same statistic",
    "raw_won_cycle_days": {
     "won": 222,
     "median": 34.0,
@@ -37829,6 +38034,7 @@
      {
       "lane": "segment=SMB;source=ABM",
       "modeled_days": 36.0,
+      "support_end_days": 536,
       "exposure": 0.0,
       "count": 0.0,
       "parent": "segment=SMB",
@@ -37841,6 +38047,7 @@
      {
       "lane": "segment=SMB;source=Events",
       "modeled_days": 34.0,
+      "support_end_days": 536,
       "exposure": 138.0,
       "count": 20.0,
       "parent": "segment=SMB",
@@ -37853,6 +38060,7 @@
      {
       "lane": "segment=SMB;source=Inbound",
       "modeled_days": 36.0,
+      "support_end_days": 536,
       "exposure": 225.0,
       "count": 59.0,
       "parent": "segment=SMB",
@@ -37865,6 +38073,7 @@
      {
       "lane": "segment=SMB;source=Paid",
       "modeled_days": 36.0,
+      "support_end_days": 536,
       "exposure": 647.0,
       "count": 143.0,
       "parent": "segment=SMB",
@@ -37883,13 +38092,14 @@
     "censored": "not resolved within the observation window (still open, deleted, or closed after the censor date); not necessarily open at the as-of date",
     "raw_resolved_rate": "won over won plus lost among the rows; a count, not the model's estimate",
     "modeled_rate": "the exposure-weighted average over the model lanes of each lane's pooled cumulative-incidence win rate; compare with the raw rate only through the estimator block",
-    "modeled_days": "the exposure-weighted average over the model lanes of each lane's median day: the first day by which half of the lane's eventual win incidence has accrued, from creation",
-    "raw_won_cycle_days": "median and mean days from creation to close of the won deals in the cohort; resolved wins only, so it runs short of the modeled days while slow deals are still open"
+    "modeled_days": "the exposure-weighted average over the model lanes of each lane's median day of the supported win mass: the first day, from creation, by which half of the win incidence at the lane's support limit has accrued (the forecast's tail beyond the limit is not in it)",
+    "raw_won_cycle_days": "median and mean days from creation to close of the won deals in the cohort; resolved wins only; a count of days, not the model's estimate"
    },
    "estimation_window": {
     "created_after": "2023-07-31",
     "created_through": "2025-07-21",
-    "recency_months": 24
+    "recency_months": 24,
+    "known_at": "2025-07-31T23:59:59Z"
    },
    "counts": {
     "won": 222,
@@ -39972,6 +40182,18 @@
    "plan_lane": "segment=SMB;source.group=Partner",
    "plan_value": 35.0,
    "modeled_days": 38.0,
+   "evidence_value": 38.0,
+   "unit": "days",
+   "plan_basis": "the synthetic plan's value is the median days from creation to close of the deals closed-won in the prior fiscal year, at segment and source group (at segment alone where the group has fewer than 4 wins)",
+   "modeled_basis": "median day of supported win mass: each model lane's median of its pooled win incidence up to its support limit, exposure-weighted across the lanes",
+   "support_limit_days_by_lane": [
+    {
+     "lane": "segment=SMB;source=Partner",
+     "days": 536
+    }
+   ],
+   "comparable": false,
+   "comparable_reason": "the plan's figure is a median over closed-won deals' days and the modeled figure a median over supported win incidence by lane, so they are not the same statistic",
    "raw_won_cycle_days": {
     "won": 33,
     "median": 36,
@@ -39986,6 +40208,7 @@
      {
       "lane": "segment=SMB;source=Partner",
       "modeled_days": 38.0,
+      "support_end_days": 536,
       "exposure": 95.0,
       "count": 33.0,
       "parent": "segment=SMB",
@@ -40004,13 +40227,14 @@
     "censored": "not resolved within the observation window (still open, deleted, or closed after the censor date); not necessarily open at the as-of date",
     "raw_resolved_rate": "won over won plus lost among the rows; a count, not the model's estimate",
     "modeled_rate": "the exposure-weighted average over the model lanes of each lane's pooled cumulative-incidence win rate; compare with the raw rate only through the estimator block",
-    "modeled_days": "the exposure-weighted average over the model lanes of each lane's median day: the first day by which half of the lane's eventual win incidence has accrued, from creation",
-    "raw_won_cycle_days": "median and mean days from creation to close of the won deals in the cohort; resolved wins only, so it runs short of the modeled days while slow deals are still open"
+    "modeled_days": "the exposure-weighted average over the model lanes of each lane's median day of the supported win mass: the first day, from creation, by which half of the win incidence at the lane's support limit has accrued (the forecast's tail beyond the limit is not in it)",
+    "raw_won_cycle_days": "median and mean days from creation to close of the won deals in the cohort; resolved wins only; a count of days, not the model's estimate"
    },
    "estimation_window": {
     "created_after": "2023-07-31",
     "created_through": "2025-07-21",
-    "recency_months": 24
+    "recency_months": 24,
+    "known_at": "2025-07-31T23:59:59Z"
    },
    "counts": {
     "won": 33,
@@ -40380,6 +40604,8 @@
    "plan_lane": "segment=SMB;source.group=Partner",
    "plan_value": 1300000.0,
    "modeled_cents": 1280567.2632029853,
+   "evidence_value": 1280567.2632029853,
+   "unit": "cents",
    "raw_won_amount_cents": {
     "won": 38,
     "median": 1145000.0,
@@ -40404,7 +40630,7 @@
      }
     ]
    },
-   "row_basis": "each row is one deal won in the window, in the lane it was in at the close, at the amount recorded by the close",
+   "row_basis": "each row is one deal won in the window, in the lane it was in at the close, at the amount effective at the close, as known at the as-of knowledge cutoff",
    "definitions": {
     "modeled_cents": "the exposure-weighted average over the model lanes of each lane's expected booked dollars per win (ordinary mean and large-deal share, pooled along the lane hierarchy)",
     "raw_won_amount_cents": "mean and median amount booked at the close, over the won deals in the estimator's trailing window; a count of dollars, not the model's estimate"
@@ -40412,7 +40638,8 @@
    "estimation_window": {
     "closed_after": "2023-07-31",
     "closed_through": "2025-07-21",
-    "size_months": 24
+    "size_months": 24,
+    "known_at": "2025-07-31T23:59:59Z"
    },
    "counts": {
     "won": 38
@@ -40769,6 +40996,18 @@
    "plan_lane": "segment=Mid-Market;source.group=Partner",
    "plan_value": 75.0,
    "modeled_days": 76.0,
+   "evidence_value": 76.0,
+   "unit": "days",
+   "plan_basis": "the synthetic plan's value is the median days from creation to close of the deals closed-won in the prior fiscal year, at segment and source group (at segment alone where the group has fewer than 4 wins)",
+   "modeled_basis": "median day of supported win mass: each model lane's median of its pooled win incidence up to its support limit, exposure-weighted across the lanes",
+   "support_limit_days_by_lane": [
+    {
+     "lane": "segment=Mid-Market;source=Partner",
+     "days": 265
+    }
+   ],
+   "comparable": false,
+   "comparable_reason": "the plan's figure is a median over closed-won deals' days and the modeled figure a median over supported win incidence by lane, so they are not the same statistic",
    "raw_won_cycle_days": {
     "won": 7,
     "median": 72,
@@ -40783,6 +41022,7 @@
      {
       "lane": "segment=Mid-Market;source=Partner",
       "modeled_days": 76.0,
+      "support_end_days": 265,
       "exposure": 27.0,
       "count": 7.0,
       "parent": "segment=Mid-Market",
@@ -40801,13 +41041,14 @@
     "censored": "not resolved within the observation window (still open, deleted, or closed after the censor date); not necessarily open at the as-of date",
     "raw_resolved_rate": "won over won plus lost among the rows; a count, not the model's estimate",
     "modeled_rate": "the exposure-weighted average over the model lanes of each lane's pooled cumulative-incidence win rate; compare with the raw rate only through the estimator block",
-    "modeled_days": "the exposure-weighted average over the model lanes of each lane's median day: the first day by which half of the lane's eventual win incidence has accrued, from creation",
-    "raw_won_cycle_days": "median and mean days from creation to close of the won deals in the cohort; resolved wins only, so it runs short of the modeled days while slow deals are still open"
+    "modeled_days": "the exposure-weighted average over the model lanes of each lane's median day of the supported win mass: the first day, from creation, by which half of the win incidence at the lane's support limit has accrued (the forecast's tail beyond the limit is not in it)",
+    "raw_won_cycle_days": "median and mean days from creation to close of the won deals in the cohort; resolved wins only; a count of days, not the model's estimate"
    },
    "estimation_window": {
     "created_after": "2023-07-31",
     "created_through": "2025-07-21",
-    "recency_months": 24
+    "recency_months": 24,
+    "known_at": "2025-07-31T23:59:59Z"
    },
    "counts": {
     "won": 7,
@@ -40935,13 +41176,20 @@
  },
  "scenario_by_item": {
   "win_rate|segment=Enterprise;source.group=Marketing": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "win_rate",
     "plan_lane": "segment=Enterprise;source.group=Marketing",
+    "unit": "rate",
     "plan_value": 0.28,
-    "modeled_rate": 0.1262011594284287
+    "evidence_value": 0.1262011594284287
    },
    "add_back_cents": 49216904,
    "forecast_cents": {
@@ -40964,13 +41212,20 @@
    }
   },
   "mql_to_opportunity|source=Paid": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "mql_to_opportunity",
     "plan_lane": "source=Paid",
+    "unit": "rate",
     "plan_value": 0.17,
-    "modeled_rate": 0.21575415365193956
+    "evidence_value": 0.21575415365193956
    },
    "add_back_cents": -26226281,
    "forecast_cents": {
@@ -40993,13 +41248,20 @@
    }
   },
   "mql_to_opportunity|source=Events": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "mql_to_opportunity",
     "plan_lane": "source=Events",
+    "unit": "rate",
     "plan_value": 0.19,
-    "modeled_rate": 0.2676063540450996
+    "evidence_value": 0.2676063540450996
    },
    "add_back_cents": -14079320,
    "forecast_cents": {
@@ -41022,13 +41284,20 @@
    }
   },
   "win_rate|segment=SMB;source.group=Marketing": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "win_rate",
     "plan_lane": "segment=SMB;source.group=Marketing",
+    "unit": "rate",
     "plan_value": 0.32,
-    "modeled_rate": 0.24041633688190986
+    "evidence_value": 0.24041633688190986
    },
    "add_back_cents": 30786125,
    "forecast_cents": {
@@ -41051,13 +41320,20 @@
    }
   },
   "sales_cycle_median|segment=Enterprise;source.group=Marketing": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "sales_cycle_median",
     "plan_lane": "segment=Enterprise;source.group=Marketing",
+    "unit": "days",
     "plan_value": 250.0,
-    "modeled_rate": 200.80357142857142
+    "evidence_value": 200.80357142857142
    },
    "add_back_cents": -10091549,
    "forecast_cents": {
@@ -41080,13 +41356,20 @@
    }
   },
   "sales_cycle_median|segment=Enterprise;source.group=Sales": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "sales_cycle_median",
     "plan_lane": "segment=Enterprise;source.group=Sales",
+    "unit": "days",
     "plan_value": 265.0,
-    "modeled_rate": 152.75510204081633
+    "evidence_value": 152.75510204081633
    },
    "add_back_cents": -9505080,
    "forecast_cents": {
@@ -41109,13 +41392,20 @@
    }
   },
   "win_rate|segment=Enterprise;source.group=Sales": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "win_rate",
     "plan_lane": "segment=Enterprise;source.group=Sales",
+    "unit": "rate",
     "plan_value": 0.13,
-    "modeled_rate": 0.09501934720113862
+    "evidence_value": 0.09501934720113862
    },
    "add_back_cents": 19064882,
    "forecast_cents": {
@@ -41138,13 +41428,20 @@
    }
   },
   "average_deal|segment=Enterprise;source.group=Marketing": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "average_deal",
     "plan_lane": "segment=Enterprise;source.group=Marketing",
+    "unit": "cents",
     "plan_value": 58000000.0,
-    "modeled_rate": 23519508.093589026
+    "evidence_value": 23519508.093589026
    },
    "add_back_cents": 16097000,
    "forecast_cents": {
@@ -41167,13 +41464,20 @@
    }
   },
   "win_rate|segment=SMB;source.group=Sales": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "win_rate",
     "plan_lane": "segment=SMB;source.group=Sales",
+    "unit": "rate",
     "plan_value": 0.2,
-    "modeled_rate": 0.2543048220722451
+    "evidence_value": 0.2543048220722451
    },
    "add_back_cents": -12143994,
    "forecast_cents": {
@@ -41196,13 +41500,20 @@
    }
   },
   "mql_to_opportunity|source=Inbound": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "mql_to_opportunity",
     "plan_lane": "source=Inbound",
+    "unit": "rate",
     "plan_value": 0.19,
-    "modeled_rate": 0.23536704604310466
+    "evidence_value": 0.23536704604310466
    },
    "add_back_cents": -10981958,
    "forecast_cents": {
@@ -41225,13 +41536,20 @@
    }
   },
   "win_rate|segment=Mid-Market;source.group=Partner": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "win_rate",
     "plan_lane": "segment=Mid-Market;source.group=Partner",
+    "unit": "rate",
     "plan_value": 0.5,
-    "modeled_rate": 0.256863750288792
+    "evidence_value": 0.256863750288792
    },
    "add_back_cents": 10128125,
    "forecast_cents": {
@@ -41254,13 +41572,20 @@
    }
   },
   "win_rate|segment=Mid-Market;source.group=Marketing": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "win_rate",
     "plan_lane": "segment=Mid-Market;source.group=Marketing",
+    "unit": "rate",
     "plan_value": 0.28,
-    "modeled_rate": 0.2660913921284357
+    "evidence_value": 0.2660913921284357
    },
    "add_back_cents": 11366891,
    "forecast_cents": {
@@ -41283,13 +41608,20 @@
    }
   },
   "sales_cycle_median|segment=Enterprise;source.group=Partner": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "sales_cycle_median",
     "plan_lane": "segment=Enterprise;source.group=Partner",
+    "unit": "days",
     "plan_value": 265.0,
-    "modeled_rate": 196.0
+    "evidence_value": 196.0
    },
    "add_back_cents": -4721984,
    "forecast_cents": {
@@ -41312,13 +41644,20 @@
    }
   },
   "sales_cycle_median|segment=Mid-Market;source.group=Sales": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "sales_cycle_median",
     "plan_lane": "segment=Mid-Market;source.group=Sales",
+    "unit": "days",
     "plan_value": 60.0,
-    "modeled_rate": 72.46478873239437
+    "evidence_value": 72.46478873239437
    },
    "add_back_cents": 4102053,
    "forecast_cents": {
@@ -41341,13 +41680,20 @@
    }
   },
   "average_deal|segment=Enterprise;source.group=Partner": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "average_deal",
     "plan_lane": "segment=Enterprise;source.group=Partner",
+    "unit": "cents",
     "plan_value": 58000000.0,
-    "modeled_rate": 19436564.872023743
+    "evidence_value": 19436564.872023743
    },
    "add_back_cents": 4864455,
    "forecast_cents": {
@@ -41370,13 +41716,20 @@
    }
   },
   "average_deal|segment=Enterprise;source.group=Sales": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "average_deal",
     "plan_lane": "segment=Enterprise;source.group=Sales",
+    "unit": "cents",
     "plan_value": 58000000.0,
-    "modeled_rate": 18001321.41097768
+    "evidence_value": 18001321.41097768
    },
    "add_back_cents": 10670851,
    "forecast_cents": {
@@ -41399,13 +41752,20 @@
    }
   },
   "win_rate|segment=Mid-Market;source.group=Sales": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "win_rate",
     "plan_lane": "segment=Mid-Market;source.group=Sales",
+    "unit": "rate",
     "plan_value": 0.23,
-    "modeled_rate": 0.246417511996635
+    "evidence_value": 0.246417511996635
    },
    "add_back_cents": -2484326,
    "forecast_cents": {
@@ -41428,13 +41788,20 @@
    }
   },
   "mql_to_opportunity|source=ABM": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "mql_to_opportunity",
     "plan_lane": "source=ABM",
+    "unit": "rate",
     "plan_value": 0.36,
-    "modeled_rate": 0.4276756048445085
+    "evidence_value": 0.4276756048445085
    },
    "add_back_cents": -4883528,
    "forecast_cents": {
@@ -41457,13 +41824,20 @@
    }
   },
   "win_rate|segment=SMB;source.group=Partner": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "win_rate",
     "plan_lane": "segment=SMB;source.group=Partner",
+    "unit": "rate",
     "plan_value": 0.38,
-    "modeled_rate": 0.271605291767788
+    "evidence_value": 0.271605291767788
    },
    "add_back_cents": 3100265,
    "forecast_cents": {
@@ -41486,13 +41860,20 @@
    }
   },
   "win_rate|segment=Enterprise;source.group=Partner": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "win_rate",
     "plan_lane": "segment=Enterprise;source.group=Partner",
+    "unit": "rate",
     "plan_value": 0.21,
-    "modeled_rate": 0.14953672450168098
+    "evidence_value": 0.14953672450168098
    },
    "add_back_cents": 3578129,
    "forecast_cents": {
@@ -41515,13 +41896,20 @@
    }
   },
   "provisional_bdr_opps_per_ramped_month|segment=Mid-Market": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "provisional_bdr_opps_per_ramped_month",
     "plan_lane": "segment=Mid-Market",
+    "unit": "count",
     "plan_value": 2.75,
-    "modeled_rate": 2.496479590063987
+    "evidence_value": 2.496479590063987
    },
    "add_back_cents": 2209655,
    "forecast_cents": {
@@ -41544,13 +41932,20 @@
    }
   },
   "provisional_ae_self_sourced_per_ramped_month|segment=Mid-Market": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "provisional_ae_self_sourced_per_ramped_month",
     "plan_lane": "segment=Mid-Market",
+    "unit": "count",
     "plan_value": 0.55,
-    "modeled_rate": 0.4439401668589449
+    "evidence_value": 0.4439401668589449
    },
    "add_back_cents": 2443452,
    "forecast_cents": {
@@ -41573,13 +41968,20 @@
    }
   },
   "average_deal|segment=Mid-Market;source.group=Marketing": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "average_deal",
     "plan_lane": "segment=Mid-Market;source.group=Marketing",
+    "unit": "cents",
     "plan_value": 4050000.0,
-    "modeled_rate": 4159409.302376459
+    "evidence_value": 4159409.302376459
    },
    "add_back_cents": -2112886,
    "forecast_cents": {
@@ -41602,13 +42004,20 @@
    }
   },
   "provisional_ae_self_sourced_per_ramped_month|segment=Enterprise": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "provisional_ae_self_sourced_per_ramped_month",
     "plan_lane": "segment=Enterprise",
+    "unit": "count",
     "plan_value": 0.3,
-    "modeled_rate": 0.4439266426703168
+    "evidence_value": 0.4439266426703168
    },
    "add_back_cents": -998520,
    "forecast_cents": {
@@ -41631,13 +42040,20 @@
    }
   },
   "sales_cycle_median|segment=Mid-Market;source.group=Marketing": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "sales_cycle_median",
     "plan_lane": "segment=Mid-Market;source.group=Marketing",
+    "unit": "days",
     "plan_value": 75.0,
-    "modeled_rate": 77.2593659942363
+    "evidence_value": 77.2593659942363
    },
    "add_back_cents": 3934998,
    "forecast_cents": {
@@ -41660,13 +42076,20 @@
    }
   },
   "average_deal|segment=Mid-Market;source.group=Sales": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "average_deal",
     "plan_lane": "segment=Mid-Market;source.group=Sales",
+    "unit": "cents",
     "plan_value": 3950000.0,
-    "modeled_rate": 3818561.8613027385
+    "evidence_value": 3818561.8613027385
    },
    "add_back_cents": 1890321,
    "forecast_cents": {
@@ -41689,13 +42112,20 @@
    }
   },
   "provisional_bdr_opps_per_ramped_month|segment=SMB": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "provisional_bdr_opps_per_ramped_month",
     "plan_lane": "segment=SMB",
+    "unit": "count",
     "plan_value": 9.75,
-    "modeled_rate": 10.290184934866147
+    "evidence_value": 10.290184934866147
    },
    "add_back_cents": -2135450,
    "forecast_cents": {
@@ -41718,13 +42148,75 @@
    }
   },
   "provisional_ramp_days|role=AE": {
-   "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
-   "holds_everything_else_at_evidence": true,
+   "kind": "compound",
+   "label": "the plan's AE ramp schedule",
+   "conditional": "conditional what-if: the plan's AE ramp schedule laid over the evidence forecast (run D); its capacity ramp baseline is the option default (options.carry_ramp), everything else held at the evidence",
+   "baseline": "the evidence forecast (run D); its capacity ramp baseline is the option default (options.carry_ramp)",
+   "changed": [
+    {
+     "curve": "sourcing ramp (AE)",
+     "plan_weights": [
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "evidence_weights": [
+      0.139644995023531,
+      0.32312736477135134,
+      0.32312736477135134,
+      0.7116906242172731,
+      0.7116906242172731,
+      0.7116906242172731,
+      0.8464943909397729,
+      0.8464943909397729,
+      0.8464943909397729,
+      0.8464943909397729,
+      0.8464943909397729,
+      0.8464943909397729
+     ],
+     "source": "evidence estimate at T"
+    },
+    {
+     "curve": "capacity ramp",
+     "plan_weights": [
+      0.0,
+      0.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "evidence_weights": [
+      0.0,
+      0.5
+     ],
+     "source": "option default (options.carry_ramp)"
+    }
+   ],
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
+   "holds_everything_else_at_evidence": false,
    "item": {
     "metric": "provisional_ramp_days",
     "plan_lane": "role=AE",
-    "plan_value": 75.0,
-    "modeled_rate": 106.53125
+    "unit": "days",
+    "plan_value": null,
+    "evidence_value": null
    },
    "add_back_cents": 3312550,
    "forecast_cents": {
@@ -41747,13 +42239,20 @@
    }
   },
   "average_deal|segment=Mid-Market;source.group=Partner": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "average_deal",
     "plan_lane": "segment=Mid-Market;source.group=Partner",
+    "unit": "cents",
     "plan_value": 4050000.0,
-    "modeled_rate": 3415907.9485642132
+    "evidence_value": 3415907.9485642132
    },
    "add_back_cents": 870721,
    "forecast_cents": {
@@ -41776,13 +42275,20 @@
    }
   },
   "average_deal|segment=SMB;source.group=Marketing": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "average_deal",
     "plan_lane": "segment=SMB;source.group=Marketing",
+    "unit": "cents",
     "plan_value": 1350000.0,
-    "modeled_rate": 1339462.1847932448
+    "evidence_value": 1339462.1847932448
    },
    "add_back_cents": 1080903,
    "forecast_cents": {
@@ -41805,13 +42311,20 @@
    }
   },
   "sales_cycle_median|segment=SMB;source.group=Sales": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "sales_cycle_median",
     "plan_lane": "segment=SMB;source.group=Sales",
+    "unit": "days",
     "plan_value": 40.0,
-    "modeled_rate": 36.22680412371134
+    "evidence_value": 36.22680412371134
    },
    "add_back_cents": -1442928,
    "forecast_cents": {
@@ -41834,13 +42347,20 @@
    }
   },
   "average_deal|segment=SMB;source.group=Sales": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "average_deal",
     "plan_lane": "segment=SMB;source.group=Sales",
+    "unit": "cents",
     "plan_value": 1250000.0,
-    "modeled_rate": 1226096.582934643
+    "evidence_value": 1226096.582934643
    },
    "add_back_cents": 1308752,
    "forecast_cents": {
@@ -41863,13 +42383,20 @@
    }
   },
   "provisional_hire_slip_days|role=AE": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "provisional_hire_slip_days",
     "plan_lane": "role=AE",
+    "unit": "days",
     "plan_value": 0.0,
-    "modeled_rate": 21.0
+    "evidence_value": 21.0
    },
    "add_back_cents": 270384,
    "forecast_cents": {
@@ -41892,13 +42419,20 @@
    }
   },
   "provisional_ae_self_sourced_per_ramped_month|segment=SMB": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "provisional_ae_self_sourced_per_ramped_month",
     "plan_lane": "segment=SMB",
+    "unit": "count",
     "plan_value": 0.4,
-    "modeled_rate": 0.4440089473009364
+    "evidence_value": 0.4440089473009364
    },
    "add_back_cents": -586840,
    "forecast_cents": {
@@ -41921,13 +42455,20 @@
    }
   },
   "provisional_bdr_opps_per_ramped_month|segment=Enterprise": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "provisional_bdr_opps_per_ramped_month",
     "plan_lane": "segment=Enterprise",
+    "unit": "count",
     "plan_value": 1.0,
-    "modeled_rate": 1.321779952036765
+    "evidence_value": 1.321779952036765
    },
    "add_back_cents": -452059,
    "forecast_cents": {
@@ -41950,13 +42491,20 @@
    }
   },
   "sales_cycle_median|segment=SMB;source.group=Marketing": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "sales_cycle_median",
     "plan_lane": "segment=SMB;source.group=Marketing",
+    "unit": "days",
     "plan_value": 35.0,
-    "modeled_rate": 35.72673267326733
+    "evidence_value": 35.72673267326733
    },
    "add_back_cents": 268220,
    "forecast_cents": {
@@ -41979,13 +42527,20 @@
    }
   },
   "sales_cycle_median|segment=SMB;source.group=Partner": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "sales_cycle_median",
     "plan_lane": "segment=SMB;source.group=Partner",
+    "unit": "days",
     "plan_value": 35.0,
-    "modeled_rate": 38.0
+    "evidence_value": 38.0
    },
    "add_back_cents": 98484,
    "forecast_cents": {
@@ -42008,13 +42563,20 @@
    }
   },
   "average_deal|segment=SMB;source.group=Partner": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "average_deal",
     "plan_lane": "segment=SMB;source.group=Partner",
+    "unit": "cents",
     "plan_value": 1300000.0,
-    "modeled_rate": 1280567.2632029853
+    "evidence_value": 1280567.2632029853
    },
    "add_back_cents": 95409,
    "forecast_cents": {
@@ -42037,13 +42599,20 @@
    }
   },
   "sales_cycle_median|segment=Mid-Market;source.group=Partner": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "sales_cycle_median",
     "plan_lane": "segment=Mid-Market;source.group=Partner",
+    "unit": "days",
     "plan_value": 75.0,
-    "modeled_rate": 76.0
+    "evidence_value": 76.0
    },
    "add_back_cents": 127604,
    "forecast_cents": {
@@ -42066,13 +42635,20 @@
    }
   },
   "provisional_carrying_capacity_per_ae|segment=Enterprise": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "provisional_carrying_capacity_per_ae",
     "plan_lane": "segment=Enterprise",
+    "unit": "count",
     "plan_value": 7.0,
-    "modeled_rate": 15.5
+    "evidence_value": 15.5
    },
    "add_back_cents": 0,
    "forecast_cents": {
@@ -42095,13 +42671,20 @@
    }
   },
   "provisional_carrying_capacity_per_ae|segment=Mid-Market": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "provisional_carrying_capacity_per_ae",
     "plan_lane": "segment=Mid-Market",
+    "unit": "count",
     "plan_value": 15.0,
-    "modeled_rate": 25.083333333333332
+    "evidence_value": 25.083333333333332
    },
    "add_back_cents": 0,
    "forecast_cents": {
@@ -42124,13 +42707,20 @@
    }
   },
   "provisional_carrying_capacity_per_ae|segment=SMB": {
+   "kind": "scalar",
    "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "provisional_carrying_capacity_per_ae",
     "plan_lane": "segment=SMB",
+    "unit": "count",
     "plan_value": 11.0,
-    "modeled_rate": null
+    "evidence_value": null
    },
    "add_back_cents": 0,
    "forecast_cents": {
@@ -42153,13 +42743,25 @@
    }
   },
   "provisional_planned_heads|role=AE;segment=Enterprise": {
-   "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "kind": "compound",
+   "label": "the plan's monthly headcount",
+   "conditional": "conditional what-if: the plan's monthly headcount laid over the evidence forecast (run D), everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": [
+    {
+     "series": "planned heads by month and requisition",
+     "note": "the plan's monthly series is applied; the item's plan value is its last month only and the evidence has no single value to set beside it"
+    }
+   ],
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
    "holds_everything_else_at_evidence": true,
    "item": {
     "metric": "provisional_planned_heads",
     "plan_lane": "role=AE;segment=Enterprise",
-    "plan_value": 4.0,
-    "modeled_rate": null
+    "unit": "count",
+    "plan_value": null,
+    "evidence_value": null
    },
    "add_back_cents": 0,
    "forecast_cents": {
