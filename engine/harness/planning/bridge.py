@@ -83,7 +83,7 @@ from .plan_assumptions import (
     plan_assumptions,
 )
 from .projection import make_periods
-from .roster import month_bounds
+from .roster import month_bounds, survival_median
 from .tieout import (
     _arrange,
     _by_lane,
@@ -528,6 +528,9 @@ def _resolve_top(targets, *lane_sets) -> list[str]:
     return top
 
 
+UNIDENTIFIED_MEDIAN = "the evidence's start-delay median is not identified"
+
+
 def _evidence_value(metric, plan_lane, derivs, evidence, shape):
     """(value, note, count, exposure): the evidence at T for one plan series, over the model lanes it
     reaches (an average weighted by each lane's exposure), in the plan's own unit."""
@@ -591,21 +594,19 @@ def _evidence_value(metric, plan_lane, derivs, evidence, shape):
             mine = [r for r in p.requisitions if r.role == dims.get("role")]
             if mine:
                 delay = mine[0].delay
-                v = float(
-                    next(
-                        (
-                            x
-                            for x, s in zip(delay.days, delay.survival, strict=True)
-                            if s <= 0.5
-                        ),
-                        delay.days[-1],
+                count += delay.n_completed
+                exposure += delay.n_completed + delay.n_open
+                median = survival_median(delay.days, delay.survival)
+                if median is None:
+                    note = (
+                        f"{UNIDENTIFIED_MEDIAN}: survival stays above one half through the "
+                        f"{delay.max_followup}-day follow-up"
                     )
-                )
+                    continue
+                v = float(median)
                 note = (
                     "the median start delay of the evidence's requisitions of the role"
                 )
-                count += delay.n_completed
-                exposure += delay.n_completed + delay.n_open
                 values.append(v)
                 weights.append(1.0)
                 continue
@@ -917,11 +918,17 @@ class _Swaps:
                 metric, plan_lane, derivs, self.today.evidence, evidence_shape
             )
             owners = sorted({x.author for x in lines})
+            if note.startswith(UNIDENTIFIED_MEDIAN):
+                swap = WhatIf(None, reason=note)
+                add_back = WhatIf(None, reason=note, kind=ADD_BACK)
+            else:
+                swap = self.swap(metric, plan_lane, derivs)
+                add_back = self.add_back(metric, plan_lane, derivs)
             out.append(
                 Item(
                     metric, plan_lane, lines[0].unit, lines[-1].value, value, note, count, exposure,
-                    tuple(sorted({d.lane for d in derivs})), self.swap(metric, plan_lane, derivs),
-                    self.add_back(metric, plan_lane, derivs), ", ".join(owners), funnel_link(metric), self.curves(metric, plan_lane),
+                    tuple(sorted({d.lane for d in derivs})), swap,
+                    add_back, ", ".join(owners), funnel_link(metric), self.curves(metric, plan_lane),
                 )
             )  # fmt: skip
         out.sort(

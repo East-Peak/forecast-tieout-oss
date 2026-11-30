@@ -392,6 +392,11 @@ def _km(
     return tuple(days), tuple(surv), max([*done, *open_], default=0)
 
 
+def survival_median(days, survival) -> int | None:
+    """The first day the survival is at or below one half; None when it never gets there (unidentified)."""
+    return next((d for d, p in zip(days, survival, strict=True) if p <= 0.5), None)
+
+
 def fit_start_delay(
     roster,
     pending: tuple[PendingRequisition, ...],
