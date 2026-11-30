@@ -88,6 +88,7 @@ export function fmtValue(v, unit) {
   if (v === null || v === undefined) return null;
   switch (unit) {
     case "ratio":
+    case "rate":
       return `${plain(v * 100, 1)}%`;
     case "days":
       return `${Math.round(v)} d`;
@@ -195,16 +196,27 @@ const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 const segmentNames = (doc) => Object.keys(doc.grid).filter((k) => k !== "Total");
 const usable = (v) => v && typeof v === "object" && v.status !== "unavailable";
 
-function focusItem(doc) {
-  const sc = doc.scenario;
-  const source = usable(sc) ? sc.item : usable(doc.evidence) ? doc.evidence : null;
-  const focus = doc.meta.focus_segment;
-  if (!source || !focus) return null;
-  return (
-    doc.bridge[focus].assumptions.items.find(
-      (i) => i.metric === source.metric && i.plan_lane === source.plan_lane,
-    ) ?? null
-  );
+const allItems = (doc) => Object.values(doc.bridge).flatMap((b) => b.assumptions.items);
+
+/** An assumption item by its id, from whichever bridge lists it first. */
+function itemById(doc, id) {
+  return allItems(doc).find((i) => i.item_id === id) ?? null;
+}
+
+const evidenceOf = (doc, item) => (item?.evidence_id && usable(doc.evidence_by_item?.[item.evidence_id]) ? doc.evidence_by_item[item.evidence_id] : null);
+const scenarioOf = (doc, item) => (item?.scenario_id && usable(doc.scenario_by_item?.[item.scenario_id]) ? doc.scenario_by_item[item.scenario_id] : null);
+
+const planSegment = (planLane) => planLane.split(";").find((p) => p.startsWith("segment="))?.slice(8) ?? null;
+
+function lowerFirst(text) {
+  return /^[A-Z]{2}/.test(text) ? text : text.charAt(0).toLowerCase() + text.slice(1);
+}
+
+/** "Enterprise win rate (marketing-sourced)": what a what-if chip or a drawer calls an input. */
+function itemName(item) {
+  const seg = planSegment(item.plan_lane);
+  const lane = laneLabel(item.plan_lane);
+  return `${seg ? `${seg} ${lowerFirst(metricLabel(item.metric))}` : metricLabel(item.metric)}${lane ? ` (${lane})` : ""}`;
 }
 
 // ---- checks, unused inputs ---------------------------------------------------------------------
@@ -295,7 +307,6 @@ function placeRange(r, unit) {
 }
 
 function itemView(doc, item) {
-  const ev = usable(doc.evidence) ? doc.evidence : null;
   const evidenceText = fmtValue(item.evidence_value, item.unit);
   const evidence =
     evidenceText === null
@@ -316,7 +327,12 @@ function itemView(doc, item) {
         ? `${item.evidence_count} won of ${item.evidence_exposure} deals`
         : "",
     range: rangeView(item),
-    hasEvidence: !!ev && ev.metric === item.metric && ev.plan_lane === item.plan_lane,
+    itemId: item.item_id,
+    evidenceId: item.evidence_id ?? null,
+    scenarioId: item.scenario_id ?? null,
+    hasEvidence: !!evidenceOf(doc, item),
+    hasDrawer: !!evidenceOf(doc, item) || !!scenarioOf(doc, item),
+    live: false,
   };
 }
 
@@ -362,12 +378,12 @@ function partRows(doc, name) {
 
 const MONTH_FULL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-export function segmentDetail(doc, name, { scenario = "observed" } = {}) {
+export function segmentDetail(doc, name, { active = null } = {}) {
   const gap = doc.grid[name].gap_cents;
   const parts = partRows(doc, name);
   const known = parts.map((p) => p.cents ?? 0);
   const a = doc.bridge[name].assumptions;
-  const views = a.items.map((i) => itemView(doc, i));
+  const views = a.items.map((i) => ({ ...itemView(doc, i), live: !!active && i.scenario_id === active }));
   const ranked = views
     .map((v, i) => ({ v, size: extent(v.range), i }))
     .sort((x, y) => y.size - x.size || x.i - y.i)
@@ -381,7 +397,7 @@ export function segmentDetail(doc, name, { scenario = "observed" } = {}) {
     Math.max(a.removal_remainder_cents, a.add_back_remainder_cents),
   );
   const state = gap > 0 ? "short of target" : "ahead of target";
-  const verb = scenario === "plan" ? "was" : "is";
+  const verb = active ? "was" : "is";
   return {
     name,
     heading: `${name === "Total" ? "All segments" : name} ${verb} ${fmtMillions(Math.abs(gap))} ${state}`,
@@ -400,113 +416,438 @@ export function segmentDetail(doc, name, { scenario = "observed" } = {}) {
   };
 }
 
-// ---- the evidence drawer ------------------------------------------------------------------------
+// ---- tables: sort, filter, cap -------------------------------------------------------------------
 
-export function evidenceView(doc) {
-  const ev = doc.evidence;
-  if (!usable(ev)) return null;
-  const item = focusItem(doc);
-  const unit = item?.unit ?? "ratio";
-  const resolved = ev.raw_resolved_rate.won + ev.raw_resolved_rate.lost;
-  const estimator = usable(ev.estimator) ? ev.estimator : null;
-  const total = (c) => c.won + c.lost + c.censored;
-  const tallest = Math.max(...ev.by_fiscal_quarter_of_creation.map(total));
-  const share = (c, of) => (of ? (c / of) * 100 : 0);
-  const deals = ev.deals.map((d) => ({
+const rank = (order, v) => (order.includes(v) ? order.indexOf(v) : order.length);
+const NO_AMOUNT = "no amount recorded by the as-of date";
+
+function amountCell(v) {
+  if (typeof v === "number") return { cell: cellView(v, fmtDollars), cents: v };
+  if (isStatus(v)) return { cell: cellView(v, fmtDollars), cents: null };
+  return { cell: { kind: "na", text: NA, reason: NO_AMOUNT }, cents: null };
+}
+
+const days = (n) => ({ cell: { kind: "value", text: `${n} d` }, sort: n });
+
+/** A table the screen sorts and filters. `rows` hold display cells, a sort value per column, and filter tags. */
+function makeTable({ columns, rows, defaultSort, filterField, allOption = true, defaultFilter = null, note = null, hasAmount = true, order = [] }) {
+  const counts = new Map();
+  for (const r of rows) counts.set(r.tags[filterField], (counts.get(r.tags[filterField]) ?? 0) + 1);
+  const options = [...counts].sort((a, b) => rank(order, a[0]) - rank(order, b[0]) || b[1] - a[1] || String(a[0]).localeCompare(String(b[0]))).map(([value, count]) => ({ value, label: String(value), count }));
+  return {
+    columns,
+    rows,
+    defaultSort,
+    filterField,
+    filterOptions: allOption ? [{ value: null, label: "All", count: rows.length }, ...options] : options,
+    defaultFilter,
+    note,
+    hasAmount,
+  };
+}
+
+const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+/** The rows to show: filtered, sorted (rows with no value always last, ties in document order), capped. */
+export function arrangeTable(table, { sortKey, dir, filter, limit } = {}) {
+  const key = sortKey ?? table.defaultSort.key;
+  const direction = dir ?? (sortKey ? "asc" : table.defaultSort.dir);
+  const wanted = filter === undefined ? table.defaultFilter : filter;
+  const matching = table.rows.map((r, i) => ({ r, i })).filter(({ r }) => wanted === null || r.tags[table.filterField] === wanted);
+  const sign = direction === "desc" ? -1 : 1;
+  matching.sort((x, y) => {
+    const a = x.r.sort[key];
+    const b = y.r.sort[key];
+    if (a === null || a === undefined || b === null || b === undefined) {
+      return (a == null ? 1 : 0) - (b == null ? 1 : 0) || x.i - y.i;
+    }
+    return sign * compare(a, b) || x.i - y.i;
+  });
+  const known = matching.map(({ r }) => r.cents).filter((c) => c !== null);
+  const cents = sum(known);
+  const rows = matching.map(({ r }) => r);
+  const shown = limit ? rows.slice(0, limit) : rows;
+  return {
+    columns: table.columns,
+    rows: shown,
+    matching: rows.length,
+    hidden: rows.length - shown.length,
+    sortKey: key,
+    dir: direction,
+    filter: wanted,
+    filterOptions: table.filterOptions,
+    note: table.note,
+    total: {
+      count: rows.length,
+      cents,
+      text: table.hasAmount ? fmtMillions(cents) : "",
+      unknown: rows.length - known.length,
+    },
+  };
+}
+
+const COL = {
+  id: { key: "id", label: "Opportunity" },
+  source: { key: "source", label: "Source" },
+  stage: { key: "stage", label: "Stage" },
+  created: { key: "created", label: "Created" },
+  closed: { key: "closed", label: "Closed" },
+  cycle: { key: "cycle", label: "Cycle", align: "r" },
+  days: { key: "days", label: "Open", align: "r" },
+  age: { key: "age", label: "Age", align: "r" },
+  amount: { key: "amount", label: "Amount", align: "r" },
+};
+
+const isoMonth = (iso) => iso.slice(0, 7);
+
+function dealRow(d, extra) {
+  const amt = amountCell(d.amount_cents);
+  const source = sourceName(d.source_lane);
+  return {
     id: d.id,
-    source: sourceName(d.source_lane),
-    outcome: d.outcome,
-    created: fmtDate(d.created, true),
-    closed: fmtDate(d.closed, true),
-    days: `${daysBetween(d.created, d.closed)} d`,
-    amount:
-      d.amount_cents === null
-        ? { kind: "na", text: NA, reason: "no amount recorded by the as-of date" }
-        : cellView(d.amount_cents, fmtDollars),
-    cents: d.amount_cents,
-  }));
-  const booked = (outcome) => {
-    const cents = sum(deals.filter((d) => d.outcome === outcome && d.cents !== null).map((d) => d.cents));
-    return { cents, text: fmtMillions(cents) };
+    cents: amt.cents,
+    cells: {
+      id: { kind: "value", text: d.id },
+      source: { kind: "value", text: source },
+      created: { kind: "value", text: fmtDate(d.created, true) },
+      amount: amt.cell,
+      ...extra.cells,
+    },
+    sort: { id: d.id, source, created: d.created, amount: amt.cents, ...extra.sort },
+    tags: { source, ...extra.tags },
+  };
+}
+
+function closedTable(doc, name) {
+  const months = doc.monthly[name].filter((m) => m.closed);
+  const last = months.length ? months[months.length - 1].month : "";
+  const mine = doc.deals.closed_won.filter((d) => name === "Total" || d.segment === name);
+  const inGrid = mine.filter((d) => isoMonth(d.closed) <= last);
+  const later = mine.filter((d) => isoMonth(d.closed) > last);
+  const laterCents = sum(later.map((d) => (typeof d.amount_cents === "number" ? d.amount_cents : 0)));
+  const rows = inGrid.map((d) => {
+    const cyc = days(d.cycle_days);
+    return dealRow(d, {
+      cells: { closed: { kind: "value", text: fmtDate(d.closed, true) }, cycle: cyc.cell },
+      sort: { closed: d.closed, cycle: cyc.sort },
+    });
+  });
+  return makeTable({
+    columns: [COL.id, COL.source, COL.created, COL.closed, COL.cycle, { ...COL.amount, label: "Booked" }],
+    rows,
+    defaultSort: { key: "closed", dir: "desc" },
+    filterField: "source",
+    note: later.length ? `${fmtMillions(laterCents)} won in the open month, not in closed to date` : null,
+  });
+}
+
+function openTable(doc, name) {
+  const rows = doc.deals.open
+    .filter((d) => name === "Total" || d.segment === name)
+    .map((d) => {
+      const age = days(d.age_days);
+      return dealRow(d, {
+        cells: { stage: { kind: "value", text: d.stage }, age: age.cell },
+        sort: { stage: d.stage, age: age.sort },
+        tags: { stage: d.stage },
+      });
+    });
+  return makeTable({
+    columns: [COL.id, COL.source, COL.stage, COL.created, COL.age, COL.amount],
+    rows,
+    defaultSort: { key: "amount", dir: "desc" },
+    filterField: "stage",
+  });
+}
+
+function evidenceTable(item, ev) {
+  const metric = item.metric;
+  const rows = ev.deals.map((d) => {
+    const base = { cells: { closed: { kind: "value", text: fmtDate(d.closed, true) } }, sort: { closed: d.closed }, tags: { outcome: d.outcome } };
+    if (metric === "sales_cycle_median") {
+      const c = days(d.cycle_days);
+      base.cells.cycle = c.cell;
+      base.sort.cycle = c.sort;
+    } else if (metric === "win_rate") {
+      const c = days(daysBetween(d.created, d.closed));
+      base.cells.days = c.cell;
+      base.sort.days = c.sort;
+    }
+    return dealRow(d, base);
+  });
+  const outcomes = new Set(rows.map((r) => r.tags.outcome));
+  const third = metric === "sales_cycle_median" ? COL.cycle : metric === "win_rate" ? COL.days : null;
+  const amount = metric === "average_deal" ? { ...COL.amount, label: "Booked" } : COL.amount;
+  return makeTable({
+    columns: [COL.id, COL.source, COL.created, COL.closed, third, ...(metric === "sales_cycle_median" ? [] : [amount])].filter(Boolean),
+    rows,
+    defaultSort: { key: "closed", dir: "desc" },
+    filterField: "outcome",
+    allOption: false,
+    order: ["won", "lost"],
+    defaultFilter: outcomes.has("won") && outcomes.size > 1 ? "won" : null,
+    hasAmount: metric !== "sales_cycle_median",
+  });
+}
+
+// ---- the cell drawers -------------------------------------------------------------------------
+
+const ROLE_NAME = { target: "target", plan: "plan implied", actual: "closed", forecast: "forecast" };
+
+function barOf(role, v, fmt = fmtMillions) {
+  const c = cellView(v, fmt);
+  return c.kind === "na"
+    ? { role, kind: "na", cents: null, text: NA, reason: c.reason, pct: 0 }
+    : { role, kind: "value", cents: c.cents, text: c.text, pct: 0 };
+}
+
+/** Twelve months (or the closed ones) of bars with an optional target tick, scaled to the tallest value. */
+function monthChart(doc, name, mode) {
+  const src = doc.monthly[name].filter((m) => mode !== "closed" || m.closed);
+  const months = src.map((m) => {
+    const [y, mo] = m.month.split("-").map(Number);
+    const bars =
+      mode === "target"
+        ? [barOf("target", m.target_cents), barOf("plan", m.plan_implied_cents)]
+        : mode === "closed"
+          ? [barOf("actual", m.actual_closed_cents)]
+          : [m.closed ? barOf("actual", m.actual_closed_cents) : barOf("forecast", m.forecast_cents)];
+    const tick = mode === "target" ? null : barOf("target", m.target_cents);
+    const parts = [...bars, ...(tick ? [tick] : [])].map((b) => `${ROLE_NAME[b.role]} ${b.text}`);
+    return { month: m.month, label: MONTHS[mo - 1][0], closed: m.closed, bars, tick, title: `${MONTHS[mo - 1]} ${y}: ${parts.join(", ")}` };
+  });
+  const scale = Math.max(1, ...months.flatMap((m) => [...m.bars, ...(m.tick ? [m.tick] : [])].map((b) => b.cents ?? 0)));
+  for (const m of months) for (const b of [...m.bars, ...(m.tick ? [m.tick] : [])]) b.pct = ((b.cents ?? 0) / scale) * 100;
+  return { months, mode };
+}
+
+function inputsView(doc, name) {
+  return doc.bridge[name].assumptions.items.map((i) => {
+    const seg = planSegment(i.plan_lane);
+    const lane = laneLabel(i.plan_lane);
+    return {
+      metric: metricLabel(i.metric),
+      lane: name === "Total" && seg ? `${seg}${lane ? `, ${lane}` : ""}` : lane,
+      plan: fmtValue(i.plan_value, i.unit),
+    };
+  });
+}
+
+const COMPOSITION = [
+  ["closed_to_date_cents", "Closed to date"],
+  ["from_open_deals_cents", "Expected from open deals"],
+  ["from_future_pipeline_cents", "From pipeline not yet created"],
+];
+
+function compositionView(doc, name) {
+  const c = doc.forecast_composition[name];
+  const defs = Object.values(doc.forecast_composition).find((x) => x.definitions)?.definitions ?? {};
+  const total = sum(COMPOSITION.map(([k]) => c[k]));
+  let left = 0;
+  const parts = COMPOSITION.map(([key, label]) => {
+    const width = total ? (c[key] / total) * 100 : 0;
+    const part = { key, label, cents: c[key], text: fmtMillions(c[key]), left, width, hint: key === "from_open_deals_cents" ? (defs[key] ?? null) : null };
+    left += width;
+    return part;
+  });
+  const f = doc.grid[name].forecast_cents;
+  return { parts, total: { cents: total, text: fmtMillions(total) }, forecast: { cents: f, text: fmtMillions(f) } };
+}
+
+const CELL_TITLES = { target: "Target", plan: "The plan’s own inputs imply", closed: "Closed to date", forecast: "Forecast" };
+const CELL_KEYS = {
+  target: "Solid months are closed; light months are open.",
+  plan: "Solid months are closed; light months are open.",
+  closed: "Bars are closed bookings; the tick is the target.",
+  forecast: "Dark is closed; light is forecast; the tick is the target.",
+};
+
+/** What opens behind a grid cell, or null for the gap cell, which opens the row instead. */
+export function cellDrawer(doc, name, cell, { active = null } = {}) {
+  if (!CELL_TITLES[cell] || !doc.grid[name]) return null;
+  const g = doc.grid[name];
+  const mode = cell === "plan" ? "target" : cell;
+  const chart = monthChart(doc, name, mode);
+  const closedTarget = sum(doc.monthly[name].filter((m) => m.closed && typeof m.target_cents === "number").map((m) => m.target_cents));
+  const fig = (label, cents) => ({ label, cents, text: fmtMillions(cents) });
+  const totals = {
+    target: [fig("Target", g.target_cents), fig("Plan’s own inputs imply", g.plan_implied_cents)],
+    plan: [fig("Target", g.target_cents), fig("Plan’s own inputs imply", g.plan_implied_cents)],
+    closed: [fig("Closed to date", g.closed_to_date_cents), fig("Target for those months", closedTarget)],
+    forecast: [fig("Forecast", g.forecast_cents), fig("Target", g.target_cents)],
+  }[cell];
+  return {
+    cell,
+    segment: name,
+    title: CELL_TITLES[cell],
+    subtitle: name === "Total" ? "All segments" : name,
+    chart,
+    key: CELL_KEYS[cell],
+    totals,
+    inputs: cell === "plan" ? inputsView(doc, name) : null,
+    table: cell === "closed" ? closedTable(doc, name) : cell === "forecast" ? openTable(doc, name) : null,
+    composition: cell === "forecast" ? compositionView(doc, name) : null,
+    beforeWhatIf: cell === "forecast" && !!active,
+  };
+}
+
+// ---- the item drawers --------------------------------------------------------------------------
+
+export function evidenceView(doc, evidenceId) {
+  const item = allItems(doc).find((i) => i.evidence_id === evidenceId);
+  const ev = item ? evidenceOf(doc, item) : null;
+  if (!ev) return null;
+  const unit = item.unit;
+  const metric = item.metric;
+  const hasLost = ev.counts.lost !== undefined;
+  const total = (c) => c.won + (c.lost ?? 0) + (c.censored ?? 0);
+  const tallest = Math.max(...ev.by_fiscal_quarter_of_creation.map(total));
+  const share = (c, of) => (of ? ((c ?? 0) / of) * 100 : 0);
+  const modeledValue = ev.modeled_rate ?? ev.modeled_days ?? ev.modeled_cents ?? null;
+  const plan = { text: fmtValue(ev.plan_value, unit), source: `${item.owner ?? ""}, ${fmtDate(doc.meta.freeze_date, false)}` };
+  let raw;
+  if (metric === "sales_cycle_median") {
+    const r = ev.raw_won_cycle_days;
+    raw = { text: fmtValue(r.median, unit), label: "won-deal median", detail: `mean ${fmtValue(r.mean, unit)}, ${r.won} won`, hint: ev.definitions.raw_won_cycle_days ?? null };
+  } else if (metric === "average_deal") {
+    const r = ev.raw_won_amount_cents;
+    raw = { text: fmtValue(r.mean, unit), label: "won-deal mean", detail: `median ${fmtValue(r.median, unit)}, ${r.won} won`, hint: ev.definitions.raw_won_amount_cents ?? null };
+  } else {
+    const r = ev.raw_resolved_rate;
+    raw = { text: fmtValue(r.value, unit), label: "of resolved deals", detail: `${r.won} of ${r.won + r.lost}`, hint: ev.definitions.raw_resolved_rate ?? null };
+  }
+  const modeled = { text: fmtValue(modeledValue, unit), label: "modeled" };
+  const counts = {
+    won: ev.counts.won,
+    lost: ev.counts.lost ?? null,
+    unresolved: ev.counts.censored ?? null,
+    text: hasLost ? `${ev.counts.won} won · ${ev.counts.lost} lost · ${ev.counts.censored} unresolved in window` : `${ev.counts.won} won in window`,
   };
   const w = ev.estimation_window;
+  const estimator = ev.estimator && usable(ev.estimator)
+    ? `${ev.estimator.method === "aalen_johansen_cumulative_incidence" ? "Aalen-Johansen cumulative incidence" : ev.estimator.method.replace(/_/g, " ")}: ${ev.estimator.rate}; ${ev.estimator.aggregation}.`
+    : null;
+  const low = (v) => metric === "win_rate" && typeof v === "number" && v < ev.plan_value;
+  // A plan and a model measuring different things are not compared by color.
+  const cmp = ev.comparable;
+  const notLike = cmp === false || (cmp && typeof cmp === "object" && cmp.comparable === false);
+  const notLikeReason = notLike
+    ? ((cmp && typeof cmp === "object" ? cmp.reason : null) ?? ev.comparable_reason ?? ev.not_comparable_reason ?? [ev.plan_basis, ev.modeled_basis].filter(Boolean).join(" against ") ?? "")
+    : null;
   return {
-    title: item ? metricLabel(item.metric) : metricLabel(ev.metric),
-    subtitle: `${doc.meta.focus_segment} · ${laneLabel(ev.plan_lane)}`,
-    plan: {
-      text: fmtValue(ev.plan_value, unit),
-      source: `${item?.owner ?? ""}, ${fmtDate(doc.meta.freeze_date, false)}`,
-    },
-    raw: {
-      text: fmtValue(ev.raw_resolved_rate.value, unit),
-      label: "of resolved deals",
-      detail: `${ev.raw_resolved_rate.won} of ${resolved}`,
-    },
-    modeled: { text: fmtValue(ev.modeled_rate, unit), label: "modeled" },
-    counts: {
-      won: ev.counts.won,
-      lost: ev.counts.lost,
-      unresolved: ev.counts.censored,
-      text: `${ev.counts.won} won · ${ev.counts.lost} lost · ${ev.counts.censored} unresolved in window`,
-    },
-    window: `${total(ev.counts)} deals created ${fmtDate(w.created_after, true)} to ${fmtDate(w.created_through, true)}.`,
-    estimator: estimator
-      ? `Aalen-Johansen cumulative incidence: ${estimator.rate}; ${estimator.aggregation}.`
-      : null,
-    estimatorLanes: estimator
-      ? estimator.by_model_lane.map((l) =>
-          isStatus(l)
-            ? { name: sourceName(l.lane), text: NA, reason: l.reason }
-            : { name: sourceName(l.lane), text: fmtValue(l.modeled_rate, "ratio"), weight: `${Math.round(l.exposure_weight * 100)}%` },
-        )
+    metric,
+    title: metricLabel(metric),
+    subtitle: `${planSegment(item.plan_lane) ?? "All segments"}${laneLabel(item.plan_lane) ? ` · ${laneLabel(item.plan_lane)}` : ""}`,
+    plan,
+    raw,
+    modeled,
+    counts,
+    boxes: [
+      { label: "The plan assumed", text: plan.text, sub: plan.source, low: false },
+      { label: `Running at, ${raw.label}`, text: raw.text, sub: raw.detail, hint: raw.hint, low: low(ev.raw_resolved_rate?.value) },
+      { label: "Running at, modeled", text: modeled.text, sub: counts.text, hint: estimator, low: low(modeledValue) },
+    ],
+    notLikeForLike: notLike ? { text: "not like for like", reason: notLikeReason || "the plan and the model measure different things" } : null,
+    hasLost,
+    window: w.created_after
+      ? `${total(ev.counts)} deals created ${fmtDate(w.created_after, true)} to ${fmtDate(w.created_through, true)}.`
+      : `${total(ev.counts)} deals closed ${fmtDate(w.closed_after, true)} to ${fmtDate(w.closed_through, true)}.`,
+    estimator,
+    estimatorLanes: ev.estimator && usable(ev.estimator)
+      ? ev.estimator.by_model_lane.map((l) => {
+          if (isStatus(l)) return { name: sourceName(l.lane), text: NA, reason: l.reason };
+          const v = l.modeled_rate ?? l.modeled_days ?? l.modeled_cents;
+          return { name: sourceName(l.lane), text: fmtValue(v, unit), weight: `${Math.round(l.exposure_weight * 100)}%` };
+        })
       : [],
     definitions: ev.definitions,
-    deals,
-    totals: { won: booked("won"), lost: booked("lost") },
+    table: evidenceTable(item, ev),
     quarters: ev.by_fiscal_quarter_of_creation.map((q) => ({
       label: q.quarter.replace(/^FY20(\d\d)/, "FY$1"),
-      sub: `${q.won} of ${total(q)}`,
+      sub: q.lost === undefined ? `${q.won} won` : `${q.won} of ${total(q)}`,
       won: q.won,
-      lost: q.lost,
-      unresolved: q.censored,
-      heightPct: {
-        won: share(q.won, tallest),
-        lost: share(q.lost, tallest),
-        unresolved: share(q.censored, tallest),
-      },
+      lost: q.lost ?? 0,
+      unresolved: q.censored ?? 0,
+      heightPct: { won: share(q.won, tallest), lost: share(q.lost, tallest), unresolved: share(q.censored, tallest) },
     })),
     sources: ev.by_source_lane.map((s) => ({
       name: sourceName(s.source_lane),
       won: s.won,
-      lost: s.lost,
-      unresolved: s.censored,
-      widthPct: {
-        won: share(s.won, total(s)),
-        lost: share(s.lost, total(s)),
-        unresolved: share(s.censored, total(s)),
-      },
+      lost: s.lost ?? 0,
+      unresolved: s.censored ?? 0,
+      widthPct: { won: share(s.won, total(s)), lost: share(s.lost, total(s)), unresolved: share(s.censored, total(s)) },
     })),
   };
 }
 
-// ---- the screen ---------------------------------------------------------------------------------
+// ---- the what-if --------------------------------------------------------------------------------
 
-function scenarioView(doc, on) {
-  const sc = doc.scenario;
-  const item = focusItem(doc);
-  if (!usable(sc) || !item) return null;
-  const unit = item.unit;
+const WHAT_IF_HOLDING = "holding everything else as observed";
+
+/** The two points of one item's what-if. A compound input (a ramp schedule) has no single number at either point. */
+function whatIfView(doc, item, active) {
+  const sc = scenarioOf(doc, item);
+  if (!sc) return null;
+  const unit = sc.item.unit ?? item.unit;
+  const compound = sc.kind === "compound";
+  const observedRaw = "evidence_value" in sc.item ? sc.item.evidence_value : sc.item.modeled_rate;
+  const observed = compound
+    ? { text: "" }
+    : cellView(observedRaw ?? null, (v) => fmtValue(v, unit));
+  if (!compound && observed.kind === "na") observed.reason = item.evidence_note ?? observed.reason;
   return {
-    on,
-    itemName: metricLabel(item.metric),
-    itemLane: laneLabel(item.plan_lane),
-    holding: "holding everything else as observed",
+    id: item.scenario_id,
+    on: !!active && active === item.scenario_id,
+    elsewhere: !!active && active !== item.scenario_id,
+    name: itemName(item),
+    holding: WHAT_IF_HOLDING,
     addBack: { cents: sc.add_back_cents, text: fmtSignedThousands(sc.add_back_cents) },
     positions: [
-      { key: "observed", label: "as observed", text: fmtValue(sc.item.modeled_rate, unit) },
-      { key: "plan", label: "as planned", text: fmtValue(sc.item.plan_value, unit) },
+      { key: "observed", label: "as observed", ...observed },
+      { key: "plan", label: compound && sc.label ? `as planned: ${sc.label}` : "as planned", text: compound ? "" : fmtValue(sc.item.plan_value, unit) },
     ],
   };
+}
+
+/** The drawer behind one assumption item, or null when the document has neither evidence nor a scenario for it. */
+export function itemDrawer(doc, itemId, { active = null } = {}) {
+  const item = itemById(doc, itemId);
+  if (!item) return null;
+  const toggle = whatIfView(doc, item, active);
+  const ev = evidenceView(doc, item.evidence_id);
+  if (!ev && !toggle) return null;
+  const seg = planSegment(item.plan_lane);
+  const lane = laneLabel(item.plan_lane);
+  const sc = scenarioOf(doc, item);
+  const unit = sc?.item.unit ?? item.unit;
+  const observed = toggle?.positions[0];
+  return {
+    itemId,
+    hasEvidence: !!ev,
+    title: metricLabel(item.metric),
+    subtitle: `${seg ?? "All segments"}${lane ? ` · ${lane}` : ""}`,
+    owner: item.owner ?? "",
+    planText: fmtValue(item.plan_value, unit),
+    observed,
+    noRows: ev ? null : "no deal rows behind this input",
+    ...(ev ?? { boxes: [], quarters: [], sources: [], table: null, hasLost: false, window: "", estimator: null, estimatorLanes: [], definitions: {}, notLikeForLike: null }),
+    toggle,
+  };
+}
+
+/** The one active what-if after a click: planned turns this one on (and any other off); observed turns off only itself. */
+export function toggleScenario(active, id, value) {
+  if (value === "plan") return id;
+  return active === id ? null : active;
+}
+
+// ---- the screen ---------------------------------------------------------------------------------
+
+/** The active what-if's block and item, or null when none is active or the document has none for it. */
+function activeScenario(doc, active) {
+  const item = active ? allItems(doc).find((i) => i.scenario_id === active) : null;
+  const sc = item ? scenarioOf(doc, item) : null;
+  return sc ? { sc, item } : null;
 }
 
 function whySentence(parts) {
@@ -580,10 +921,11 @@ function rowView(doc, name, { sc, on, unit, shareOf }) {
   };
 }
 
-export function buildView(doc, { scenario = "observed" } = {}) {
-  const sc = scenarioView(doc, false);
-  const on = !!sc && scenario === "plan";
-  const scenarioDoc = on ? doc.scenario : null;
+export function buildView(doc, { active = null } = {}) {
+  const act = activeScenario(doc, active);
+  const on = !!act;
+  const scenarioDoc = on ? act.sc : null;
+  const name = act ? itemName(act.item) : "";
   const unit = barUnit(Object.values(doc.bridge).map((b) => b.parts));
   const g = doc.grid.Total;
   const shareOf = g.target_cents;
@@ -614,12 +956,18 @@ export function buildView(doc, { scenario = "observed" } = {}) {
       forecast: total.forecast,
       forecastWas: total.forecastWas,
       forecastRange: total.forecastRange,
-      forecastLabel: on ? `Forecast, ${sc.itemName.toLowerCase()} as planned` : "Forecast today",
+      forecastLabel: on ? `Forecast, ${name} as planned` : "Forecast today",
       gap: total.gap,
       gapWas: total.gapWas,
       gapLabel: on ? (shortOf ? "Still short by" : "Ahead by") : shortOf ? "Gap to target" : "Ahead of target",
     },
-    scenario: sc && { ...sc, on },
+    scenario: act && {
+      on: true,
+      name,
+      chip: `What if: ${name} as planned`,
+      holding: WHAT_IF_HOLDING,
+      addBack: { cents: act.sc.add_back_cents, text: fmtSignedThousands(act.sc.add_back_cents) },
+    },
     barUnit: unit,
     barZero: BAR_ZERO,
     rows,

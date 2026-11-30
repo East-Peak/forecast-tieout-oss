@@ -1,14 +1,17 @@
 // Rendering and events. Every figure comes from the view model; this file only lays it out.
-import { buildView, segmentDetail, evidenceView, PART_COLORS } from "./model.js";
+import { buildView, segmentDetail, cellDrawer, itemDrawer, arrangeTable, toggleScenario, PART_COLORS } from "./model.js";
 
 const DATA = "data/demand_limited_1.json";
+
+const CAP = 100; // rows painted before "show all"
 
 const state = {
   doc: null,
   expanded: null, // the segment whose row is open
-  drawer: false,
-  scenario: "observed", // "observed" or "plan": the only two points the engine computed
-  dealFilter: "won",
+  drawer: null, // { kind: "cell", segment, cell } or { kind: "item", id }
+  opener: null, // selector of what opened the drawer, to give focus back
+  active: null, // the one what-if that is on: a scenario id, or null
+  table: {}, // the open drawer's table: { sortKey, dir, filter, all }
   how: false,
   small: false,
   unused: false,
@@ -34,7 +37,7 @@ function show(cell) {
 function renderHeader(v) {
   const h = v.header;
   const whatIf = v.scenario?.on
-    ? `<span class="whatif"><span>What if: 1 change</span><button type="button" data-action="reset">Reset</button></span>`
+    ? `<span class="whatif"><span>${esc(v.scenario.chip)}</span><button type="button" data-action="reset">Reset</button></span>`
     : "";
   return `<header class="bar">
     <span class="brand">${esc(h.name)}</span>
@@ -99,17 +102,20 @@ function renderRow(v, r) {
   const rangeWhy = r.forecastRange.kind === "na" ? `No range: ${r.forecastRange.reason}` : "";
   const sub = r.open.amount.kind === "na" ? ` title="${esc(r.open.amount.reason)}"` : "";
   const cls = `grid row${r.isTotal ? " total" : ""}${r.focus ? " focus" : ""}`;
+  const cellBtn = (kind, extra, inner, title = "") => {
+    const on = state.drawer?.kind === "cell" && state.drawer.segment === r.name && state.drawer.cell === kind;
+    return `<button type="button" class="cell ${extra}" data-action="cell" data-cell="${kind}" data-segment="${esc(r.name)}" aria-expanded="${on}"${title ? ` title="${esc(title)}"` : ""}>${inner}</button>`;
+  };
   return `<div class="${cls}">
     <div class="name"><i class="dot ${r.tone}"></i><span>${r.isTotal ? "All segments" : esc(r.name)}</span></div>
-    <div class="cell"><div class="num">${esc(r.target.text)}</div><div class="line3">${esc(r.targetShare)}</div></div>
-    <div class="cell ${tint(r.plan.tone)}"><div class="num">${esc(r.plan.text)}</div>
+    ${cellBtn("target", "", `<div class="num">${esc(r.target.text)}</div><div class="line3">${esc(r.targetShare)}</div>`)}
+    ${cellBtn("plan", tint(r.plan.tone), `<div class="num">${esc(r.plan.text)}</div>
       <div class="line2"><b class="${ink(r.plan.tone)}">${esc(r.planPct)}</b> of target</div>
-      <div class="line3">${esc(r.planDelta)}</div></div>
-    <div class="cell"><div class="num">${esc(r.closed.text)}</div><div class="line3"${sub}>${esc(r.open.text)}</div></div>
-    <div class="cell ${tint(r.forecast.tone)}" ${rangeWhy ? `title="${esc(rangeWhy)}"` : ""}>
-      <div class="num">${esc(r.forecast.text)}${was(r.forecastWas)}</div>
+      <div class="line3">${esc(r.planDelta)}</div>`)}
+    ${cellBtn("closed", "", `<div class="num">${esc(r.closed.text)}</div><div class="line3"${sub}>${esc(r.open.text)}</div>`)}
+    ${cellBtn("forecast", tint(r.forecast.tone), `<div class="num">${esc(r.forecast.text)}${was(r.forecastWas)}</div>
       <div class="line2"><b class="${ink(r.forecast.tone)}">${esc(r.forecastPct)}</b> of target</div>
-      <div class="fbar"><i class="c" style="${pctStyle(r.fbar.closed.left, r.fbar.closed.width)}"></i><i class="t" style="${pctStyle(r.fbar.rest.left, r.fbar.rest.width)}"></i><i class="tick" style="left:${r.fbar.tick}%"></i></div></div>
+      <div class="fbar"><i class="c" style="${pctStyle(r.fbar.closed.left, r.fbar.closed.width)}"></i><i class="t" style="${pctStyle(r.fbar.rest.left, r.fbar.rest.width)}"></i><i class="tick" style="left:${r.fbar.tick}%"></i></div>`, rangeWhy)}
     <button type="button" class="cell" data-action="expand" data-segment="${esc(r.name)}" aria-expanded="${open}">
       <div class="num ${r.gap.tone === "neutral" ? "" : r.gap.tone}">${esc(r.gap.text)}${was(r.gapWas)}</div>
       <div class="line3">${esc(r.gapNote)}</div></button>
@@ -120,7 +126,7 @@ function renderRow(v, r) {
 }
 
 function renderItem(v, it, d, extra = "") {
-  const live = it.hasEvidence && v.scenario?.on;
+  const live = it.live;
   const rg = it.range;
   const bar =
     rg.kind === "na"
@@ -137,13 +143,14 @@ function renderItem(v, it, d, extra = "") {
     <span class="r"><b style="font-weight:600"${evNote}>${it.evidence.kind === "na" ? show(it.evidence) : esc(it.evidence.text)}</b>${count}</span>
     <span class="rangecell">${bar}${rangeText}</span>`;
   const cls = `item cols${live ? " live" : ""}${extra}`;
-  return it.hasEvidence
-    ? `<button type="button" class="${cls}" data-action="evidence" data-evidence-trigger aria-label="Evidence behind ${esc(it.name)}, ${esc(it.lane)}">${body}</button>`
+  const label = it.hasEvidence ? "Evidence behind" : "What if, for";
+  return it.hasDrawer
+    ? `<button type="button" class="${cls}" data-action="item" data-item-id="${esc(it.itemId)}" aria-label="${label} ${esc(it.name)}, ${esc(it.lane)}">${body}</button>`
     : `<div class="${cls}">${body}</div>`;
 }
 
 function renderExpansion(v, r) {
-  const d = segmentDetail(state.doc, r.name, { scenario: state.scenario });
+  const d = segmentDetail(state.doc, r.name, { active: state.active });
   const parts = d.parts
     .map(
       (p) => `<div class="part"><i class="sw" style="background:${p.color}"></i>
@@ -199,7 +206,7 @@ function renderFooter(v) {
 }
 
 function renderPage() {
-  const v = buildView(state.doc, { scenario: state.scenario });
+  const v = buildView(state.doc, { active: state.active });
   $app.innerHTML = `${renderAlert(v)}${renderHeader(v)}${renderTop(v)}
     <section class="sheet"><div class="sheet-inner">
       <div class="grid head"><div>Segment</div><div class="r">Target</div><div class="r">Plan’s own inputs imply</div>
@@ -211,94 +218,200 @@ function renderPage() {
   renderDrawer(v);
 }
 
-// ---- the drawer -------------------------------------------------------------------------------
+// ---- the drawers ------------------------------------------------------------------------------
 
-function renderDrawer(v) {
-  const e = state.drawer ? evidenceView(state.doc) : null;
-  if (!e) {
+const COL_WIDTH = { id: "122px", source: "minmax(0,1fr)", stage: "minmax(0,1fr)", created: "78px", closed: "78px", cycle: "48px", days: "48px", age: "48px", amount: "78px" };
+const SORT_FIRST = { id: "asc", source: "asc", stage: "asc" };
+
+function head(title, subtitle) {
+  return `<div class="dhead"><div class="grow"><div class="small">${esc(subtitle)}</div><h2 id="dtitle">${esc(title)}</h2></div>
+    <button type="button" class="close" data-action="close" aria-label="Close"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linecap="round"><path d="M2 2l10 10M12 2L2 12"/></svg></button></div>`;
+}
+
+function renderChart(chart, key) {
+  const bar = (b) =>
+    b.kind === "na"
+      ? `<i class="b na" title="${esc(b.reason)}"></i>`
+      : `<i class="b ${b.role}" style="height:${b.pct}%"></i>`;
+  const cols = chart.months
+    .map(
+      (m) => `<div class="mc-col ${m.closed ? "shut" : "ahead"}" title="${esc(m.title)}">
+        <div class="mc-bars">${m.bars.map(bar).join("")}${m.tick ? (m.tick.kind === "na" ? "" : `<i class="tk" style="bottom:${m.tick.pct}%"></i>`) : ""}</div>
+        <div class="mc-l">${esc(m.label)}</div></div>`,
+    )
+    .join("");
+  return `<div class="chart"><div class="mchart mode-${chart.mode}" style="--n:${chart.months.length}">${cols}</div><div class="small">${esc(key)}</div></div>`;
+}
+
+function renderTable(table) {
+  const t = state.table;
+  const a = arrangeTable(table, { sortKey: t.sortKey, dir: t.dir, filter: t.filter, limit: t.all ? 0 : CAP });
+  const tpl = `style="grid-template-columns:${a.columns.map((c) => COL_WIDTH[c.key]).join(" ")}"`;
+  const th = a.columns
+    .map((c) => {
+      const on = a.sortKey === c.key;
+      return `<button type="button" class="th${c.align ? " r" : ""}" data-action="sort" data-key="${c.key}" aria-sort="${on ? (a.dir === "asc" ? "ascending" : "descending") : "none"}">${esc(c.label)}${on ? (a.dir === "asc" ? " ↑" : " ↓") : ""}</button>`;
+    })
+    .join("");
+  const rows = a.rows
+    .map(
+      (r) => `<div class="deal" ${tpl}>${a.columns
+        .map((c) => {
+          const cell = r.cells[c.key];
+          const cls = `${c.align ? "r " : ""}${c.key === "id" ? "id" : c.key === "amount" ? "amt" : "small"}`;
+          return `<div class="${cls}">${cell.kind === "na" ? show(cell) : esc(cell.text)}</div>`;
+        })
+        .join("")}</div>`,
+    )
+    .join("");
+  const filters =
+    a.filterOptions.length > 1
+      ? `<span class="seg" role="group" aria-label="Filter">${a.filterOptions
+          .map((o) => `<button type="button" data-action="filter" data-value="${esc(o.value ?? "")}" aria-pressed="${a.filter === o.value}">${esc(o.label)} ${o.count}</button>`)
+          .join("")}</span>`
+      : "";
+  const tot = a.total;
+  const totalText = `${tot.count} deal${tot.count === 1 ? "" : "s"}${table.hasAmount ? `, ${tot.text}` : ""}${tot.unknown ? `, ${tot.unknown} without an amount` : ""}`;
+  return `<div class="dtable">
+    <div class="dealtools">${filters}<span class="grow"></span><span class="small tline">${esc(totalText)}</span></div>
+    ${a.note ? `<div class="small">${esc(a.note)}</div>` : ""}
+    <div class="deal h" ${tpl}>${th}</div>${rows}
+    ${a.hidden ? `<button type="button" class="link more" data-action="showall">Show all ${a.matching}</button>` : ""}
+  </div>`;
+}
+
+function renderComposition(c) {
+  const fill = ["c-closed", "c-open", "c-future"];
+  const bar = c.parts.map((p, i) => `<i class="${fill[i]}" style="${pctStyle(p.left, p.width)}"></i>`).join("");
+  const legend = c.parts
+    .map(
+      (p, i) => `<div class="cpart"><i class="sw ${fill[i]}"></i><span class="small">${esc(p.label)}</span><b class="num">${esc(p.text)}</b></div>`,
+    )
+    .join("");
+  const hint = c.parts[1].hint ? `<span class="hint" title="${esc(c.parts[1].hint)}">What open deals include</span>` : "";
+  return `<div class="comp"><div class="cbar">${bar}</div><div class="cparts">${legend}</div>${hint}</div>`;
+}
+
+function renderCellDrawer(d) {
+  const figs = d.totals.map((f) => `<div><span class="label">${esc(f.label)}</span><span class="big">${esc(f.text)}</span></div>`).join("");
+  const inputs = d.inputs
+    ? `<div><h3 style="padding-bottom:6px">Plan’s stated inputs</h3>${d.inputs
+        .map((i) => `<div class="inrow"><span>${esc(i.metric)}</span><span class="small">${esc(i.lane)}</span><b>${esc(i.plan)}</b></div>`)
+        .join("")}</div>`
+    : "";
+  const note = d.beforeWhatIf ? `<div class="small">Shown before the what-if.</div>` : "";
+  return `${head(d.title, d.subtitle)}
+    <div class="rates two">${figs}</div>
+    ${d.composition ? renderComposition(d.composition) : ""}${note}
+    ${renderChart(d.chart, d.key)}
+    ${d.table ? renderTable(d.table) : ""}${inputs}`;
+}
+
+function renderToggle(t) {
+  const pos = t.positions
+    .map((p) => {
+      const pressed = p.key === "plan" ? t.on : !t.on;
+      const text = p.kind === "na" ? show(p) : esc(p.text);
+      return `<button type="button" data-action="scenario" data-value="${p.key}" data-id="${esc(t.id)}" aria-pressed="${pressed}">${esc(p.label)} ${text}</button>`;
+    })
+    .join("");
+  return `<div class="toggle${t.on ? " on" : ""}">
+    <span class="small">What if it ran</span>
+    <span class="seg" role="group" aria-label="What if">${pos}</span>
+    <button type="button" class="btn" data-action="reset"${state.active ? "" : " disabled"}>Reset</button>
+    <span class="small" style="flex-basis:100%">${t.on ? `${esc(t.addBack.text)} to the forecast, ` : ""}${esc(t.holding)}.${t.elsewhere ? " Turning this on replaces the other what-if." : ""}</span>
+  </div>`;
+}
+
+function renderItemDrawer(d) {
+  const boxes = d.hasEvidence
+    ? d.boxes
+        .map(
+          (b, i) => `<div${b.low ? ' class="low"' : ""}><span class="label">${esc(b.label)}${i === 2 && d.notLikeForLike ? ` <span class="nl" title="${esc(d.notLikeForLike.reason)}">${esc(d.notLikeForLike.text)}</span>` : ""}</span>
+            <span class="big"${b.hint ? ` title="${esc(b.hint)}"` : ""}>${esc(b.text)}</span><span class="small">${esc(b.sub)}</span></div>`,
+        )
+        .join("")
+    : `<div><span class="label">The plan assumed</span><span class="big">${esc(d.planText)}</span><span class="small">${esc(d.owner)}</span></div>
+       <div><span class="label">Running at</span><span class="big">${d.observed.kind === "na" ? show(d.observed) : esc(d.observed.text)}</span></div>`;
+  let body = "";
+  if (d.hasEvidence) {
+    const e = d;
+    const lanes = e.estimatorLanes
+      .map((l) => `<dd>${esc(l.name)}: ${l.reason ? `<span class="na" title="${esc(l.reason)}">${esc(l.text)}</span>` : `${esc(l.text)}, weight ${esc(l.weight)}`}</dd>`)
+      .join("");
+    const how = state.how
+      ? `<div class="how">${esc(e.estimator ?? "")}<dl>${Object.entries(e.definitions)
+          .map(([k, t]) => `<dt>${esc(k.replace(/_/g, " "))}</dt><dd>${esc(t)}</dd>`)
+          .join("")}${lanes ? `<dt>modeled by source</dt>${lanes}` : ""}</dl></div>`
+      : "";
+    const n = e.quarters.length;
+    const cols = `style="grid-template-columns:repeat(${n}, minmax(0, 1fr))"`;
+    const h = (x) => `${x}%`;
+    const key = e.hasLost
+      ? `<span><i class="sw won"></i>won</span><span><i class="sw lost"></i>lost</span><span><i class="sw open"></i>unresolved</span>`
+      : `<span><i class="sw won"></i>won</span>`;
+    body = `<div class="small">${esc(e.window)} <button type="button" class="link" data-action="how" aria-expanded="${state.how}">How this is counted</button></div>${how}
+      ${d.toggle ? renderToggle(d.toggle) : ""}
+      <div class="chart">
+        <div class="key"><h3>By quarter created</h3>${key}</div>
+        <div class="quarters" ${cols}>${e.quarters
+          .map((q) => `<div class="q"><i class="open" style="height:${h(q.heightPct.unresolved)}"></i><i class="lost" style="height:${h(q.heightPct.lost)}"></i><i class="won" style="height:${h(q.heightPct.won)}"></i></div>`)
+          .join("")}</div>
+        <div class="qlabels" ${cols}>${e.quarters.map((q) => `<div>${esc(q.label)}<b>${esc(q.sub)}</b></div>`).join("")}</div>
+      </div>
+      <div><h3 style="padding-bottom:6px">By source</h3>${e.sources
+        .map(
+          (s) => `<div class="srcrow"><div>${esc(s.name)}</div>
+            <div class="sb"><i class="won" style="width:${h(s.widthPct.won)}"></i><i class="lost" style="width:${h(s.widthPct.lost)}"></i><i class="open" style="width:${h(s.widthPct.unresolved)}"></i></div>
+            <div class="t"><b>${s.won} won</b>${e.hasLost ? ` · ${s.lost} lost · ${s.unresolved} unresolved` : ""}</div></div>`,
+        )
+        .join("")}</div>
+      ${renderTable(e.table)}`;
+  } else {
+    body = `${d.toggle ? renderToggle(d.toggle) : ""}<div class="small">${esc(d.noRows)}.</div>`;
+  }
+  return `${head(d.title, d.subtitle)}<div class="rates${d.hasEvidence ? "" : " two"}">${boxes}</div>${body}`;
+}
+
+function renderDrawer() {
+  const dr = state.drawer;
+  const model = !dr
+    ? null
+    : dr.kind === "cell"
+      ? cellDrawer(state.doc, dr.segment, dr.cell, { active: state.active })
+      : itemDrawer(state.doc, dr.id, { active: state.active });
+  if (!model) {
     $drawer.innerHTML = "";
     return;
   }
   const keep = $drawer.querySelector(".drawer")?.scrollTop ?? 0;
-  const sc = v.scenario;
-  const on = sc?.on;
-  const toggle = sc
-    ? `<div class="toggle${on ? " on" : ""}">
-        <span class="small">What if it ran</span>
-        <span class="seg" role="group" aria-label="What if">${sc.positions
-          .map((p) => `<button type="button" data-action="scenario" data-value="${p.key === "plan" ? "plan" : "observed"}" aria-pressed="${(p.key === "plan") === !!on}">${esc(p.label)} ${esc(p.text)}</button>`)
-          .join("")}</span>
-        <button type="button" class="btn" data-action="reset"${on ? "" : " disabled"}>Reset</button>
-        <span class="small" style="flex-basis:100%">${on ? `${esc(sc.addBack.text)} to the forecast, ` : ""}${esc(sc.holding)}.</span>
-      </div>`
-    : "";
-  const deals = e.deals.filter((d) => d.outcome === state.dealFilter);
-  const lanes = e.estimatorLanes
-    .map((l) => `<dd>${esc(l.name)}: ${l.reason ? `<span class="na" title="${esc(l.reason)}">${esc(l.text)}</span>` : `${esc(l.text)}, weight ${esc(l.weight)}`}</dd>`)
-    .join("");
-  const how = state.how
-    ? `<div class="how" id="how">${esc(e.estimator ?? "")}<dl>${Object.entries(e.definitions)
-        .map(([k, d]) => `<dt>${esc(k.replace(/_/g, " "))}</dt><dd>${esc(d)}</dd>`)
-        .join("")}${lanes ? `<dt>modeled rate by source</dt>${lanes}` : ""}</dl></div>`
-    : "";
-  const n = e.quarters.length;
-  const cols = `style="grid-template-columns:repeat(${n}, minmax(0, 1fr))"`;
-  const h = (x) => `${x}%`;
   $drawer.innerHTML = `<div class="scrim" data-action="close"></div>
-  <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="dtitle">
-    <div class="dhead"><div class="grow"><div class="small">${esc(e.subtitle)}</div><h2 id="dtitle">${esc(e.title)}</h2></div>
-      <button type="button" class="close" data-action="close" aria-label="Close"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#1f2328" stroke-width="1.6" stroke-linecap="round"><path d="M2 2l10 10M12 2L2 12"/></svg></button></div>
-    <div class="rates">
-      <div><span class="label">The plan assumed</span><span class="big">${esc(e.plan.text)}</span><span class="small">${esc(e.plan.source)}</span></div>
-      <div class="low"><span class="label">Running at, ${esc(e.raw.label)}</span><span class="big">${esc(e.raw.text)}</span><span class="small">${esc(e.raw.detail)}</span></div>
-      <div class="low" title="${esc(e.estimator ?? "")}"><span class="label">Running at, ${esc(e.modeled.label)}</span><span class="big">${esc(e.modeled.text)}</span>
-        <span class="small">${esc(e.counts.text)}</span></div>
-    </div>
-    <div class="small">${esc(e.window)} <button type="button" class="link" data-action="how" aria-expanded="${state.how}">How this is counted</button></div>
-    ${how}
-    ${toggle}
-    <div class="chart">
-      <div class="key"><h3>By quarter created</h3><span><i class="sw won"></i>won</span><span><i class="sw lost"></i>lost</span><span><i class="sw open"></i>unresolved</span></div>
-      <div class="quarters" ${cols}>${e.quarters
-        .map((q) => `<div class="q"><i class="open" style="height:${h(q.heightPct.unresolved)}"></i><i class="lost" style="height:${h(q.heightPct.lost)}"></i><i class="won" style="height:${h(q.heightPct.won)}"></i></div>`)
-        .join("")}</div>
-      <div class="qlabels" ${cols}>${e.quarters.map((q) => `<div>${esc(q.label)}<b>${esc(q.sub)}</b></div>`).join("")}</div>
-    </div>
-    <div><h3 style="padding-bottom:6px">By source</h3>${e.sources
-      .map(
-        (s) => `<div class="srcrow"><div>${esc(s.name)}</div>
-          <div class="sb"><i class="won" style="width:${h(s.widthPct.won)}"></i><i class="lost" style="width:${h(s.widthPct.lost)}"></i><i class="open" style="width:${h(s.widthPct.unresolved)}"></i></div>
-          <div class="t"><b>${s.won} won</b> · ${s.lost} lost · ${s.unresolved} unresolved</div></div>`,
-      )
-      .join("")}</div>
-    <div>
-      <div class="dealtools">
-        <span class="seg" role="group" aria-label="Deals">
-          <button type="button" data-action="filter" data-value="won" aria-pressed="${state.dealFilter === "won"}">Won ${e.counts.won ?? ""}</button>
-          <button type="button" data-action="filter" data-value="lost" aria-pressed="${state.dealFilter === "lost"}">Lost ${e.counts.lost ?? ""}</button>
-        </span><span class="grow"></span>
-        <span class="small">${esc(e.totals[state.dealFilter].text)} ${state.dealFilter === "won" ? "booked" : "in lost deals"}</span></div>
-      <div class="deal h"><div>Opportunity</div><div>Source</div><div>Created</div><div>Closed</div><div class="r">Open</div><div class="r">${state.dealFilter === "won" ? "Booked" : "Amount"}</div></div>
-      ${deals
-        .map(
-          (d) => `<div class="deal"><div class="id">${esc(d.id)}</div><div>${esc(d.source)}</div><div class="small">${esc(d.created)}</div><div class="small">${esc(d.closed)}</div>
-            <div class="r small">${esc(d.days)}</div><div class="r amt">${show(d.amount)}</div></div>`,
-        )
-        .join("")}
-    </div>
-  </aside>`;
+  <aside class="drawer" role="dialog" aria-modal="false" aria-labelledby="dtitle">${dr.kind === "cell" ? renderCellDrawer(model) : renderItemDrawer(model)}</aside>`;
   const panel = $drawer.querySelector(".drawer");
   if (panel) panel.scrollTop = keep;
 }
 
 // ---- events -----------------------------------------------------------------------------------
 
+function openDrawer(drawer, opener) {
+  const same = JSON.stringify(drawer) === JSON.stringify(state.drawer);
+  if (!same) state.table = {};
+  state.drawer = drawer;
+  state.opener = opener;
+  state.how = false;
+  renderPage();
+  $drawer.querySelector(".close")?.focus();
+}
+
 function closeDrawer() {
   if (!state.drawer) return;
-  state.drawer = false;
+  const back = state.opener;
+  state.drawer = null;
   renderPage();
-  document.querySelector("[data-evidence-trigger]")?.focus();
+  if (back) document.querySelector(back)?.focus();
 }
+
+const redrawDrawer = () => renderDrawer();
 
 const actions = {
   expand(el) {
@@ -308,28 +421,44 @@ const actions = {
     renderPage();
     document.querySelector(`[data-action="expand"][data-segment="${CSS.escape(seg)}"]`)?.focus();
   },
-  evidence() {
-    state.drawer = true;
-    renderPage();
-    $drawer.querySelector(".close")?.focus();
+  cell(el) {
+    const { cell, segment } = el.dataset;
+    openDrawer({ kind: "cell", segment, cell }, `[data-action="cell"][data-cell="${cell}"][data-segment="${CSS.escape(segment)}"]`);
+  },
+  item(el) {
+    const id = el.dataset.itemId;
+    openDrawer({ kind: "item", id }, `[data-action="item"][data-item-id="${CSS.escape(id)}"]`);
   },
   close: closeDrawer,
   scenario(el) {
-    state.scenario = el.dataset.value;
+    state.active = toggleScenario(state.active, el.dataset.id, el.dataset.value);
     renderPage();
-    $drawer.querySelector('[aria-pressed="true"][data-action="scenario"]')?.focus();
+    $drawer.querySelector(`[data-action="scenario"][data-value="${el.dataset.value}"]`)?.focus();
   },
   reset() {
-    state.scenario = "observed";
+    state.active = null;
     renderPage();
   },
+  sort(el) {
+    const key = el.dataset.key;
+    const t = state.table;
+    const cur = arrangeTableState(key);
+    t.sortKey = key;
+    t.dir = cur;
+    redrawDrawer();
+  },
   filter(el) {
-    state.dealFilter = el.dataset.value;
-    renderDrawer(buildView(state.doc, { scenario: state.scenario }));
+    state.table.filter = el.dataset.value === "" ? null : el.dataset.value;
+    state.table.all = false;
+    redrawDrawer();
+  },
+  showall() {
+    state.table.all = true;
+    redrawDrawer();
   },
   how() {
     state.how = !state.how;
-    renderDrawer(buildView(state.doc, { scenario: state.scenario }));
+    redrawDrawer();
   },
   small() {
     state.small = !state.small;
@@ -345,9 +474,20 @@ const actions = {
   },
 };
 
+/** Clicking a header sorts by it; clicking the sorted header again reverses it. */
+function arrangeTableState(key) {
+  const t = state.table;
+  const dr = state.drawer;
+  const model = dr.kind === "cell" ? cellDrawer(state.doc, dr.segment, dr.cell) : itemDrawer(state.doc, dr.id);
+  const current = arrangeTable(model.table, { sortKey: t.sortKey, dir: t.dir, limit: 1 });
+  if (current.sortKey === key) return current.dir === "asc" ? "desc" : "asc";
+  return SORT_FIRST[key] ?? "desc";
+}
+
 document.addEventListener("click", (event) => {
   const el = event.target.closest("[data-action]");
   if (el) actions[el.dataset.action]?.(el);
+  else if (state.drawer && !event.target.closest(".drawer")) closeDrawer(); // the page behind the scrim
 });
 
 document.addEventListener("keydown", (event) => {

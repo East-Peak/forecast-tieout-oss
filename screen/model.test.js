@@ -17,6 +17,10 @@ import {
   evidenceView,
   checksView,
   unusedView,
+  cellDrawer,
+  itemDrawer,
+  arrangeTable,
+  toggleScenario,
   PARTS,
 } from "./model.js";
 
@@ -26,6 +30,9 @@ const doc = JSON.parse(
 const clone = () => structuredClone(doc);
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 const row = (view, name) => view.rows.find((r) => r.name === name);
+const FOCUS = "win_rate|segment=Enterprise;source.group=Marketing";
+const SEGMENTS = ["Total", "Enterprise", "Mid-Market", "SMB"];
+const allItems = () => Object.values(doc.bridge).flatMap((b) => b.assumptions.items);
 
 // ---- money and dates -------------------------------------------------------------------------
 
@@ -225,7 +232,7 @@ test("segment detail: four parts in the design's order with the gap total", () =
 
 test("segment detail items: plan, evidence, and the dollar range removal to add-back", () => {
   const d = segmentDetail(doc, "Enterprise");
-  const wr = d.items.find((i) => i.metric === "win_rate" && i.hasEvidence);
+  const wr = d.items.find((i) => i.itemId === FOCUS);
   assert.ok(wr);
   assert.equal(wr.plan.text, "28%");
   assert.equal(wr.evidence.text, "12.6%");
@@ -250,17 +257,19 @@ test("segment detail: items sorted by size, the rest folded with the shared rema
   assert.equal(d.smaller.range.high, all.removal_remainder_cents);
 });
 
-test("only the focus item has an evidence affordance", () => {
-  for (const name of ["Enterprise", "Mid-Market", "SMB", "Total"]) {
-    const withEv = segmentDetail(doc, name).items.filter((i) => i.hasEvidence);
-    assert.ok(withEv.length <= 1, name);
-    for (const i of withEv) {
-      assert.equal(i.metric, doc.evidence.metric);
-      assert.equal(i.planLane, doc.evidence.plan_lane);
+test("an item opens a drawer when the document has evidence or a scenario for it", () => {
+  for (const name of SEGMENTS) {
+    const d = segmentDetail(doc, name);
+    const views = d.items.concat(d.smaller.items);
+    const items = doc.bridge[name].assumptions.items;
+    assert.equal(views.length, items.length);
+    for (const v of views) {
+      const it = items.find((i) => i.item_id === v.itemId);
+      assert.equal(v.hasEvidence, it.evidence_id !== null, v.itemId);
+      assert.equal(v.hasDrawer, it.evidence_id !== null || it.scenario_id !== null, v.itemId);
     }
   }
-  const mm = segmentDetail(doc, "Mid-Market").items;
-  assert.ok(mm.every((i) => !i.hasEvidence));
+  assert.ok(segmentDetail(doc, "Mid-Market").items.some((i) => i.hasEvidence));
 });
 
 test("an item with no evidence value is not available, with its note as reason", () => {
@@ -273,52 +282,111 @@ test("an item with no evidence value is not available, with its note as reason",
 
 // ---- the what-if ------------------------------------------------------------------------------
 
+const SC = (id) => doc.scenario_by_item[id];
+
 test("the toggle moves Total forecast by exactly the add-back; reset restores it", () => {
-  const base = buildView(doc, { scenario: "observed" });
-  const plan = buildView(doc, { scenario: "plan" });
-  assert.equal(
-    plan.headline.forecast.cents - base.headline.forecast.cents,
-    doc.scenario.add_back_cents,
-  );
-  assert.equal(
-    plan.headline.gap.cents,
-    doc.grid.Total.gap_cents - doc.scenario.add_back_cents,
-  );
-  const reset = buildView(doc, { scenario: "observed" });
-  assert.deepEqual(reset, base);
+  const base = buildView(doc);
+  const plan = buildView(doc, { active: FOCUS });
+  assert.equal(plan.headline.forecast.cents - base.headline.forecast.cents, SC(FOCUS).add_back_cents);
+  assert.equal(plan.headline.gap.cents, doc.grid.Total.gap_cents - SC(FOCUS).add_back_cents);
+  assert.deepEqual(buildView(doc, { active: null }), base);
   assert.equal(base.headline.forecast.cents, doc.grid.Total.forecast_cents);
 });
 
 test("the what-if reaches every grid row and says what was held", () => {
-  const plan = buildView(doc, { scenario: "plan" });
+  const plan = buildView(doc, { active: FOCUS });
   for (const r of plan.rows) {
-    assert.equal(r.forecast.cents, doc.scenario.forecast_cents[r.name]);
-    assert.equal(r.gap.cents, doc.scenario.gap_cents[r.name]);
+    assert.equal(r.forecast.cents, SC(FOCUS).forecast_cents[r.name]);
+    assert.equal(r.gap.cents, SC(FOCUS).gap_cents[r.name]);
     if (r.forecastWas) assert.equal(r.forecastWas.cents, doc.grid[r.name].forecast_cents);
   }
   assert.match(plan.scenario.holding, /everything else as observed/);
-  assert.equal(buildView(doc).scenario.on, false);
+  assert.equal(buildView(doc).scenario, null);
   assert.equal(plan.scenario.on, true);
 });
 
-test("the scenario exists at two points only: the evidence value and the plan value", () => {
-  const sc = buildView(doc).scenario;
-  assert.equal(sc.positions.length, 2);
-  assert.equal(sc.positions[0].text, "12.6%");
-  assert.equal(sc.positions[1].text, "28%");
+test("any item with a scenario block drives the grid from its own block", () => {
+  for (const id of Object.keys(doc.scenario_by_item)) {
+    const v = buildView(doc, { active: id });
+    for (const r of v.rows) {
+      assert.equal(r.forecast.cents, SC(id).forecast_cents[r.name], id);
+      assert.equal(r.gap.cents, SC(id).gap_cents[r.name], id);
+    }
+  }
 });
 
-test("without a scenario block there is no what-if", () => {
+test("exactly one what-if is active: turning on a second turns the first off", () => {
+  const other = Object.keys(doc.scenario_by_item).find(
+    (k) => k !== FOCUS && k.startsWith("mql_to_opportunity|source=Paid"),
+  );
+  let active = toggleScenario(null, FOCUS, "plan");
+  assert.equal(active, FOCUS);
+  active = toggleScenario(active, other, "plan");
+  assert.equal(active, other);
+  const v = buildView(doc, { active });
+  assert.equal(v.headline.forecast.cents, SC(other).forecast_cents.Total);
+  assert.equal(v.headline.gap.cents, SC(other).gap_cents.Total);
+  assert.match(v.scenario.chip, /^What if: /);
+  assert.match(v.scenario.chip, /as planned$/);
+  assert.equal(buildView(doc, { active: FOCUS }).scenario.chip, "What if: Enterprise win rate (marketing-sourced) as planned");
+});
+
+test("as observed turns off only its own what-if; reset restores the base", () => {
+  const other = "mql_to_opportunity|source=Paid";
+  assert.equal(toggleScenario(FOCUS, FOCUS, "observed"), null);
+  assert.equal(toggleScenario(FOCUS, other, "observed"), FOCUS);
+  const base = buildView(doc);
+  assert.deepEqual(buildView(doc, { active: toggleScenario(other, other, "observed") }), base);
+});
+
+test("an unknown or unusable scenario id changes nothing", () => {
+  assert.deepEqual(buildView(doc, { active: "nope|x" }), buildView(doc));
   const d = clone();
-  d.scenario = { status: "unavailable", reason: "none" };
-  assert.equal(buildView(d).scenario, null);
-  assert.equal(buildView(d, { scenario: "plan" }).headline.forecast.cents, d.grid.Total.forecast_cents);
+  d.scenario_by_item[FOCUS] = { status: "unavailable", reason: "none" };
+  assert.equal(buildView(d, { active: FOCUS }).headline.forecast.cents, d.grid.Total.forecast_cents);
+});
+
+test("the toggle has two points: observed and planned, from the item's own scenario", () => {
+  const t = itemDrawer(doc, FOCUS).toggle;
+  assert.equal(t.positions.length, 2);
+  assert.equal(t.positions[0].text, "12.6%");
+  assert.equal(t.positions[1].text, "28%");
+  assert.equal(t.on, false);
+  assert.equal(itemDrawer(doc, FOCUS, { active: FOCUS }).toggle.on, true);
+});
+
+test("a scenario-only item opens a drawer with plan, observed and the toggle, and no rows", () => {
+  const paid = itemDrawer(doc, "mql_to_opportunity|source=Paid");
+  assert.equal(paid.hasEvidence, false);
+  assert.equal(paid.noRows, "no deal rows behind this input");
+  assert.equal(paid.table, null);
+  assert.equal(paid.toggle.positions[1].text, "17%");
+  assert.equal(paid.toggle.positions[0].text, "21.6%");
+  assert.equal(paid.toggle.addBack.cents, SC("mql_to_opportunity|source=Paid").add_back_cents);
+});
+
+test("an observed value the engine lacks is an explicit not-available", () => {
+  const id = "provisional_planned_heads|role=AE;segment=Enterprise";
+  const t = itemDrawer(doc, id).toggle;
+  assert.equal(t.positions[0].kind, "na");
+  assert.equal(t.positions[0].text, "not available");
+  assert.ok(t.positions[0].reason.includes("requisitions"));
+});
+
+test("an item with neither evidence nor scenario has no drawer", () => {
+  const d = clone();
+  const it = d.bridge.Total.assumptions.items.find((i) => i.item_id === "mql_to_opportunity|source=Paid");
+  for (const b of Object.values(d.bridge)) for (const i of b.assumptions.items) if (i.item_id === it.item_id) i.scenario_id = null;
+  d.scenario_by_item = {};
+  assert.equal(itemDrawer(d, it.item_id), null);
+  const views = segmentDetail(d, "Total");
+  assert.equal(views.items.concat(views.smaller.items).find((i) => i.itemId === it.item_id).hasDrawer, false);
 });
 
 // ---- evidence ---------------------------------------------------------------------------------
 
-test("evidence shows both rates, labeled, and the counts with unresolved", () => {
-  const e = evidenceView(doc);
+test("win rate evidence shows both rates, labeled, and the counts with unresolved", () => {
+  const e = evidenceView(doc, FOCUS);
   assert.equal(e.raw.text, "16.7%");
   assert.equal(e.raw.label, "of resolved deals");
   assert.equal(e.raw.detail, "8 of 48");
@@ -328,22 +396,23 @@ test("evidence shows both rates, labeled, and the counts with unresolved", () =>
   assert.ok(e.estimator.length > 0);
 });
 
-test("evidence deals: resolved only, newest first, whole dollars, filterable", () => {
-  const e = evidenceView(doc);
-  assert.equal(e.deals.length, doc.evidence.deals.length);
-  assert.equal(e.deals[0].id, doc.evidence.deals[0].id);
-  const won = e.deals.filter((x) => x.outcome === "won");
-  assert.equal(won.length, doc.evidence.counts.won);
+test("evidence deals: resolved only, whole dollars, filterable, sortable", () => {
+  const e = evidenceView(doc, FOCUS);
+  const src = doc.evidence_by_item[FOCUS];
+  assert.equal(e.table.rows.length, src.deals.length);
+  const won = arrangeTable(e.table, { filter: "won" });
+  assert.equal(won.matching, src.counts.won);
   assert.equal(
-    e.totals.won.cents,
-    sum(doc.evidence.deals.filter((x) => x.outcome === "won").map((x) => x.amount_cents)),
+    won.total.cents,
+    sum(src.deals.filter((x) => x.outcome === "won").map((x) => x.amount_cents)),
   );
-  assert.match(e.deals[0].amount.text, /^\$[\d,]+$/);
-  assert.match(e.deals[0].days, /^\d+ d$/);
+  assert.match(won.rows[0].cells.amount.text, /^\$[\d,]+$/);
+  assert.match(won.rows[0].cells.days.text, /^\d+ d$/);
+  assert.deepEqual(e.table.filterOptions.map((o) => o.value), ["won", "lost"]);
 });
 
 test("evidence stacks by quarter and source from the document's counts", () => {
-  const e = evidenceView(doc);
+  const e = evidenceView(doc, FOCUS);
   assert.equal(e.quarters.length, doc.evidence.by_fiscal_quarter_of_creation.length);
   assert.equal(e.quarters[0].label, "FY23 Q3");
   const tallest = Math.max(...e.quarters.map((q) => q.won + q.lost + q.unresolved));
@@ -357,8 +426,8 @@ test("evidence stacks by quarter and source from the document's counts", () => {
 
 test("unavailable evidence gives no drawer", () => {
   const d = clone();
-  d.evidence = { status: "unavailable", reason: "no trace" };
-  assert.equal(evidenceView(d), null);
+  for (const k of Object.keys(d.evidence_by_item)) d.evidence_by_item[k] = { status: "unavailable", reason: "no trace" };
+  assert.equal(evidenceView(d, FOCUS), null);
   assert.ok(segmentDetail(d, "Enterprise").items.every((i) => !i.hasEvidence));
 });
 
@@ -416,7 +485,7 @@ test("the title names the focus segment when the plan ties in total", () => {
 });
 
 test("the old figure is struck through only where the displayed value differs", () => {
-  const plan = buildView(doc, { scenario: "plan" });
+  const plan = buildView(doc, { active: FOCUS });
   for (const name of ["Mid-Market", "SMB"]) {
     const r = row(plan, name);
     assert.equal(r.forecastWas, null, name);
@@ -431,12 +500,316 @@ test("the old figure is struck through only where the displayed value differs", 
 
 test("a change that rounds to the same text is unchanged on screen", () => {
   const d = clone();
-  d.scenario.forecast_cents.SMB += 300;
-  d.scenario.gap_cents.SMB -= 300;
-  assert.equal(row(buildView(d, { scenario: "plan" }), "SMB").forecastWas, null);
+  d.scenario_by_item[FOCUS].forecast_cents.SMB += 300;
+  d.scenario_by_item[FOCUS].gap_cents.SMB -= 300;
+  assert.equal(row(buildView(d, { active: FOCUS }), "SMB").forecastWas, null);
 });
 
 test("the win rate's count reads as won of created deals", () => {
-  const wr = segmentDetail(doc, "Enterprise").items.find((i) => i.hasEvidence);
+  const wr = segmentDetail(doc, "Enterprise").items.find((i) => i.itemId === FOCUS);
   assert.equal(wr.count, "8 won of 56 deals");
+});
+
+// ---- the cell drawers -------------------------------------------------------------------------
+
+const lastClosedMonth = (m) => m.filter((x) => x.closed).length;
+
+test("every grid cell has a drawer view for every row, the gap cell has none", () => {
+  for (const name of SEGMENTS) {
+    for (const cell of ["target", "plan", "closed", "forecast"]) {
+      const d = cellDrawer(doc, name, cell);
+      assert.ok(d, `${name} ${cell}`);
+      assert.equal(d.cell, cell);
+      assert.equal(d.segment, name);
+      assert.equal(d.chart.months.length, cell === "closed" ? lastClosedMonth(doc.monthly[name]) : 12);
+    }
+    assert.equal(cellDrawer(doc, name, "gap"), null);
+  }
+});
+
+const barSum = (chart, role) =>
+  sum(chart.months.flatMap((m) => m.bars.filter((b) => b.role === role && b.cents !== null).map((b) => b.cents)));
+
+test("target and plan charts: the monthly series sum to the grid figures; closed months are marked", () => {
+  for (const name of SEGMENTS) {
+    const d = cellDrawer(doc, name, "target");
+    assert.equal(barSum(d.chart, "target"), doc.grid[name].target_cents, name);
+    assert.equal(barSum(d.chart, "plan"), doc.grid[name].plan_implied_cents, name);
+    assert.deepEqual(
+      d.chart.months.map((m) => m.closed),
+      doc.monthly[name].map((m) => m.closed),
+    );
+    assert.equal(d.chart.months[0].label, "F");
+    assert.equal(d.chart.months[11].label, "J");
+    assert.equal(d.totals[0].text, fmtMillions(doc.grid[name].target_cents));
+    assert.equal(d.totals[1].text, fmtMillions(doc.grid[name].plan_implied_cents));
+    const heights = d.chart.months.flatMap((m) => m.bars.map((b) => b.pct));
+    assert.ok(Math.abs(Math.max(...heights) - 100) < 1e-9);
+  }
+});
+
+test("plan implied lists the plan's stated inputs for the segment", () => {
+  for (const name of SEGMENTS) {
+    const inputs = cellDrawer(doc, name, "plan").inputs;
+    const items = doc.bridge[name].assumptions.items;
+    assert.equal(inputs.length, items.length);
+    const wr = inputs.find((i) => i.metric === "Win rate" && i.lane.includes("marketing"));
+    if (name === "Enterprise") assert.equal(wr.plan, "28%");
+  }
+  assert.equal(cellDrawer(doc, "Enterprise", "target").inputs, null);
+});
+
+test("a target the plan does not state is a not-available bar, never zero", () => {
+  const d = clone();
+  d.monthly.SMB[2].target_cents = { status: "unavailable", reason: "no target stated" };
+  const m = cellDrawer(d, "SMB", "target").chart.months[2];
+  const bar = m.bars.find((b) => b.role === "target");
+  assert.equal(bar.kind, "na");
+  assert.equal(bar.cents, null);
+  assert.equal(bar.reason, "no target stated");
+  assert.match(m.title, /target not available/);
+});
+
+test("closed to date: actual by month with the target tick, summing to the grid", () => {
+  for (const name of SEGMENTS) {
+    const d = cellDrawer(doc, name, "closed");
+    assert.equal(barSum(d.chart, "actual"), doc.grid[name].closed_to_date_cents, name);
+    assert.ok(d.chart.months.every((m) => m.closed && m.tick !== null));
+    assert.equal(d.totals[0].text, fmtMillions(doc.grid[name].closed_to_date_cents));
+  }
+});
+
+test("closed to date: won deals sum to the closed figure and the total line matches the grid", () => {
+  for (const name of SEGMENTS) {
+    const t = cellDrawer(doc, name, "closed").table;
+    const all = arrangeTable(t, {});
+    assert.equal(all.total.cents, doc.grid[name].closed_to_date_cents, name);
+    assert.equal(all.total.text, fmtMillions(doc.grid[name].closed_to_date_cents), name);
+    assert.equal(all.total.count, doc.deals.reconciliation[name === "Total" ? "Total" : name].closed_won_count);
+    assert.deepEqual(
+      t.columns.map((c) => c.key),
+      ["id", "source", "created", "closed", "cycle", "amount"],
+    );
+  }
+});
+
+test("a deals table sorts by closed date descending first, then by any column, both ways", () => {
+  const t = cellDrawer(doc, "Mid-Market", "closed").table;
+  assert.deepEqual([t.defaultSort.key, t.defaultSort.dir], ["closed", "desc"]);
+  const first = arrangeTable(t, {}).rows.map((r) => r.sort.closed);
+  assert.deepEqual(first, [...first].sort().reverse());
+  const asc = arrangeTable(t, { sortKey: "amount", dir: "asc" }).rows.map((r) => r.sort.amount);
+  assert.deepEqual(asc, [...asc].sort((a, b) => a - b));
+  const desc = arrangeTable(t, { sortKey: "cycle", dir: "desc" }).rows.map((r) => r.sort.cycle);
+  assert.deepEqual(desc, [...desc].sort((a, b) => b - a));
+  const ids = arrangeTable(t, { sortKey: "id", dir: "asc" }).rows.map((r) => r.id);
+  assert.deepEqual(ids, [...ids].sort());
+});
+
+test("sorting keeps rows with no value last in either direction and ties in a stable order", () => {
+  const t = {
+    columns: [{ key: "n" }],
+    defaultSort: { key: "n", dir: "asc" },
+    filterOptions: [],
+    rows: [
+      { id: "a", cells: {}, sort: { n: 2 }, tags: {}, cents: 1 },
+      { id: "b", cells: {}, sort: { n: null }, tags: {}, cents: 1 },
+      { id: "c", cells: {}, sort: { n: 2 }, tags: {}, cents: 1 },
+      { id: "d", cells: {}, sort: { n: 1 }, tags: {}, cents: 1 },
+    ],
+  };
+  assert.deepEqual(arrangeTable(t, {}).rows.map((r) => r.id), ["d", "a", "c", "b"]);
+  assert.deepEqual(arrangeTable(t, { dir: "desc" }).rows.map((r) => r.id), ["a", "c", "d", "b"]);
+});
+
+test("filter by source lane: options come from the data, counts add up, total follows the filter", () => {
+  const t = cellDrawer(doc, "Total", "closed").table;
+  const opts = t.filterOptions;
+  assert.equal(opts[0].value, null);
+  assert.equal(opts[0].label, "All");
+  assert.equal(opts[0].count, t.rows.length);
+  assert.equal(sum(opts.slice(1).map((o) => o.count)), t.rows.length);
+  const names = new Set(doc.deals.closed_won.map((d) => d.source_lane.split("=").pop()));
+  assert.deepEqual(new Set(opts.slice(1).map((o) => o.value)), names);
+  const ev = opts.find((o) => o.value === "Events");
+  const a = arrangeTable(t, { filter: "Events" });
+  assert.equal(a.matching, ev.count);
+  assert.equal(a.total.cents, sum(doc.deals.closed_won.filter((d) => d.source_lane.endsWith("=Events")).map((d) => d.amount_cents)));
+  assert.ok(a.rows.every((r) => r.tags.source === "Events"));
+});
+
+test("the first paint is capped and says how many more there are", () => {
+  const t = cellDrawer(doc, "Total", "closed").table;
+  const a = arrangeTable(t, { limit: 100 });
+  assert.equal(a.rows.length, 100);
+  assert.equal(a.matching, t.rows.length);
+  assert.equal(a.hidden, t.rows.length - 100);
+  assert.equal(arrangeTable(t, {}).hidden, 0);
+  assert.equal(arrangeTable(t, { limit: 100, filter: "Partner" }).hidden, 0);
+});
+
+test("forecast composition: three parts sum to the forecast and the bar is proportional", () => {
+  for (const name of SEGMENTS) {
+    const c = cellDrawer(doc, name, "forecast").composition;
+    assert.deepEqual(c.parts.map((p) => p.key), ["closed_to_date_cents", "from_open_deals_cents", "from_future_pipeline_cents"]);
+    assert.ok(Math.abs(sum(c.parts.map((p) => p.cents)) - doc.grid[name].forecast_cents) <= 12, name);
+    assert.ok(Math.abs(sum(c.parts.map((p) => p.width)) - 100) < 1e-9);
+    const total = sum(c.parts.map((p) => p.cents));
+    for (const p of c.parts) assert.ok(Math.abs(p.width - (p.cents / total) * 100) < 1e-9);
+    assert.equal(c.parts[0].left, 0);
+    assert.ok(Math.abs(c.parts[1].left - c.parts[0].width) < 1e-9);
+    assert.equal(c.parts[0].text, fmtMillions(doc.forecast_composition[name].closed_to_date_cents));
+    assert.equal(c.forecast.text, fmtMillions(doc.grid[name].forecast_cents));
+  }
+});
+
+test("the open-deal line carries the document's own definition", () => {
+  const c = cellDrawer(doc, "Enterprise", "forecast").composition;
+  assert.equal(c.parts[1].hint, doc.forecast_composition.Total.definitions.from_open_deals_cents);
+  assert.match(c.parts[1].hint, /reopening/);
+});
+
+test("forecast chart: actual for closed months, forecast for the rest, against target", () => {
+  for (const name of SEGMENTS) {
+    const d = cellDrawer(doc, name, "forecast");
+    const roles = d.chart.months.map((m) => m.bars[0].role);
+    assert.deepEqual(roles, doc.monthly[name].map((m) => (m.closed ? "actual" : "forecast")));
+    assert.equal(sum(d.chart.months.map((m) => m.bars[0].cents)), doc.grid[name].forecast_cents, name);
+    assert.ok(d.chart.months.every((m) => m.tick !== null));
+  }
+});
+
+test("forecast: open deals sum to the listed amount, sortable, filterable by stage", () => {
+  for (const name of SEGMENTS) {
+    const t = cellDrawer(doc, name, "forecast").table;
+    const all = arrangeTable(t, {});
+    assert.equal(all.total.cents, doc.grid[name].open_amount_cents, name);
+    assert.equal(all.total.count, doc.grid[name].open_deal_count, name);
+    assert.deepEqual(t.columns.map((c) => c.key), ["id", "source", "stage", "created", "age", "amount"]);
+  }
+  const t = cellDrawer(doc, "Total", "forecast").table;
+  assert.equal(t.filterField, "stage");
+  assert.deepEqual(new Set(t.filterOptions.slice(1).map((o) => o.value)), new Set(doc.deals.open.map((d) => d.stage)));
+  const prop = arrangeTable(t, { filter: "Proposal", sortKey: "age", dir: "desc" });
+  assert.ok(prop.rows.every((r) => r.tags.stage === "Proposal"));
+  const ages = prop.rows.map((r) => r.sort.age);
+  assert.deepEqual(ages, [...ages].sort((a, b) => b - a));
+});
+
+test("an open deal with no amount is not available, not zero, and the total says so", () => {
+  const d = clone();
+  d.deals.open[0].amount_cents = { status: "unavailable", reason: "none on record" };
+  const t = cellDrawer(d, "Total", "forecast").table;
+  const r = arrangeTable(t, {});
+  const na = r.rows.find((x) => x.id === d.deals.open[0].id);
+  assert.equal(na.cells.amount.kind, "na");
+  assert.equal(na.cells.amount.reason, "none on record");
+  assert.equal(r.total.unknown, 1);
+});
+
+test("won deals in the open month are reported apart and kept out of the closed table", () => {
+  const d = clone();
+  d.deals.closed_won[0].closed = "2025-08-05";
+  d.deals.reconciliation[d.deals.closed_won[0].segment].won_after_last_closed_month_cents = d.deals.closed_won[0].amount_cents;
+  const t = cellDrawer(d, "Total", "closed").table;
+  assert.equal(t.rows.length, d.deals.closed_won.length - 1);
+  assert.match(t.note, /open month/);
+});
+
+// ---- the item drawers --------------------------------------------------------------------------
+
+test("every item with an evidence_id yields a drawer with the fields its metric needs", () => {
+  const items = allItems().filter((i) => i.evidence_id);
+  assert.equal(new Set(items.map((i) => i.evidence_id)).size, Object.keys(doc.evidence_by_item).length);
+  for (const it of items) {
+    const d = itemDrawer(doc, it.item_id);
+    assert.ok(d && d.hasEvidence, it.item_id);
+    assert.equal(d.boxes.length, 3);
+    assert.ok(d.boxes.every((b) => b.text && b.label), it.item_id);
+    assert.ok(d.quarters.length > 0 && d.sources.length > 0 && d.table.rows.length > 0, it.item_id);
+    assert.ok(d.window.length > 0);
+    assert.ok(d.toggle, it.item_id);
+    const src = doc.evidence_by_item[it.evidence_id];
+    assert.equal(d.table.rows.length, src.deals.length);
+    const keys = d.table.columns.map((c) => c.key);
+    if (it.metric === "sales_cycle_median") assert.ok(keys.includes("cycle") && !keys.includes("amount"));
+    if (it.metric === "average_deal") assert.ok(keys.includes("amount") && !keys.includes("days"));
+    if (it.metric === "win_rate") assert.ok(keys.includes("days") && keys.includes("amount"));
+  }
+});
+
+test("sales cycle: plan days, modeled days, raw median and mean with the count, the note on hover", () => {
+  const id = "sales_cycle_median|segment=Enterprise;source.group=Marketing";
+  const d = itemDrawer(doc, id);
+  const src = doc.evidence_by_item[id];
+  assert.equal(d.title, "Sales cycle");
+  assert.equal(d.boxes[0].text, "250 d");
+  assert.equal(d.boxes[2].text, "201 d");
+  assert.equal(d.boxes[1].text, "143 d");
+  assert.match(d.boxes[1].sub, /mean 201 d/);
+  assert.match(d.boxes[1].sub, new RegExp(`${src.raw_won_cycle_days.won} won`));
+  assert.equal(d.boxes[1].hint, src.definitions.raw_won_cycle_days);
+  assert.match(d.boxes[1].hint, /runs short/);
+});
+
+test("average deal: plan, modeled, raw mean and median of won amounts", () => {
+  const id = "average_deal|segment=Enterprise;source.group=Marketing";
+  const d = itemDrawer(doc, id);
+  const src = doc.evidence_by_item[id];
+  assert.equal(d.boxes[0].text, fmtThousands(src.plan_value));
+  assert.equal(d.boxes[2].text, fmtThousands(src.modeled_cents));
+  assert.equal(d.boxes[1].text, fmtThousands(src.raw_won_amount_cents.mean));
+  assert.match(d.boxes[1].sub, new RegExp(fmtThousands(src.raw_won_amount_cents.median).replace("$", "\\$")));
+  assert.equal(d.hasLost, false);
+  assert.equal(arrangeTable(d.table, {}).total.cents, sum(src.deals.map((x) => x.amount_cents)));
+});
+
+test("an item drawer names its segment and lane", () => {
+  const d = itemDrawer(doc, FOCUS);
+  assert.equal(d.title, "Win rate");
+  assert.equal(d.subtitle, "Enterprise · marketing-sourced");
+  assert.equal(d.boxes[0].text, "28%");
+  assert.equal(d.hasLost, true);
+});
+
+test("the item rows carry the ids the drawer needs", () => {
+  const wr = segmentDetail(doc, "Enterprise").items.find((i) => i.itemId === FOCUS);
+  assert.equal(wr.hasEvidence, true);
+  assert.equal(wr.scenarioId, FOCUS);
+  const live = segmentDetail(doc, "Enterprise", { active: FOCUS }).items.find((i) => i.itemId === FOCUS);
+  assert.equal(live.live, true);
+  assert.equal(wr.live, false);
+});
+
+// ---- absorbing the next data revision -----------------------------------------------------------
+
+test("a compound what-if shows as observed and as planned with its label and no numbers", () => {
+  const d = clone();
+  const id = "provisional_ramp_days|" + Object.keys(d.scenario_by_item).find((k) => k.startsWith("provisional_ramp_days")).split("|")[1];
+  Object.assign(d.scenario_by_item[id], { kind: "compound", additive: false, label: "the plan's AE ramp schedule" });
+  d.scenario_by_item[id].item = { ...d.scenario_by_item[id].item, evidence_value: null, plan_value: null, unit: "days" };
+  const t = itemDrawer(d, id).toggle;
+  assert.equal(t.positions[0].text, "");
+  assert.equal(t.positions[1].text, "");
+  assert.equal(t.positions[1].label, "as planned: the plan's AE ramp schedule");
+});
+
+test("scenario values are read by their unit, from evidence_value when the block has it", () => {
+  const d = clone();
+  const sc = d.scenario_by_item[FOCUS];
+  sc.item = { metric: sc.item.metric, plan_lane: sc.item.plan_lane, plan_value: 0.28, evidence_value: 0.126, unit: "rate" };
+  const t = itemDrawer(d, FOCUS).toggle;
+  assert.equal(t.positions[0].text, "12.6%");
+  assert.equal(t.positions[1].text, "28%");
+});
+
+test("a sales cycle that is not like for like says so, with its reason", () => {
+  const d = clone();
+  const id = Object.keys(d.evidence_by_item).find((k) => k.startsWith("sales_cycle"));
+  d.evidence_by_item[id].comparable = false;
+  d.evidence_by_item[id].comparable_reason = "the plan counts from the quote";
+  const e = itemDrawer(d, id);
+  assert.equal(e.notLikeForLike.text, "not like for like");
+  assert.equal(e.notLikeForLike.reason, "the plan counts from the quote");
+  assert.equal(itemDrawer(doc, id).notLikeForLike, null);
 });
