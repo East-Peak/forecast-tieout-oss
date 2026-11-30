@@ -272,9 +272,9 @@ function renderTable(table) {
           const cls = `${c.align ? "r " : ""}${c.key === "id" ? "id" : c.key === "amount" || c.key === "expected" ? "amt" : "small"}`;
           if (c.key === "expected") {
             const mark = cell.imputed ? `<span title="${esc(cell.reason)}">*</span>` : "";
-            return `<div class="${cls} exp"><i class="ebar" style="width:${r.bar ?? 0}%"></i><span>${esc(cell.text)}${mark}</span></div>`;
+            return `<div class="${cls} exp"${cell.detail ? ` title="${esc(cell.detail)}"` : ""}><i class="ebar" style="width:${r.bar ?? 0}%"></i><span>${esc(cell.text)}${mark}</span></div>`;
           }
-          return `<div class="${cls}">${cell.kind === "na" ? show(cell) : esc(cell.text)}</div>`;
+          return `<div class="${cls}"${cell.detail ? ` title="${esc(cell.detail)}"` : ""}>${cell.kind === "na" ? show(cell) : esc(cell.text)}</div>`;
         })
         .join("")}</div>`,
     )
@@ -294,16 +294,15 @@ function renderTable(table) {
 }
 
 function renderComposition(c) {
-  const fill = ["c-closed", "c-open", "c-future"];
-  const bar = c.parts.map((p, i) => `<i class="${fill[i]}" style="${pctStyle(p.left, p.width)}"></i>`).join("");
+  const fill = ["c-closed", "c-open", "c-reopen", "c-future"];
+  const bar = c.parts.map((p, i) => (p.cents > 0 ? `<i class="${fill[i]}" style="${pctStyle(p.left, p.width)}"></i>` : "")).join("");
   const legend = c.parts
     .map(
-      (p, i) => `<div class="cpart"><i class="sw ${fill[i]}"></i><span class="small">${esc(p.label)}</span><b class="num">${esc(p.text)}</b></div>`,
+      (p, i) => `<div class="cpart"${p.detail ? ` title="${esc(p.detail)}"` : ""}><i class="sw ${fill[i]}"></i><span class="small">${esc(p.label)}</span><b class="num">${esc(p.text)}</b></div>`,
     )
     .join("");
-  const split = `<span class="small split">${esc(c.parts[1].split.text)}</span>`;
   const hint = c.parts[1].hint ? `<span class="hint" title="${esc(c.parts[1].hint)}">What open deals include</span>` : "";
-  return `<div class="comp"><div class="cbar">${bar}</div><div class="cparts">${legend}</div>${split}${hint}</div>`;
+  return `<div class="comp"><div class="cbar">${bar}</div><div class="cparts">${legend}</div>${hint}</div>`;
 }
 
 function renderCellDrawer(d) {

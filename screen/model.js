@@ -585,6 +585,12 @@ function openTable(doc, name) {
     .map((d) => {
       const age = days(d.age_days);
       const expected = { kind: "value", text: fmtDollars(d.expected_cents_fiscal_year) };
+      const prob = { kind: "value", text: `${Math.round(d.win_probability_fiscal_year * 100)}%` };
+      if (d.expected_cents_after_reopen_fiscal_year > 0) {
+        const p = d.win_probability_after_reopen_fiscal_year * 100;
+        prob.detail = `of which ${p < 1 ? plain(p, 1) : Math.round(p)}% after being lost and reopened`;
+        expected.detail = `of which ${fmtDollars(d.expected_cents_after_reopen_fiscal_year)} after being lost and reopened`;
+      }
       if (d.expected_uses_lane_average_size) {
         expected.imputed = true;
         expected.reason = "no amount on record: the engine used the lane’s average deal size";
@@ -593,7 +599,7 @@ function openTable(doc, name) {
         cells: {
           stage: { kind: "value", text: d.stage },
           age: age.cell,
-          prob: { kind: "value", text: `${Math.round(d.win_probability_fiscal_year * 100)}%` },
+          prob,
           expected,
         },
         sort: { stage: d.stage, age: age.sort, prob: d.win_probability_fiscal_year, expected: d.expected_cents_fiscal_year },
@@ -708,8 +714,12 @@ function inputsView(doc, name) {
 const COMPOSITION = [
   ["closed_to_date_cents", "Closed to date"],
   ["from_open_deals_cents", "Expected from open deals"],
-  ["from_future_pipeline_cents", "From pipeline not yet created"],
+  ["from_lost_deals_reopening_cents", "Lost deals reopening"],
+  ["from_future_pipeline_not_yet_created_cents", "Pipeline not yet created"],
 ];
+
+/** A forecast part in millions, or in thousands when it is too small for two decimals of millions. */
+const fmtPart = (cents) => (Math.abs(cents) < 1e7 ? fmtThousands(cents) : fmtMillions(cents));
 
 function compositionView(doc, name) {
   const c = doc.forecast_composition[name];
@@ -718,17 +728,12 @@ function compositionView(doc, name) {
   let left = 0;
   const parts = COMPOSITION.map(([key, label]) => {
     const width = total ? (c[key] / total) * 100 : 0;
-    const open = key === "from_open_deals_cents";
-    const today = c.from_open_deals_currently_open_cents;
-    const reopen = c.from_reopen_expectation_cents;
-    const split = open
-      ? {
-          openToday: { cents: today, text: fmtThousands(today) },
-          reopen: { cents: reopen, text: fmtThousands(reopen) },
-          text: `${fmtThousands(today)} from deals open today, ${fmtThousands(reopen)} allowance for lost deals reopening`,
-        }
-      : null;
-    const part = { key, label, cents: c[key], text: fmtMillions(c[key]), left, width, split, hint: open ? (defs[key] ?? null) : null };
+    const detail =
+      key === "from_open_deals_cents"
+        ? `${fmtThousands(c.from_open_deals_current_spell_cents)} on each deal’s current run, ${fmtThousands(c.from_open_deals_after_reopen_cents)} from being lost and reopened later`
+        : null;
+    const hint = key === "from_open_deals_cents" || key === "from_lost_deals_reopening_cents" ? (defs[key] ?? null) : null;
+    const part = { key, label, cents: c[key], text: fmtPart(c[key]), left, width, detail, hint };
     left += width;
     return part;
   });

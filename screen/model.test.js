@@ -667,10 +667,11 @@ test("the first paint is capped and says how many more there are", () => {
   assert.equal(arrangeTable(t, { limit: 100, filter: "Partner" }).hidden, 0);
 });
 
-test("forecast composition: three parts sum to the forecast and the bar is proportional", () => {
+test("forecast composition: four parts sum to the forecast and the bar is proportional", () => {
   for (const name of SEGMENTS) {
     const c = cellDrawer(doc, name, "forecast").composition;
-    assert.deepEqual(c.parts.map((p) => p.key), ["closed_to_date_cents", "from_open_deals_cents", "from_future_pipeline_cents"]);
+    assert.deepEqual(c.parts.map((p) => p.key), ["closed_to_date_cents", "from_open_deals_cents", "from_lost_deals_reopening_cents", "from_future_pipeline_not_yet_created_cents"]);
+    assert.deepEqual(c.parts.map((p) => p.label), ["Closed to date", "Expected from open deals", "Lost deals reopening", "Pipeline not yet created"]);
     assert.ok(Math.abs(sum(c.parts.map((p) => p.cents)) - doc.grid[name].forecast_cents) <= 12, name);
     assert.ok(Math.abs(sum(c.parts.map((p) => p.width)) - 100) < 1e-9);
     const total = sum(c.parts.map((p) => p.cents));
@@ -685,7 +686,7 @@ test("forecast composition: three parts sum to the forecast and the bar is propo
 test("the open-deal line carries the document's own definition", () => {
   const c = cellDrawer(doc, "Enterprise", "forecast").composition;
   assert.equal(c.parts[1].hint, doc.forecast_composition.Total.definitions.from_open_deals_cents);
-  assert.match(c.parts[1].hint, /reopening/);
+  assert.equal(c.parts[2].hint, doc.forecast_composition.Total.definitions.from_lost_deals_reopening_cents);
 });
 
 test("forecast chart: actual for closed months, forecast for the rest, against target", () => {
@@ -935,10 +936,10 @@ test("the document's conditional text is sentence-cased for display, never rewri
 const TOL = 12; // the document's own composition tolerance, in cents
 const expectedSum = (rows) => sum(rows.map((r) => r.sort.expected));
 
-test("open deals: expected values per segment add up to the open-today part of the forecast", () => {
+test("open deals: expected values per segment add up to the forecast's open-deal part", () => {
   for (const name of SEGMENTS) {
     const t = cellDrawer(doc, name, "forecast").table;
-    const open = doc.forecast_composition[name].from_open_deals_currently_open_cents;
+    const open = doc.forecast_composition[name].from_open_deals_cents;
     assert.ok(Math.abs(expectedSum(t.rows) - open) <= TOL, name);
     assert.equal(arrangeTable(t, {}).total.expectedCents, expectedSum(t.rows));
   }
@@ -1013,14 +1014,38 @@ test("a deal with no recorded amount shows its expected figure marked as the lan
   assert.equal(arrangeTable(cellDrawer(doc, "Total", "forecast").table, {}).rows.every((x) => !x.cells.expected.imputed), true);
 });
 
-test("the open-deal part splits into deals open today and an allowance for reopening", () => {
-  const p = cellDrawer(doc, "Enterprise", "forecast").composition.parts[1];
+test("the open-deal figure carries its two sources on hover", () => {
+  const parts = cellDrawer(doc, "Enterprise", "forecast").composition.parts;
   const c = doc.forecast_composition.Enterprise;
-  assert.equal(p.split.openToday.cents, c.from_open_deals_currently_open_cents);
-  assert.equal(p.split.reopen.cents, c.from_reopen_expectation_cents);
-  assert.equal(p.split.text, `${fmtThousands(c.from_open_deals_currently_open_cents)} from deals open today, ${fmtThousands(c.from_reopen_expectation_cents)} allowance for lost deals reopening`);
-  assert.equal(cellDrawer(doc, "Enterprise", "forecast").composition.parts.length, 3);
-  assert.equal(cellDrawer(doc, "Enterprise", "forecast").composition.parts[0].split, null);
+  assert.equal(parts[1].detail, `${fmtThousands(c.from_open_deals_current_spell_cents)} on each deal’s current run, ${fmtThousands(c.from_open_deals_after_reopen_cents)} from being lost and reopened later`);
+  assert.equal(parts.length, 4);
+  assert.equal(parts.some((p) => p.split !== undefined), false);
+});
+
+test("a row's win and expected cells say how much is after a loss and a reopening, only when there is some", () => {
+  const t = cellDrawer(doc, "Total", "forecast").table;
+  const some = doc.deals.open.find((d) => d.expected_cents_after_reopen_fiscal_year > 0);
+  const r = t.rows.find((x) => x.id === some.id);
+  assert.match(r.cells.prob.detail, /^of which [\d.]+% after being lost and reopened$/);
+  assert.equal(r.cells.expected.detail, `of which ${fmtDollars(some.expected_cents_after_reopen_fiscal_year)} after being lost and reopened`);
+  const d = clone();
+  Object.assign(d.deals.open[0], { win_probability_after_reopen_fiscal_year: 0, expected_cents_after_reopen_fiscal_year: 0 });
+  const z = cellDrawer(d, "Total", "forecast").table.rows.find((x) => x.id === d.deals.open[0].id);
+  assert.equal(z.cells.prob.detail, undefined);
+  assert.equal(z.cells.expected.detail, undefined);
+});
+
+test("small figures read in thousands, never as zero millions", () => {
+  const parts = cellDrawer(doc, "Enterprise", "forecast").composition.parts;
+  assert.equal(parts[2].text, fmtThousands(doc.forecast_composition.Enterprise.from_lost_deals_reopening_cents));
+  assert.match(parts[2].text, /^\$\d+K$/);
+  for (const name of SEGMENTS) {
+    for (const p of cellDrawer(doc, name, "forecast").composition.parts) assert.doesNotMatch(p.text, /^\$0\.00M$/);
+  }
+});
+
+test("nothing on the screen's model still speaks of an allowance", () => {
+  assert.equal(JSON.stringify(cellDrawer(doc, "Total", "forecast")).includes("allowance"), false);
 });
 
 test("the closed cell's sub-line adds the expected dollars from open deals", () => {
