@@ -74,6 +74,21 @@ class Fill:
     reason: str
 
 
+@dataclass(frozen=True, eq=False)
+class OpenDealExpectation:
+    """What the expectation run books from each deal open at T, in the book's order: the chance it
+    wins in each period and the dollars that books (the terms `bookings_open` sums by lane).
+
+    A deal with no recorded amount books the lane's expected deal size (`amount_imputed`); a deal
+    with no incidence curve is carried unresolved and books nothing."""
+
+    deal_id: tuple[str, ...]
+    lane: np.ndarray  # index into the snapshot's lanes
+    win_prob: np.ndarray  # (deal, period)
+    expected_bookings: np.ndarray  # (deal, period), dollars
+    amount_imputed: np.ndarray  # (deal,) bool
+
+
 @dataclass
 class Run:
     """Arrays by (lane, period) unless noted; NaN where a lane's future production is unavailable."""
@@ -108,6 +123,10 @@ class Run:
     mqls: np.ndarray | None = None  # (lane, period): the MQLs driving an MQL lane
     demand: np.ndarray | None = (
         None  # (lane, period): demand offered before screening and capacity (NaN: no future)
+    )
+    open_deals: OpenDealExpectation | None = None  # the expectation run only
+    bookings_reopen: np.ndarray | None = (
+        None  # (lane, period): the part of bookings_open from deals lost before T that reopen
     )
 
 
@@ -656,6 +675,7 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
     # ---- the loop, team by team ---------------------------------------------------------------------
     book = prep.book
     amount = book.amount.copy()
+    imputed = np.isnan(amount)
     r_mean, r_sd, r_known = open_ratios(book.lane, size, snap.lanes)
     amount *= r_mean  # a win books at the recorded amount times the lane's booked-to-recorded ratio
     r_draw = (
@@ -708,6 +728,13 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                     else "an open deal has no recorded amount and the lane has no deal size: counted as $0",
                 )
             )
+    deal_win = np.zeros((len(book), P))
+    deal_dollars = np.zeros((len(book), P))
+    if not sim:
+        out.open_deals = OpenDealExpectation(
+            book.deal_id, book.lane, deal_win, deal_dollars, imputed
+        )
+        out.bookings_reopen = np.zeros((L, P))
     ccurves = creation_curves(winp, snap.lanes)
     # lost deals reopen (a new selling spell, taking a slot) in lanes that have a rate for it and a
     # creation curve for the reopened deal to follow
@@ -831,6 +858,9 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                 else:
                     d_w, d_l = m * hw, m * hl
                 mass[has_curve] = m - d_w - d_l
+                if not sim:
+                    deal_win[idx, p] = d_w
+                    deal_dollars[idx, p] = d_w * amount[idx]
                 ln = book.lane[idx]
                 np.add.at(wins_a, ln, d_w)
                 np.add.at(losses_a, ln, d_l)
@@ -953,6 +983,8 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                     won = float((dw * rdol[k, i, cohorts]).sum())
                     if k == 0:
                         out.bookings_open[i, p] += won
+                        if not sim:
+                            out.bookings_reopen[i, p] += won
                         reopened_wins[i] += dw.sum()
                     else:
                         out.bookings_new[i, p] += won
@@ -984,6 +1016,8 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                     won = dw * rdol[k, i, p]
                     if k == 0:
                         out.bookings_open[i, p] += won
+                        if not sim:
+                            out.bookings_reopen[i, p] += won
                         reopened_wins[i] += dw
                     else:
                         out.bookings_new[i, p] += won
