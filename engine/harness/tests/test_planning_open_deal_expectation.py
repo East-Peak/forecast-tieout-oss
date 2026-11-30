@@ -3,15 +3,21 @@
 import dataclasses
 
 import numpy as np
+import pytest
 
 from engine.harness.planning.bridge import _Runs
+from engine.harness.planning.engine import run
 from engine.harness.planning.forecast import ForecastOptions, forecast
+from engine.harness.planning.inputs import prepare
+from engine.harness.planning.projection import make_periods
 from engine.harness.planning.simulate import simulate
 from engine.harness.scripts import report_common as rc
 from engine.harness.synth.params import CompanyParams
-from engine.harness.tests.forecast_support import AS_OF, world
+from engine.harness.tests.forecast_support import AS_OF, K, with_assumptions, world
 from engine.harness.tests.generated_support import generated_dir
+from engine.harness.tests.test_planning_reopen import reopening, run_world
 
+NONE = {"Paid": [0.0] * 3, "Partner": [0.0] * 3}
 REL = 1e-6
 # the cached seed-1 demand_limited point run at the mid-year date, captured from origin/main before this change
 PINNED_TOTALS = {
@@ -35,8 +41,11 @@ def per_lane(fc, array):
 
 
 def assert_identity(fc):
-    got = per_lane(fc, fc.open_deal_expectation.expected_bookings) + fc.bookings_reopen
+    x = fc.open_deal_expectation
+    after = per_lane(fc, x.expected_bookings_after_reopen)
+    got = per_lane(fc, x.expected_bookings) + after
     np.testing.assert_allclose(got, fc.bookings_open, rtol=REL, atol=1e-6)
+    np.testing.assert_allclose(after, fc.bookings_reopen_of_open, rtol=REL, atol=1e-6)
 
 
 def point(**kw):
@@ -54,8 +63,10 @@ def test_each_open_deals_expected_bookings_and_the_reopen_expectation_make_up_bo
     ).all()
     assert (x.win_prob.sum(axis=1) > 0).all()
     assert_identity(fc)
-    assert fc.bookings_reopen.shape == fc.bookings_open.shape
-    assert not fc.bookings_reopen.any()  # the hand-built world has no reopen rate
+    assert fc.bookings_reopen_of_open.shape == fc.bookings_open.shape
+    assert (
+        not fc.bookings_reopen_of_open.any() and not fc.bookings_reopen_of_lost.any()
+    )  # the hand-built world has no reopen rate
 
 
 def test_expected_bookings_are_the_win_probability_times_the_amount_the_engine_books():
@@ -93,8 +104,103 @@ def test_replicates_carry_no_per_deal_expectation():
     )
     assert len(res.runs) == 2
     assert all(
-        r.open_deal_expectation is None and r.bookings_reopen is None for r in res.runs
+        r.open_deal_expectation is None and r.bookings_reopen_of_open is None
+        for r in res.runs
     )
+
+
+def test_a_simulated_run_never_allocates_the_per_deal_arrays():
+    snap, deals, roster, ev = world()
+    periods = make_periods(AS_OF, 3)
+    prep = prepare(snap, deals, roster, AS_OF, K, periods, ForecastOptions())
+    out = run(prep, ev, np.random.default_rng(1))
+    assert out.open_deals is None
+    assert out.bookings_reopen_of_open is None and out.bookings_reopen_of_lost is None
+    assert run(prep, ev).open_deals is not None
+
+
+def wcurve(rw, rl, day):
+    return rw / (rw + rl) * (1 - np.exp(-(rw + rl) * day))
+
+
+def paid_deals(fc):
+    return np.flatnonzero(fc.open_deal_expectation.lane == fc.lanes.index("Paid"))
+
+
+def test_a_deals_win_mass_beyond_the_fiscal_year_end_is_not_in_the_year():
+    # as of 2025-12-31 the fiscal year ends with 2026-01; the deal's chance by day 31 is in the year, the rest is not
+    snap, deals, roster, ev = world()
+    fc = forecast(snap, deals, roster, ev, AS_OF, 3, ForecastOptions(arrivals=NONE))
+    x = fc.open_deal_expectation
+    j = paid_deals(fc)[0]
+    in_year = [i for i, m in enumerate(fc.months) if m <= "2026-01"]
+    assert fc.months == ("2026-01", "2026-02", "2026-03")
+    assert x.win_prob[j, in_year].sum() == pytest.approx(
+        wcurve(0.01, 0.02, 31), rel=1e-3
+    )
+    assert x.expected_bookings[j, in_year].sum() == pytest.approx(
+        10_000 * wcurve(0.01, 0.02, 31), rel=1e-3
+    )
+    assert x.win_prob[j].sum() == pytest.approx(wcurve(0.01, 0.02, 90), rel=1e-3)
+    assert x.win_prob[j].sum() > 1.5 * x.win_prob[j, in_year].sum()
+
+
+def test_load_stretch_slows_open_deals_so_less_of_their_win_mass_lands_early(
+    monkeypatch,
+):
+    from engine.harness.planning import engine
+    from engine.harness.tests.test_planning_forecast_engine import stretch
+
+    snap, deals, roster, ev = world()
+    ev = with_assumptions(ev, **{"load_stretch|*": stretch()})
+    monkeypatch.setattr(engine, "stretch_factor", lambda *a, **k: 0.5)
+    fc = forecast(snap, deals, roster, ev, AS_OF, 3, ForecastOptions(arrivals=NONE))
+    j = paid_deals(fc)[0]
+    got = fc.open_deal_expectation.win_prob[j]
+    days = (
+        np.cumsum([0, 31, 28, 31]) * 0.5
+    )  # selling days run at half the calendar's pace
+    want = np.diff(wcurve(0.01, 0.02, days))
+    np.testing.assert_allclose(got, want, rtol=1e-3)
+    assert got[0] < wcurve(0.01, 0.02, 31)
+
+
+def test_a_lost_open_deal_that_reopens_and_wins_is_credited_to_that_deal():
+    fc = run_world(reopening())
+    x = fc.open_deal_expectation
+    for j in paid_deals(fc):
+        assert x.win_prob[j].sum() == pytest.approx(
+            0.0, abs=1e-9
+        )  # no win in the current spell
+        # lost in January at once, a half reopen within thirty days and win within days
+        assert x.win_prob_after_reopen[j].sum() == pytest.approx(0.5, rel=1e-5)
+        assert x.expected_bookings_after_reopen[j].sum() == pytest.approx(
+            5_000, rel=1e-5
+        )
+        # the loss is dated mid January (day 15.5): the chance it reopens by the end of January
+        assert x.win_prob_after_reopen[j, 0] == pytest.approx(
+            1 - 0.5 ** (15.5 / 30), rel=1e-5
+        )
+    partner = np.flatnonzero(x.lane == fc.lanes.index("Partner"))
+    assert not x.win_prob_after_reopen[partner].any()
+    assert_identity(fc)
+
+
+def test_a_deal_lost_before_the_as_of_date_that_reopens_books_in_new_production_not_in_open_deals():
+    fc = run_world(reopening(extra_lost=1))
+    paid = fc.lanes.index("Paid")
+    f6 = 1 - 0.5**0.2  # lost six days before T
+    chance = (0.5 - f6) / (1 - f6)
+    assert fc.bookings_reopen_of_lost[paid, 0] == pytest.approx(
+        chance * 4_000, rel=1e-5
+    )
+    assert fc.bookings_reopen_of_lost[paid, 1:].sum() == pytest.approx(0.0, abs=1e-3)
+    assert fc.bookings_reopen_of_lost[paid].sum() == pytest.approx(
+        np.nansum(fc.bookings_new[paid]), rel=1e-9
+    )
+    assert fc.bookings_reopen_of_open[paid].sum() == pytest.approx(30_000, rel=1e-6)
+    assert not fc.bookings_reopen_of_lost[fc.lanes.index("Partner")].any()
+    assert_identity(fc)
 
 
 def test_seed_one_identity_and_defaults_unchanged():
@@ -104,7 +210,8 @@ def test_seed_one_identity_and_defaults_unchanged():
         mid.evidence, ForecastOptions()
     )
     assert_identity(fc)
-    assert fc.bookings_reopen.sum() > 0
+    assert fc.bookings_reopen_of_open.sum() > 0 and fc.bookings_reopen_of_lost.sum() > 0
+    assert fc.bookings_reopen is fc.bookings_reopen_of_open
     for name, want in PINNED_TOTALS.items():
         got = float(np.nansum(getattr(fc, name)))
         assert abs(got - want) <= 1e-12 * abs(want), name

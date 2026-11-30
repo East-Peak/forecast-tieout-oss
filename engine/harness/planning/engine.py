@@ -79,14 +79,19 @@ class OpenDealExpectation:
     """What the expectation run books from each deal open at T, in the book's order: the chance it
     wins in each period and the dollars that books (the terms `bookings_open` sums by lane).
 
-    A deal with no recorded amount books the lane's expected deal size (`amount_imputed`); a deal
-    with no incidence curve is carried unresolved and books nothing."""
+    `win_prob` and `expected_bookings` are on the deal's current spell, before any reopening;
+    `*_after_reopen` are the deal being lost in the run, reopening and then winning. The two parts
+    add to `bookings_open` by lane and period. A deal with no recorded amount books the lane's
+    expected deal size (`amount_imputed`); a deal with no incidence curve is carried unresolved and
+    books nothing."""
 
     deal_id: tuple[str, ...]
     lane: np.ndarray  # index into the snapshot's lanes
-    win_prob: np.ndarray  # (deal, period)
-    expected_bookings: np.ndarray  # (deal, period), dollars
+    win_prob: np.ndarray  # (deal, period), current spell
+    expected_bookings: np.ndarray  # (deal, period), dollars, current spell
     amount_imputed: np.ndarray  # (deal,) bool
+    win_prob_after_reopen: np.ndarray  # (deal, period): lost, reopened, won
+    expected_bookings_after_reopen: np.ndarray  # (deal, period), dollars
 
 
 @dataclass
@@ -125,9 +130,28 @@ class Run:
         None  # (lane, period): demand offered before screening and capacity (NaN: no future)
     )
     open_deals: OpenDealExpectation | None = None  # the expectation run only
-    bookings_reopen: np.ndarray | None = (
-        None  # (lane, period): the part of bookings_open from deals lost before T that reopen
+    bookings_reopen_of_open: np.ndarray | None = (
+        None  # (lane, period): the part of bookings_open from open deals lost in the run that reopen and win
     )
+    bookings_reopen_of_lost: np.ndarray | None = (
+        None  # (lane, period): the part of bookings_new from deals lost before T that reopen and win
+    )
+
+
+def _entry_shares(rate, lane: int, calendar) -> np.ndarray:
+    """(loss period, entry period): the chance a deal lost mid period reopens in each period, by the
+    same `Reopenings.entering` the run books from."""
+    P = len(calendar) - 1
+    mid = (calendar[:-1] + calendar[1:]) / 2
+    out = np.zeros((P, P))
+    for lost in range(P):
+        one = Reopenings({lane: rate}, lane + 1)
+        one.lose(lane, 0, mid[lost], 1.0, 1.0)
+        for entry in range(lost, P):
+            out[lost, entry] = one.entering(calendar[entry], calendar[entry + 1])[0][
+                0, lane
+            ]
+    return out
 
 
 def _payload(res, kind, lane):
@@ -728,13 +752,19 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                     else "an open deal has no recorded amount and the lane has no deal size: counted as $0",
                 )
             )
-    deal_win = np.zeros((len(book), P))
-    deal_dollars = np.zeros((len(book), P))
+    deal_win = deal_dollars = deal_lose = reopen_entry = reopen_win = None
     if not sim:
+        deal_win, deal_dollars, deal_lose = (np.zeros((len(book), P)) for _ in range(3))
+        reopen_entry = np.zeros((L, P))  # reopened open deals entering, by entry period
+        reopen_win = np.zeros(
+            (L, P, P)
+        )  # share of an entry cohort that wins, by period
         out.open_deals = OpenDealExpectation(
-            book.deal_id, book.lane, deal_win, deal_dollars, imputed
-        )
-        out.bookings_reopen = np.zeros((L, P))
+            book.deal_id, book.lane, deal_win, deal_dollars, imputed,
+            np.zeros((len(book), P)), np.zeros((len(book), P)),
+        )  # fmt: skip
+        out.bookings_reopen_of_open = np.zeros((L, P))
+        out.bookings_reopen_of_lost = np.zeros((L, P))
     ccurves = creation_curves(winp, snap.lanes)
     # lost deals reopen (a new selling spell, taking a slot) in lanes that have a rate for it and a
     # creation curve for the reopened deal to follow
@@ -861,6 +891,7 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                 if not sim:
                     deal_win[idx, p] = d_w
                     deal_dollars[idx, p] = d_w * amount[idx]
+                    deal_lose[idx, p] = d_l
                 ln = book.lane[idx]
                 np.add.at(wins_a, ln, d_w)
                 np.add.at(losses_a, ln, d_l)
@@ -984,15 +1015,22 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                     if k == 0:
                         out.bookings_open[i, p] += won
                         if not sim:
-                            out.bookings_reopen[i, p] += won
+                            out.bookings_reopen_of_open[i, p] += won
+                            reopen_win[i, cohorts, p] = dw / np.maximum(
+                                reopen_entry[i, cohorts], EPS
+                            )
                         reopened_wins[i] += dw.sum()
                     else:
                         out.bookings_new[i, p] += won
+                        if not sim:
+                            out.bookings_reopen_of_lost[i, p] += won
             entering, entering_dollars = reo.entering(calendar[p], calendar[p + 1])
             entries = entering.sum(axis=0)
             rmid[p] = (cs + ce) / 2
             rdol[:, :, p] = entering_dollars / np.maximum(entering, EPS)
             ralive[:, :, p] = entering
+            if not sim:
+                reopen_entry[:, p] = entering[0]
             for i in (
                 reo.rates
             ):  # those back by the middle of the period may resolve within it
@@ -1017,10 +1055,13 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                     if k == 0:
                         out.bookings_open[i, p] += won
                         if not sim:
-                            out.bookings_reopen[i, p] += won
+                            out.bookings_reopen_of_open[i, p] += won
+                            reopen_win[i, p, p] = dw / n
                         reopened_wins[i] += dw
                     else:
                         out.bookings_new[i, p] += won
+                        if not sim:
+                            out.bookings_reopen_of_lost[i, p] += won
             pipeline_wins = np.zeros(L)
             if len(rows):
                 np.add.at(pipeline_wins, book.lane[rows[has_curve]], d_w)
@@ -1177,6 +1218,15 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                     mass[book.lane[rows] == i].sum()
                     + alive[i].sum()
                     + ralive[:, i].sum()
+                )
+        if not sim:
+            for i, rate in reo.rates.items():
+                mine = np.flatnonzero(book.lane == i)
+                share = _entry_shares(rate, i, calendar)  # (loss period, entry period)
+                after = deal_lose[mine] @ share @ reopen_win[i]
+                out.open_deals.win_prob_after_reopen[mine] = after
+                out.open_deals.expected_bookings_after_reopen[mine] = (
+                    after * amount[mine, None]
                 )
         # lanes with no future: their new-production arrays stay NaN; the pipeline's stay as computed
         for i in lanes:
