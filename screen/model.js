@@ -620,10 +620,10 @@ function barOf(role, v, fmt = fmtMillions) {
 }
 
 const KEYS = {
-  target: [["tick", "target"], ["bar", "plan’s inputs imply"]],
-  plan: [["tick", "target"], ["bar", "plan’s inputs imply"]],
-  closed: [["tick", "target"], ["bar", "closed"]],
-  forecast: [["tick", "target"], ["bar", "closed"], ["bar", "forecast"]],
+  target: [["tick", "target", "target"], ["bar", "plan’s inputs imply", "plan"]],
+  plan: [["tick", "target", "target"], ["bar", "plan’s inputs imply", "plan"]],
+  closed: [["tick", "target", "target"], ["bar", "closed", "actual"]],
+  forecast: [["tick", "target", "target"], ["bar", "closed", "actual"], ["bar", "forecast", "forecast"]],
 };
 
 const monthLabel = (index, month) => (index % 3 === 0 ? MONTHS[month - 1] : MONTHS[month - 1][0]);
@@ -724,7 +724,7 @@ export function cellDrawer(doc, name, cell, { active = null } = {}) {
     title: CELL_TITLES[cell],
     subtitle: name === "Total" ? "All segments" : name,
     chart,
-    key: KEYS[cell].map(([shape, text]) => ({ shape, text })),
+    key: KEYS[cell].map(([shape, text, role]) => ({ shape, text, role })),
     totals,
     inputs: cell === "plan" ? inputsView(doc, name) : null,
     table: cell === "closed" ? closedTable(doc, name) : cell === "forecast" ? openTable(doc, name) : null,
