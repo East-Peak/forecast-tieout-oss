@@ -121,3 +121,13 @@ def test_long_sequences_of_scalars_become_one_record_with_both_hashes():
     (r2,) = pf.walk("s", nudged)
     assert r["sha"] != r2["sha"] and r["sha9"] == r2["sha9"]
     assert len(pf.walk("s", seq[:3])) == 3  # short ones stay itemized
+
+
+def test_search_trace_record_keeps_every_evaluation_and_its_spread():
+    evals = [-10.0, -10.25, -9.5, -9.5]
+    r = pf.search_record("s[3]", 4, 12.5, evals)
+    assert r["evals"] == evals and r["siblings"] == 4 and r["result"] == 12.5
+    assert r["spread"] == 0.75
+    nudged = [float(np.nextafter(v, 0)) for v in evals]
+    r2 = pf.search_record("s[3]", 4, 12.5, nudged)
+    assert r["sha"] != r2["sha"] and r["sha9"] == r2["sha9"]

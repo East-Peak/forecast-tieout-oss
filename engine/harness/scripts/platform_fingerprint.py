@@ -99,6 +99,19 @@ def _scalar(name: str, v) -> dict:
     return rec
 
 
+def search_record(name: str, siblings: int, result: float, evals: list[float]) -> dict:
+    """One one-dimensional search: the objective at every point tried, the answer and the spread."""
+    return {
+        "name": name,
+        "siblings": siblings,
+        "result": result,
+        "evals": evals,
+        "spread": max(evals) - min(evals),
+        "sha": _sha("\n".join(repr(v) for v in evals).encode()),
+        "sha9": _sha("\n".join(_nine(v) for v in evals).encode()),
+    }
+
+
 def _is_scalar(v) -> bool:
     return v is None or isinstance(
         v, (bool, int, float, str, date, datetime, np.generic)
@@ -188,6 +201,32 @@ def _store_records(store) -> list[dict]:
     ]
 
 
+def _traced_estimate(estimate, *args) -> tuple[object, list[dict]]:
+    """Run `estimate`, recording every prior-strength search (the objective at each point tried)."""
+    from engine.harness.planning import pooling
+
+    original, searches = pooling._strength, []
+
+    def traced(loglik, siblings, fallback, options):
+        evals: list[float] = []
+
+        def record(x):
+            evals.append(float(loglik(x)))
+            return evals[-1]
+
+        result = original(record, siblings, fallback, options)
+        searches.append(
+            search_record(f"search[{len(searches)}]", siblings, result[0], evals)
+        )
+        return result
+
+    pooling._strength = traced
+    try:
+        return estimate(*args), searches
+    finally:
+        pooling._strength = original
+
+
 def _evidence_records(name: str, evidence) -> list[dict]:
     out = []
     for a in evidence.assumptions:
@@ -257,9 +296,17 @@ def fingerprint(variant: str, seed: int, workdir: Path) -> list[dict]:
     stages.append(("roster_observations", walk("roster", roster)))
 
     known = f"{when}T23:59:59Z"
-    evidence = estimate(
-        snap, deals, roster, _hierarchy(snap.lanes), when, known, _estimate_options()
+    evidence, searches = _traced_estimate(
+        estimate,
+        snap,
+        deals,
+        roster,
+        _hierarchy(snap.lanes),
+        when,
+        known,
+        _estimate_options(),
     )
+    stages.append(("estimate_strength_searches", searches))
     stages.append(("estimate_mid", _evidence_records("evidence_mid", evidence)))
     mid = State(snap, deals, roster, evidence, when, known)
 
