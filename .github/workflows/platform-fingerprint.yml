@@ -1,0 +1,29 @@
+name: Platform fingerprint
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fingerprint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: engine/requirements-dev.txt
+
+      - name: Install Python deps
+        run: pip install -r engine/requirements-dev.txt
+
+      - name: Fingerprint the pipeline
+        run: python -m engine.harness.scripts.platform_fingerprint --variant demand_limited --seed 1 --workdir "$RUNNER_TEMP/fp" --out fp.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fingerprint
+          path: fp.json
