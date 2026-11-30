@@ -155,6 +155,25 @@ def test_naive_extracted_at_is_rejected(tmp_path):
         extract_id("salesforce", datetime(2025, 4, 30, 23))
 
 
+def test_a_timezone_without_an_offset_is_rejected_as_naive(tmp_path):
+    from datetime import tzinfo
+
+    class Unknown(tzinfo):
+        def utcoffset(self, dt):
+            return None
+
+        def dst(self, dt):
+            return None
+
+    folder = tmp_path / "a"
+    make_extract(folder)
+    when = datetime(2025, 4, 30, 23, tzinfo=Unknown())
+    with pytest.raises(ValueError, match="timezone"):
+        build_manifest(folder, "salesforce", when)
+    with pytest.raises(ValueError, match="timezone"):
+        extract_id("salesforce", when)
+
+
 @pytest.mark.skipif(not hasattr(time, "tzset"), reason="needs time.tzset")
 def test_manifest_bytes_do_not_depend_on_machine_timezone(tmp_path, monkeypatch):
     folder = tmp_path / "a"

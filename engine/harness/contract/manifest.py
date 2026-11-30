@@ -35,7 +35,7 @@ MANIFEST_VERSION = 1
 
 def _utc(extracted_at: datetime) -> datetime:
     """The instant in UTC; a naive time is refused, never read as machine-local."""
-    if extracted_at.tzinfo is None:
+    if extracted_at.utcoffset() is None:
         raise ValueError(
             "extracted_at needs a timezone: a naive time depends on the machine"
         )
