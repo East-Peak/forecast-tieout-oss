@@ -19,7 +19,7 @@ Every optimism is recorded for the truth manifest, never in the plan file.
 import json
 import math
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from statistics import median
 
@@ -1056,7 +1056,7 @@ def write_plan_files(
         folder = extract_folder(out, when) / "plan_file"
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "plan_lines.jsonl").write_text(text)
-        stamp = datetime(when.year, when.month, when.day, 23)
+        stamp = datetime(when.year, when.month, when.day, 23, tzinfo=UTC)
         write_manifest(folder, build_manifest(folder, "plan_file", stamp))
 
 

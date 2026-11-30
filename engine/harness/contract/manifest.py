@@ -33,8 +33,17 @@ MANIFEST_NAME = "manifest.json"
 MANIFEST_VERSION = 1
 
 
+def _utc(extracted_at: datetime) -> datetime:
+    """The instant in UTC; a naive time is refused, never read as machine-local."""
+    if extracted_at.tzinfo is None:
+        raise ValueError(
+            "extracted_at needs a timezone: a naive time depends on the machine"
+        )
+    return extracted_at.astimezone(UTC)
+
+
 def extract_id(source_system: str, extracted_at: datetime) -> str:
-    stamp = extracted_at.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
+    stamp = _utc(extracted_at).strftime("%Y%m%dT%H%M%SZ")
     return f"{source_system}-{stamp}"
 
 
@@ -56,7 +65,7 @@ def build_manifest(folder: Path, source_system: str, extracted_at: datetime) -> 
         "manifest_version": MANIFEST_VERSION,
         "extract_id": extract_id(source_system, extracted_at),
         "source_system": source_system,
-        "extracted_at": extracted_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "extracted_at": _utc(extracted_at).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "objects": objects,
     }
 

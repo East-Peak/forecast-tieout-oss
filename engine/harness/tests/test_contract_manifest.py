@@ -1,4 +1,5 @@
 import json
+import time
 from datetime import UTC, datetime
 
 import pytest
@@ -143,3 +144,49 @@ def test_deletion_semantics_keep_prior_existence():
     doc = " ".join(module.__doc__.split())
     assert "existed" in doc and "upper bound" in doc
     assert "never existed" not in doc
+
+
+def test_naive_extracted_at_is_rejected(tmp_path):
+    folder = tmp_path / "a"
+    make_extract(folder)
+    with pytest.raises(ValueError, match="timezone"):
+        build_manifest(folder, "salesforce", datetime(2025, 4, 30, 23))
+    with pytest.raises(ValueError, match="timezone"):
+        extract_id("salesforce", datetime(2025, 4, 30, 23))
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="needs time.tzset")
+def test_manifest_bytes_do_not_depend_on_machine_timezone(tmp_path, monkeypatch):
+    folder = tmp_path / "a"
+    make_extract(folder)
+    texts = []
+    for zone in ("America/Los_Angeles", "UTC", "Asia/Kolkata"):
+        monkeypatch.setenv("TZ", zone)
+        time.tzset()
+        write_manifest(folder, build_manifest(folder, "salesforce", WHEN))
+        texts.append((folder / "manifest.json").read_bytes())
+    monkeypatch.undo()
+    time.tzset()
+    assert len(set(texts)) == 1
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="needs time.tzset")
+def test_generated_plan_manifest_does_not_depend_on_machine_timezone(
+    tmp_path, monkeypatch
+):
+    from datetime import date
+
+    from engine.harness.synth.plan import write_plan_files
+
+    texts = []
+    for zone in ("America/Los_Angeles", "UTC"):
+        monkeypatch.setenv("TZ", zone)
+        time.tzset()
+        out = tmp_path / zone.replace("/", "_")
+        out.mkdir()
+        write_plan_files(out, [date(2025, 3, 31)], date(2025, 1, 24), [{"a": 1}])
+        texts.append([p.read_bytes() for p in sorted(out.rglob("manifest.json"))])
+    monkeypatch.undo()
+    time.tzset()
+    assert texts[0] and texts[0] == texts[1]
+    assert b"2025-03-31T23:00:00Z" in texts[0][0]
