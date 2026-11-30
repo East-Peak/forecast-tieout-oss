@@ -54,16 +54,23 @@ MAX_WORKERS = 4
 
 
 def plan_target(lines, months) -> float:
-    """Dollars of the plan's bookings target over `months`; a line nested in a coarser one counts once."""
-    totals: dict[str, int] = {}
+    """Dollars of the plan's bookings target over `months`; within a month, nested lines count once."""
+    by_month: dict[str, dict[str, int]] = {}
     for lane, period, cents in lines:
         if period[:7] in months:
-            totals[lane] = totals.get(lane, 0) + round(cents)
-    if not totals:
+            month = by_month.setdefault(period[:7], {})
+            month[lane] = month.get(lane, 0) + round(cents)
+    if not by_month:
         raise ValueError("the plan states no bookings target in the fiscal year")
-    dims = {lane: set(parse_lane_key(lane).items()) for lane in totals}
-    top = [a for a in totals if not any(dims[b] < dims[a] for b in totals)]
-    return sum(totals[lane] for lane in top) / 100.0
+    total = 0
+    for totals in by_month.values():
+        dims = {lane: set(parse_lane_key(lane).items()) for lane in totals}
+        total += sum(
+            cents
+            for a, cents in totals.items()
+            if not any(dims[b] < dims[a] for b in totals)
+        )
+    return total / 100.0
 
 
 def run_rate(closed_to_date: float, trailing_12: float, months_left: int) -> float:
@@ -97,8 +104,26 @@ def weighted_pipeline(
 # ---- what was known at the as-of date -------------------------------------------------------------
 
 
+def deal_histories(spells) -> list[tuple[tuple[str, ...], bool]]:
+    """One (stages reached, won) per deal from its (deal, seq, done, won, stages) spells.
+
+    A reopened deal counts once, with its last spell's outcome and every stage it reached; a deal
+    with a spell still open is not resolved and is left out.
+    """
+    by_deal: dict = {}
+    for deal, seq, done, won, stages in spells:
+        by_deal.setdefault(deal, []).append((seq, done, won, stages))
+    out = []
+    for rows in by_deal.values():
+        rows.sort(key=lambda r: r[0])
+        if all(done for _, done, _, _ in rows):
+            reached = tuple(dict.fromkeys(s for *_, stages in rows for s in stages))
+            out.append((reached, bool(rows[-1][2])))
+    return out
+
+
 def resolved_history(deals, as_of, known_at) -> list[tuple[tuple[str, ...], bool]]:
-    """For each deal spell won or lost by `as_of` and recorded by `known_at`: stages it reached, won."""
+    """Stages reached and whether won, for each deal resolved by `as_of` as recorded by `known_at`."""
     T = np.datetime64(as_of, "D")
     K = np.datetime64(known_at.removesuffix("Z"), "s")
     closed = {i for i, s in enumerate(deals.stages) if s.startswith("Closed")}
@@ -110,24 +135,30 @@ def resolved_history(deals, as_of, known_at) -> list[tuple[tuple[str, ...], bool
     )
     transition_day = deals.transition_effective.astype("datetime64[D]")
     known = deals.transition_recorded <= K
-    out = []
-    for r in np.flatnonzero(done):
+    spells = []
+    for r in np.flatnonzero(deals.spell_start <= T):
         d = deals.spell_deal[r]
         if not deals.stage_history_complete[d]:
             continue
         a, b = np.searchsorted(deals.transition_deal, [d, d + 1])
-        window = (
-            known[a:b]
-            & (transition_day[a:b] >= deals.spell_start[r])
-            & (transition_day[a:b] <= deals.spell_end[r])
-        )
+        window = known[a:b] & (transition_day[a:b] >= deals.spell_start[r])
+        if done[r]:
+            window &= transition_day[a:b] <= deals.spell_end[r]
         stages = tuple(
             deals.stages[s]
             for s in deals.transition_stage[a:b][window]
             if s not in closed
         )
-        out.append((stages, bool(deals.spell_outcome[r] == WON)))
-    return out
+        spells.append(
+            (
+                int(d),
+                int(deals.spell_seq[r]),
+                bool(done[r]),
+                deals.spell_outcome[r] == WON,
+                stages,
+            )
+        )
+    return deal_histories(spells)
 
 
 def _last_complete_month(as_of: date) -> str:

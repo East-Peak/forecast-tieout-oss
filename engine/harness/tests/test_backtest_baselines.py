@@ -39,6 +39,11 @@ def test_plan_target_adds_disjoint_lanes():
     assert bb.plan_target(lines, MONTHS) == 4000
 
 
+def test_plan_target_resolves_nesting_within_each_month():
+    lines = [("*", "2025-02-01", 10_000), ("segment=SMB", "2025-03-01", 20_000)]
+    assert bb.plan_target(lines, MONTHS) == 300
+
+
 def test_plan_target_of_no_lines_is_an_error():
     with pytest.raises(ValueError):
         bb.plan_target([], MONTHS)
@@ -59,6 +64,23 @@ def test_stage_win_rates_count_every_resolved_deal_that_reached_the_stage():
     by_stage, overall = bb.stage_win_rates(resolved)
     assert by_stage == {"Discovery": 0.5, "Proposal": 2 / 3, "Negotiation": 1.0}
     assert overall == 0.5
+
+
+def test_a_reopened_deal_counts_once_with_its_final_outcome():
+    spells = [
+        ("d1", 1, True, False, ("Discovery",)),
+        ("d1", 2, True, True, ("Proposal",)),
+    ]
+    assert bb.deal_histories(spells) == [(("Discovery", "Proposal"), True)]
+
+
+def test_a_deal_reopened_and_still_open_is_not_resolved():
+    spells = [
+        ("d1", 1, True, False, ("Discovery",)),
+        ("d1", 2, False, False, ("Discovery",)),
+        ("d2", 1, True, False, ("Discovery",)),
+    ]
+    assert bb.deal_histories(spells) == [(("Discovery",), False)]
 
 
 def test_stage_win_rates_with_no_history_are_empty_and_zero():
