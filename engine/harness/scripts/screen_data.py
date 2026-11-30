@@ -23,15 +23,44 @@ import numpy as np
 from engine.harness.contract.keys import parse_lane_key
 from engine.harness.contract.snapshot import WON
 from engine.harness.planning.amounts import _amount_at
-from engine.harness.planning.assumptions import DealSize
-from engine.harness.planning.bridge import GapBridge, Item, _Runs, gap_bridge
+from engine.harness.planning.assumptions import (
+    AeSelfSourcing,
+    BdrOutput,
+    CarryingCeiling,
+    DealSize,
+    Heads,
+    OffersPerMql,
+    Ramp,
+)
+from engine.harness.planning.bridge import (
+    GapBridge,
+    Item,
+    _plan_series,
+    _Runs,
+    gap_bridge,
+)
 from engine.harness.planning.clock import add_months, check_clocks
 from engine.harness.planning.estimate import won_amounts
 from engine.harness.planning.forecast import ForecastOptions
 from engine.harness.planning.incidence import CREATION, observe, recording_lag_days
+from engine.harness.planning.inputs import _ended, _offer_ratio
 from engine.harness.planning.pipeline import open_book
-from engine.harness.planning.plan_assumptions import _median_day
+from engine.harness.planning.plan_assumptions import MONTH_DAYS, _median_day
+from engine.harness.planning.roster import (
+    DAYS_PER_MONTH,
+    MaskedSourcing,
+    _km,
+    assignments_at,
+    month_bounds,
+    person_months,
+    tenured_rate,
+)
 from engine.harness.planning.tieout import TARGET_METRIC, _cell_cents, tie_out
+from engine.harness.planning.workload import (
+    NEEDED,
+    estimate_ceilings,
+    ramped_heads_by_month,
+)
 from engine.harness.scripts import report_common as rc
 from engine.harness.scripts.backtest_dev import (
     HELD_OUT_SEEDS,
@@ -555,6 +584,8 @@ def item_evidence_block(item: Item, supplied: dict | None) -> dict:
         return unavailable("the item's cohort was not read")
     if "unavailable" in supplied:
         return unavailable(supplied["unavailable"])
+    if item.metric in NONDEAL_BLOCKS:
+        return NONDEAL_BLOCKS[item.metric](item, supplied)
     rows, window, lanes = (
         supplied["rows"],
         supplied.get("window", {}),
@@ -572,8 +603,249 @@ def evidence_by_item(b: GapBridge, supplied: dict) -> dict:
     return {
         item_id(i): item_evidence_block(i, supplied.get(item_id(i)))
         for i in b.items
-        if i.metric in EVIDENCE_METRICS
+        if i.metric in EVIDENCE_METRICS or i.metric in NONDEAL_BLOCKS
     }
+
+
+# ---- the evidence of items whose evidence is not deals -------------------------------------------
+
+MQL_BASIS = {
+    "plan": "opportunities created per MQL, as the plan states it for the source, over no stated window",
+    "modeled": "per model lane, offers (demand episodes offered to sales) per MQL of the same months, pooled toward the segment and over the sources by gamma-Poisson, over the 12 months ending two months before the newest closed month (a same-month flow ratio, not lagged or cohorted: an MQL is not followed to its opportunity), divided by that lane's offers per admission over the newest 12 closed months; exposure-weighted over the lanes",
+    "not_comparable": "the plan states opportunities per MQL; the model's figure is a same-month offers-per-MQL flow ratio brought down to opportunities by a second ratio over a different window, and pooled, so it is not an opportunity cohort followed from its MQLs",
+}
+SOURCING_BASIS = {
+    "plan": "opportunities sourced per ramped {role} person-month in the segment, as the plan states it, ramped under the plan's own ramp",
+    "modeled": "opportunities sourced by {role}s of the segment in person-months lying wholly past tenure month 12 (tenure month 13 on), over those person-months, in the newest 12 closed months, then pooled toward the other segments by gamma-Poisson (the aggregate rate)",
+    "not_comparable": "the plan's rate is per ramped person-month under its own ramp curve; the model's counts only months wholly past tenure month 12 and pools the segment toward the others",
+}
+HEADS_BASIS = {
+    "plan": "the plan's stated heads for the role and segment by month: the value of the latest plan line on or before the month's end (the item's plan value is the last month's)",
+    "modeled": "heads employed at each month's last day: from the roster for months closed by the as-of date, and for later months the evidence forecast's expected heads at period end (AE teams only)",
+    "not_comparable": "the evidence has no single heads value to set beside the plan's: the monthly rows set planned heads beside employed heads",
+}
+
+
+def _ratio(formula: str, numerator, denominator) -> dict:
+    return {
+        "formula": formula,
+        "numerator": numerator,
+        "denominator": denominator,
+        "value": numerator / denominator if denominator else None,
+    }
+
+
+def _nondeal(item: Item, kind: str, rows: list, raw, window, basis: dict, **more):
+    comparable = more.pop("comparable", False)
+    return {
+        "metric": item.metric,
+        "plan_lane": item.plan_lane,
+        "unit": item.unit,
+        "plan_value": item.plan_value,
+        "evidence_value": item.evidence_value,
+        "evidence_note": item.evidence_note or None,
+        "plan_basis": basis["plan"],
+        "modeled_basis": basis["modeled"],
+        "comparable": comparable,
+        "comparable_reason": None if comparable else basis["not_comparable"],
+        "raw": raw,
+        "estimation_window": window,
+        "rows_kind": kind,
+        "rows": rows,
+        **more,
+    }
+
+
+def _sum(rows: list[dict], key: str):
+    return sum(r[key] for r in rows)
+
+
+def _mql_block(item: Item, s: dict) -> dict:
+    rows = s["rows"]
+    mature = [r for r in rows if r["in_offers_per_mql_window"]]
+    recent = [r for r in rows if r["in_offers_per_admission_window"]]
+    by_lane = [
+        {
+            "source_lane": ln,
+            "mqls": _sum(mine, "mqls"),
+            "offers": _sum(mine, "offers"),
+            "opportunities": _sum(mine, "opportunities_created"),
+        }
+        for ln in sorted({r["source_lane"] for r in mature})
+        for mine in [[r for r in mature if r["source_lane"] == ln]]
+    ]
+    raw = {
+        **_ratio(
+            "opportunities_created over mqls, summed over the item's lanes and the offers-per-MQL window",
+            _sum(mature, "opportunities_created"),
+            _sum(mature, "mqls"),
+        ),
+        "offers_per_mql": _ratio(
+            "offers over mqls in the offers-per-MQL window",
+            _sum(mature, "offers"),
+            _sum(mature, "mqls"),
+        ),
+        "offers_per_admission": _ratio(
+            "offers over admissions in the offers-per-admission window, neither capped at 1 nor the team fallback",
+            _sum(recent, "offers"),
+            _sum(recent, "admissions"),
+        ),
+    }
+    estimator = estimator_block(
+        s["lanes"],
+        method="gamma_poisson_flow_ratio",
+        rate="offers per MQL over offers per admission",
+        aggregation="exposure-weighted average over the model lanes (exposure: MQLs in the window)",
+    )
+    return _nondeal(
+        item, "monthly_flow", rows, raw, s["window"], MQL_BASIS,
+        by_source_lane=by_lane, estimator=estimator,
+    )  # fmt: skip
+
+
+def _sourcing_block(item: Item, s: dict) -> dict:
+    rows, role = s["rows"], "BDR" if "bdr" in item.metric else "AE"
+    raw = _ratio(
+        "opportunities sourced in whole-tenured person-months over those person-months, the segment's newest 12 closed months",
+        _sum(rows, "opportunities_sourced_by_tenured"),
+        _sum(rows, "tenured_person_months"),
+    )
+    basis = {k: v.format(role=role) for k, v in SOURCING_BASIS.items()}
+    return _nondeal(
+        item, "person_month", rows, raw, s["window"], basis,
+        people=s["people"], estimator=s["estimator"],
+    )  # fmt: skip
+
+
+def _heads_block(item: Item, s: dict) -> dict:
+    rows = [
+        {
+            **r,
+            "short_of_plan": r["planned_heads"] - r["employed_heads"]
+            if isinstance(r["planned_heads"], int | float)
+            and isinstance(r["employed_heads"], int | float)
+            else unavailable(
+                "the plan or the employed heads state no figure for the month"
+            ),
+        }
+        for r in s["rows"]
+    ]
+    raw = {"planned_heads_last_month": item.plan_value}
+    return _nondeal(item, "month", rows, raw, s["window"], HEADS_BASIS)
+
+
+CAPACITY_BASIS = {
+    "plan": "open deals one ramped AE carries, as the plan states it for the segment's team",
+    "modeled": "open deals per ramped AE a team carries when capacity binds: an upper-middle quantile of the month-end open deals per ramped AE over the team's admission-constrained months (demand waiting or expired for capacity, admissions positive, no departure overhang), kept within the median month-end load and the median load after admissions",
+}
+RAMP_BASIS = {
+    "plan": "days from a start until the plan's AE is ramped: output is zero before and full from the first tenure month whose midpoint is past the stated days",
+    "modeled": "the midpoint of the first tenure month whose fitted sourcing weight reaches 0.5; the weights are ratios of each tenure bin's per-day sourcing rate to the tenured rate (Poisson on person-months with a segment effect and a ridge), repeated over the bin's months",
+    "not_comparable": "the plan's days is where a step ramp turns on; the model's is the midpoint of the first month a graded fitted curve reaches half its tenured rate, so the two are different readings of a curve",
+}
+SLIP_BASIS = {
+    "plan": "days a hire starts after its requisition's planned start, as the plan states it for the role: a point value applied to every requisition of the role",
+    "modeled": "the median start delay of the role's requisitions (all roles' where the role has fewer than 5 completed hires): Kaplan-Meier time from planned start to start, requisitions still open censored at their wait so far; the median is the first day by which survival is 0.5 or less",
+}
+
+
+def _quantile_point(loads: list[float], after: list[float], q: float) -> float:
+    """The estimator's rule: the q quantile of the constrained months' loads, kept inside the two medians."""
+    low = float(np.median(loads))
+    return float(np.clip(np.quantile(loads, q), low, max(low, float(np.median(after)))))
+
+
+def _capacity_block(item: Item, s: dict) -> dict:
+    rows, est = s["rows"], s["estimator"]
+    used = [r for r in rows if r["used_for_ceiling"]]
+    usable = [r for r in rows if r["usable"]]
+    peak = max(usable, key=lambda r: r["load_end"], default=None)
+    raw = {
+        "formula": "the estimator's quantile rule rebuilt from the constrained rows: the quantile of month-end open deals per ramped AE, kept within the two medians",
+        "constrained_months": len(used),
+        "usable_months": len(usable),
+        "historical_maximum": {"value": peak["load_end"], "month": peak["month"]}
+        if peak
+        else None,
+    }
+    if est["status"] == "estimated" and used:
+        loads, after = (
+            [r["load_end"] for r in used],
+            [r["load_after_admissions"] for r in used],
+        )
+        raw |= {
+            "value": _quantile_point(loads, after, est["quantile"]),
+            "median_month_end_load": float(np.median(loads)),
+            "median_load_after_admissions": float(np.median(after)),
+        }
+    else:
+        raw |= {
+            "value": None,
+            "reason": est["reason"] or f"the ceiling is {est['status']}",
+        }
+    how = f"the {est['quantile']} quantile of the constrained months' month-end open deals per ramped AE, kept within [median month-end load, median load after admissions]; the highest month-end load seen outside a departure overhang is {est['observed_upper_tail']}"
+    return _nondeal(
+        item, "team_month", rows, raw, s["window"], CAPACITY_BASIS,
+        comparable=True, how_taken=how, estimator=est,
+    )  # fmt: skip
+
+
+def _first_ramped_month(weights: list[float]):
+    return next((m for m, w in enumerate(weights, 1) if w >= 0.5), None)
+
+
+def _ramp_block(item: Item, s: dict) -> dict:
+    people, est = s["people"], s["estimator"]
+    raw = {
+        "formula": "person-months by tenure bin summed over the people; each bin's opportunities per person-month, in months lying wholly in the bin, over the tenured rate, is its raw ratio",
+        "person_months_by_bin": [
+            sum(p["person_months_by_bin"][b] for p in people)
+            for b in range(len(s["bins"]))
+        ],
+        "tenured_person_months": _sum(people, "tenured_person_months"),
+        "raw_ratios_to_tenured": [b["raw_ratio_to_tenured"] for b in s["bins"]],
+    }
+    return _nondeal(
+        item, "people", people, raw, s["window"], RAMP_BASIS,
+        bins=s["bins"], curves=s["curves"], estimator=est,
+    )  # fmt: skip
+
+
+def _survival_median(days, survival):
+    return next(
+        (d for d, p in zip(days, survival, strict=True) if p <= 0.5),
+        days[-1] if days else None,
+    )
+
+
+def _slip_block(item: Item, s: dict) -> dict:
+    rows = s["rows"]
+    hired = [r["slip_days"] for r in rows if r["kind"] == "hired"]
+    waiting = [r["waiting_days"] for r in rows if r["kind"] == "open"]
+    days, survival, _ = _km(hired, waiting)
+    raw = {
+        "formula": "the plain median and mean of completed hires' days from planned start to start, and the Kaplan-Meier median the estimator takes (open requisitions censored at their wait)",
+        "completed": len(hired),
+        "open": len(waiting),
+        "median_completed_days": statistics.median(hired) if hired else None,
+        "mean_completed_days": sum(hired) / len(hired) if hired else None,
+        "km_median_days": _survival_median(days, survival),
+        "km": {"days": list(days), "survival": list(survival)},
+    }
+    return _nondeal(
+        item, "requisitions", rows, raw, s["window"], SLIP_BASIS, comparable=True, estimator=s["estimator"]
+    )  # fmt: skip
+
+
+NONDEAL_BLOCKS = {
+    "mql_to_opportunity": _mql_block,
+    "provisional_bdr_opps_per_ramped_month": _sourcing_block,
+    "provisional_ae_self_sourced_per_ramped_month": _sourcing_block,
+    "provisional_planned_heads": _heads_block,
+    "provisional_carrying_capacity_per_ae": _capacity_block,
+    "provisional_ramp_days": _ramp_block,
+    "provisional_hire_slip_days": _slip_block,
+}
 
 
 def _scenario_item(item: Item, legacy: bool) -> dict:
@@ -926,7 +1198,7 @@ def _evidence_item_checks(doc: dict) -> list[dict]:
     """For each traced item: rows against counts, breakdowns against counts, and the estimator against the rows and the modeled value."""
     checks = []
     for i, ev in doc["evidence_by_item"].items():
-        if not _usable(ev):
+        if not _usable(ev) or ev["metric"] not in EVIDENCE_METRICS:
             continue
         key, unit = EVIDENCE_METRICS[ev["metric"]]
         counts = ev["counts"]
@@ -964,6 +1236,145 @@ def _evidence_item_checks(doc: dict) -> list[dict]:
                                  sum(x["wins"] + x["losses"] + x["censored"] for x in lanes), unit="count",
                                  basis="deal rows traced from the observations against the counts the estimator itself used"))  # fmt: skip
     return checks
+
+
+def _mql_checks(i: str, ev: dict) -> list[dict]:
+    mature = [r for r in ev["rows"] if r["in_offers_per_mql_window"]]
+    lanes = ev["estimator"]["by_model_lane"]
+    have = [x for x in lanes if "status" not in x]
+    on = lambda rows: [r for r in rows if r["source_lane"] in {x["lane"] for x in have}]
+    mature = on(mature)
+    by_lane = ev["by_source_lane"]
+    return [
+        _check(f"evidence_rows_equal_estimator_offers@{i}", _sum(mature, "offers"), sum(x["count"] for x in have),
+               unit="count", basis="offers summed from the monthly rows against the offers the estimator's own provenance counts"),
+        _check(f"evidence_rows_equal_estimator_mqls@{i}", _sum(mature, "mqls"), sum(x["exposure"] for x in have),
+               unit="count", basis="MQLs summed from the monthly rows against the exposure the estimator's own provenance holds"),
+        _check(f"evidence_lane_weights_reproduce_modeled_value@{i}",
+               sum(x["modeled_value"] * x["exposure_weight"] for x in have), ev["evidence_value"],
+               WEIGHT_TOLERANCE["rate"], "rate",
+               "the item's modeled value from the bridge against the lanes' values the estimator holds, weighted by exposure"),
+        _check(f"evidence_by_source_lane_sums_to_raw@{i}",
+               sum(abs(_sum(by_lane, k) - ev["raw"][n]) for k, n in (("opportunities", "numerator"), ("mqls", "denominator"))), 0,
+               unit="count"),
+    ]  # fmt: skip
+
+
+def _sourcing_checks(i: str, ev: dict) -> list[dict]:
+    est, raw = ev["estimator"], ev["raw"]
+    return [
+        _check(f"evidence_rows_equal_estimator_sourced@{i}", raw["numerator"], est["count"], unit="count",
+               basis="opportunities sourced in tenured person-months from the monthly rows against the count the estimator's own provenance holds"),
+        _check(f"evidence_rows_equal_estimator_person_months@{i}", raw["denominator"], est["exposure"],
+               WEIGHT_TOLERANCE["rate"], "person_months",
+               "tenured person-months from the monthly rows against the exposure the estimator's own provenance holds"),
+        _check(f"evidence_people_sum_to_raw@{i}",
+               abs(_sum(ev["people"], "opportunities_sourced_by_tenured") - raw["numerator"])
+               + abs(_sum(ev["people"], "tenured_person_months") - raw["denominator"]), 0, WEIGHT_TOLERANCE["rate"], "person_months"),
+        _check(f"evidence_modeled_value_equals_estimator_aggregate@{i}", est["aggregate_rate"], ev["evidence_value"],
+               WEIGHT_TOLERANCE["rate"], "rate", "the item's modeled value from the bridge against the aggregate rate the estimator's assumption holds"),
+    ]  # fmt: skip
+
+
+def _heads_checks(i: str, ev: dict) -> list[dict]:
+    rows = ev["rows"]
+    seen = [r for r in rows if r["snapshot_heads"] is not None]
+    return [
+        _check(f"evidence_last_planned_head_equals_plan_value@{i}", rows[-1]["planned_heads"], ev["plan_value"], unit="count",
+               basis="the month-by-month planned heads read from the plan lines against the bridge's plan value (the last line's)"),
+        _check(f"evidence_roster_heads_equal_snapshot_heads@{i}",
+               sum(abs(r["employed_heads"] - r["snapshot_heads"]) for r in seen), 0, unit="count",
+               basis="heads counted from the roster's assignments against the snapshot's heads by team and month"),
+        _check(f"evidence_heads_by_segment_equal_employed@{i}",
+               sum(abs(_reached(r["employed_by_segment"], ev["plan_lane"]) - r["employed_heads"]) for r in rows), 0,
+               WEIGHT_TOLERANCE["rate"], "count"),
+    ]  # fmt: skip
+
+
+def _reached(by_segment: dict, plan_lane: str):
+    """The heads of the plan lane's segment, or of every segment where the lane names none."""
+    seg = _plan_segment(plan_lane)
+    return sum(by_segment.values()) if seg is None else by_segment[seg]
+
+
+def _capacity_checks(i: str, ev: dict) -> list[dict]:
+    est, raw = ev["estimator"], ev["raw"]
+    checks = [
+        _check(f"evidence_constrained_rows_equal_estimator_months@{i}", raw["constrained_months"], est["constrained_months"], unit="count",
+               basis="admission-constrained months marked in the rows, by the estimator's own rule, against the months the estimator's payload counts"),
+        _check(f"evidence_usable_rows_equal_estimator_months_used@{i}", raw["usable_months"], est["months_used"], unit="count",
+               basis="months with a known stock and ramped heads in the rows against the months the estimator's payload used"),
+    ]  # fmt: skip
+    if raw["value"] is not None:
+        checks.append(_check(f"evidence_ceiling_rebuilt_from_rows_equals_estimator@{i}", raw["value"], est["ceiling"],
+                             WEIGHT_TOLERANCE["rate"], "open_deals_per_ramped_ae",
+                             "the quantile rule applied to the rows' month-end loads against the ceiling the estimator holds"))  # fmt: skip
+    if ev["evidence_value"] is not None and est["ceiling"] is not None:
+        checks.append(_check(f"evidence_modeled_value_equals_estimator_ceiling@{i}", est["ceiling"], ev["evidence_value"],
+                             WEIGHT_TOLERANCE["rate"], "open_deals_per_ramped_ae",
+                             "the item's modeled value from the bridge against the ceiling the estimator's assumption holds"))  # fmt: skip
+    return checks
+
+
+def _ramp_checks(i: str, ev: dict) -> list[dict]:
+    est, raw = ev["estimator"], ev["raw"]
+    checks = [
+        _check(f"evidence_bin_person_months_equal_estimator@{i}",
+               sum(abs(a - b) for a, b in zip(raw["person_months_by_bin"], est["person_months"], strict=True)), 0,
+               WEIGHT_TOLERANCE["rate"], "person_months",
+               "person-months by tenure bin summed from the people rows against the information the fitted ramp holds"),
+        _check(f"evidence_tenured_person_months_equal_estimator@{i}", raw["tenured_person_months"], est["tenured_person_months"],
+               WEIGHT_TOLERANCE["rate"], "person_months",
+               "tenured person-months summed from the people rows against those the fitted ramp holds"),
+    ]  # fmt: skip
+    first = _first_ramped_month(est["weights"] or [])
+    if first is not None and ev["evidence_value"] is not None:
+        checks.append(_check(f"evidence_modeled_days_reproduce_from_fitted_weights@{i}", (first - 0.5) * MONTH_DAYS, ev["evidence_value"],
+                             WEIGHT_TOLERANCE["days"], "days",
+                             "the item's modeled days from the bridge against the midpoint of the first month the fitted weights reach 0.5"))  # fmt: skip
+    return checks
+
+
+def _slip_checks(i: str, ev: dict) -> list[dict]:
+    est, raw = ev["estimator"], ev["raw"]
+    gap = abs(len(raw["km"]["days"]) - len(est["days"])) + sum(
+        abs(a - b) for a, b in zip(raw["km"]["days"], est["days"])
+    )
+    gap += sum(abs(a - b) for a, b in zip(raw["km"]["survival"], est["survival"]))
+    checks = [
+        _check(f"evidence_hired_rows_equal_estimator_completed@{i}", raw["completed"], est["n_completed"], unit="count",
+               basis="completed hires read from the roster against the completed hires the estimator's delay distribution holds"),
+        _check(f"evidence_open_rows_equal_estimator_open@{i}", raw["open"], est["n_open"], unit="count",
+               basis="open requisitions past their planned start in the rows against those the estimator's delay distribution holds"),
+        _check(f"evidence_survival_rebuilt_from_rows_equals_estimator@{i}", gap, 0, WEIGHT_TOLERANCE["rate"], "survival",
+               "the Kaplan-Meier curve rebuilt from the rows against the curve the estimator's assumption holds"),
+    ]  # fmt: skip
+    if ev["evidence_value"] is not None:
+        checks.append(_check(f"evidence_km_median_equals_modeled_value@{i}", raw["km_median_days"], ev["evidence_value"],
+                             WEIGHT_TOLERANCE["days"], "days",
+                             "the median of the curve rebuilt from the rows against the item's modeled value from the bridge"))  # fmt: skip
+    return checks
+
+
+NONDEAL_CHECKS = {
+    "mql_to_opportunity": _mql_checks,
+    "provisional_bdr_opps_per_ramped_month": _sourcing_checks,
+    "provisional_ae_self_sourced_per_ramped_month": _sourcing_checks,
+    "provisional_planned_heads": _heads_checks,
+    "provisional_carrying_capacity_per_ae": _capacity_checks,
+    "provisional_ramp_days": _ramp_checks,
+    "provisional_hire_slip_days": _slip_checks,
+}
+
+
+def _nondeal_checks(doc: dict) -> list[dict]:
+    """For each item whose evidence is not deals: the rows against the estimator's own provenance and the modeled value."""
+    return [
+        c
+        for i, ev in doc["evidence_by_item"].items()
+        if _usable(ev) and ev["metric"] in NONDEAL_CHECKS
+        for c in NONDEAL_CHECKS[ev["metric"]](i, ev)
+    ]
 
 
 def _monthly_checks(doc: dict) -> list[dict]:
@@ -1114,6 +1525,7 @@ def run_checks(doc: dict) -> list[dict]:
         checks
         + _scenario_item_checks(doc)
         + _evidence_item_checks(doc)
+        + _nondeal_checks(doc)
         + _monthly_checks(doc)
         + _composition_checks(doc)
         + _deal_checks(doc)
@@ -1710,6 +2122,311 @@ def _deals(b: GapBridge, mid, book, fc) -> dict:
     }
 
 
+def _estimator_months(snapshot, options):
+    """The closed months, the offers-per-MQL window and the newest-months window, as the estimator slices them."""
+    ended = _ended(snapshot, rc.MID_YEAR)
+    mature = ended[: max(0, len(ended) - options.mature_months)][
+        -options.recent_months :
+    ]
+    return ended, mature, ended[-options.recent_months :]
+
+
+def _span(snapshot, months: list[int]) -> list[str]:
+    return [snapshot.months[months[0]], snapshot.months[months[-1]]] if months else []
+
+
+def _mql_input(mid, item: Item, options) -> dict:
+    """Each model lane's monthly MQLs, offers, admissions and opportunities in the estimator's two windows, and its pooled estimate."""
+    s, found = mid.snapshot, mid.evidence.resolve().assumptions
+    ended, mature, recent = _estimator_months(s, options)
+    ratios = _offer_ratio(s, ended, options.recent_months)
+    lanes, rows = [], []
+    for lane in item.model_lanes:
+        i, a = s.lanes.index(lane), found.get(("offers_per_mql", lane))
+        ratio, how = ratios[i]
+        wanted = np.ix_([i], sorted({*mature, *recent}))
+        masked = s.opportunities_created.missing[wanted].any()
+        if (
+            not isinstance(getattr(a, "payload", None), OffersPerMql)
+            or ratio is None
+            or masked
+        ):
+            lanes.append(
+                {
+                    "lane": lane,
+                    "unavailable": "the evidence has no offers-per-MQL estimate, offers-per-admission ratio or unmasked opportunity count for the lane",
+                }
+            )
+            continue
+        prov = a.provenance
+        lanes.append({"lane": lane, "per_mql": a.payload.per_mql, "offer_ratio": ratio, "ratio_basis": how,
+                      "modeled_value": a.payload.per_mql / ratio, "exposure": float(prov.exposure),
+                      "count": float(prov.count), "parent": prov.parent, "weight_on_parent": prov.weight})  # fmt: skip
+        rows += [
+            {"month": s.months[m], "source_lane": lane, "mqls": int(s.mqls.values[i, m]),
+             "offers": int(s.arrivals.values[i, m]), "admissions": int(s.admissions.values[i, m]),
+             "opportunities_created": int(s.opportunities_created.values[i, m]),
+             "in_offers_per_mql_window": m in mature, "in_offers_per_admission_window": m in recent}
+            for m in sorted({*mature, *recent})
+        ]  # fmt: skip
+    window = {"offers_per_mql_months": _span(s, mature), "offers_per_admission_months": _span(s, recent),
+              "closed_through": s.months[ended[-1]] if ended else None, "known_at": mid.known_at}  # fmt: skip
+    return {"rows": rows, "lanes": lanes, "window": window}
+
+
+def _sourcing_input(mid, item: Item, options) -> dict:
+    """A segment's BDR or AE person-months in the estimator's window: heads, tenured months, sourced, by month and person."""
+    s, T, K, found = (
+        mid.snapshot,
+        rc.MID_YEAR,
+        mid.known_at,
+        mid.evidence.resolve().assumptions,
+    )
+    role, kind, payload = (
+        ("BDR", "bdr_output", BdrOutput)
+        if "bdr" in item.metric
+        else ("AE", "ae_self_sourcing", AeSelfSourcing)
+    )
+    seg, lane = _plan_segment(item.plan_lane), item.model_lanes[0]
+    a = found.get((kind, lane))
+    if not isinstance(getattr(a, "payload", None), payload):
+        return {"unavailable": f"the evidence has no {kind} estimate for {lane}"}
+    try:
+        pm = person_months(s, T, K, role, segment=seg)
+    except MaskedSourcing as why:
+        return {"unavailable": f"{why}: the person-months cannot be rebuilt"}
+    _, _, recent = _estimator_months(s, options)
+    whole = (pm.days[:, :-1].sum(axis=1) == 0) & (pm.days[:, -1] > 0)
+    inside = np.isin(pm.month, recent)
+    assigned = assignments_at(s.roster, T, K)
+    since = {x.person_id: x.employed_since for x in assigned}
+    ids = sorted(
+        {x.person_id for x in assigned if x.role == role and x.person_id in s.persons}
+    )
+    months = lambda sel: float(pm.days[sel].sum()) / DAYS_PER_MONTH
+    tenured = lambda sel: float(pm.days[sel & whole, -1].sum()) / DAYS_PER_MONTH
+    shown = lambda sel: {"person_months": months(sel), "tenured_person_months": tenured(sel),
+                         "opportunities_sourced": int(pm.y[sel].sum()),
+                         "opportunities_sourced_by_tenured": int(pm.y[sel & whole].sum())}  # fmt: skip
+    rows = [{"month": s.months[m], "segment": seg or "*", "employed_heads": int((pm.month == m).sum()), **shown(pm.month == m)} for m in recent]  # fmt: skip
+    people = [{"person_id": ids[k], "start_date": str(since[ids[k]]), **shown(inside & (pm.person == k))} for k in sorted(set(pm.person[inside].astype(int)))]  # fmt: skip
+    prov, p = a.provenance, a.payload
+    estimator = {"lane": lane, "count": float(prov.count), "exposure": float(prov.exposure), "aggregate_rate": p.aggregate_rate,
+                 "lane_share": p.share, "lane_rate": p.rate, "low95": p.low95, "high95": p.high95, "parent": prov.parent,
+                 "weight_on_parent": prov.weight, "months_with_two_roles_excluded_all_history": pm.mixed_months}  # fmt: skip
+    return {"rows": rows, "people": people, "estimator": estimator,
+            "window": {"months": _span(s, recent), "segment": seg, "known_at": K}}  # fmt: skip
+
+
+def _heads_input(b: GapBridge, mid, plan, fc, item: Item) -> dict:
+    """Per fiscal month: the plan's heads, and the heads employed (roster through the as-of date, the forecast after it)."""
+    s, T, K = mid.snapshot, rc.MID_YEAR, mid.known_at
+    dims = parse_lane_key(item.plan_lane)
+    role, seg = dims.get("role"), dims.get("segment")
+    lines = _plan_series(plan, item.metric, item.plan_lane, T, FISCAL_YEAR_START_MONTH)
+    people = [x for x in assignments_at(s.roster, T, K) if x.role == role]
+    segments = sorted({x.segment for x in people if x.segment})
+    team_of = {x.segment: x.team for x in people if x.segment}
+    held = lambda sg, last: sum(
+        x.segment == sg and x.start <= last and (x.end is None or x.end >= last)
+        for x in people
+    )
+    rows = []
+    for label in _fiscal_months(b):
+        last = month_bounds(label)[1]
+        stated = [x for x in lines if x.period <= str(last)]
+        if last <= T:
+            by, source = {sg: held(sg, last) for sg in segments}, "roster"
+        elif (
+            role == "AE"
+            and label in fc.months
+            and all(team_of[sg] in fc.teams for sg in segments)
+        ):
+            at = fc.months.index(label)
+            by = {
+                sg: float(fc.heads[fc.teams.index(team_of[sg]), at]) for sg in segments
+            }
+            source = "projection"
+        else:
+            by, source = None, "projection"
+        reached = [sg for sg in segments if seg in (None, sg)]
+        seen = (
+            role == "AE"
+            and label in s.months
+            and not s.heads.missing[:, s.months.index(label)].any()
+        )
+        rows.append({
+            "month": label,
+            "planned_heads": stated[-1].value if stated else unavailable("the plan states no heads on or before the month"),
+            "plan_line_stated": any(x.period[:7] == label for x in lines),
+            "employed_heads": sum(by[sg] for sg in reached) if by is not None else unavailable("the forecast projects heads for AE teams only"),
+            "employed_by_segment": by if by is not None else unavailable("the forecast projects heads for AE teams only"),
+            "employed_source": source,
+            "snapshot_heads": int(sum(s.heads.values[s.teams.index(team_of[sg]), s.months.index(label)] for sg in reached)) if seen and last <= T else None,
+        })  # fmt: skip
+    window = {"as_of": str(T), "known_at": K, "plan_lines": len(lines), "roster_through": str(T),
+              "projection": "the evidence forecast (run D): expected heads at each period's last day, AE teams only"}  # fmt: skip
+    return {"rows": rows, "window": window}
+
+
+def _constrained_months(snapshot, options, known_at: str) -> dict[str, set[int]]:
+    """Per team, the months the estimator itself counts as admission-constrained: each month run alone, one such month enough."""
+    one = replace(options.ceiling, min_constrained=1)
+    out = {team: set() for team in snapshot.teams}
+    for m in range(len(snapshot.months)):
+        for team, r in estimate_ceilings(
+            snapshot, rc.MID_YEAR, known_at, one, np.array([m])
+        ).items():
+            if r.payload.constrained_months:
+                out[team].add(m)
+    return out
+
+
+def _capacity_input(mid, item: Item, options, constrained: dict) -> dict:
+    """A team's month-end open deals per ramped AE through the closed months, with the months the estimator used."""
+    s, T, K = mid.snapshot, rc.MID_YEAR, mid.known_at
+    team = item.model_lanes[0]
+    found = mid.evidence.resolve().assumptions.get(("carrying_ceiling", team))
+    p = getattr(found, "payload", None)
+    if team not in s.teams or not isinstance(p, CarryingCeiling):
+        return {"unavailable": f"the evidence has no carrying ceiling for {team}"}
+    t, opts = s.teams.index(team), options.ceiling
+    ramped, heads, source = ramped_heads_by_month(
+        s, t, team, assignments_at(s.roster, T, K), opts
+    )
+    if ramped is None:
+        return {"unavailable": source}
+    stock = {n: s.by_team(getattr(s, n)) for n in (*NEEDED, "queue_end")}
+    rows = []
+    for m in _ended(s, T):
+        known = not any(x.missing[t, m] for x in stock.values())
+        usable = known and ramped[m] >= opts.min_ramped_heads
+        masked = unavailable("the snapshot masks the stock in the month")
+        after = (
+            stock["open_start"].values[t, m]
+            + stock["admissions"].values[t, m]
+            + stock["reopened"].values[t, m]
+        )
+        rows.append({"month": s.months[m], "heads": int(heads[m]), "ramped_heads": float(ramped[m]),
+                     **{n: int(stock[n].values[t, m]) if known else masked for n in (*NEEDED, "queue_end")},
+                     "load_end": stock["open_end"].values[t, m] / ramped[m] if usable else unavailable("no ramped head, or the stock is masked"),
+                     "load_after_admissions": after / ramped[m] if usable else unavailable("no ramped head, or the stock is masked"),
+                     "usable": bool(usable), "used_for_ceiling": m in constrained[team]})  # fmt: skip
+    est = {"team": team, "status": p.status, "reason": p.reason, "ceiling": p.ceiling, "ceiling_low": p.ceiling_low,
+           "ceiling_high": p.ceiling_high, "quantile": p.quantile, "months_used": p.months_used,
+           "constrained_months": p.constrained_months, "excluded_overhang_months": p.excluded_overhang_months,
+           "observed_upper_tail": p.observed_upper_tail, "ramped_source": source}  # fmt: skip
+    return {
+        "rows": rows,
+        "estimator": est,
+        "window": {
+            "months": [rows[0]["month"], rows[-1]["month"]] if rows else [],
+            "known_at": K,
+        },
+    }
+
+
+def _ramp_input(mid, item: Item, options) -> dict:
+    """The role's people and person-months by tenure bin behind the fitted sourcing ramp, with each bin's plain ratio."""
+    s, T, K = mid.snapshot, rc.MID_YEAR, mid.known_at
+    role = parse_lane_key(item.plan_lane).get("role")
+    found = mid.evidence.resolve().assumptions.get(("ramp", f"role={role}"))
+    p = getattr(found, "payload", None)
+    if not isinstance(p, Ramp):
+        return {"unavailable": f"the evidence has no ramp for {role}"}
+    try:
+        pm = person_months(s, T, K, role, p.bins)
+    except MaskedSourcing as why:
+        return {"unavailable": f"{why}: the person-months cannot be rebuilt"}
+    assigned = assignments_at(s.roster, T, K)
+    since = {x.person_id: x.employed_since for x in assigned}
+    ids = sorted(
+        {x.person_id for x in assigned if x.role == role and x.person_id in s.persons}
+    )
+    n = len(p.bins)
+    people = [
+        {"person_id": ids[k], "segment": pm.groups[int(pm.group[pm.person == k][-1])], "start_date": str(since[ids[k]]),
+         "months_observed": int((pm.person == k).sum()),
+         "person_months_by_bin": [float(pm.days[pm.person == k, b].sum()) / DAYS_PER_MONTH for b in range(n)],
+         "tenured_person_months": float(pm.days[pm.person == k, -1].sum()) / DAYS_PER_MONTH,
+         "opportunities_sourced": int(pm.y[pm.person == k].sum())}
+        for k in sorted(set(pm.person.astype(int)))
+    ]  # fmt: skip
+    count, months = tenured_rate(pm)
+    plan = next(
+        (c.plan for c in item.curves if c.curve.startswith("sourcing ramp")), ()
+    )
+
+    def raw_ratio(b: int):
+        alone = (pm.days[:, b] > 0) & (np.delete(pm.days, b, axis=1).sum(axis=1) == 0)
+        info = float(pm.days[alone, b].sum()) / DAYS_PER_MONTH
+        return (
+            (float(pm.y[alone].sum()) / info) / (count / months)
+            if info > 0 and count > 0
+            else None
+        )
+
+    bins = [
+        {"first_tenure_month": lo, "last_tenure_month": hi, "person_months": p.person_months[b],
+         "raw_ratio_to_tenured": raw_ratio(b), "fitted_ratio": p.ratios[b] if p.ratios else None,
+         "fitted_range": list(p.ranges[b]) if p.ranges else None, "plan_weights": list(plan[lo - 1 : hi])}
+        for b, (lo, hi) in enumerate(p.bins)
+    ]  # fmt: skip
+    est = {"role": role, "source": p.source, "reason": p.reason, "person_months": list(p.person_months),
+           "tenured_person_months": p.tenured_person_months, "weights": list(p.weights)}  # fmt: skip
+    return {"people": people, "bins": bins, "estimator": est, "curves": _compound(item)[1] if item.curves else [],
+            "window": {"months": [s.months[0], max(s.months[m] for m in _ended(s, T))], "known_at": K}}  # fmt: skip
+
+
+def _slip_input(mid, item: Item) -> dict:
+    """The hires with a planned start and the requisitions open or not yet due, as the start-delay estimate reads them."""
+    s, T, K = mid.snapshot, rc.MID_YEAR, mid.known_at
+    role = parse_lane_key(item.plan_lane).get("role")
+    found = mid.evidence.resolve().assumptions.get(("heads", "*"))
+    p = getattr(found, "payload", None)
+    mine = [r for r in p.requisitions if r.role == role] if isinstance(p, Heads) else []
+    if not mine:
+        return {
+            "unavailable": item.evidence_note
+            or f"the evidence has no requisition of role {role}"
+        }
+    delay = mine[0].delay
+    pooled = lambda r: delay.source == "all roles" or r == delay.source
+    assigned = assignments_at(s.roster, T, K)
+    team_segment = {x.team: x.segment for x in assigned if x.segment}
+    row = lambda kind, i, r, team, seg, planned, start=None, slip=None, wait=None: {
+        "kind": kind, "id": i, "role": r, "team": team, "segment": seg, "planned_start": str(planned),
+        "start": None if start is None else str(start), "slip_days": slip, "waiting_days": wait}  # fmt: skip
+    hired = [row("hired", x.person_id, x.role, x.team, x.segment, x.planned_start, x.start, max(0, (x.start - x.planned_start).days))
+             for x in assigned if x.planned_start is not None and x.start == x.employed_since and pooled(x.role)]  # fmt: skip
+    pending = []
+    for r in s.pending_requisitions:
+        waited = (T - date.fromisoformat(r.planned_start)).days
+        if pooled(r.role):
+            pending.append(row("open" if waited >= 0 else "not_yet_due", r.req_id, r.role, r.team, team_segment.get(r.team),
+                               r.planned_start, wait=waited if waited >= 0 else None))  # fmt: skip
+    est = {"source": delay.source, "n_completed": delay.n_completed, "n_open": delay.n_open, "days": list(delay.days),
+           "survival": list(delay.survival), "max_followup": delay.max_followup}  # fmt: skip
+    return {"rows": sorted([*hired, *pending], key=lambda r: (r["planned_start"], r["id"])), "estimator": est,
+            "window": {"as_of": str(T), "known_at": K, "pool": delay.source}}  # fmt: skip
+
+
+def _nondeal_inputs(b: GapBridge, mid, plan, fc) -> dict:
+    """The rows behind every item whose evidence is not deals, keyed by item id."""
+    options = _estimate_options()
+    constrained = _constrained_months(mid.snapshot, options, mid.known_at)
+    readers = {
+        "mql_to_opportunity": lambda i: _mql_input(mid, i, options),
+        "provisional_bdr_opps_per_ramped_month": lambda i: _sourcing_input(mid, i, options),
+        "provisional_ae_self_sourced_per_ramped_month": lambda i: _sourcing_input(mid, i, options),
+        "provisional_planned_heads": lambda i: _heads_input(b, mid, plan, fc, i),
+        "provisional_carrying_capacity_per_ae": lambda i: _capacity_input(mid, i, options, constrained),
+        "provisional_ramp_days": lambda i: _ramp_input(mid, i, options),
+        "provisional_hire_slip_days": lambda i: _slip_input(mid, i),
+    }  # fmt: skip
+    return {item_id(i): readers[i.metric](i) for i in b.items if i.metric in readers}
+
+
 def build(root: Path, variant: str, seed: int) -> dict:
     """The screen document for the generated company at `root`."""
     freeze, mid, plan = (
@@ -1732,7 +2449,7 @@ def build(root: Path, variant: str, seed: int) -> dict:
         freeze.snapshot, freeze.deals, freeze.roster, plan, freeze.evidence,
         plan.frozen_on, replace(ForecastOptions(), known_at=freeze.known_at),
     )  # fmt: skip
-    inputs = _item_inputs(b, mid)
+    inputs = {**_item_inputs(b, mid), **_nondeal_inputs(b, mid, plan, fc)}
     explore = {
         "monthly": _monthly(b, fc, tie),
         "composition": _composition(b, fc),
