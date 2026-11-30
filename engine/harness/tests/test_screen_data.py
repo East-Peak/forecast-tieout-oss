@@ -135,9 +135,11 @@ def won(i, seg, closed, cents, created="2025-01-05"):
             "recorded_amount_cents": cents + 500, "cycle_days": days}  # fmt: skip
 
 
-def open_row(i, seg, cents):
+def open_row(i, seg, cents, probability, expected):
     row = {"id": i, "segment": seg, "source_lane": f"segment={seg};source=ABM", "stage": "Discovery",
-           "created": "2025-06-01", "age_days": 60, "amount_cents": cents}  # fmt: skip
+           "created": "2025-06-01", "age_days": 60, "amount_cents": cents,
+           "win_probability_fiscal_year": probability, "expected_cents_fiscal_year": dollars(expected),
+           "expected_uses_lane_average_size": cents is None}  # fmt: skip
     return row if cents is not None else {**row, "amount": "unavailable"}
 
 
@@ -160,16 +162,16 @@ def explore_input(**over):
     return {
         "monthly": {"Alpha": month_rows(dollars(1000), dollars(800), dollars(500), dollars(100)),
                     "Beta": month_rows(dollars(500), dollars(520), dollars(540), dollars(200))},
-        "composition": {"Alpha": {"open_cents": dollars(250), "new_cents": dollars(150),
-                                  "part_month_actual_cents": 0, "lanes_without_future": []},
-                        "Beta": {"open_cents": dollars(240), "new_cents": dollars(100),
-                                 "part_month_actual_cents": 0, "lanes_without_future": [f"{BETA};source=X"]}},
+        "composition": {"Alpha": {"open_cents": dollars(250), "open_deals_cents": dollars(240), "reopen_cents": dollars(10),
+                                  "new_cents": dollars(150), "part_month_actual_cents": 0, "lanes_without_future": []},
+                        "Beta": {"open_cents": dollars(240), "open_deals_cents": dollars(240), "reopen_cents": 0,
+                                 "new_cents": dollars(100), "part_month_actual_cents": 0, "lanes_without_future": [f"{BETA};source=X"]}},
         "deals": {"known_at": "2025-07-31T23:59:59Z",
                   "closed_won": [won("w1", "Alpha", "2025-03-10", dollars(60)), won("w2", "Alpha", "2025-06-10", dollars(40)),
                                  won("w3", "Beta", "2025-05-10", dollars(200))],
-                  "open": [open_row("p1", "Alpha", dollars(15)), open_row("p2", "Alpha", dollars(25)),
-                           open_row("p3", "Beta", dollars(20)), open_row("p4", "Beta", dollars(40)),
-                           open_row("p5", "Beta", None)]},
+                  "open": [open_row("p1", "Alpha", dollars(15), 0.6, 90), open_row("p2", "Alpha", dollars(25), 0.5, 150),
+                           open_row("p3", "Beta", dollars(20), 0.4, 100), open_row("p4", "Beta", dollars(40), 0.7, 100),
+                           open_row("p5", "Beta", None, 0.3, 40)]},
         "evidence": {
             CYCLE_ID: {"rows": CYCLE_ROWS, "window": {"created_after": "2023-07-31"},
                        "estimator_lanes": [{"lane": f"{BETA};source=ABM", "modeled_days": 50.0, "exposure": 20.0,
@@ -541,7 +543,7 @@ FROM_EXPLORATION = {
     f"{label}:{s}"
     for label in ("monthly_target_equals_grid", "monthly_plan_implied_equals_grid", "monthly_forecast_equals_grid",
                   "monthly_actual_closed_equals_closed_to_date", "forecast_composition_sums_to_forecast",
-                  "closed_won_equals_closed_to_date")
+                  "closed_won_equals_closed_to_date", "open_deal_expectation_rows_equal_currently_open")
     for s in ("Alpha", "Beta", "Total")
 } | {
     f"{label}@{i}"
@@ -686,6 +688,14 @@ def test_forecast_composition_names_closed_open_deals_and_future_pipeline():
         comp["Alpha"]["from_future_pipeline_cents"],
     ) == (dollars(250), dollars(150))
     assert comp["Beta"]["model_lanes_without_future_production"] == [f"{BETA};source=X"]
+    assert (
+        comp["Alpha"]["from_open_deals_currently_open_cents"],
+        comp["Alpha"]["from_reopen_expectation_cents"],
+    ) == (dollars(240), dollars(10))
+    assert (
+        comp["Total"]["from_open_deals_currently_open_cents"],
+        comp["Total"]["from_reopen_expectation_cents"],
+    ) == (dollars(480), dollars(10))
     assert comp["Total"]["from_open_deals_cents"] == dollars(490) and comp["Total"][
         "closed_to_date_cents"
     ] == dollars(300)
@@ -696,6 +706,31 @@ def test_forecast_composition_names_closed_open_deals_and_future_pipeline():
         ]
         == 12
     )
+
+
+def test_open_deal_expectation_checks_say_which_are_independent_and_catch_a_break():
+    doc = small_doc()
+    rows = check(doc, "open_deal_expectation_rows_equal_currently_open:Alpha")
+    assert (
+        rows["ok"]
+        and rows["kind"] == "independent"
+        and rows["tolerance_cents"] == 2 + 12
+    )
+    split = check(doc, "open_deals_split_sums_to_from_open_deals:Total")
+    assert split["ok"] and split["kind"] == "document_consistency"
+    bounds = check(doc, "open_deal_win_probabilities_within_zero_and_one")
+    assert bounds["ok"] and bounds["kind"] == "document_consistency"
+    explore = explore_input()
+    explore["deals"]["open"][0]["win_probability_fiscal_year"] = 1.2
+    explore["deals"]["open"][2]["expected_cents_fiscal_year"] += dollars(1)
+    explore["composition"]["Beta"]["reopen_cents"] = dollars(5)
+    broken = small_doc(explore=explore)
+    for name in (
+        "open_deal_win_probabilities_within_zero_and_one",
+        "open_deal_expectation_rows_equal_currently_open:Beta",
+        "open_deals_split_sums_to_from_open_deals:Beta",
+    ):
+        assert check(broken, name)["ok"] is False, name
 
 
 def test_a_composition_the_engine_cannot_split_is_unavailable_with_the_reason():
@@ -732,10 +767,10 @@ def test_deals_list_the_rows_behind_the_grid_known_at_the_as_of_date():
         deals["open"][-1]["amount"] == "unavailable"
         and deals["open"][-1]["amount_cents"] is None
     )
-    assert (
-        deals["expected_by_deal"]["status"] == "unavailable"
-        and "per-deal" in deals["expected_by_deal"]["reason"]
-    )
+    assert deals["expected_by_deal"]["available"] is True
+    assert "fiscal year" in deals["expected_by_deal"]["basis"]
+    assert deals["open"][0]["win_probability_fiscal_year"] == 0.6
+    assert deals["open"][-1]["expected_uses_lane_average_size"] is True
     rec = deals["reconciliation"]["Alpha"]
     assert (
         rec["closed_to_date_cents"],
@@ -1071,6 +1106,33 @@ def test_seed_one_monthly_composition_and_deals_reconcile_to_the_grid(
     assert all(r["residual_cents"] == 0 for r in deals["reconciliation"].values())
     assert len({r["id"] for r in deals["open"]}) == len(deals["open"])
     assert all(r["closed"] <= doc["meta"]["as_of"] for r in deals["closed_won"])
+
+
+def test_seed_one_open_deals_carry_what_the_forecast_expects_from_each(
+    seed_one_document,
+):
+    doc = seed_one_document
+    rows = doc["deals"]["open"]
+    assert all(0 <= r["win_probability_fiscal_year"] <= 1 for r in rows)
+    assert all(isinstance(r["expected_cents_fiscal_year"], int) for r in rows)
+    assert sum(r["expected_uses_lane_average_size"] for r in rows) == sum(
+        r["amount_cents"] is None for r in rows
+    )
+    comp = doc["forecast_composition"]["Total"]
+    assert comp["from_reopen_expectation_cents"] > 0
+    assert (
+        abs(
+            comp["from_open_deals_currently_open_cents"]
+            + comp["from_reopen_expectation_cents"]
+            - comp["from_open_deals_cents"]
+        )
+        <= 12
+    )
+    ran = {c["name"]: c for c in doc["checks"]}
+    for s in ("Enterprise", "Mid-Market", "SMB", "Total"):
+        assert ran[f"open_deal_expectation_rows_equal_currently_open:{s}"]["ok"]
+        assert ran[f"open_deals_split_sums_to_from_open_deals:{s}"]["ok"]
+    assert ran["open_deal_win_probabilities_within_zero_and_one"]["ok"]
 
 
 def test_seed_one_every_traceable_item_has_evidence_and_the_rest_do_not(

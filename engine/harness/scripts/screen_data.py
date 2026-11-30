@@ -84,6 +84,8 @@ MONTHLY_REASONS = {
 COMPOSITION_DEFINITIONS = {
     "closed_to_date_cents": "bookings of the fiscal year's months closed by the as-of date, as measured",
     "from_open_deals_cents": "expected bookings this fiscal year from deals open at the as-of date, including the expected reopening of deals lost shortly before it (the engine books those in the open pipeline and does not separate them)",
+    "from_open_deals_currently_open_cents": "the part of from_open_deals_cents expected from the deals open at the as-of date (the sum of the open deal rows' expected_cents_fiscal_year)",
+    "from_reopen_expectation_cents": "the part of from_open_deals_cents expected from deals lost shortly before the as-of date that reopen and win",
     "from_future_pipeline_cents": "expected bookings this fiscal year from deals not yet created at the as-of date",
     "part_month_actual_cents": "measured bookings of a month still open at the as-of date, zero when the as-of date is a month end",
 }
@@ -107,10 +109,10 @@ SIZE_DEFINITIONS = {
     "raw_won_amount_cents": "mean and median amount booked at the close, over the won deals in the estimator's trailing window; a count of dollars, not the model's estimate",
 }
 SIZE_ROW_BASIS = "each row is one deal won in the window, in the lane it was in at the close, at the amount effective at the close, as known at the as-of knowledge cutoff"
-EXPECTED_BY_DEAL_REASON = "the engine reports expected wins and bookings by lane and month only; per-deal expectations would need the run to keep each open deal's curve outcome by period"
+EXPECTED_BY_DEAL_BASIS = "each open deal row carries the expectation run's chance that the deal wins in a month of the fiscal year still ahead (win_probability_fiscal_year) and the cents that books (expected_cents_fiscal_year: the chance in each month times the amount the engine books, the recorded amount at the lane's booked-to-recorded ratio); win_probability_ever is omitted because the forecast's horizon ends before every deal has resolved, so a chance of ever winning would rest on the assumed tail"
 DEAL_DEFINITIONS = {
     "closed_won": "every deal won in the fiscal year to the as-of date, in the lane it held at the close; amount_cents is the latest amount recorded by the knowledge time, which the snapshot counts; amount_at_close_cents is the amount in effect at the close, which the deal size estimate books; recorded_amount_cents is the amount on record at the last monthly landmark before the close, null when the deal was not open at one",
-    "open": "every deal open at the as-of date; amount_cents is the amount on record by the knowledge time, null (with amount: unavailable) when none is recorded",
+    "open": "every deal open at the as-of date; amount_cents is the amount on record by the knowledge time, null (with amount: unavailable) when none is recorded; win_probability_fiscal_year and expected_cents_fiscal_year are the expectation run's chance of a win booked in the months of the fiscal year still ahead and the cents it expects, expected_uses_lane_average_size is true where the engine books the lane's expected deal size because no amount is recorded",
     "reconciliation": "closed_won_rows_cents counts wins in months closed by the as-of date and reconciles to the grid's closed to date; wins in the open month are reported apart",
 }
 FORECAST_RANGE_REASON = "the forecast is an expectation run; the engine's simulation quantiles are not part of the bridge"
@@ -771,6 +773,10 @@ def composition_blocks(raw: dict | None, grid: dict) -> dict:
         out[seg] = {
             "closed_to_date_cents": grid[seg]["closed_to_date_cents"],
             "from_open_deals_cents": sum(p["open_cents"] for p in parts),
+            "from_open_deals_currently_open_cents": sum(
+                p["open_deals_cents"] for p in parts
+            ),
+            "from_reopen_expectation_cents": sum(p["reopen_cents"] for p in parts),
             "from_future_pipeline_cents": sum(p["new_cents"] for p in parts),
             "part_month_actual_cents": sum(p["part_month_actual_cents"] for p in parts),
             "model_lanes_without_future_production": [
@@ -818,7 +824,7 @@ def deals_block(raw: dict | None, grid: dict, as_of: date) -> dict:
         "definitions": DEAL_DEFINITIONS,
         "closed_won": raw["closed_won"],
         "open": raw["open"],
-        "expected_by_deal": unavailable(EXPECTED_BY_DEAL_REASON),
+        "expected_by_deal": {"available": True, "basis": EXPECTED_BY_DEAL_BASIS},
         "reconciliation": reconciliation,
     }
 
@@ -985,6 +991,53 @@ def _composition_checks(doc: dict) -> list[dict]:
     ]  # fmt: skip
 
 
+def _open_expectation_checks(doc: dict) -> list[dict]:
+    """The open deal rows' expectations against the composition's lane-level split, and each chance a probability."""
+    comp, deals = doc["forecast_composition"], doc["deals"]
+    if not (_usable(comp) and _usable(deals)):
+        return []
+    checks = []
+    for s, c in comp.items():
+        live = _rows_of(deals["open"], s)
+        checks += [
+            _check(
+                f"open_deal_expectation_rows_equal_currently_open:{s}",
+                sum(r["expected_cents_fiscal_year"] for r in live),
+                c["from_open_deals_currently_open_cents"],
+                len(live) + COMPOSITION_TOLERANCE_CENTS,
+                basis="the per-deal expectations summed over the segment's open deal rows against the run's bookings_open less its reopen part by lane; each row rounds once and each month of the lane totals rounds apart",
+            ),
+            _check(
+                f"open_deals_split_sums_to_from_open_deals:{s}",
+                c["from_open_deals_currently_open_cents"]
+                + c["from_reopen_expectation_cents"],
+                c["from_open_deals_cents"],
+                COMPOSITION_TOLERANCE_CENTS,
+            ),
+        ]
+    excess = max(
+        (
+            max(
+                0.0,
+                -r["win_probability_fiscal_year"],
+                r["win_probability_fiscal_year"] - 1,
+            )
+            for r in deals["open"]
+        ),
+        default=0.0,
+    )
+    return [
+        *checks,
+        _check(
+            "open_deal_win_probabilities_within_zero_and_one",
+            excess,
+            0,
+            RATE_TOLERANCE,
+            unit="probability",
+        ),
+    ]
+
+
 def _deal_checks(doc: dict) -> list[dict]:
     """The deal rows against the grid: wins to date against closed bookings, open rows against the open book."""
     deals = doc["deals"]
@@ -1057,6 +1110,7 @@ def run_checks(doc: dict) -> list[dict]:
         + _monthly_checks(doc)
         + _composition_checks(doc)
         + _deal_checks(doc)
+        + _open_expectation_checks(doc)
         + _independent_checks(doc)
     )
 
@@ -1521,6 +1575,19 @@ def _composition(b: GapBridge, fc) -> dict:
             "open_cents": sum(
                 round(float(fc.bookings_open[rows, p].sum()) * 100) for p in ahead
             ),
+            "open_deals_cents": sum(
+                round(
+                    float(
+                        fc.bookings_open[rows, p].sum()
+                        - fc.bookings_reopen[rows, p].sum()
+                    )
+                    * 100
+                )
+                for p in ahead
+            ),
+            "reopen_cents": sum(
+                round(float(fc.bookings_reopen[rows, p].sum()) * 100) for p in ahead
+            ),
             "new_cents": sum(
                 round(float(np.nansum(fc.bookings_new[rows, p])) * 100) for p in ahead
             ),
@@ -1565,8 +1632,24 @@ def _segment(lane: str) -> str:
     return _name(lane.split(";")[0])
 
 
-def _open_row(mid, book, i: int) -> dict:
+def _open_expectations(b: GapBridge, fc) -> dict:
+    """Per open deal id: the chance of a win in the fiscal year's months still ahead, the cents that books, and whether the lane's size stood in for a missing amount."""
+    months = _fiscal_months(b)
+    ahead = [i for i, m in enumerate(fc.months) if m in months]
+    x = fc.open_deal_expectation
+    return {
+        x.deal_id[j]: (
+            float(x.win_prob[j, ahead].sum()),
+            int(np.rint(x.expected_bookings[j, ahead].sum() * 100)),
+            bool(x.amount_imputed[j]),
+        )
+        for j in range(len(x.deal_id))
+    }
+
+
+def _open_row(mid, book, i: int, expected: dict) -> dict:
     lane, age = mid.snapshot.lanes[book.lane[i]], int(book.age_days[i])
+    probability, cents, imputed = expected[book.deal_id[i]]
     known = not np.isnan(book.amount[i])
     row = {
         "id": book.deal_id[i],
@@ -1576,19 +1659,23 @@ def _open_row(mid, book, i: int) -> dict:
         "created": str(rc.MID_YEAR - timedelta(days=age)),
         "age_days": age,
         "amount_cents": int(np.rint(book.amount[i] * 100)) if known else None,
+        "win_probability_fiscal_year": probability,
+        "expected_cents_fiscal_year": cents,
+        "expected_uses_lane_average_size": imputed,
     }
     return row if known else {**row, "amount": "unavailable"}
 
 
-def _deals(b: GapBridge, mid, book) -> dict:
+def _deals(b: GapBridge, mid, book, fc) -> dict:
     """The wins of the fiscal year to date and the open deals, as known at the as-of date."""
     T, K = check_clocks(rc.MID_YEAR, mid.known_at)
+    expected = _open_expectations(b, fc)
     year_start = np.datetime64(date(b.fiscal_year, FISCAL_YEAR_START_MONTH, 1), "D")
     wins = _won_spells(mid.deals, K, year_start - DAY, T, last_only=True)
     return {
         "known_at": mid.known_at,
         "closed_won": [_won_row(mid, w, T) for w in wins if w["lane"] is not None],
-        "open": [_open_row(mid, book, i) for i in range(len(book))],
+        "open": [_open_row(mid, book, i, expected) for i in range(len(book))],
     }
 
 
@@ -1618,7 +1705,7 @@ def build(root: Path, variant: str, seed: int) -> dict:
     explore = {
         "monthly": _monthly(b, fc, tie),
         "composition": _composition(b, fc),
-        "deals": _deals(b, mid, book),
+        "deals": _deals(b, mid, book, fc),
         "evidence": inputs,
     }
     return assemble(
