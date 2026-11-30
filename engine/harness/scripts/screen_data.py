@@ -20,6 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
+from engine.harness.contract.keys import parse_lane_key
 from engine.harness.contract.snapshot import WON
 from engine.harness.planning.amounts import _amount_at
 from engine.harness.planning.assumptions import DealSize
@@ -87,14 +88,25 @@ COMPOSITION_DEFINITIONS = {
     "part_month_actual_cents": "measured bookings of a month still open at the as-of date, zero when the as-of date is a month end",
 }
 CYCLE_DEFINITIONS = {
-    "modeled_days": "the exposure-weighted average over the model lanes of each lane's median day: the first day by which half of the lane's eventual win incidence has accrued, from creation",
-    "raw_won_cycle_days": "median and mean days from creation to close of the won deals in the cohort; resolved wins only, so it runs short of the modeled days while slow deals are still open",
+    "modeled_days": "the exposure-weighted average over the model lanes of each lane's median day of the supported win mass: the first day, from creation, by which half of the win incidence at the lane's support limit has accrued (the forecast's tail beyond the limit is not in it)",
+    "raw_won_cycle_days": "median and mean days from creation to close of the won deals in the cohort; resolved wins only; a count of days, not the model's estimate",
 }
+PLAN_CYCLE_BASIS = "the synthetic plan's value is the median days from creation to close of the deals closed-won in the prior fiscal year, at segment and source group (at segment alone where the group has fewer than 4 wins)"
+MODELED_CYCLE_BASIS = "median day of supported win mass: each model lane's median of its pooled win incidence up to its support limit, exposure-weighted across the lanes"
+CYCLE_NOT_COMPARABLE = "the plan's figure is a median over closed-won deals' days and the modeled figure a median over supported win incidence by lane, so they are not the same statistic"
+ADDITIVE_REASON = (
+    "each what-if is computed alone on the evidence forecast; two cannot be summed"
+)
+COMPOUND_LABELS = {
+    "provisional_ramp_days": "the plan's {role} ramp schedule",
+    "provisional_planned_heads": "the plan's monthly headcount",
+}
+SCALAR_LABEL = "conditional what-if: this assumption set to the plan's value, everything else held at the evidence"
 SIZE_DEFINITIONS = {
     "modeled_cents": "the exposure-weighted average over the model lanes of each lane's expected booked dollars per win (ordinary mean and large-deal share, pooled along the lane hierarchy)",
     "raw_won_amount_cents": "mean and median amount booked at the close, over the won deals in the estimator's trailing window; a count of dollars, not the model's estimate",
 }
-SIZE_ROW_BASIS = "each row is one deal won in the window, in the lane it was in at the close, at the amount recorded by the close"
+SIZE_ROW_BASIS = "each row is one deal won in the window, in the lane it was in at the close, at the amount effective at the close, as known at the as-of knowledge cutoff"
 EXPECTED_BY_DEAL_REASON = "the engine reports expected wins and bookings by lane and month only; per-deal expectations would need the run to keep each open deal's curve outcome by period"
 DEAL_DEFINITIONS = {
     "closed_won": "every deal won in the fiscal year to the as-of date, in the lane it held at the close; amount_cents is the latest amount recorded by the knowledge time, which the snapshot counts; amount_at_close_cents is the amount in effect at the close, which the deal size estimate books; recorded_amount_cents is the amount on record at the last monthly landmark before the close, null when the deal was not open at one",
@@ -391,6 +403,7 @@ def evidence_block(
         "plan_lane": item.plan_lane,
         "plan_value": item.plan_value,
         "modeled_rate": item.evidence_value,
+        "unit": "rate",
         "raw_resolved_rate": {
             "won": counts["won"],
             "lost": counts["lost"],
@@ -466,6 +479,13 @@ def _spread(values: list, label: str) -> dict:
     }
 
 
+def _support_limits(lanes: list[dict] | None):
+    """Each model lane's support limit in days, or why the estimator lanes do not give them."""
+    if lanes and all("support_end_days" in x for x in lanes):
+        return [{"lane": x["lane"], "days": x["support_end_days"]} for x in lanes]
+    return unavailable("the estimator lanes do not report their support limits")
+
+
 def _cycle_block(item: Item, rows, window, lanes) -> dict:
     counts, by_quarter, by_lane = _tables(rows, OUTCOMES)
     return {
@@ -473,6 +493,13 @@ def _cycle_block(item: Item, rows, window, lanes) -> dict:
         "plan_lane": item.plan_lane,
         "plan_value": item.plan_value,
         "modeled_days": item.evidence_value,
+        "evidence_value": item.evidence_value,
+        "unit": "days",
+        "plan_basis": PLAN_CYCLE_BASIS,
+        "modeled_basis": MODELED_CYCLE_BASIS,
+        "support_limit_days_by_lane": _support_limits(lanes),
+        "comparable": False,
+        "comparable_reason": CYCLE_NOT_COMPARABLE,
         "raw_won_cycle_days": _spread(
             [_days(r) for r in rows if r["outcome"] == "won"], "won"
         ),
@@ -496,6 +523,8 @@ def _size_block(item: Item, rows, window, lanes) -> dict:
         "plan_lane": item.plan_lane,
         "plan_value": item.plan_value,
         "modeled_cents": item.evidence_value,
+        "evidence_value": item.evidence_value,
+        "unit": "cents",
         "raw_won_amount_cents": _spread(
             [r["amount"] for r in rows if r["amount"] is not None], "won"
         ),
@@ -541,8 +570,66 @@ def evidence_by_item(b: GapBridge, supplied: dict) -> dict:
     }
 
 
-def scenario_block(b: GapBridge, item: Item | None) -> dict:
-    """The evidence forecast with only `item` set back to the plan's value."""
+def _scenario_item(item: Item, legacy: bool) -> dict:
+    """The item's two endpoints and unit; the focus what-if keeps `modeled_rate` for a win rate."""
+    unit = EVIDENCE_METRICS.get(item.metric, (None, None))[1] or {"ratio": "rate"}.get(
+        item.unit, item.unit
+    )
+    out = {
+        "metric": item.metric,
+        "plan_lane": item.plan_lane,
+        "unit": unit,
+        "plan_value": item.plan_value,
+        "evidence_value": item.evidence_value,
+    }
+    return (
+        {**out, "modeled_rate": item.evidence_value}
+        if legacy and item.metric == "win_rate"
+        else out
+    )
+
+
+def _compound(item: Item) -> tuple[str, list[dict], str, bool] | None:
+    """(label, what changed, baseline, holds everything else at the evidence) for an item whose what-if replaces curves or a monthly series."""
+    if item.curves:
+        role = parse_lane_key(item.plan_lane).get("role", "")
+        defaulted = [c for c in item.curves if "option default" in c.source]
+        baseline = "the evidence forecast (run D)" + "".join(
+            f"; its {c.curve} baseline is the {c.source}" for c in defaulted
+        )
+        changed = [
+            {
+                "curve": c.curve,
+                "plan_weights": list(c.plan),
+                "evidence_weights": list(c.replacement) if c.replacement else None,
+                "source": c.source,
+            }
+            for c in item.curves
+        ]
+        return (
+            COMPOUND_LABELS[item.metric].format(role=role),
+            changed,
+            baseline,
+            not defaulted,
+        )
+    if item.metric == "provisional_planned_heads":
+        changed = [
+            {
+                "series": "planned heads by month and requisition",
+                "note": "the plan's monthly series is applied; the item's plan value is its last month only and the evidence has no single value to set beside it",
+            }
+        ]
+        return (
+            COMPOUND_LABELS[item.metric],
+            changed,
+            "the evidence forecast (run D)",
+            True,
+        )
+    return None
+
+
+def scenario_block(b: GapBridge, item: Item | None, legacy: bool = False) -> dict:
+    """The evidence forecast with only `item` set back to the plan's value (or, for a compound item, the plan's curves or series)."""
     if item is None or item.add_back_dollars.cents is None:
         return unavailable("the segment's largest item has no add-back run")
     by_lane = dict(item.add_back_dollars.by_lane)
@@ -557,15 +644,26 @@ def scenario_block(b: GapBridge, item: Item | None) -> dict:
     base["Total"] = b.total.forecast_cents
     forecast["Total"] = b.total.forecast_cents + item.add_back_dollars.cents
     gap["Total"] = b.total.target_cents - forecast["Total"]
+    compound = _compound(item)
+    shown = _scenario_item(item, legacy)
+    if compound:
+        label, changed, baseline, holds = compound
+        shown |= {"plan_value": None, "evidence_value": None}
+        shown.pop("modeled_rate", None)
+        conditional = f"conditional what-if: {label} laid over {baseline}, everything else held at the evidence"
+    else:
+        label = conditional = SCALAR_LABEL
+        changed, baseline, holds = None, "the evidence forecast (run D)", True
     return {
-        "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
-        "holds_everything_else_at_evidence": True,
-        "item": {
-            "metric": item.metric,
-            "plan_lane": item.plan_lane,
-            "plan_value": item.plan_value,
-            "modeled_rate": item.evidence_value,
-        },
+        "kind": "compound" if compound else "scalar",
+        "label": label,
+        "conditional": conditional,
+        "baseline": baseline,
+        "changed": changed,
+        "additive": False,
+        "additive_reason": ADDITIVE_REASON,
+        "holds_everything_else_at_evidence": holds,
+        "item": shown,
         "add_back_cents": item.add_back_dollars.cents,
         "forecast_cents": forecast,
         "gap_cents": gap,
@@ -1031,7 +1129,7 @@ def assemble(
         "evidence": evidence_block(
             item, ev.get("rows"), ev.get("window", {}), ev.get("estimator_lanes")
         ),
-        "scenario": scenario_block(b, item),
+        "scenario": scenario_block(b, item, legacy=True),
         "monthly": monthly_blocks(explore.get("monthly")),
         "forecast_composition": composition_blocks(explore.get("composition"), grid),
         "deals": deals_block(explore.get("deals"), grid, date.fromisoformat(b.as_of)),
@@ -1134,6 +1232,7 @@ def _cohort(mid, item: Item, obs, options, amounts) -> tuple[list[dict], dict]:
         ),
         "created_through": str(obs.censor_date),
         "recency_months": options.recency_months,
+        "known_at": mid.known_at,
     }
     return rows, window
 
@@ -1155,7 +1254,10 @@ def _estimator_lanes(mid, item: Item) -> list[dict]:
             continue
         inc, prov = creation.incidence, found.provenance
         value = (
-            {"modeled_days": float(_median_day(inc))}
+            {
+                "modeled_days": float(_median_day(inc)),
+                "support_end_days": int(inc.support_end),
+            }
             if item.metric == "sales_cycle_median"
             else {"modeled_rate": float(inc.win[-1] / (inc.win[-1] + inc.loss[-1]))}
         )
@@ -1291,6 +1393,7 @@ def _item_inputs(b: GapBridge, mid) -> dict:
         "closed_after": str(after),
         "closed_through": str(through),
         "size_months": months,
+        "known_at": mid.known_at,
     }
     out = {}
     for i in b.items:
@@ -1451,7 +1554,7 @@ def _won_row(mid, w: dict, as_of) -> dict:
         "closed": w["closed"],
         "amount_cents": w["latest"],
         "amount_at_close_cents": w["cents"],
-        "recorded_amount_cents": int(recorded) if recorded else None,
+        "recorded_amount_cents": int(recorded) if recorded is not None else None,
         "cycle_days": (
             date.fromisoformat(w["closed"]) - date.fromisoformat(w["created"])
         ).days,
