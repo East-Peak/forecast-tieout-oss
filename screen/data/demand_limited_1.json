@@ -7,7 +7,7 @@
   "freeze_date": "2025-01-24",
   "plan_version": "FY25-v1",
   "fiscal_year": 2025,
-  "commit": "0d90ef6d3dc0cb3fea390eaed781ff26392bb9f7",
+  "commit": "d93209abdead6791ce8e7953cb52b5d46a92f004",
   "synthetic": true,
   "focus_segment": "Enterprise"
  },
@@ -3901,44 +3901,64 @@
   "Enterprise": {
    "closed_to_date_cents": 112260000,
    "from_open_deals_cents": 106019307,
+   "from_open_deals_current_spell_cents": 105834402,
+   "from_open_deals_after_reopen_cents": 184905,
    "from_open_deals_currently_open_cents": 105834402,
    "from_reopen_expectation_cents": 184905,
    "from_future_pipeline_cents": 18966805,
+   "from_future_pipeline_not_yet_created_cents": 18663309,
+   "from_lost_deals_reopening_cents": 303497,
    "part_month_actual_cents": 0,
    "model_lanes_without_future_production": []
   },
   "Mid-Market": {
    "closed_to_date_cents": 304720000,
    "from_open_deals_cents": 139327776,
+   "from_open_deals_current_spell_cents": 137746321,
+   "from_open_deals_after_reopen_cents": 1581455,
    "from_open_deals_currently_open_cents": 137746321,
    "from_reopen_expectation_cents": 1581455,
    "from_future_pipeline_cents": 197242584,
+   "from_future_pipeline_not_yet_created_cents": 195499130,
+   "from_lost_deals_reopening_cents": 1743454,
    "part_month_actual_cents": 0,
    "model_lanes_without_future_production": []
   },
   "SMB": {
    "closed_to_date_cents": 165460000,
    "from_open_deals_cents": 38596805,
+   "from_open_deals_current_spell_cents": 38146495,
+   "from_open_deals_after_reopen_cents": 450308,
    "from_open_deals_currently_open_cents": 38146495,
    "from_reopen_expectation_cents": 450308,
    "from_future_pipeline_cents": 138022443,
+   "from_future_pipeline_not_yet_created_cents": 136911125,
+   "from_lost_deals_reopening_cents": 1111318,
    "part_month_actual_cents": 0,
    "model_lanes_without_future_production": []
   },
   "Total": {
    "closed_to_date_cents": 582440000,
    "from_open_deals_cents": 283943888,
+   "from_open_deals_current_spell_cents": 281727218,
+   "from_open_deals_after_reopen_cents": 2216668,
    "from_open_deals_currently_open_cents": 281727218,
    "from_reopen_expectation_cents": 2216668,
    "from_future_pipeline_cents": 354231832,
+   "from_future_pipeline_not_yet_created_cents": 351073564,
+   "from_lost_deals_reopening_cents": 3158269,
    "part_month_actual_cents": 0,
    "model_lanes_without_future_production": [],
    "definitions": {
     "closed_to_date_cents": "bookings of the fiscal year's months closed by the as-of date, as measured",
-    "from_open_deals_cents": "expected bookings this fiscal year from deals open at the as-of date, including the expected reopening of deals lost shortly before it (the engine books those in the open pipeline and does not separate them)",
-    "from_open_deals_currently_open_cents": "the part of from_open_deals_cents expected from the deals open at the as-of date (the sum of the open deal rows' expected_cents_fiscal_year)",
-    "from_reopen_expectation_cents": "the part of from_open_deals_cents expected from deals lost shortly before the as-of date that reopen and win",
-    "from_future_pipeline_cents": "expected bookings this fiscal year from deals not yet created at the as-of date",
+    "from_open_deals_cents": "expected bookings this fiscal year from the deals open at the as-of date, in their current selling spell or after a later loss in the run, a reopening and a win (the engine books both in the open pipeline); deals already lost before the as-of date are not in it",
+    "from_open_deals_current_spell_cents": "the part of from_open_deals_cents expected from the deals open at the as-of date winning in their current selling spell: the sum of the open deal rows' expected_cents_current_spell_fiscal_year",
+    "from_open_deals_after_reopen_cents": "the part of from_open_deals_cents expected from the deals open at the as-of date that the run loses, reopens and wins: the sum of the open deal rows' expected_cents_after_reopen_fiscal_year",
+    "from_future_pipeline_cents": "expected bookings this fiscal year the engine books as new production: deals not yet created at the as-of date plus deals already lost before the as-of date and not back by it that reopen and win",
+    "from_future_pipeline_not_yet_created_cents": "the part of from_future_pipeline_cents from deals not yet created at the as-of date",
+    "from_lost_deals_reopening_cents": "the part of from_future_pipeline_cents from deals lost before the as-of date and not back by it that reopen and win; the open deal rows do not include them",
+    "from_open_deals_currently_open_cents": "deprecated alias of from_open_deals_current_spell_cents, kept for one release",
+    "from_reopen_expectation_cents": "deprecated alias of from_open_deals_after_reopen_cents, kept for one release; it does not cover deals lost before the as-of date (see from_lost_deals_reopening_cents)",
     "part_month_actual_cents": "measured bookings of a month still open at the as-of date, zero when the as-of date is a month end"
    }
   }
@@ -3947,7 +3967,7 @@
   "known_at": "2025-07-31T23:59:59Z",
   "definitions": {
    "closed_won": "every deal won in the fiscal year to the as-of date, in the lane it held at the close; amount_cents is the latest amount recorded by the knowledge time, which the snapshot counts; amount_at_close_cents is the amount in effect at the close, which the deal size estimate books; recorded_amount_cents is the amount on record at the last monthly landmark before the close, null when the deal was not open at one",
-   "open": "every deal open at the as-of date; amount_cents is the amount on record by the knowledge time, null (with amount: unavailable) when none is recorded; win_probability_fiscal_year and expected_cents_fiscal_year are the expectation run's chance of a win booked in the months of the fiscal year still ahead and the cents it expects, expected_uses_lane_average_size is true where the engine books the lane's expected deal size because no amount is recorded",
+   "open": "every deal open at the as-of date; amount_cents is the amount on record by the knowledge time, null (with amount: unavailable) when none is recorded; win_probability_fiscal_year and expected_cents_fiscal_year are the expectation run's chance that the deal books a win in the months of the fiscal year still ahead and the cents that books, either in its current selling spell (the *_current_spell_* keys) or after the run loses it, it reopens and wins (the *_after_reopen_* keys; the total is their sum); expected_uses_lane_average_size is true where the engine books the lane's expected deal size because no amount is recorded",
    "reconciliation": "closed_won_rows_cents counts wins in months closed by the as-of date and reconciles to the grid's closed to date; wins in the open month are reported apart"
   },
   "closed_won": [
@@ -6293,8 +6313,12 @@
     "created": "2025-03-03",
     "age_days": 150,
     "amount_cents": 2510000,
-    "win_probability_fiscal_year": 0.7349920256473936,
-    "expected_cents_fiscal_year": 1729147,
+    "win_probability_fiscal_year": 0.7378785132320842,
+    "expected_cents_fiscal_year": 1735938,
+    "win_probability_current_spell_fiscal_year": 0.7349920256473936,
+    "expected_cents_current_spell_fiscal_year": 1729147,
+    "win_probability_after_reopen_fiscal_year": 0.0028864875846905187,
+    "expected_cents_after_reopen_fiscal_year": 6791,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6305,8 +6329,12 @@
     "created": "2025-03-05",
     "age_days": 148,
     "amount_cents": 29670000,
-    "win_probability_fiscal_year": 0.39578746084284655,
-    "expected_cents_fiscal_year": 10999641,
+    "win_probability_fiscal_year": 0.3963412224107475,
+    "expected_cents_fiscal_year": 11015031,
+    "win_probability_current_spell_fiscal_year": 0.39578746084284655,
+    "expected_cents_current_spell_fiscal_year": 10999641,
+    "win_probability_after_reopen_fiscal_year": 0.0005537615679009206,
+    "expected_cents_after_reopen_fiscal_year": 15390,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6317,8 +6345,12 @@
     "created": "2025-03-07",
     "age_days": 146,
     "amount_cents": 27000000,
-    "win_probability_fiscal_year": 0.3754753721920889,
-    "expected_cents_fiscal_year": 9290974,
+    "win_probability_fiscal_year": 0.37606126208822577,
+    "expected_cents_fiscal_year": 9305472,
+    "win_probability_current_spell_fiscal_year": 0.3754753721920889,
+    "expected_cents_current_spell_fiscal_year": 9290974,
+    "win_probability_after_reopen_fiscal_year": 0.0005858898961368933,
+    "expected_cents_after_reopen_fiscal_year": 14498,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6329,8 +6361,12 @@
     "created": "2025-03-22",
     "age_days": 131,
     "amount_cents": 41730000,
-    "win_probability_fiscal_year": 0.415036577478826,
-    "expected_cents_fiscal_year": 16223094,
+    "win_probability_fiscal_year": 0.4155903429552613,
+    "expected_cents_fiscal_year": 16244740,
+    "win_probability_current_spell_fiscal_year": 0.415036577478826,
+    "expected_cents_current_spell_fiscal_year": 16223094,
+    "win_probability_after_reopen_fiscal_year": 0.0005537654764353017,
+    "expected_cents_after_reopen_fiscal_year": 21646,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6341,8 +6377,12 @@
     "created": "2025-03-23",
     "age_days": 130,
     "amount_cents": 19840000,
-    "win_probability_fiscal_year": 0.6690477507042939,
-    "expected_cents_fiscal_year": 12433623,
+    "win_probability_fiscal_year": 0.6694320665123156,
+    "expected_cents_fiscal_year": 12440765,
+    "win_probability_current_spell_fiscal_year": 0.6690477507042939,
+    "expected_cents_current_spell_fiscal_year": 12433623,
+    "win_probability_after_reopen_fiscal_year": 0.00038431580802167624,
+    "expected_cents_after_reopen_fiscal_year": 7142,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6353,8 +6393,12 @@
     "created": "2025-03-24",
     "age_days": 129,
     "amount_cents": 6720000,
-    "win_probability_fiscal_year": 0.6690600306937617,
-    "expected_cents_fiscal_year": 4211466,
+    "win_probability_fiscal_year": 0.6694443407612809,
+    "expected_cents_fiscal_year": 4213885,
+    "win_probability_current_spell_fiscal_year": 0.6690600306937617,
+    "expected_cents_current_spell_fiscal_year": 4211466,
+    "win_probability_after_reopen_fiscal_year": 0.00038431006751912474,
+    "expected_cents_after_reopen_fiscal_year": 2419,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6365,8 +6409,12 @@
     "created": "2025-03-31",
     "age_days": 122,
     "amount_cents": 43370000,
-    "win_probability_fiscal_year": 0.3752303115447094,
-    "expected_cents_fiscal_year": 14914317,
+    "win_probability_fiscal_year": 0.3758162728962386,
+    "expected_cents_fiscal_year": 14937607,
+    "win_probability_current_spell_fiscal_year": 0.3752303115447094,
+    "expected_cents_current_spell_fiscal_year": 14914317,
+    "win_probability_after_reopen_fiscal_year": 0.0005859613515291628,
+    "expected_cents_after_reopen_fiscal_year": 23290,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6377,8 +6425,12 @@
     "created": "2025-04-02",
     "age_days": 120,
     "amount_cents": 14590000,
-    "win_probability_fiscal_year": 0.42459692294298435,
-    "expected_cents_fiscal_year": 5779836,
+    "win_probability_fiscal_year": 0.4252575976258727,
+    "expected_cents_fiscal_year": 5788829,
+    "win_probability_current_spell_fiscal_year": 0.42459692294298435,
+    "expected_cents_current_spell_fiscal_year": 5779836,
+    "win_probability_after_reopen_fiscal_year": 0.0006606746828883168,
+    "expected_cents_after_reopen_fiscal_year": 8993,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6389,8 +6441,12 @@
     "created": "2025-04-19",
     "age_days": 103,
     "amount_cents": 11430000,
-    "win_probability_fiscal_year": 0.8145821891078553,
-    "expected_cents_fiscal_year": 8726831,
+    "win_probability_fiscal_year": 0.8166810715578399,
+    "expected_cents_fiscal_year": 8749317,
+    "win_probability_current_spell_fiscal_year": 0.8145821891078553,
+    "expected_cents_current_spell_fiscal_year": 8726831,
+    "win_probability_after_reopen_fiscal_year": 0.0020988824499845347,
+    "expected_cents_after_reopen_fiscal_year": 22486,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6401,8 +6457,12 @@
     "created": "2025-04-22",
     "age_days": 100,
     "amount_cents": 20590000,
-    "win_probability_fiscal_year": 0.2394073038980249,
-    "expected_cents_fiscal_year": 4517621,
+    "win_probability_fiscal_year": 0.23982220705010818,
+    "expected_cents_fiscal_year": 4525450,
+    "win_probability_current_spell_fiscal_year": 0.2394073038980249,
+    "expected_cents_current_spell_fiscal_year": 4517621,
+    "win_probability_after_reopen_fiscal_year": 0.00041490315208328026,
+    "expected_cents_after_reopen_fiscal_year": 7829,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6413,8 +6473,12 @@
     "created": "2025-04-30",
     "age_days": 92,
     "amount_cents": 2230000,
-    "win_probability_fiscal_year": 0.7987898416068978,
-    "expected_cents_fiscal_year": 1669602,
+    "win_probability_fiscal_year": 0.801045874517233,
+    "expected_cents_fiscal_year": 1674317,
+    "win_probability_current_spell_fiscal_year": 0.7987898416068978,
+    "expected_cents_current_spell_fiscal_year": 1669602,
+    "win_probability_after_reopen_fiscal_year": 0.0022560329103351916,
+    "expected_cents_after_reopen_fiscal_year": 4715,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6425,8 +6489,12 @@
     "created": "2025-04-30",
     "age_days": 92,
     "amount_cents": 4580000,
-    "win_probability_fiscal_year": 0.8269398195288573,
-    "expected_cents_fiscal_year": 3549889,
+    "win_probability_fiscal_year": 0.829149534296134,
+    "expected_cents_fiscal_year": 3559375,
+    "win_probability_current_spell_fiscal_year": 0.8269398195288573,
+    "expected_cents_current_spell_fiscal_year": 3549889,
+    "win_probability_after_reopen_fiscal_year": 0.0022097147672767697,
+    "expected_cents_after_reopen_fiscal_year": 9486,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6437,8 +6505,12 @@
     "created": "2025-04-30",
     "age_days": 92,
     "amount_cents": 6600000,
-    "win_probability_fiscal_year": 0.3754983218976928,
-    "expected_cents_fiscal_year": 2271266,
+    "win_probability_fiscal_year": 0.3760842251444425,
+    "expected_cents_fiscal_year": 2274810,
+    "win_probability_current_spell_fiscal_year": 0.3754983218976928,
+    "expected_cents_current_spell_fiscal_year": 2271266,
+    "win_probability_after_reopen_fiscal_year": 0.0005859032467497548,
+    "expected_cents_after_reopen_fiscal_year": 3544,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6449,8 +6521,12 @@
     "created": "2025-05-01",
     "age_days": 91,
     "amount_cents": 19960000,
-    "win_probability_fiscal_year": 0.20773398815730654,
-    "expected_cents_fiscal_year": 3883891,
+    "win_probability_fiscal_year": 0.20813221714850594,
+    "expected_cents_fiscal_year": 3891336,
+    "win_probability_current_spell_fiscal_year": 0.20773398815730654,
+    "expected_cents_current_spell_fiscal_year": 3883891,
+    "win_probability_after_reopen_fiscal_year": 0.00039822899119939495,
+    "expected_cents_after_reopen_fiscal_year": 7445,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6461,8 +6537,12 @@
     "created": "2025-05-05",
     "age_days": 87,
     "amount_cents": 880000,
-    "win_probability_fiscal_year": 0.5331195131052849,
-    "expected_cents_fiscal_year": 439727,
+    "win_probability_fiscal_year": 0.5377719127534013,
+    "expected_cents_fiscal_year": 443564,
+    "win_probability_current_spell_fiscal_year": 0.5331195131052849,
+    "expected_cents_current_spell_fiscal_year": 439727,
+    "win_probability_after_reopen_fiscal_year": 0.004652399648116362,
+    "expected_cents_after_reopen_fiscal_year": 3837,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6473,8 +6553,12 @@
     "created": "2025-05-12",
     "age_days": 80,
     "amount_cents": 9720000,
-    "win_probability_fiscal_year": 0.8419636051558673,
-    "expected_cents_fiscal_year": 7670701,
+    "win_probability_fiscal_year": 0.8437342060161329,
+    "expected_cents_fiscal_year": 7686832,
+    "win_probability_current_spell_fiscal_year": 0.8419636051558673,
+    "expected_cents_current_spell_fiscal_year": 7670701,
+    "win_probability_after_reopen_fiscal_year": 0.0017706008602655695,
+    "expected_cents_after_reopen_fiscal_year": 16131,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6485,8 +6569,12 @@
     "created": "2025-05-14",
     "age_days": 78,
     "amount_cents": 1130000,
-    "win_probability_fiscal_year": 0.8317304663629864,
-    "expected_cents_fiscal_year": 880920,
+    "win_probability_fiscal_year": 0.8334915637502844,
+    "expected_cents_fiscal_year": 882785,
+    "win_probability_current_spell_fiscal_year": 0.8317304663629864,
+    "expected_cents_current_spell_fiscal_year": 880920,
+    "win_probability_after_reopen_fiscal_year": 0.0017610973872979933,
+    "expected_cents_after_reopen_fiscal_year": 1865,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6497,8 +6585,12 @@
     "created": "2025-05-14",
     "age_days": 78,
     "amount_cents": 2260000,
-    "win_probability_fiscal_year": 0.5507426470125627,
-    "expected_cents_fiscal_year": 1166629,
+    "win_probability_fiscal_year": 0.5557914272032985,
+    "expected_cents_fiscal_year": 1177324,
+    "win_probability_current_spell_fiscal_year": 0.5507426470125627,
+    "expected_cents_current_spell_fiscal_year": 1166629,
+    "win_probability_after_reopen_fiscal_year": 0.005048780190735875,
+    "expected_cents_after_reopen_fiscal_year": 10695,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6509,8 +6601,12 @@
     "created": "2025-05-15",
     "age_days": 77,
     "amount_cents": 1720000,
-    "win_probability_fiscal_year": 0.5452492127551658,
-    "expected_cents_fiscal_year": 879020,
+    "win_probability_fiscal_year": 0.5511881397584079,
+    "expected_cents_fiscal_year": 888594,
+    "win_probability_current_spell_fiscal_year": 0.5452492127551658,
+    "expected_cents_current_spell_fiscal_year": 879020,
+    "win_probability_after_reopen_fiscal_year": 0.005938927003242031,
+    "expected_cents_after_reopen_fiscal_year": 9574,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6521,8 +6617,12 @@
     "created": "2025-05-18",
     "age_days": 74,
     "amount_cents": 4390000,
-    "win_probability_fiscal_year": 0.5507148317389946,
-    "expected_cents_fiscal_year": 2266036,
+    "win_probability_fiscal_year": 0.5556037145273482,
+    "expected_cents_fiscal_year": 2286152,
+    "win_probability_current_spell_fiscal_year": 0.5507148317389946,
+    "expected_cents_current_spell_fiscal_year": 2266036,
+    "win_probability_after_reopen_fiscal_year": 0.004888882788353667,
+    "expected_cents_after_reopen_fiscal_year": 20116,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6533,8 +6633,12 @@
     "created": "2025-05-20",
     "age_days": 72,
     "amount_cents": 2790000,
-    "win_probability_fiscal_year": 0.5507075132514152,
-    "expected_cents_fiscal_year": 1440127,
+    "win_probability_fiscal_year": 0.5553394675168054,
+    "expected_cents_fiscal_year": 1452240,
+    "win_probability_current_spell_fiscal_year": 0.5507075132514152,
+    "expected_cents_current_spell_fiscal_year": 1440127,
+    "win_probability_after_reopen_fiscal_year": 0.004631954265390172,
+    "expected_cents_after_reopen_fiscal_year": 12113,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6545,8 +6649,12 @@
     "created": "2025-05-21",
     "age_days": 71,
     "amount_cents": 3650000,
-    "win_probability_fiscal_year": 0.5506681814312981,
-    "expected_cents_fiscal_year": 1883902,
+    "win_probability_fiscal_year": 0.55539746746244,
+    "expected_cents_fiscal_year": 1900081,
+    "win_probability_current_spell_fiscal_year": 0.5506681814312981,
+    "expected_cents_current_spell_fiscal_year": 1883902,
+    "win_probability_after_reopen_fiscal_year": 0.004729286031141838,
+    "expected_cents_after_reopen_fiscal_year": 16179,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6557,8 +6665,12 @@
     "created": "2025-05-23",
     "age_days": 69,
     "amount_cents": 1010000,
-    "win_probability_fiscal_year": 0.7704044606612621,
-    "expected_cents_fiscal_year": 729316,
+    "win_probability_fiscal_year": 0.7727348515840874,
+    "expected_cents_fiscal_year": 731522,
+    "win_probability_current_spell_fiscal_year": 0.7704044606612621,
+    "expected_cents_current_spell_fiscal_year": 729316,
+    "win_probability_after_reopen_fiscal_year": 0.0023303909228252467,
+    "expected_cents_after_reopen_fiscal_year": 2206,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6569,8 +6681,12 @@
     "created": "2025-05-24",
     "age_days": 68,
     "amount_cents": 9660000,
-    "win_probability_fiscal_year": 0.3065837516835333,
-    "expected_cents_fiscal_year": 2761576,
+    "win_probability_fiscal_year": 0.30711815410988025,
+    "expected_cents_fiscal_year": 2766390,
+    "win_probability_current_spell_fiscal_year": 0.3065837516835333,
+    "expected_cents_current_spell_fiscal_year": 2761576,
+    "win_probability_after_reopen_fiscal_year": 0.0005344024263469315,
+    "expected_cents_after_reopen_fiscal_year": 4814,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6581,8 +6697,12 @@
     "created": "2025-05-26",
     "age_days": 66,
     "amount_cents": 960000,
-    "win_probability_fiscal_year": 0.7699045709280907,
-    "expected_cents_fiscal_year": 692761,
+    "win_probability_fiscal_year": 0.7721949688538017,
+    "expected_cents_fiscal_year": 694822,
+    "win_probability_current_spell_fiscal_year": 0.7699045709280907,
+    "expected_cents_current_spell_fiscal_year": 692761,
+    "win_probability_after_reopen_fiscal_year": 0.002290397925710906,
+    "expected_cents_after_reopen_fiscal_year": 2061,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6593,8 +6713,12 @@
     "created": "2025-05-30",
     "age_days": 62,
     "amount_cents": 760000,
-    "win_probability_fiscal_year": 0.7707374534687896,
-    "expected_cents_fiscal_year": 549029,
+    "win_probability_fiscal_year": 0.7734821398144947,
+    "expected_cents_fiscal_year": 550984,
+    "win_probability_current_spell_fiscal_year": 0.7707374534687896,
+    "expected_cents_current_spell_fiscal_year": 549029,
+    "win_probability_after_reopen_fiscal_year": 0.002744686345705056,
+    "expected_cents_after_reopen_fiscal_year": 1955,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6605,8 +6729,12 @@
     "created": "2025-05-30",
     "age_days": 62,
     "amount_cents": 1460000,
-    "win_probability_fiscal_year": 0.5507426470125628,
-    "expected_cents_fiscal_year": 753663,
+    "win_probability_fiscal_year": 0.5557914272032987,
+    "expected_cents_fiscal_year": 760572,
+    "win_probability_current_spell_fiscal_year": 0.5507426470125628,
+    "expected_cents_current_spell_fiscal_year": 753663,
+    "win_probability_after_reopen_fiscal_year": 0.005048780190735875,
+    "expected_cents_after_reopen_fiscal_year": 6909,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6617,8 +6745,12 @@
     "created": "2025-05-31",
     "age_days": 61,
     "amount_cents": 35850000,
-    "win_probability_fiscal_year": 0.10711975717171866,
-    "expected_cents_fiscal_year": 3582962,
+    "win_probability_fiscal_year": 0.10767887696975736,
+    "expected_cents_fiscal_year": 3601664,
+    "win_probability_current_spell_fiscal_year": 0.10711975717171866,
+    "expected_cents_current_spell_fiscal_year": 3582962,
+    "win_probability_after_reopen_fiscal_year": 0.0005591197980387056,
+    "expected_cents_after_reopen_fiscal_year": 18702,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6629,8 +6761,12 @@
     "created": "2025-06-03",
     "age_days": 58,
     "amount_cents": 3580000,
-    "win_probability_fiscal_year": 0.3777646596134532,
-    "expected_cents_fiscal_year": 1267593,
+    "win_probability_fiscal_year": 0.38367264712582266,
+    "expected_cents_fiscal_year": 1287417,
+    "win_probability_current_spell_fiscal_year": 0.3777646596134532,
+    "expected_cents_current_spell_fiscal_year": 1267593,
+    "win_probability_after_reopen_fiscal_year": 0.0059079875123695,
+    "expected_cents_after_reopen_fiscal_year": 19824,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6641,8 +6777,12 @@
     "created": "2025-06-04",
     "age_days": 57,
     "amount_cents": 7210000,
-    "win_probability_fiscal_year": 0.5507416092030217,
-    "expected_cents_fiscal_year": 3721848,
+    "win_probability_fiscal_year": 0.5563283863242536,
+    "expected_cents_fiscal_year": 3759603,
+    "win_probability_current_spell_fiscal_year": 0.5507416092030217,
+    "expected_cents_current_spell_fiscal_year": 3721848,
+    "win_probability_after_reopen_fiscal_year": 0.005586777121231859,
+    "expected_cents_after_reopen_fiscal_year": 37755,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6653,8 +6793,12 @@
     "created": "2025-06-06",
     "age_days": 55,
     "amount_cents": 1300000,
-    "win_probability_fiscal_year": 0.7709933689621519,
-    "expected_cents_fiscal_year": 939441,
+    "win_probability_fiscal_year": 0.7732734308813856,
+    "expected_cents_fiscal_year": 942219,
+    "win_probability_current_spell_fiscal_year": 0.7709933689621519,
+    "expected_cents_current_spell_fiscal_year": 939441,
+    "win_probability_after_reopen_fiscal_year": 0.0022800619192336405,
+    "expected_cents_after_reopen_fiscal_year": 2778,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6665,8 +6809,12 @@
     "created": "2025-06-07",
     "age_days": 54,
     "amount_cents": 10310000,
-    "win_probability_fiscal_year": 0.3777646596134532,
-    "expected_cents_fiscal_year": 3650526,
+    "win_probability_fiscal_year": 0.38367264712582266,
+    "expected_cents_fiscal_year": 3707618,
+    "win_probability_current_spell_fiscal_year": 0.3777646596134532,
+    "expected_cents_current_spell_fiscal_year": 3650526,
+    "win_probability_after_reopen_fiscal_year": 0.0059079875123695,
+    "expected_cents_after_reopen_fiscal_year": 57092,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6677,8 +6825,12 @@
     "created": "2025-06-07",
     "age_days": 54,
     "amount_cents": 11630000,
-    "win_probability_fiscal_year": 0.3946255750077348,
-    "expected_cents_fiscal_year": 4337102,
+    "win_probability_fiscal_year": 0.3954004745221738,
+    "expected_cents_fiscal_year": 4345618,
+    "win_probability_current_spell_fiscal_year": 0.3946255750077348,
+    "expected_cents_current_spell_fiscal_year": 4337102,
+    "win_probability_after_reopen_fiscal_year": 0.0007748995144390045,
+    "expected_cents_after_reopen_fiscal_year": 8516,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6689,8 +6841,12 @@
     "created": "2025-06-09",
     "age_days": 52,
     "amount_cents": 530000,
-    "win_probability_fiscal_year": 0.7707264061979735,
-    "expected_cents_fiscal_year": 382870,
+    "win_probability_fiscal_year": 0.7734721440555214,
+    "expected_cents_fiscal_year": 384234,
+    "win_probability_current_spell_fiscal_year": 0.7707264061979735,
+    "expected_cents_current_spell_fiscal_year": 382870,
+    "win_probability_after_reopen_fiscal_year": 0.0027457378575479734,
+    "expected_cents_after_reopen_fiscal_year": 1364,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6701,8 +6857,12 @@
     "created": "2025-06-09",
     "age_days": 52,
     "amount_cents": 1740000,
-    "win_probability_fiscal_year": 0.5507426470125627,
-    "expected_cents_fiscal_year": 898201,
+    "win_probability_fiscal_year": 0.5557914272032985,
+    "expected_cents_fiscal_year": 906435,
+    "win_probability_current_spell_fiscal_year": 0.5507426470125627,
+    "expected_cents_current_spell_fiscal_year": 898201,
+    "win_probability_after_reopen_fiscal_year": 0.005048780190735876,
+    "expected_cents_after_reopen_fiscal_year": 8234,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6713,8 +6873,12 @@
     "created": "2025-06-10",
     "age_days": 51,
     "amount_cents": 4960000,
-    "win_probability_fiscal_year": 0.5507416092030217,
-    "expected_cents_fiscal_year": 2560383,
+    "win_probability_fiscal_year": 0.5563283863242536,
+    "expected_cents_fiscal_year": 2586356,
+    "win_probability_current_spell_fiscal_year": 0.5507416092030217,
+    "expected_cents_current_spell_fiscal_year": 2560383,
+    "win_probability_after_reopen_fiscal_year": 0.005586777121231859,
+    "expected_cents_after_reopen_fiscal_year": 25973,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6725,8 +6889,12 @@
     "created": "2025-06-12",
     "age_days": 49,
     "amount_cents": 770000,
-    "win_probability_fiscal_year": 0.773000216132201,
-    "expected_cents_fiscal_year": 557886,
+    "win_probability_fiscal_year": 0.7758036316180532,
+    "expected_cents_fiscal_year": 559909,
+    "win_probability_current_spell_fiscal_year": 0.773000216132201,
+    "expected_cents_current_spell_fiscal_year": 557886,
+    "win_probability_after_reopen_fiscal_year": 0.0028034154858522227,
+    "expected_cents_after_reopen_fiscal_year": 2023,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6737,8 +6905,12 @@
     "created": "2025-06-13",
     "age_days": 48,
     "amount_cents": 1480000,
-    "win_probability_fiscal_year": 0.7709282990145174,
-    "expected_cents_fiscal_year": 1069427,
+    "win_probability_fiscal_year": 0.7736713477999624,
+    "expected_cents_fiscal_year": 1073232,
+    "win_probability_current_spell_fiscal_year": 0.7709282990145174,
+    "expected_cents_current_spell_fiscal_year": 1069427,
+    "win_probability_after_reopen_fiscal_year": 0.0027430487854449787,
+    "expected_cents_after_reopen_fiscal_year": 3805,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6749,8 +6921,12 @@
     "created": "2025-06-14",
     "age_days": 47,
     "amount_cents": 7310000,
-    "win_probability_fiscal_year": 0.47441642010647456,
-    "expected_cents_fiscal_year": 3250518,
+    "win_probability_fiscal_year": 0.4803047701827358,
+    "expected_cents_fiscal_year": 3290863,
+    "win_probability_current_spell_fiscal_year": 0.47441642010647456,
+    "expected_cents_current_spell_fiscal_year": 3250518,
+    "win_probability_after_reopen_fiscal_year": 0.005888350076261277,
+    "expected_cents_after_reopen_fiscal_year": 40345,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6761,8 +6937,12 @@
     "created": "2025-06-14",
     "age_days": 47,
     "amount_cents": 2470000,
-    "win_probability_fiscal_year": 0.5507456949668502,
-    "expected_cents_fiscal_year": 1275039,
+    "win_probability_fiscal_year": 0.5559312282874453,
+    "expected_cents_fiscal_year": 1287044,
+    "win_probability_current_spell_fiscal_year": 0.5507456949668502,
+    "expected_cents_current_spell_fiscal_year": 1275039,
+    "win_probability_after_reopen_fiscal_year": 0.005185533320595171,
+    "expected_cents_after_reopen_fiscal_year": 12005,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6773,8 +6953,12 @@
     "created": "2025-06-15",
     "age_days": 46,
     "amount_cents": 3280000,
-    "win_probability_fiscal_year": 0.5507075132514153,
-    "expected_cents_fiscal_year": 1693052,
+    "win_probability_fiscal_year": 0.5553394675168055,
+    "expected_cents_fiscal_year": 1707292,
+    "win_probability_current_spell_fiscal_year": 0.5507075132514153,
+    "expected_cents_current_spell_fiscal_year": 1693052,
+    "win_probability_after_reopen_fiscal_year": 0.004631954265390172,
+    "expected_cents_after_reopen_fiscal_year": 14240,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6785,8 +6969,12 @@
     "created": "2025-06-15",
     "age_days": 46,
     "amount_cents": 1990000,
-    "win_probability_fiscal_year": 0.5507416092030217,
-    "expected_cents_fiscal_year": 1027251,
+    "win_probability_fiscal_year": 0.5563283863242536,
+    "expected_cents_fiscal_year": 1037672,
+    "win_probability_current_spell_fiscal_year": 0.5507416092030217,
+    "expected_cents_current_spell_fiscal_year": 1027251,
+    "win_probability_after_reopen_fiscal_year": 0.005586777121231859,
+    "expected_cents_after_reopen_fiscal_year": 10421,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6797,8 +6985,12 @@
     "created": "2025-06-16",
     "age_days": 45,
     "amount_cents": 6840000,
-    "win_probability_fiscal_year": 0.8269911137497096,
-    "expected_cents_fiscal_year": 5301911,
+    "win_probability_fiscal_year": 0.828794262412665,
+    "expected_cents_fiscal_year": 5313471,
+    "win_probability_current_spell_fiscal_year": 0.8269911137497096,
+    "expected_cents_current_spell_fiscal_year": 5301911,
+    "win_probability_after_reopen_fiscal_year": 0.0018031486629554265,
+    "expected_cents_after_reopen_fiscal_year": 11560,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6809,8 +7001,12 @@
     "created": "2025-06-20",
     "age_days": 41,
     "amount_cents": 6650000,
-    "win_probability_fiscal_year": 0.3777646596134532,
-    "expected_cents_fiscal_year": 2354607,
+    "win_probability_fiscal_year": 0.38367264712582266,
+    "expected_cents_fiscal_year": 2391431,
+    "win_probability_current_spell_fiscal_year": 0.3777646596134532,
+    "expected_cents_current_spell_fiscal_year": 2354607,
+    "win_probability_after_reopen_fiscal_year": 0.0059079875123695,
+    "expected_cents_after_reopen_fiscal_year": 36824,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6821,8 +7017,12 @@
     "created": "2025-06-20",
     "age_days": 41,
     "amount_cents": 11850000,
-    "win_probability_fiscal_year": 0.5507426470125627,
-    "expected_cents_fiscal_year": 6117057,
+    "win_probability_fiscal_year": 0.5557914272032985,
+    "expected_cents_fiscal_year": 6173133,
+    "win_probability_current_spell_fiscal_year": 0.5507426470125627,
+    "expected_cents_current_spell_fiscal_year": 6117057,
+    "win_probability_after_reopen_fiscal_year": 0.005048780190735876,
+    "expected_cents_after_reopen_fiscal_year": 56076,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6833,8 +7033,12 @@
     "created": "2025-06-20",
     "age_days": 41,
     "amount_cents": 2430000,
-    "win_probability_fiscal_year": 0.5507426470125627,
-    "expected_cents_fiscal_year": 1254384,
+    "win_probability_fiscal_year": 0.5557914272032985,
+    "expected_cents_fiscal_year": 1265883,
+    "win_probability_current_spell_fiscal_year": 0.5507426470125627,
+    "expected_cents_current_spell_fiscal_year": 1254384,
+    "win_probability_after_reopen_fiscal_year": 0.005048780190735876,
+    "expected_cents_after_reopen_fiscal_year": 11499,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6845,8 +7049,12 @@
     "created": "2025-06-20",
     "age_days": 41,
     "amount_cents": 2760000,
-    "win_probability_fiscal_year": 0.4116025811510653,
-    "expected_cents_fiscal_year": 1064787,
+    "win_probability_fiscal_year": 0.41751241649864196,
+    "expected_cents_fiscal_year": 1080075,
+    "win_probability_current_spell_fiscal_year": 0.4116025811510653,
+    "expected_cents_current_spell_fiscal_year": 1064787,
+    "win_probability_after_reopen_fiscal_year": 0.005909835347576673,
+    "expected_cents_after_reopen_fiscal_year": 15288,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6857,8 +7065,12 @@
     "created": "2025-06-20",
     "age_days": 41,
     "amount_cents": 1190000,
-    "win_probability_fiscal_year": 0.5507426470125627,
-    "expected_cents_fiscal_year": 614287,
+    "win_probability_fiscal_year": 0.5557914272032985,
+    "expected_cents_fiscal_year": 619918,
+    "win_probability_current_spell_fiscal_year": 0.5507426470125627,
+    "expected_cents_current_spell_fiscal_year": 614287,
+    "win_probability_after_reopen_fiscal_year": 0.005048780190735876,
+    "expected_cents_after_reopen_fiscal_year": 5631,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6869,8 +7081,12 @@
     "created": "2025-06-20",
     "age_days": 41,
     "amount_cents": 6110000,
-    "win_probability_fiscal_year": 0.47441642010647456,
-    "expected_cents_fiscal_year": 2716917,
+    "win_probability_fiscal_year": 0.4803047701827358,
+    "expected_cents_fiscal_year": 2750639,
+    "win_probability_current_spell_fiscal_year": 0.47441642010647456,
+    "expected_cents_current_spell_fiscal_year": 2716917,
+    "win_probability_after_reopen_fiscal_year": 0.005888350076261277,
+    "expected_cents_after_reopen_fiscal_year": 33722,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6881,8 +7097,12 @@
     "created": "2025-06-21",
     "age_days": 40,
     "amount_cents": 4760000,
-    "win_probability_fiscal_year": 0.5331195131052848,
-    "expected_cents_fiscal_year": 2378521,
+    "win_probability_fiscal_year": 0.5377719127534012,
+    "expected_cents_fiscal_year": 2399278,
+    "win_probability_current_spell_fiscal_year": 0.5331195131052848,
+    "expected_cents_current_spell_fiscal_year": 2378521,
+    "win_probability_after_reopen_fiscal_year": 0.004652399648116362,
+    "expected_cents_after_reopen_fiscal_year": 20757,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6893,8 +7113,12 @@
     "created": "2025-06-21",
     "age_days": 40,
     "amount_cents": 1670000,
-    "win_probability_fiscal_year": 0.7709232459638119,
-    "expected_cents_fiscal_year": 1206710,
+    "win_probability_fiscal_year": 0.7736667837888331,
+    "expected_cents_fiscal_year": 1211004,
+    "win_probability_current_spell_fiscal_year": 0.7709232459638119,
+    "expected_cents_current_spell_fiscal_year": 1206710,
+    "win_probability_after_reopen_fiscal_year": 0.0027435378250212886,
+    "expected_cents_after_reopen_fiscal_year": 4294,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6905,8 +7129,12 @@
     "created": "2025-06-21",
     "age_days": 40,
     "amount_cents": 1420000,
-    "win_probability_fiscal_year": 0.7721524526745203,
-    "expected_cents_fiscal_year": 1027701,
+    "win_probability_fiscal_year": 0.775069134877217,
+    "expected_cents_fiscal_year": 1031583,
+    "win_probability_current_spell_fiscal_year": 0.7721524526745203,
+    "expected_cents_current_spell_fiscal_year": 1027701,
+    "win_probability_after_reopen_fiscal_year": 0.0029166822026966705,
+    "expected_cents_after_reopen_fiscal_year": 3882,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6917,8 +7145,12 @@
     "created": "2025-06-21",
     "age_days": 40,
     "amount_cents": 10480000,
-    "win_probability_fiscal_year": 0.3777646596134532,
-    "expected_cents_fiscal_year": 3710719,
+    "win_probability_fiscal_year": 0.38367264712582266,
+    "expected_cents_fiscal_year": 3768752,
+    "win_probability_current_spell_fiscal_year": 0.3777646596134532,
+    "expected_cents_current_spell_fiscal_year": 3710719,
+    "win_probability_after_reopen_fiscal_year": 0.0059079875123695,
+    "expected_cents_after_reopen_fiscal_year": 58033,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6929,8 +7161,12 @@
     "created": "2025-06-21",
     "age_days": 40,
     "amount_cents": 4780000,
-    "win_probability_fiscal_year": 0.8272014975166484,
-    "expected_cents_fiscal_year": 3706079,
+    "win_probability_fiscal_year": 0.8290945978649217,
+    "expected_cents_fiscal_year": 3714561,
+    "win_probability_current_spell_fiscal_year": 0.8272014975166484,
+    "expected_cents_current_spell_fiscal_year": 3706079,
+    "win_probability_after_reopen_fiscal_year": 0.0018931003482733132,
+    "expected_cents_after_reopen_fiscal_year": 8482,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6941,8 +7177,12 @@
     "created": "2025-06-22",
     "age_days": 39,
     "amount_cents": 1730000,
-    "win_probability_fiscal_year": 0.3950412891316828,
-    "expected_cents_fiscal_year": 640566,
+    "win_probability_fiscal_year": 0.40248473703430837,
+    "expected_cents_fiscal_year": 652636,
+    "win_probability_current_spell_fiscal_year": 0.3950412891316828,
+    "expected_cents_current_spell_fiscal_year": 640566,
+    "win_probability_after_reopen_fiscal_year": 0.007443447902625592,
+    "expected_cents_after_reopen_fiscal_year": 12070,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6953,8 +7193,12 @@
     "created": "2025-06-22",
     "age_days": 39,
     "amount_cents": 1280000,
-    "win_probability_fiscal_year": 0.5331393467063371,
-    "expected_cents_fiscal_year": 639626,
+    "win_probability_fiscal_year": 0.5389045206014564,
+    "expected_cents_fiscal_year": 646543,
+    "win_probability_current_spell_fiscal_year": 0.5331393467063371,
+    "expected_cents_current_spell_fiscal_year": 639626,
+    "win_probability_after_reopen_fiscal_year": 0.005765173895119269,
+    "expected_cents_after_reopen_fiscal_year": 6917,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6965,8 +7209,12 @@
     "created": "2025-06-22",
     "age_days": 39,
     "amount_cents": 2410000,
-    "win_probability_fiscal_year": 0.5330976927517357,
-    "expected_cents_fiscal_year": 1204202,
+    "win_probability_fiscal_year": 0.5386982486157615,
+    "expected_cents_fiscal_year": 1216853,
+    "win_probability_current_spell_fiscal_year": 0.5330976927517357,
+    "expected_cents_current_spell_fiscal_year": 1204202,
+    "win_probability_after_reopen_fiscal_year": 0.005600555864025896,
+    "expected_cents_after_reopen_fiscal_year": 12651,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6977,8 +7225,12 @@
     "created": "2025-06-22",
     "age_days": 39,
     "amount_cents": 1220000,
-    "win_probability_fiscal_year": 0.3777646596134532,
-    "expected_cents_fiscal_year": 431973,
+    "win_probability_fiscal_year": 0.38367264712582266,
+    "expected_cents_fiscal_year": 438729,
+    "win_probability_current_spell_fiscal_year": 0.3777646596134532,
+    "expected_cents_current_spell_fiscal_year": 431973,
+    "win_probability_after_reopen_fiscal_year": 0.0059079875123695,
+    "expected_cents_after_reopen_fiscal_year": 6756,
     "expected_uses_lane_average_size": false
    },
    {
@@ -6989,8 +7241,12 @@
     "created": "2025-06-22",
     "age_days": 39,
     "amount_cents": 1550000,
-    "win_probability_fiscal_year": 0.7706020869339059,
-    "expected_cents_fiscal_year": 1119534,
+    "win_probability_fiscal_year": 0.7736062636401214,
+    "expected_cents_fiscal_year": 1123898,
+    "win_probability_current_spell_fiscal_year": 0.7706020869339059,
+    "expected_cents_current_spell_fiscal_year": 1119534,
+    "win_probability_after_reopen_fiscal_year": 0.0030041767062155985,
+    "expected_cents_after_reopen_fiscal_year": 4364,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7001,8 +7257,12 @@
     "created": "2025-06-24",
     "age_days": 37,
     "amount_cents": 4550000,
-    "win_probability_fiscal_year": 0.4623889789725443,
-    "expected_cents_fiscal_year": 1971943,
+    "win_probability_fiscal_year": 0.46804171519934,
+    "expected_cents_fiscal_year": 1996050,
+    "win_probability_current_spell_fiscal_year": 0.4623889789725443,
+    "expected_cents_current_spell_fiscal_year": 1971943,
+    "win_probability_after_reopen_fiscal_year": 0.005652736226795752,
+    "expected_cents_after_reopen_fiscal_year": 24107,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7013,8 +7273,12 @@
     "created": "2025-06-24",
     "age_days": 37,
     "amount_cents": 6760000,
-    "win_probability_fiscal_year": 0.4160319644544301,
-    "expected_cents_fiscal_year": 2636021,
+    "win_probability_fiscal_year": 0.42163791116079713,
+    "expected_cents_fiscal_year": 2671541,
+    "win_probability_current_spell_fiscal_year": 0.4160319644544301,
+    "expected_cents_current_spell_fiscal_year": 2636021,
+    "win_probability_after_reopen_fiscal_year": 0.005605946706367027,
+    "expected_cents_after_reopen_fiscal_year": 35520,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7025,8 +7289,12 @@
     "created": "2025-06-27",
     "age_days": 34,
     "amount_cents": 2480000,
-    "win_probability_fiscal_year": 0.5331195131052852,
-    "expected_cents_fiscal_year": 1239229,
+    "win_probability_fiscal_year": 0.5377719127534015,
+    "expected_cents_fiscal_year": 1250043,
+    "win_probability_current_spell_fiscal_year": 0.5331195131052852,
+    "expected_cents_current_spell_fiscal_year": 1239229,
+    "win_probability_after_reopen_fiscal_year": 0.00465239964811636,
+    "expected_cents_after_reopen_fiscal_year": 10814,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7037,8 +7305,12 @@
     "created": "2025-06-27",
     "age_days": 34,
     "amount_cents": 690000,
-    "win_probability_fiscal_year": 0.3203954405996165,
-    "expected_cents_fiscal_year": 207210,
+    "win_probability_fiscal_year": 0.3273011594856688,
+    "expected_cents_fiscal_year": 211676,
+    "win_probability_current_spell_fiscal_year": 0.3203954405996165,
+    "expected_cents_current_spell_fiscal_year": 207210,
+    "win_probability_after_reopen_fiscal_year": 0.006905718886052308,
+    "expected_cents_after_reopen_fiscal_year": 4466,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7049,8 +7321,12 @@
     "created": "2025-06-27",
     "age_days": 34,
     "amount_cents": 870000,
-    "win_probability_fiscal_year": 0.4453696633285689,
-    "expected_cents_fiscal_year": 363174,
+    "win_probability_fiscal_year": 0.4519915106842907,
+    "expected_cents_fiscal_year": 368574,
+    "win_probability_current_spell_fiscal_year": 0.4453696633285689,
+    "expected_cents_current_spell_fiscal_year": 363174,
+    "win_probability_after_reopen_fiscal_year": 0.006621847355721781,
+    "expected_cents_after_reopen_fiscal_year": 5400,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7061,8 +7337,12 @@
     "created": "2025-06-27",
     "age_days": 34,
     "amount_cents": 2450000,
-    "win_probability_fiscal_year": 0.5507075132514153,
-    "expected_cents_fiscal_year": 1264627,
+    "win_probability_fiscal_year": 0.5553394675168055,
+    "expected_cents_fiscal_year": 1275264,
+    "win_probability_current_spell_fiscal_year": 0.5507075132514153,
+    "expected_cents_current_spell_fiscal_year": 1264627,
+    "win_probability_after_reopen_fiscal_year": 0.004631954265390172,
+    "expected_cents_after_reopen_fiscal_year": 10637,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7073,8 +7353,12 @@
     "created": "2025-06-27",
     "age_days": 34,
     "amount_cents": 1300000,
-    "win_probability_fiscal_year": 0.4116025811510653,
-    "expected_cents_fiscal_year": 501530,
+    "win_probability_fiscal_year": 0.41751241649864196,
+    "expected_cents_fiscal_year": 508731,
+    "win_probability_current_spell_fiscal_year": 0.4116025811510653,
+    "expected_cents_current_spell_fiscal_year": 501530,
+    "win_probability_after_reopen_fiscal_year": 0.005909835347576673,
+    "expected_cents_after_reopen_fiscal_year": 7201,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7085,8 +7369,12 @@
     "created": "2025-06-28",
     "age_days": 33,
     "amount_cents": 1190000,
-    "win_probability_fiscal_year": 0.7714433798842109,
-    "expected_cents_fiscal_year": 860452,
+    "win_probability_fiscal_year": 0.7741826484972028,
+    "expected_cents_fiscal_year": 863507,
+    "win_probability_current_spell_fiscal_year": 0.7714433798842109,
+    "expected_cents_current_spell_fiscal_year": 860452,
+    "win_probability_after_reopen_fiscal_year": 0.0027392686129919215,
+    "expected_cents_after_reopen_fiscal_year": 3055,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7097,8 +7385,12 @@
     "created": "2025-06-28",
     "age_days": 33,
     "amount_cents": 4780000,
-    "win_probability_fiscal_year": 0.8611371636277115,
-    "expected_cents_fiscal_year": 3858120,
+    "win_probability_fiscal_year": 0.8627362784469813,
+    "expected_cents_fiscal_year": 3865284,
+    "win_probability_current_spell_fiscal_year": 0.8611371636277115,
+    "expected_cents_current_spell_fiscal_year": 3858120,
+    "win_probability_after_reopen_fiscal_year": 0.001599114819269736,
+    "expected_cents_after_reopen_fiscal_year": 7164,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7109,8 +7401,12 @@
     "created": "2025-06-29",
     "age_days": 32,
     "amount_cents": 1900000,
-    "win_probability_fiscal_year": 0.5331195131052853,
-    "expected_cents_fiscal_year": 949410,
+    "win_probability_fiscal_year": 0.5377719127534016,
+    "expected_cents_fiscal_year": 957695,
+    "win_probability_current_spell_fiscal_year": 0.5331195131052853,
+    "expected_cents_current_spell_fiscal_year": 949410,
+    "win_probability_after_reopen_fiscal_year": 0.00465239964811636,
+    "expected_cents_after_reopen_fiscal_year": 8285,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7121,8 +7417,12 @@
     "created": "2025-06-29",
     "age_days": 32,
     "amount_cents": 1070000,
-    "win_probability_fiscal_year": 0.5331195131052853,
-    "expected_cents_fiscal_year": 534668,
+    "win_probability_fiscal_year": 0.5377719127534016,
+    "expected_cents_fiscal_year": 539334,
+    "win_probability_current_spell_fiscal_year": 0.5331195131052853,
+    "expected_cents_current_spell_fiscal_year": 534668,
+    "win_probability_after_reopen_fiscal_year": 0.00465239964811636,
+    "expected_cents_after_reopen_fiscal_year": 4666,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7133,8 +7433,12 @@
     "created": "2025-06-30",
     "age_days": 31,
     "amount_cents": 3440000,
-    "win_probability_fiscal_year": 0.4116025811510653,
-    "expected_cents_fiscal_year": 1327125,
+    "win_probability_fiscal_year": 0.41751241649864196,
+    "expected_cents_fiscal_year": 1346180,
+    "win_probability_current_spell_fiscal_year": 0.4116025811510653,
+    "expected_cents_current_spell_fiscal_year": 1327125,
+    "win_probability_after_reopen_fiscal_year": 0.005909835347576673,
+    "expected_cents_after_reopen_fiscal_year": 19055,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7145,8 +7449,12 @@
     "created": "2025-07-01",
     "age_days": 30,
     "amount_cents": 2800000,
-    "win_probability_fiscal_year": 0.3777646596134532,
-    "expected_cents_fiscal_year": 991413,
+    "win_probability_fiscal_year": 0.38367264712582266,
+    "expected_cents_fiscal_year": 1006918,
+    "win_probability_current_spell_fiscal_year": 0.3777646596134532,
+    "expected_cents_current_spell_fiscal_year": 991413,
+    "win_probability_after_reopen_fiscal_year": 0.0059079875123695,
+    "expected_cents_after_reopen_fiscal_year": 15505,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7157,8 +7465,12 @@
     "created": "2025-07-01",
     "age_days": 30,
     "amount_cents": 14370000,
-    "win_probability_fiscal_year": 0.4116025811510653,
-    "expected_cents_fiscal_year": 5543835,
+    "win_probability_fiscal_year": 0.41751241649864196,
+    "expected_cents_fiscal_year": 5623434,
+    "win_probability_current_spell_fiscal_year": 0.4116025811510653,
+    "expected_cents_current_spell_fiscal_year": 5543835,
+    "win_probability_after_reopen_fiscal_year": 0.005909835347576673,
+    "expected_cents_after_reopen_fiscal_year": 79599,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7169,8 +7481,12 @@
     "created": "2025-07-03",
     "age_days": 28,
     "amount_cents": 2200000,
-    "win_probability_fiscal_year": 0.4160319644544301,
-    "expected_cents_fiscal_year": 857877,
+    "win_probability_fiscal_year": 0.42163791116079713,
+    "expected_cents_fiscal_year": 869437,
+    "win_probability_current_spell_fiscal_year": 0.4160319644544301,
+    "expected_cents_current_spell_fiscal_year": 857877,
+    "win_probability_after_reopen_fiscal_year": 0.005605946706367027,
+    "expected_cents_after_reopen_fiscal_year": 11560,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7181,8 +7497,12 @@
     "created": "2025-07-04",
     "age_days": 27,
     "amount_cents": 790000,
-    "win_probability_fiscal_year": 0.5331195131052854,
-    "expected_cents_fiscal_year": 394755,
+    "win_probability_fiscal_year": 0.5377719127534017,
+    "expected_cents_fiscal_year": 398200,
+    "win_probability_current_spell_fiscal_year": 0.5331195131052854,
+    "expected_cents_current_spell_fiscal_year": 394755,
+    "win_probability_after_reopen_fiscal_year": 0.00465239964811636,
+    "expected_cents_after_reopen_fiscal_year": 3445,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7193,8 +7513,12 @@
     "created": "2025-07-04",
     "age_days": 27,
     "amount_cents": 630000,
-    "win_probability_fiscal_year": 0.5331195131052854,
-    "expected_cents_fiscal_year": 314804,
+    "win_probability_fiscal_year": 0.5377719127534017,
+    "expected_cents_fiscal_year": 317551,
+    "win_probability_current_spell_fiscal_year": 0.5331195131052854,
+    "expected_cents_current_spell_fiscal_year": 314804,
+    "win_probability_after_reopen_fiscal_year": 0.00465239964811636,
+    "expected_cents_after_reopen_fiscal_year": 2747,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7205,8 +7529,12 @@
     "created": "2025-07-05",
     "age_days": 26,
     "amount_cents": 840000,
-    "win_probability_fiscal_year": 0.5331195131052856,
-    "expected_cents_fiscal_year": 419739,
+    "win_probability_fiscal_year": 0.537771912753402,
+    "expected_cents_fiscal_year": 423402,
+    "win_probability_current_spell_fiscal_year": 0.5331195131052856,
+    "expected_cents_current_spell_fiscal_year": 419739,
+    "win_probability_after_reopen_fiscal_year": 0.00465239964811636,
+    "expected_cents_after_reopen_fiscal_year": 3663,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7217,8 +7545,12 @@
     "created": "2025-07-06",
     "age_days": 25,
     "amount_cents": 2330000,
-    "win_probability_fiscal_year": 0.5330976927517361,
-    "expected_cents_fiscal_year": 1164228,
+    "win_probability_fiscal_year": 0.538698248615762,
+    "expected_cents_fiscal_year": 1176459,
+    "win_probability_current_spell_fiscal_year": 0.5330976927517361,
+    "expected_cents_current_spell_fiscal_year": 1164228,
+    "win_probability_after_reopen_fiscal_year": 0.005600555864025896,
+    "expected_cents_after_reopen_fiscal_year": 12231,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7229,8 +7561,12 @@
     "created": "2025-07-06",
     "age_days": 25,
     "amount_cents": 10780000,
-    "win_probability_fiscal_year": 0.3777646596134532,
-    "expected_cents_fiscal_year": 3816942,
+    "win_probability_fiscal_year": 0.38367264712582266,
+    "expected_cents_fiscal_year": 3876636,
+    "win_probability_current_spell_fiscal_year": 0.3777646596134532,
+    "expected_cents_current_spell_fiscal_year": 3816942,
+    "win_probability_after_reopen_fiscal_year": 0.0059079875123695,
+    "expected_cents_after_reopen_fiscal_year": 59694,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7241,8 +7577,12 @@
     "created": "2025-07-07",
     "age_days": 24,
     "amount_cents": 660000,
-    "win_probability_fiscal_year": 0.5330976927517361,
-    "expected_cents_fiscal_year": 329781,
+    "win_probability_fiscal_year": 0.538698248615762,
+    "expected_cents_fiscal_year": 333246,
+    "win_probability_current_spell_fiscal_year": 0.5330976927517361,
+    "expected_cents_current_spell_fiscal_year": 329781,
+    "win_probability_after_reopen_fiscal_year": 0.005600555864025896,
+    "expected_cents_after_reopen_fiscal_year": 3465,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7253,8 +7593,12 @@
     "created": "2025-07-07",
     "age_days": 24,
     "amount_cents": 3140000,
-    "win_probability_fiscal_year": 0.47441642010647456,
-    "expected_cents_fiscal_year": 1396255,
+    "win_probability_fiscal_year": 0.4803047701827358,
+    "expected_cents_fiscal_year": 1413585,
+    "win_probability_current_spell_fiscal_year": 0.47441642010647456,
+    "expected_cents_current_spell_fiscal_year": 1396255,
+    "win_probability_after_reopen_fiscal_year": 0.005888350076261277,
+    "expected_cents_after_reopen_fiscal_year": 17330,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7265,8 +7609,12 @@
     "created": "2025-07-07",
     "age_days": 24,
     "amount_cents": 560000,
-    "win_probability_fiscal_year": 0.47441642010647456,
-    "expected_cents_fiscal_year": 249014,
+    "win_probability_fiscal_year": 0.4803047701827358,
+    "expected_cents_fiscal_year": 252105,
+    "win_probability_current_spell_fiscal_year": 0.47441642010647456,
+    "expected_cents_current_spell_fiscal_year": 249014,
+    "win_probability_after_reopen_fiscal_year": 0.005888350076261277,
+    "expected_cents_after_reopen_fiscal_year": 3091,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7277,8 +7625,12 @@
     "created": "2025-07-08",
     "age_days": 23,
     "amount_cents": 1170000,
-    "win_probability_fiscal_year": 0.5330976927517361,
-    "expected_cents_fiscal_year": 584613,
+    "win_probability_fiscal_year": 0.538698248615762,
+    "expected_cents_fiscal_year": 590755,
+    "win_probability_current_spell_fiscal_year": 0.5330976927517361,
+    "expected_cents_current_spell_fiscal_year": 584613,
+    "win_probability_after_reopen_fiscal_year": 0.005600555864025896,
+    "expected_cents_after_reopen_fiscal_year": 6142,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7289,8 +7641,12 @@
     "created": "2025-07-08",
     "age_days": 23,
     "amount_cents": 6100000,
-    "win_probability_fiscal_year": 0.4116025811510653,
-    "expected_cents_fiscal_year": 2353333,
+    "win_probability_fiscal_year": 0.41751241649864196,
+    "expected_cents_fiscal_year": 2387122,
+    "win_probability_current_spell_fiscal_year": 0.4116025811510653,
+    "expected_cents_current_spell_fiscal_year": 2353333,
+    "win_probability_after_reopen_fiscal_year": 0.005909835347576673,
+    "expected_cents_after_reopen_fiscal_year": 33789,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7301,8 +7657,12 @@
     "created": "2025-07-09",
     "age_days": 22,
     "amount_cents": 1980000,
-    "win_probability_fiscal_year": 0.3777646596134532,
-    "expected_cents_fiscal_year": 701071,
+    "win_probability_fiscal_year": 0.38367264712582266,
+    "expected_cents_fiscal_year": 712035,
+    "win_probability_current_spell_fiscal_year": 0.3777646596134532,
+    "expected_cents_current_spell_fiscal_year": 701071,
+    "win_probability_after_reopen_fiscal_year": 0.0059079875123695,
+    "expected_cents_after_reopen_fiscal_year": 10964,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7313,8 +7673,12 @@
     "created": "2025-07-11",
     "age_days": 20,
     "amount_cents": 640000,
-    "win_probability_fiscal_year": 0.3203954405996165,
-    "expected_cents_fiscal_year": 192195,
+    "win_probability_fiscal_year": 0.3273011594856688,
+    "expected_cents_fiscal_year": 196338,
+    "win_probability_current_spell_fiscal_year": 0.3203954405996165,
+    "expected_cents_current_spell_fiscal_year": 192195,
+    "win_probability_after_reopen_fiscal_year": 0.006905718886052308,
+    "expected_cents_after_reopen_fiscal_year": 4143,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7325,8 +7689,12 @@
     "created": "2025-07-11",
     "age_days": 20,
     "amount_cents": 1930000,
-    "win_probability_fiscal_year": 0.5331393467063376,
-    "expected_cents_fiscal_year": 964436,
+    "win_probability_fiscal_year": 0.5389045206014569,
+    "expected_cents_fiscal_year": 974865,
+    "win_probability_current_spell_fiscal_year": 0.5331393467063376,
+    "expected_cents_current_spell_fiscal_year": 964436,
+    "win_probability_after_reopen_fiscal_year": 0.005765173895119269,
+    "expected_cents_after_reopen_fiscal_year": 10429,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7337,8 +7705,12 @@
     "created": "2025-07-11",
     "age_days": 20,
     "amount_cents": 5870000,
-    "win_probability_fiscal_year": 0.415118130613918,
-    "expected_cents_fiscal_year": 2283943,
+    "win_probability_fiscal_year": 0.4211438303486159,
+    "expected_cents_fiscal_year": 2317096,
+    "win_probability_current_spell_fiscal_year": 0.415118130613918,
+    "expected_cents_current_spell_fiscal_year": 2283943,
+    "win_probability_after_reopen_fiscal_year": 0.006025699734697917,
+    "expected_cents_after_reopen_fiscal_year": 33153,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7349,8 +7721,12 @@
     "created": "2025-07-12",
     "age_days": 19,
     "amount_cents": 980000,
-    "win_probability_fiscal_year": 0.4453696633285689,
-    "expected_cents_fiscal_year": 409093,
+    "win_probability_fiscal_year": 0.4519915106842907,
+    "expected_cents_fiscal_year": 415175,
+    "win_probability_current_spell_fiscal_year": 0.4453696633285689,
+    "expected_cents_current_spell_fiscal_year": 409093,
+    "win_probability_after_reopen_fiscal_year": 0.006621847355721781,
+    "expected_cents_after_reopen_fiscal_year": 6082,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7361,8 +7737,12 @@
     "created": "2025-07-12",
     "age_days": 19,
     "amount_cents": 3690000,
-    "win_probability_fiscal_year": 0.3777646596134532,
-    "expected_cents_fiscal_year": 1306541,
+    "win_probability_fiscal_year": 0.38367264712582266,
+    "expected_cents_fiscal_year": 1326974,
+    "win_probability_current_spell_fiscal_year": 0.3777646596134532,
+    "expected_cents_current_spell_fiscal_year": 1306541,
+    "win_probability_after_reopen_fiscal_year": 0.0059079875123695,
+    "expected_cents_after_reopen_fiscal_year": 20433,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7373,8 +7753,12 @@
     "created": "2025-07-12",
     "age_days": 19,
     "amount_cents": 3500000,
-    "win_probability_fiscal_year": 0.47441642010647456,
-    "expected_cents_fiscal_year": 1556335,
+    "win_probability_fiscal_year": 0.4803047701827358,
+    "expected_cents_fiscal_year": 1575652,
+    "win_probability_current_spell_fiscal_year": 0.47441642010647456,
+    "expected_cents_current_spell_fiscal_year": 1556335,
+    "win_probability_after_reopen_fiscal_year": 0.005888350076261277,
+    "expected_cents_after_reopen_fiscal_year": 19317,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7385,8 +7769,12 @@
     "created": "2025-07-13",
     "age_days": 18,
     "amount_cents": 1340000,
-    "win_probability_fiscal_year": 0.4453696633285689,
-    "expected_cents_fiscal_year": 559372,
+    "win_probability_fiscal_year": 0.4519915106842907,
+    "expected_cents_fiscal_year": 567689,
+    "win_probability_current_spell_fiscal_year": 0.4453696633285689,
+    "expected_cents_current_spell_fiscal_year": 559372,
+    "win_probability_after_reopen_fiscal_year": 0.006621847355721781,
+    "expected_cents_after_reopen_fiscal_year": 8317,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7397,8 +7785,12 @@
     "created": "2025-07-13",
     "age_days": 18,
     "amount_cents": 850000,
-    "win_probability_fiscal_year": 0.5660010601618197,
-    "expected_cents_fiscal_year": 450933,
+    "win_probability_fiscal_year": 0.5715149345724934,
+    "expected_cents_fiscal_year": 455326,
+    "win_probability_current_spell_fiscal_year": 0.5660010601618197,
+    "expected_cents_current_spell_fiscal_year": 450933,
+    "win_probability_after_reopen_fiscal_year": 0.005513874410673616,
+    "expected_cents_after_reopen_fiscal_year": 4393,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7409,8 +7801,12 @@
     "created": "2025-07-14",
     "age_days": 17,
     "amount_cents": 660000,
-    "win_probability_fiscal_year": 0.389380721569789,
-    "expected_cents_fiscal_year": 240876,
+    "win_probability_fiscal_year": 0.395459178719733,
+    "expected_cents_fiscal_year": 244636,
+    "win_probability_current_spell_fiscal_year": 0.389380721569789,
+    "expected_cents_current_spell_fiscal_year": 240876,
+    "win_probability_after_reopen_fiscal_year": 0.006078457149944013,
+    "expected_cents_after_reopen_fiscal_year": 3760,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7421,8 +7817,12 @@
     "created": "2025-07-14",
     "age_days": 17,
     "amount_cents": 870000,
-    "win_probability_fiscal_year": 0.5331195131052855,
-    "expected_cents_fiscal_year": 434730,
+    "win_probability_fiscal_year": 0.5377719127534019,
+    "expected_cents_fiscal_year": 438524,
+    "win_probability_current_spell_fiscal_year": 0.5331195131052855,
+    "expected_cents_current_spell_fiscal_year": 434730,
+    "win_probability_after_reopen_fiscal_year": 0.0046523996481163616,
+    "expected_cents_after_reopen_fiscal_year": 3794,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7433,8 +7833,12 @@
     "created": "2025-07-14",
     "age_days": 17,
     "amount_cents": 4180000,
-    "win_probability_fiscal_year": 0.31313681813443994,
-    "expected_cents_fiscal_year": 1226834,
+    "win_probability_fiscal_year": 0.31944173511735224,
+    "expected_cents_fiscal_year": 1251536,
+    "win_probability_current_spell_fiscal_year": 0.31313681813443994,
+    "expected_cents_current_spell_fiscal_year": 1226834,
+    "win_probability_after_reopen_fiscal_year": 0.006304916982912328,
+    "expected_cents_after_reopen_fiscal_year": 24702,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7445,8 +7849,12 @@
     "created": "2025-07-14",
     "age_days": 17,
     "amount_cents": 8270000,
-    "win_probability_fiscal_year": 0.4160319644544301,
-    "expected_cents_fiscal_year": 3224836,
+    "win_probability_fiscal_year": 0.42163791116079713,
+    "expected_cents_fiscal_year": 3268290,
+    "win_probability_current_spell_fiscal_year": 0.4160319644544301,
+    "expected_cents_current_spell_fiscal_year": 3224836,
+    "win_probability_after_reopen_fiscal_year": 0.005605946706367027,
+    "expected_cents_after_reopen_fiscal_year": 43454,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7457,8 +7865,12 @@
     "created": "2025-07-15",
     "age_days": 16,
     "amount_cents": 6420000,
-    "win_probability_fiscal_year": 0.18820638009376814,
-    "expected_cents_fiscal_year": 1132517,
+    "win_probability_fiscal_year": 0.19474752974494408,
+    "expected_cents_fiscal_year": 1171878,
+    "win_probability_current_spell_fiscal_year": 0.18820638009376814,
+    "expected_cents_current_spell_fiscal_year": 1132517,
+    "win_probability_after_reopen_fiscal_year": 0.006541149651175933,
+    "expected_cents_after_reopen_fiscal_year": 39361,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7469,8 +7881,12 @@
     "created": "2025-07-16",
     "age_days": 15,
     "amount_cents": 1560000,
-    "win_probability_fiscal_year": 0.389380721569789,
-    "expected_cents_fiscal_year": 569344,
+    "win_probability_fiscal_year": 0.395459178719733,
+    "expected_cents_fiscal_year": 578232,
+    "win_probability_current_spell_fiscal_year": 0.389380721569789,
+    "expected_cents_current_spell_fiscal_year": 569344,
+    "win_probability_after_reopen_fiscal_year": 0.006078457149944013,
+    "expected_cents_after_reopen_fiscal_year": 8888,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7481,8 +7897,12 @@
     "created": "2025-07-16",
     "age_days": 15,
     "amount_cents": 4460000,
-    "win_probability_fiscal_year": 0.314008661917585,
-    "expected_cents_fiscal_year": 1312659,
+    "win_probability_fiscal_year": 0.321550142920592,
+    "expected_cents_fiscal_year": 1344185,
+    "win_probability_current_spell_fiscal_year": 0.314008661917585,
+    "expected_cents_current_spell_fiscal_year": 1312659,
+    "win_probability_after_reopen_fiscal_year": 0.007541481003007016,
+    "expected_cents_after_reopen_fiscal_year": 31526,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7493,8 +7913,12 @@
     "created": "2025-07-16",
     "age_days": 15,
     "amount_cents": 2870000,
-    "win_probability_fiscal_year": 0.27474518226665795,
-    "expected_cents_fiscal_year": 739073,
+    "win_probability_fiscal_year": 0.28141865019288687,
+    "expected_cents_fiscal_year": 757025,
+    "win_probability_current_spell_fiscal_year": 0.27474518226665795,
+    "expected_cents_current_spell_fiscal_year": 739073,
+    "win_probability_after_reopen_fiscal_year": 0.006673467926228893,
+    "expected_cents_after_reopen_fiscal_year": 17952,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7505,8 +7929,12 @@
     "created": "2025-07-17",
     "age_days": 14,
     "amount_cents": 3360000,
-    "win_probability_fiscal_year": 0.22825394392191622,
-    "expected_cents_fiscal_year": 718841,
+    "win_probability_fiscal_year": 0.23532139786509462,
+    "expected_cents_fiscal_year": 741099,
+    "win_probability_current_spell_fiscal_year": 0.22825394392191622,
+    "expected_cents_current_spell_fiscal_year": 718841,
+    "win_probability_after_reopen_fiscal_year": 0.007067453943178397,
+    "expected_cents_after_reopen_fiscal_year": 22258,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7517,8 +7945,12 @@
     "created": "2025-07-17",
     "age_days": 14,
     "amount_cents": 30840000,
-    "win_probability_fiscal_year": 0.18096148891298783,
-    "expected_cents_fiscal_year": 5203928,
+    "win_probability_fiscal_year": 0.1814813397070593,
+    "expected_cents_fiscal_year": 5218877,
+    "win_probability_current_spell_fiscal_year": 0.18096148891298783,
+    "expected_cents_current_spell_fiscal_year": 5203928,
+    "win_probability_after_reopen_fiscal_year": 0.0005198507940714575,
+    "expected_cents_after_reopen_fiscal_year": 14949,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7529,8 +7961,12 @@
     "created": "2025-07-18",
     "age_days": 13,
     "amount_cents": 1940000,
-    "win_probability_fiscal_year": 0.389380721569789,
-    "expected_cents_fiscal_year": 708030,
+    "win_probability_fiscal_year": 0.395459178719733,
+    "expected_cents_fiscal_year": 719083,
+    "win_probability_current_spell_fiscal_year": 0.389380721569789,
+    "expected_cents_current_spell_fiscal_year": 708030,
+    "win_probability_after_reopen_fiscal_year": 0.006078457149944013,
+    "expected_cents_after_reopen_fiscal_year": 11053,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7541,8 +7977,12 @@
     "created": "2025-07-18",
     "age_days": 13,
     "amount_cents": 1110000,
-    "win_probability_fiscal_year": 0.4453696633285689,
-    "expected_cents_fiscal_year": 463361,
+    "win_probability_fiscal_year": 0.4519915106842907,
+    "expected_cents_fiscal_year": 470250,
+    "win_probability_current_spell_fiscal_year": 0.4453696633285689,
+    "expected_cents_current_spell_fiscal_year": 463361,
+    "win_probability_after_reopen_fiscal_year": 0.006621847355721781,
+    "expected_cents_after_reopen_fiscal_year": 6889,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7553,8 +7993,12 @@
     "created": "2025-07-18",
     "age_days": 13,
     "amount_cents": 1900000,
-    "win_probability_fiscal_year": 0.5660010601618197,
-    "expected_cents_fiscal_year": 1007967,
+    "win_probability_fiscal_year": 0.5715149345724934,
+    "expected_cents_fiscal_year": 1017786,
+    "win_probability_current_spell_fiscal_year": 0.5660010601618197,
+    "expected_cents_current_spell_fiscal_year": 1007967,
+    "win_probability_after_reopen_fiscal_year": 0.005513874410673616,
+    "expected_cents_after_reopen_fiscal_year": 9819,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7565,8 +8009,12 @@
     "created": "2025-07-18",
     "age_days": 13,
     "amount_cents": 4020000,
-    "win_probability_fiscal_year": 0.3777646596134532,
-    "expected_cents_fiscal_year": 1423386,
+    "win_probability_fiscal_year": 0.38367264712582266,
+    "expected_cents_fiscal_year": 1445647,
+    "win_probability_current_spell_fiscal_year": 0.3777646596134532,
+    "expected_cents_current_spell_fiscal_year": 1423386,
+    "win_probability_after_reopen_fiscal_year": 0.0059079875123695,
+    "expected_cents_after_reopen_fiscal_year": 22261,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7577,8 +8025,12 @@
     "created": "2025-07-18",
     "age_days": 13,
     "amount_cents": 5230000,
-    "win_probability_fiscal_year": 0.47441642010647456,
-    "expected_cents_fiscal_year": 2325610,
+    "win_probability_fiscal_year": 0.4803047701827358,
+    "expected_cents_fiscal_year": 2354475,
+    "win_probability_current_spell_fiscal_year": 0.47441642010647456,
+    "expected_cents_current_spell_fiscal_year": 2325610,
+    "win_probability_after_reopen_fiscal_year": 0.005888350076261277,
+    "expected_cents_after_reopen_fiscal_year": 28865,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7589,8 +8041,12 @@
     "created": "2025-07-19",
     "age_days": 12,
     "amount_cents": 1060000,
-    "win_probability_fiscal_year": 0.389380721569789,
-    "expected_cents_fiscal_year": 386862,
+    "win_probability_fiscal_year": 0.395459178719733,
+    "expected_cents_fiscal_year": 392901,
+    "win_probability_current_spell_fiscal_year": 0.389380721569789,
+    "expected_cents_current_spell_fiscal_year": 386862,
+    "win_probability_after_reopen_fiscal_year": 0.006078457149944013,
+    "expected_cents_after_reopen_fiscal_year": 6039,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7601,8 +8057,12 @@
     "created": "2025-07-19",
     "age_days": 12,
     "amount_cents": 930000,
-    "win_probability_fiscal_year": 0.389380721569789,
-    "expected_cents_fiscal_year": 339416,
+    "win_probability_fiscal_year": 0.395459178719733,
+    "expected_cents_fiscal_year": 344714,
+    "win_probability_current_spell_fiscal_year": 0.389380721569789,
+    "expected_cents_current_spell_fiscal_year": 339416,
+    "win_probability_after_reopen_fiscal_year": 0.006078457149944013,
+    "expected_cents_after_reopen_fiscal_year": 5298,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7613,8 +8073,12 @@
     "created": "2025-07-19",
     "age_days": 12,
     "amount_cents": 5100000,
-    "win_probability_fiscal_year": 0.31313681813443994,
-    "expected_cents_fiscal_year": 1496855,
+    "win_probability_fiscal_year": 0.31944173511735224,
+    "expected_cents_fiscal_year": 1526994,
+    "win_probability_current_spell_fiscal_year": 0.31313681813443994,
+    "expected_cents_current_spell_fiscal_year": 1496855,
+    "win_probability_after_reopen_fiscal_year": 0.006304916982912328,
+    "expected_cents_after_reopen_fiscal_year": 30139,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7625,8 +8089,12 @@
     "created": "2025-07-19",
     "age_days": 12,
     "amount_cents": 32060000,
-    "win_probability_fiscal_year": 0.17899865357843514,
-    "expected_cents_fiscal_year": 5423105,
+    "win_probability_fiscal_year": 0.17984781010859224,
+    "expected_cents_fiscal_year": 5448832,
+    "win_probability_current_spell_fiscal_year": 0.17899865357843514,
+    "expected_cents_current_spell_fiscal_year": 5423105,
+    "win_probability_after_reopen_fiscal_year": 0.0008491565301570888,
+    "expected_cents_after_reopen_fiscal_year": 25727,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7637,8 +8105,12 @@
     "created": "2025-07-20",
     "age_days": 11,
     "amount_cents": 540000,
-    "win_probability_fiscal_year": 0.389380721569789,
-    "expected_cents_fiscal_year": 197080,
+    "win_probability_fiscal_year": 0.395459178719733,
+    "expected_cents_fiscal_year": 200157,
+    "win_probability_current_spell_fiscal_year": 0.389380721569789,
+    "expected_cents_current_spell_fiscal_year": 197080,
+    "win_probability_after_reopen_fiscal_year": 0.006078457149944013,
+    "expected_cents_after_reopen_fiscal_year": 3077,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7649,8 +8121,12 @@
     "created": "2025-07-20",
     "age_days": 11,
     "amount_cents": 510000,
-    "win_probability_fiscal_year": 0.3950412891316828,
-    "expected_cents_fiscal_year": 188837,
+    "win_probability_fiscal_year": 0.40248473703430837,
+    "expected_cents_fiscal_year": 192395,
+    "win_probability_current_spell_fiscal_year": 0.3950412891316828,
+    "expected_cents_current_spell_fiscal_year": 188837,
+    "win_probability_after_reopen_fiscal_year": 0.007443447902625592,
+    "expected_cents_after_reopen_fiscal_year": 3558,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7661,8 +8137,12 @@
     "created": "2025-07-20",
     "age_days": 11,
     "amount_cents": 4950000,
-    "win_probability_fiscal_year": 0.4116025811510653,
-    "expected_cents_fiscal_year": 1909672,
+    "win_probability_fiscal_year": 0.41751241649864196,
+    "expected_cents_fiscal_year": 1937091,
+    "win_probability_current_spell_fiscal_year": 0.4116025811510653,
+    "expected_cents_current_spell_fiscal_year": 1909672,
+    "win_probability_after_reopen_fiscal_year": 0.005909835347576673,
+    "expected_cents_after_reopen_fiscal_year": 27419,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7673,8 +8153,12 @@
     "created": "2025-07-21",
     "age_days": 10,
     "amount_cents": 410000,
-    "win_probability_fiscal_year": 0.5330820132245466,
-    "expected_cents_fiscal_year": 204858,
+    "win_probability_fiscal_year": 0.5378304151128833,
+    "expected_cents_fiscal_year": 206683,
+    "win_probability_current_spell_fiscal_year": 0.5330820132245466,
+    "expected_cents_current_spell_fiscal_year": 204858,
+    "win_probability_after_reopen_fiscal_year": 0.004748401888336699,
+    "expected_cents_after_reopen_fiscal_year": 1825,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7685,8 +8169,12 @@
     "created": "2025-07-21",
     "age_days": 10,
     "amount_cents": 1390000,
-    "win_probability_fiscal_year": 0.3950412891316828,
-    "expected_cents_fiscal_year": 514675,
+    "win_probability_fiscal_year": 0.40248473703430837,
+    "expected_cents_fiscal_year": 524373,
+    "win_probability_current_spell_fiscal_year": 0.3950412891316828,
+    "expected_cents_current_spell_fiscal_year": 514675,
+    "win_probability_after_reopen_fiscal_year": 0.007443447902625592,
+    "expected_cents_after_reopen_fiscal_year": 9698,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7697,8 +8185,12 @@
     "created": "2025-07-21",
     "age_days": 10,
     "amount_cents": 3060000,
-    "win_probability_fiscal_year": 0.3172929900030317,
-    "expected_cents_fiscal_year": 910033,
+    "win_probability_fiscal_year": 0.32412437866349997,
+    "expected_cents_fiscal_year": 929626,
+    "win_probability_current_spell_fiscal_year": 0.3172929900030317,
+    "expected_cents_current_spell_fiscal_year": 910033,
+    "win_probability_after_reopen_fiscal_year": 0.0068313886604682884,
+    "expected_cents_after_reopen_fiscal_year": 19593,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7709,8 +8201,12 @@
     "created": "2025-07-21",
     "age_days": 10,
     "amount_cents": 680000,
-    "win_probability_fiscal_year": 0.5452492127551658,
-    "expected_cents_fiscal_year": 347520,
+    "win_probability_fiscal_year": 0.5511881397584079,
+    "expected_cents_fiscal_year": 351305,
+    "win_probability_current_spell_fiscal_year": 0.5452492127551658,
+    "expected_cents_current_spell_fiscal_year": 347520,
+    "win_probability_after_reopen_fiscal_year": 0.005938927003242031,
+    "expected_cents_after_reopen_fiscal_year": 3785,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7721,8 +8217,12 @@
     "created": "2025-07-22",
     "age_days": 9,
     "amount_cents": 1410000,
-    "win_probability_fiscal_year": 0.33179770715309137,
-    "expected_cents_fiscal_year": 438498,
+    "win_probability_fiscal_year": 0.33844645897280784,
+    "expected_cents_fiscal_year": 447285,
+    "win_probability_current_spell_fiscal_year": 0.33179770715309137,
+    "expected_cents_current_spell_fiscal_year": 438498,
+    "win_probability_after_reopen_fiscal_year": 0.006648751819716458,
+    "expected_cents_after_reopen_fiscal_year": 8787,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7733,8 +8233,12 @@
     "created": "2025-07-22",
     "age_days": 9,
     "amount_cents": 1720000,
-    "win_probability_fiscal_year": 0.389380721569789,
-    "expected_cents_fiscal_year": 627738,
+    "win_probability_fiscal_year": 0.395459178719733,
+    "expected_cents_fiscal_year": 637537,
+    "win_probability_current_spell_fiscal_year": 0.389380721569789,
+    "expected_cents_current_spell_fiscal_year": 627738,
+    "win_probability_after_reopen_fiscal_year": 0.006078457149944013,
+    "expected_cents_after_reopen_fiscal_year": 9799,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7745,8 +8249,12 @@
     "created": "2025-07-22",
     "age_days": 9,
     "amount_cents": 1070000,
-    "win_probability_fiscal_year": 0.389380721569789,
-    "expected_cents_fiscal_year": 390511,
+    "win_probability_fiscal_year": 0.395459178719733,
+    "expected_cents_fiscal_year": 396607,
+    "win_probability_current_spell_fiscal_year": 0.389380721569789,
+    "expected_cents_current_spell_fiscal_year": 390511,
+    "win_probability_after_reopen_fiscal_year": 0.006078457149944013,
+    "expected_cents_after_reopen_fiscal_year": 6096,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7757,8 +8265,12 @@
     "created": "2025-07-22",
     "age_days": 9,
     "amount_cents": 3710000,
-    "win_probability_fiscal_year": 0.22825394392191622,
-    "expected_cents_fiscal_year": 793721,
+    "win_probability_fiscal_year": 0.23532139786509462,
+    "expected_cents_fiscal_year": 818297,
+    "win_probability_current_spell_fiscal_year": 0.22825394392191622,
+    "expected_cents_current_spell_fiscal_year": 793721,
+    "win_probability_after_reopen_fiscal_year": 0.007067453943178397,
+    "expected_cents_after_reopen_fiscal_year": 24576,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7769,8 +8281,12 @@
     "created": "2025-07-23",
     "age_days": 8,
     "amount_cents": 1040000,
-    "win_probability_fiscal_year": 0.33179770715309137,
-    "expected_cents_fiscal_year": 323431,
+    "win_probability_fiscal_year": 0.33844645897280784,
+    "expected_cents_fiscal_year": 329912,
+    "win_probability_current_spell_fiscal_year": 0.33179770715309137,
+    "expected_cents_current_spell_fiscal_year": 323431,
+    "win_probability_after_reopen_fiscal_year": 0.006648751819716458,
+    "expected_cents_after_reopen_fiscal_year": 6481,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7781,8 +8297,12 @@
     "created": "2025-07-23",
     "age_days": 8,
     "amount_cents": 1130000,
-    "win_probability_fiscal_year": 0.3148310032696571,
-    "expected_cents_fiscal_year": 333451,
+    "win_probability_fiscal_year": 0.3231664541511524,
+    "expected_cents_fiscal_year": 342279,
+    "win_probability_current_spell_fiscal_year": 0.3148310032696571,
+    "expected_cents_current_spell_fiscal_year": 333451,
+    "win_probability_after_reopen_fiscal_year": 0.008335450881495333,
+    "expected_cents_after_reopen_fiscal_year": 8828,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7793,8 +8313,12 @@
     "created": "2025-07-23",
     "age_days": 8,
     "amount_cents": 560000,
-    "win_probability_fiscal_year": 0.5660010601618197,
-    "expected_cents_fiscal_year": 297085,
+    "win_probability_fiscal_year": 0.5715149345724934,
+    "expected_cents_fiscal_year": 299979,
+    "win_probability_current_spell_fiscal_year": 0.5660010601618197,
+    "expected_cents_current_spell_fiscal_year": 297085,
+    "win_probability_after_reopen_fiscal_year": 0.005513874410673616,
+    "expected_cents_after_reopen_fiscal_year": 2894,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7805,8 +8329,12 @@
     "created": "2025-07-23",
     "age_days": 8,
     "amount_cents": 2490000,
-    "win_probability_fiscal_year": 0.31313681813443994,
-    "expected_cents_fiscal_year": 730817,
+    "win_probability_fiscal_year": 0.31944173511735224,
+    "expected_cents_fiscal_year": 745532,
+    "win_probability_current_spell_fiscal_year": 0.31313681813443994,
+    "expected_cents_current_spell_fiscal_year": 730817,
+    "win_probability_after_reopen_fiscal_year": 0.006304916982912328,
+    "expected_cents_after_reopen_fiscal_year": 14715,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7817,8 +8345,12 @@
     "created": "2025-07-23",
     "age_days": 8,
     "amount_cents": 4830000,
-    "win_probability_fiscal_year": 0.22825394392191622,
-    "expected_cents_fiscal_year": 1033334,
+    "win_probability_fiscal_year": 0.23532139786509462,
+    "expected_cents_fiscal_year": 1065329,
+    "win_probability_current_spell_fiscal_year": 0.22825394392191622,
+    "expected_cents_current_spell_fiscal_year": 1033334,
+    "win_probability_after_reopen_fiscal_year": 0.007067453943178397,
+    "expected_cents_after_reopen_fiscal_year": 31995,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7829,8 +8361,12 @@
     "created": "2025-07-24",
     "age_days": 7,
     "amount_cents": 450000,
-    "win_probability_fiscal_year": 0.389380721569789,
-    "expected_cents_fiscal_year": 164234,
+    "win_probability_fiscal_year": 0.395459178719733,
+    "expected_cents_fiscal_year": 166798,
+    "win_probability_current_spell_fiscal_year": 0.389380721569789,
+    "expected_cents_current_spell_fiscal_year": 164234,
+    "win_probability_after_reopen_fiscal_year": 0.006078457149944013,
+    "expected_cents_after_reopen_fiscal_year": 2564,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7841,8 +8377,12 @@
     "created": "2025-07-24",
     "age_days": 7,
     "amount_cents": 2110000,
-    "win_probability_fiscal_year": 0.389380721569789,
-    "expected_cents_fiscal_year": 770074,
+    "win_probability_fiscal_year": 0.395459178719733,
+    "expected_cents_fiscal_year": 782095,
+    "win_probability_current_spell_fiscal_year": 0.389380721569789,
+    "expected_cents_current_spell_fiscal_year": 770074,
+    "win_probability_after_reopen_fiscal_year": 0.006078457149944013,
+    "expected_cents_after_reopen_fiscal_year": 12021,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7853,8 +8393,12 @@
     "created": "2025-07-24",
     "age_days": 7,
     "amount_cents": 1100000,
-    "win_probability_fiscal_year": 0.3950412891316828,
-    "expected_cents_fiscal_year": 407296,
+    "win_probability_fiscal_year": 0.40248473703430837,
+    "expected_cents_fiscal_year": 414970,
+    "win_probability_current_spell_fiscal_year": 0.3950412891316828,
+    "expected_cents_current_spell_fiscal_year": 407296,
+    "win_probability_after_reopen_fiscal_year": 0.007443447902625592,
+    "expected_cents_after_reopen_fiscal_year": 7674,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7865,8 +8409,12 @@
     "created": "2025-07-25",
     "age_days": 6,
     "amount_cents": 1420000,
-    "win_probability_fiscal_year": 0.318391028262226,
-    "expected_cents_fiscal_year": 423765,
+    "win_probability_fiscal_year": 0.32696043428519017,
+    "expected_cents_fiscal_year": 435171,
+    "win_probability_current_spell_fiscal_year": 0.318391028262226,
+    "expected_cents_current_spell_fiscal_year": 423765,
+    "win_probability_after_reopen_fiscal_year": 0.008569406022964198,
+    "expected_cents_after_reopen_fiscal_year": 11406,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7877,8 +8425,12 @@
     "created": "2025-07-25",
     "age_days": 6,
     "amount_cents": 5100000,
-    "win_probability_fiscal_year": 0.31313681813443994,
-    "expected_cents_fiscal_year": 1496855,
+    "win_probability_fiscal_year": 0.31944173511735224,
+    "expected_cents_fiscal_year": 1526994,
+    "win_probability_current_spell_fiscal_year": 0.31313681813443994,
+    "expected_cents_current_spell_fiscal_year": 1496855,
+    "win_probability_after_reopen_fiscal_year": 0.006304916982912328,
+    "expected_cents_after_reopen_fiscal_year": 30139,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7889,8 +8441,12 @@
     "created": "2025-07-25",
     "age_days": 6,
     "amount_cents": 2890000,
-    "win_probability_fiscal_year": 0.31313681813443994,
-    "expected_cents_fiscal_year": 848218,
+    "win_probability_fiscal_year": 0.31944173511735224,
+    "expected_cents_fiscal_year": 865297,
+    "win_probability_current_spell_fiscal_year": 0.31313681813443994,
+    "expected_cents_current_spell_fiscal_year": 848218,
+    "win_probability_after_reopen_fiscal_year": 0.006304916982912328,
+    "expected_cents_after_reopen_fiscal_year": 17079,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7901,8 +8457,12 @@
     "created": "2025-07-25",
     "age_days": 6,
     "amount_cents": 2100000,
-    "win_probability_fiscal_year": 0.31313681813443994,
-    "expected_cents_fiscal_year": 616352,
+    "win_probability_fiscal_year": 0.31944173511735224,
+    "expected_cents_fiscal_year": 628762,
+    "win_probability_current_spell_fiscal_year": 0.31313681813443994,
+    "expected_cents_current_spell_fiscal_year": 616352,
+    "win_probability_after_reopen_fiscal_year": 0.006304916982912328,
+    "expected_cents_after_reopen_fiscal_year": 12410,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7913,8 +8473,12 @@
     "created": "2025-07-25",
     "age_days": 6,
     "amount_cents": 2250000,
-    "win_probability_fiscal_year": 0.30120851143170385,
-    "expected_cents_fiscal_year": 635222,
+    "win_probability_fiscal_year": 0.31008001499068927,
+    "expected_cents_fiscal_year": 653931,
+    "win_probability_current_spell_fiscal_year": 0.30120851143170385,
+    "expected_cents_current_spell_fiscal_year": 635222,
+    "win_probability_after_reopen_fiscal_year": 0.008871503558985399,
+    "expected_cents_after_reopen_fiscal_year": 18709,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7925,8 +8489,12 @@
     "created": "2025-07-26",
     "age_days": 5,
     "amount_cents": 980000,
-    "win_probability_fiscal_year": 0.389380721569789,
-    "expected_cents_fiscal_year": 357665,
+    "win_probability_fiscal_year": 0.395459178719733,
+    "expected_cents_fiscal_year": 363248,
+    "win_probability_current_spell_fiscal_year": 0.389380721569789,
+    "expected_cents_current_spell_fiscal_year": 357665,
+    "win_probability_after_reopen_fiscal_year": 0.006078457149944013,
+    "expected_cents_after_reopen_fiscal_year": 5583,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7937,8 +8505,12 @@
     "created": "2025-07-26",
     "age_days": 5,
     "amount_cents": 680000,
-    "win_probability_fiscal_year": 0.33179770715309137,
-    "expected_cents_fiscal_year": 211474,
+    "win_probability_fiscal_year": 0.33844645897280784,
+    "expected_cents_fiscal_year": 215712,
+    "win_probability_current_spell_fiscal_year": 0.33179770715309137,
+    "expected_cents_current_spell_fiscal_year": 211474,
+    "win_probability_after_reopen_fiscal_year": 0.006648751819716458,
+    "expected_cents_after_reopen_fiscal_year": 4238,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7949,8 +8521,12 @@
     "created": "2025-07-26",
     "age_days": 5,
     "amount_cents": 4350000,
-    "win_probability_fiscal_year": 0.3172929900030317,
-    "expected_cents_fiscal_year": 1293675,
+    "win_probability_fiscal_year": 0.32412437866349997,
+    "expected_cents_fiscal_year": 1321528,
+    "win_probability_current_spell_fiscal_year": 0.3172929900030317,
+    "expected_cents_current_spell_fiscal_year": 1293675,
+    "win_probability_after_reopen_fiscal_year": 0.0068313886604682884,
+    "expected_cents_after_reopen_fiscal_year": 27853,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7961,8 +8537,12 @@
     "created": "2025-07-26",
     "age_days": 5,
     "amount_cents": 2570000,
-    "win_probability_fiscal_year": 0.18820638009376814,
-    "expected_cents_fiscal_year": 453360,
+    "win_probability_fiscal_year": 0.19474752974494408,
+    "expected_cents_fiscal_year": 469117,
+    "win_probability_current_spell_fiscal_year": 0.18820638009376814,
+    "expected_cents_current_spell_fiscal_year": 453360,
+    "win_probability_after_reopen_fiscal_year": 0.006541149651175933,
+    "expected_cents_after_reopen_fiscal_year": 15757,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7973,8 +8553,12 @@
     "created": "2025-07-27",
     "age_days": 4,
     "amount_cents": 920000,
-    "win_probability_fiscal_year": 0.3148310032696571,
-    "expected_cents_fiscal_year": 271482,
+    "win_probability_fiscal_year": 0.3231664541511524,
+    "expected_cents_fiscal_year": 278670,
+    "win_probability_current_spell_fiscal_year": 0.3148310032696571,
+    "expected_cents_current_spell_fiscal_year": 271482,
+    "win_probability_after_reopen_fiscal_year": 0.008335450881495333,
+    "expected_cents_after_reopen_fiscal_year": 7188,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7985,8 +8569,12 @@
     "created": "2025-07-27",
     "age_days": 4,
     "amount_cents": 2890000,
-    "win_probability_fiscal_year": 0.314008661917585,
-    "expected_cents_fiscal_year": 850580,
+    "win_probability_fiscal_year": 0.321550142920592,
+    "expected_cents_fiscal_year": 871008,
+    "win_probability_current_spell_fiscal_year": 0.314008661917585,
+    "expected_cents_current_spell_fiscal_year": 850580,
+    "win_probability_after_reopen_fiscal_year": 0.007541481003007016,
+    "expected_cents_after_reopen_fiscal_year": 20428,
     "expected_uses_lane_average_size": false
    },
    {
@@ -7997,8 +8585,12 @@
     "created": "2025-07-28",
     "age_days": 3,
     "amount_cents": 5170000,
-    "win_probability_fiscal_year": 0.22825394392191622,
-    "expected_cents_fiscal_year": 1106074,
+    "win_probability_fiscal_year": 0.23532139786509462,
+    "expected_cents_fiscal_year": 1140322,
+    "win_probability_current_spell_fiscal_year": 0.22825394392191622,
+    "expected_cents_current_spell_fiscal_year": 1106074,
+    "win_probability_after_reopen_fiscal_year": 0.007067453943178396,
+    "expected_cents_after_reopen_fiscal_year": 34248,
     "expected_uses_lane_average_size": false
    },
    {
@@ -8009,8 +8601,12 @@
     "created": "2025-07-28",
     "age_days": 3,
     "amount_cents": 6420000,
-    "win_probability_fiscal_year": 0.18820638009376814,
-    "expected_cents_fiscal_year": 1132517,
+    "win_probability_fiscal_year": 0.19474752974494408,
+    "expected_cents_fiscal_year": 1171878,
+    "win_probability_current_spell_fiscal_year": 0.18820638009376814,
+    "expected_cents_current_spell_fiscal_year": 1132517,
+    "win_probability_after_reopen_fiscal_year": 0.006541149651175933,
+    "expected_cents_after_reopen_fiscal_year": 39361,
     "expected_uses_lane_average_size": false
    },
    {
@@ -8021,8 +8617,12 @@
     "created": "2025-07-29",
     "age_days": 2,
     "amount_cents": 1490000,
-    "win_probability_fiscal_year": 0.33179770715309137,
-    "expected_cents_fiscal_year": 463378,
+    "win_probability_fiscal_year": 0.33844645897280784,
+    "expected_cents_fiscal_year": 472663,
+    "win_probability_current_spell_fiscal_year": 0.33179770715309137,
+    "expected_cents_current_spell_fiscal_year": 463378,
+    "win_probability_after_reopen_fiscal_year": 0.006648751819716458,
+    "expected_cents_after_reopen_fiscal_year": 9285,
     "expected_uses_lane_average_size": false
    },
    {
@@ -8033,8 +8633,12 @@
     "created": "2025-07-30",
     "age_days": 1,
     "amount_cents": 620000,
-    "win_probability_fiscal_year": 0.2944083709327649,
-    "expected_cents_fiscal_year": 171087,
+    "win_probability_fiscal_year": 0.30271266920312034,
+    "expected_cents_fiscal_year": 175913,
+    "win_probability_current_spell_fiscal_year": 0.2944083709327649,
+    "expected_cents_current_spell_fiscal_year": 171087,
+    "win_probability_after_reopen_fiscal_year": 0.008304298270355436,
+    "expected_cents_after_reopen_fiscal_year": 4826,
     "expected_uses_lane_average_size": false
    },
    {
@@ -8045,8 +8649,12 @@
     "created": "2025-07-31",
     "age_days": 0,
     "amount_cents": 930000,
-    "win_probability_fiscal_year": 0.33179770715309137,
-    "expected_cents_fiscal_year": 289222,
+    "win_probability_fiscal_year": 0.33844645897280784,
+    "expected_cents_fiscal_year": 295018,
+    "win_probability_current_spell_fiscal_year": 0.33179770715309137,
+    "expected_cents_current_spell_fiscal_year": 289222,
+    "win_probability_after_reopen_fiscal_year": 0.006648751819716458,
+    "expected_cents_after_reopen_fiscal_year": 5796,
     "expected_uses_lane_average_size": false
    },
    {
@@ -8057,8 +8665,12 @@
     "created": "2025-07-31",
     "age_days": 0,
     "amount_cents": 1060000,
-    "win_probability_fiscal_year": 0.2944083709327649,
-    "expected_cents_fiscal_year": 292504,
+    "win_probability_fiscal_year": 0.30271266920312034,
+    "expected_cents_fiscal_year": 300755,
+    "win_probability_current_spell_fiscal_year": 0.2944083709327649,
+    "expected_cents_current_spell_fiscal_year": 292504,
+    "win_probability_after_reopen_fiscal_year": 0.008304298270355436,
+    "expected_cents_after_reopen_fiscal_year": 8251,
     "expected_uses_lane_average_size": false
    },
    {
@@ -8069,8 +8681,12 @@
     "created": "2025-07-31",
     "age_days": 0,
     "amount_cents": 910000,
-    "win_probability_fiscal_year": 0.2944083709327649,
-    "expected_cents_fiscal_year": 251112,
+    "win_probability_fiscal_year": 0.30271266920312034,
+    "expected_cents_fiscal_year": 258195,
+    "win_probability_current_spell_fiscal_year": 0.2944083709327649,
+    "expected_cents_current_spell_fiscal_year": 251112,
+    "win_probability_after_reopen_fiscal_year": 0.008304298270355436,
+    "expected_cents_after_reopen_fiscal_year": 7083,
     "expected_uses_lane_average_size": false
    },
    {
@@ -8081,8 +8697,12 @@
     "created": "2025-07-31",
     "age_days": 0,
     "amount_cents": 2130000,
-    "win_probability_fiscal_year": 0.2944083709327649,
-    "expected_cents_fiscal_year": 587767,
+    "win_probability_fiscal_year": 0.30271266920312034,
+    "expected_cents_fiscal_year": 604346,
+    "win_probability_current_spell_fiscal_year": 0.2944083709327649,
+    "expected_cents_current_spell_fiscal_year": 587767,
+    "win_probability_after_reopen_fiscal_year": 0.008304298270355436,
+    "expected_cents_after_reopen_fiscal_year": 16579,
     "expected_uses_lane_average_size": false
    },
    {
@@ -8093,14 +8713,18 @@
     "created": "2025-07-31",
     "age_days": 0,
     "amount_cents": 1600000,
-    "win_probability_fiscal_year": 0.2944083709327649,
-    "expected_cents_fiscal_year": 441515,
+    "win_probability_fiscal_year": 0.30271266920312034,
+    "expected_cents_fiscal_year": 453969,
+    "win_probability_current_spell_fiscal_year": 0.2944083709327649,
+    "expected_cents_current_spell_fiscal_year": 441515,
+    "win_probability_after_reopen_fiscal_year": 0.008304298270355436,
+    "expected_cents_after_reopen_fiscal_year": 12454,
     "expected_uses_lane_average_size": false
    }
   ],
   "expected_by_deal": {
    "available": true,
-   "basis": "each open deal row carries the expectation run's chance that the deal wins in a month of the fiscal year still ahead (win_probability_fiscal_year) and the cents that books (expected_cents_fiscal_year: the chance in each month times the amount the engine books, the recorded amount at the lane's booked-to-recorded ratio); win_probability_ever is omitted because the forecast's horizon ends before every deal has resolved, so a chance of ever winning would rest on the assumed tail"
+   "basis": "each open deal row carries the expectation run's chance that the deal books a win in a month of the fiscal year still ahead (win_probability_fiscal_year) and the cents that books (expected_cents_fiscal_year: the chance in each month times the amount the engine books, the recorded amount at the lane's booked-to-recorded ratio), split into the current selling spell and after a later loss, reopening and win; win_probability_ever is omitted because the forecast's horizon ends before every deal has resolved, so a chance of ever winning would rest on the assumed tail"
   },
   "reconciliation": {
    "Enterprise": {
@@ -48025,12 +48649,34 @@
   {
    "name": "open_deal_expectation_rows_equal_currently_open:Enterprise",
    "ok": true,
-   "kind": "independent",
-   "basis": "the per-deal expectations summed over the segment's open deal rows against the run's bookings_open less its reopen part by lane; each row rounds once and each month of the lane totals rounds apart",
+   "kind": "document_consistency",
+   "basis": null,
    "difference_cents": 0,
    "tolerance_cents": 27,
    "unit": "cents",
    "difference": 0,
+   "tolerance": 27
+  },
+  {
+   "name": "open_deal_expectation_rows_after_reopen_equal_composition:Enterprise",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": -1,
+   "tolerance_cents": 27,
+   "unit": "cents",
+   "difference": -1,
+   "tolerance": 27
+  },
+  {
+   "name": "open_deal_expectation_rows_equal_from_open_deals:Enterprise",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": -1,
+   "tolerance_cents": 27,
+   "unit": "cents",
+   "difference": -1,
    "tolerance": 27
   },
   {
@@ -48045,14 +48691,47 @@
    "tolerance": 12
   },
   {
+   "name": "future_pipeline_split_sums_to_from_future_pipeline:Enterprise",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 1,
+   "tolerance_cents": 12,
+   "unit": "cents",
+   "difference": 1,
+   "tolerance": 12
+  },
+  {
    "name": "open_deal_expectation_rows_equal_currently_open:Mid-Market",
    "ok": true,
-   "kind": "independent",
-   "basis": "the per-deal expectations summed over the segment's open deal rows against the run's bookings_open less its reopen part by lane; each row rounds once and each month of the lane totals rounds apart",
+   "kind": "document_consistency",
+   "basis": null,
    "difference_cents": 2,
    "tolerance_cents": 81,
    "unit": "cents",
    "difference": 2,
+   "tolerance": 81
+  },
+  {
+   "name": "open_deal_expectation_rows_after_reopen_equal_composition:Mid-Market",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 1,
+   "tolerance_cents": 81,
+   "unit": "cents",
+   "difference": 1,
+   "tolerance": 81
+  },
+  {
+   "name": "open_deal_expectation_rows_equal_from_open_deals:Mid-Market",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 3,
+   "tolerance_cents": 81,
+   "unit": "cents",
+   "difference": 3,
    "tolerance": 81
   },
   {
@@ -48067,14 +48746,47 @@
    "tolerance": 12
   },
   {
+   "name": "future_pipeline_split_sums_to_from_future_pipeline:Mid-Market",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 12,
+   "unit": "cents",
+   "difference": 0,
+   "tolerance": 12
+  },
+  {
    "name": "open_deal_expectation_rows_equal_currently_open:SMB",
    "ok": true,
-   "kind": "independent",
-   "basis": "the per-deal expectations summed over the segment's open deal rows against the run's bookings_open less its reopen part by lane; each row rounds once and each month of the lane totals rounds apart",
+   "kind": "document_consistency",
+   "basis": null,
    "difference_cents": 1,
    "tolerance_cents": 79,
    "unit": "cents",
    "difference": 1,
+   "tolerance": 79
+  },
+  {
+   "name": "open_deal_expectation_rows_after_reopen_equal_composition:SMB",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": -2,
+   "tolerance_cents": 79,
+   "unit": "cents",
+   "difference": -2,
+   "tolerance": 79
+  },
+  {
+   "name": "open_deal_expectation_rows_equal_from_open_deals:SMB",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": -3,
+   "tolerance_cents": 79,
+   "unit": "cents",
+   "difference": -3,
    "tolerance": 79
   },
   {
@@ -48089,14 +48801,47 @@
    "tolerance": 12
   },
   {
+   "name": "future_pipeline_split_sums_to_from_future_pipeline:SMB",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 12,
+   "unit": "cents",
+   "difference": 0,
+   "tolerance": 12
+  },
+  {
    "name": "open_deal_expectation_rows_equal_currently_open:Total",
    "ok": true,
-   "kind": "independent",
-   "basis": "the per-deal expectations summed over the segment's open deal rows against the run's bookings_open less its reopen part by lane; each row rounds once and each month of the lane totals rounds apart",
+   "kind": "document_consistency",
+   "basis": null,
    "difference_cents": 3,
    "tolerance_cents": 163,
    "unit": "cents",
    "difference": 3,
+   "tolerance": 163
+  },
+  {
+   "name": "open_deal_expectation_rows_after_reopen_equal_composition:Total",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": -2,
+   "tolerance_cents": 163,
+   "unit": "cents",
+   "difference": -2,
+   "tolerance": 163
+  },
+  {
+   "name": "open_deal_expectation_rows_equal_from_open_deals:Total",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": -1,
+   "tolerance_cents": 163,
+   "unit": "cents",
+   "difference": -1,
    "tolerance": 163
   },
   {
@@ -48108,6 +48853,17 @@
    "tolerance_cents": 12,
    "unit": "cents",
    "difference": -2,
+   "tolerance": 12
+  },
+  {
+   "name": "future_pipeline_split_sums_to_from_future_pipeline:Total",
+   "ok": true,
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 1,
+   "tolerance_cents": 12,
+   "unit": "cents",
+   "difference": 1,
    "tolerance": 12
   },
   {
