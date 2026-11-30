@@ -138,9 +138,17 @@ class Forecast:
     open_deal_expectation: OpenDealExpectation | None = (
         None  # the expectation run's chance and dollars by open deal and period
     )
-    bookings_reopen: np.ndarray | None = (
-        None  # (lane, period): the share of bookings_open from reopening of deals lost before T
+    bookings_reopen_of_open: np.ndarray | None = (
+        None  # (lane, period): the part of bookings_open from open deals lost in the run that reopen and win
     )
+    bookings_reopen_of_lost: np.ndarray | None = (
+        None  # (lane, period): the part of bookings_new from deals lost before T that reopen and win
+    )
+
+    @property
+    def bookings_reopen(self) -> np.ndarray | None:
+        """The part of `bookings_open` from reopening (open deals lost in the run that win after it)."""
+        return self.bookings_reopen_of_open
 
     @property
     def supported_bookings(self) -> np.ndarray:
@@ -206,7 +214,7 @@ def assemble(prep: Prepared, r: Run, manifest: RunManifest, snapshot) -> Forecas
         dict(r.unavailable), snapshot.months, snapshot.bookings_cents.values.copy(), tuple(flags),
         manifest, tuple(p.days for p in prep.periods), len(prep.book), snapshot.lane_team,
         tuple(r.fills), r.filled_new, r.filled_open, dict(r.floors), not r.unavailable, r.mqls,
-        r.open_deals, r.bookings_reopen,
+        r.open_deals, r.bookings_reopen_of_open, r.bookings_reopen_of_lost,
     )  # fmt: skip
 
 

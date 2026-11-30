@@ -135,10 +135,17 @@ def won(i, seg, closed, cents, created="2025-01-05"):
             "recorded_amount_cents": cents + 500, "cycle_days": days}  # fmt: skip
 
 
-def open_row(i, seg, cents, probability, expected):
+def open_row(
+    i, seg, cents, probability, expected, after_probability=0.0, after_expected=0
+):
     row = {"id": i, "segment": seg, "source_lane": f"segment={seg};source=ABM", "stage": "Discovery",
            "created": "2025-06-01", "age_days": 60, "amount_cents": cents,
-           "win_probability_fiscal_year": probability, "expected_cents_fiscal_year": dollars(expected),
+           "win_probability_fiscal_year": probability + after_probability,
+           "expected_cents_fiscal_year": dollars(expected + after_expected),
+           "win_probability_current_spell_fiscal_year": probability,
+           "expected_cents_current_spell_fiscal_year": dollars(expected),
+           "win_probability_after_reopen_fiscal_year": after_probability,
+           "expected_cents_after_reopen_fiscal_year": dollars(after_expected),
            "expected_uses_lane_average_size": cents is None}  # fmt: skip
     return row if cents is not None else {**row, "amount": "unavailable"}
 
@@ -162,14 +169,15 @@ def explore_input(**over):
     return {
         "monthly": {"Alpha": month_rows(dollars(1000), dollars(800), dollars(500), dollars(100)),
                     "Beta": month_rows(dollars(500), dollars(520), dollars(540), dollars(200))},
-        "composition": {"Alpha": {"open_cents": dollars(250), "open_deals_cents": dollars(240), "reopen_cents": dollars(10),
-                                  "new_cents": dollars(150), "part_month_actual_cents": 0, "lanes_without_future": []},
-                        "Beta": {"open_cents": dollars(240), "open_deals_cents": dollars(240), "reopen_cents": 0,
-                                 "new_cents": dollars(100), "part_month_actual_cents": 0, "lanes_without_future": [f"{BETA};source=X"]}},
+        "composition": {"Alpha": {"open_cents": dollars(250), "current_spell_cents": dollars(240), "after_reopen_cents": dollars(10),
+                                  "new_cents": dollars(150), "not_yet_created_cents": dollars(140), "lost_reopening_cents": dollars(10),
+                                  "part_month_actual_cents": 0, "lanes_without_future": []},
+                        "Beta": {"open_cents": dollars(240), "current_spell_cents": dollars(240), "after_reopen_cents": 0,
+                                 "new_cents": dollars(100), "not_yet_created_cents": dollars(100), "lost_reopening_cents": 0, "part_month_actual_cents": 0, "lanes_without_future": [f"{BETA};source=X"]}},
         "deals": {"known_at": "2025-07-31T23:59:59Z",
                   "closed_won": [won("w1", "Alpha", "2025-03-10", dollars(60)), won("w2", "Alpha", "2025-06-10", dollars(40)),
                                  won("w3", "Beta", "2025-05-10", dollars(200))],
-                  "open": [open_row("p1", "Alpha", dollars(15), 0.6, 90), open_row("p2", "Alpha", dollars(25), 0.5, 150),
+                  "open": [open_row("p1", "Alpha", dollars(15), 0.6, 90, 0.04, 4), open_row("p2", "Alpha", dollars(25), 0.5, 150, 0.05, 6),
                            open_row("p3", "Beta", dollars(20), 0.4, 100), open_row("p4", "Beta", dollars(40), 0.7, 100),
                            open_row("p5", "Beta", None, 0.3, 40)]},
         "evidence": {
@@ -543,7 +551,7 @@ FROM_EXPLORATION = {
     f"{label}:{s}"
     for label in ("monthly_target_equals_grid", "monthly_plan_implied_equals_grid", "monthly_forecast_equals_grid",
                   "monthly_actual_closed_equals_closed_to_date", "forecast_composition_sums_to_forecast",
-                  "closed_won_equals_closed_to_date", "open_deal_expectation_rows_equal_currently_open")
+                  "closed_won_equals_closed_to_date")
     for s in ("Alpha", "Beta", "Total")
 } | {
     f"{label}@{i}"
@@ -689,13 +697,26 @@ def test_forecast_composition_names_closed_open_deals_and_future_pipeline():
     ) == (dollars(250), dollars(150))
     assert comp["Beta"]["model_lanes_without_future_production"] == [f"{BETA};source=X"]
     assert (
-        comp["Alpha"]["from_open_deals_currently_open_cents"],
-        comp["Alpha"]["from_reopen_expectation_cents"],
-    ) == (dollars(240), dollars(10))
+        comp["Alpha"]["from_open_deals_current_spell_cents"],
+        comp["Alpha"]["from_open_deals_after_reopen_cents"],
+        comp["Alpha"]["from_future_pipeline_not_yet_created_cents"],
+        comp["Alpha"]["from_lost_deals_reopening_cents"],
+    ) == (dollars(240), dollars(10), dollars(140), dollars(10))
     assert (
-        comp["Total"]["from_open_deals_currently_open_cents"],
-        comp["Total"]["from_reopen_expectation_cents"],
-    ) == (dollars(480), dollars(10))
+        comp["Total"]["from_open_deals_current_spell_cents"],
+        comp["Total"]["from_open_deals_after_reopen_cents"],
+        comp["Total"]["from_future_pipeline_not_yet_created_cents"],
+        comp["Total"]["from_lost_deals_reopening_cents"],
+    ) == (dollars(480), dollars(10), dollars(240), dollars(10))
+    for old, new in (  # one release of aliases for the keys first added on this branch
+        ("from_open_deals_currently_open_cents", "from_open_deals_current_spell_cents"),
+        ("from_reopen_expectation_cents", "from_open_deals_after_reopen_cents"),
+    ):
+        assert comp["Alpha"][old] == comp["Alpha"][new]
+        assert "deprecated" in comp["Total"]["definitions"][old]
+    defs = comp["Total"]["definitions"]
+    assert "lost before the as-of date" in defs["from_lost_deals_reopening_cents"]
+    assert "not yet created" in defs["from_future_pipeline_not_yet_created_cents"]
     assert comp["Total"]["from_open_deals_cents"] == dollars(490) and comp["Total"][
         "closed_to_date_cents"
     ] == dollars(300)
@@ -710,11 +731,19 @@ def test_forecast_composition_names_closed_open_deals_and_future_pipeline():
 
 def test_open_deal_expectation_checks_say_which_are_independent_and_catch_a_break():
     doc = small_doc()
-    rows = check(doc, "open_deal_expectation_rows_equal_currently_open:Alpha")
+    for name in (
+        "open_deal_expectation_rows_equal_currently_open:Alpha",
+        "open_deal_expectation_rows_after_reopen_equal_composition:Alpha",
+        "open_deal_expectation_rows_equal_from_open_deals:Alpha",
+        "future_pipeline_split_sums_to_from_future_pipeline:Total",
+    ):
+        got = check(doc, name)
+        assert got["ok"] and got["kind"] == "document_consistency", name
     assert (
-        rows["ok"]
-        and rows["kind"] == "independent"
-        and rows["tolerance_cents"] == 2 + 12
+        check(doc, "open_deal_expectation_rows_equal_currently_open:Alpha")[
+            "tolerance_cents"
+        ]
+        == 2 + 12
     )
     split = check(doc, "open_deals_split_sums_to_from_open_deals:Total")
     assert split["ok"] and split["kind"] == "document_consistency"
@@ -722,13 +751,17 @@ def test_open_deal_expectation_checks_say_which_are_independent_and_catch_a_brea
     assert bounds["ok"] and bounds["kind"] == "document_consistency"
     explore = explore_input()
     explore["deals"]["open"][0]["win_probability_fiscal_year"] = 1.2
-    explore["deals"]["open"][2]["expected_cents_fiscal_year"] += dollars(1)
-    explore["composition"]["Beta"]["reopen_cents"] = dollars(5)
+    explore["deals"]["open"][2]["expected_cents_current_spell_fiscal_year"] += dollars(
+        1
+    )
+    explore["composition"]["Beta"]["after_reopen_cents"] = dollars(5)
+    explore["composition"]["Alpha"]["lost_reopening_cents"] = dollars(3)
     broken = small_doc(explore=explore)
     for name in (
         "open_deal_win_probabilities_within_zero_and_one",
         "open_deal_expectation_rows_equal_currently_open:Beta",
         "open_deals_split_sums_to_from_open_deals:Beta",
+        "future_pipeline_split_sums_to_from_future_pipeline:Alpha",
     ):
         assert check(broken, name)["ok"] is False, name
 
@@ -769,7 +802,9 @@ def test_deals_list_the_rows_behind_the_grid_known_at_the_as_of_date():
     )
     assert deals["expected_by_deal"]["available"] is True
     assert "fiscal year" in deals["expected_by_deal"]["basis"]
-    assert deals["open"][0]["win_probability_fiscal_year"] == 0.6
+    assert deals["open"][0]["win_probability_fiscal_year"] == pytest.approx(0.64)
+    assert deals["open"][0]["win_probability_current_spell_fiscal_year"] == 0.6
+    assert deals["open"][0]["expected_cents_after_reopen_fiscal_year"] == dollars(4)
     assert deals["open"][-1]["expected_uses_lane_average_size"] is True
     rec = deals["reconciliation"]["Alpha"]
     assert (
@@ -1119,19 +1154,34 @@ def test_seed_one_open_deals_carry_what_the_forecast_expects_from_each(
         r["amount_cents"] is None for r in rows
     )
     comp = doc["forecast_composition"]["Total"]
-    assert comp["from_reopen_expectation_cents"] > 0
+    assert comp["from_open_deals_after_reopen_cents"] > 0
+    assert comp["from_lost_deals_reopening_cents"] > 0
     assert (
         abs(
-            comp["from_open_deals_currently_open_cents"]
-            + comp["from_reopen_expectation_cents"]
+            comp["from_open_deals_current_spell_cents"]
+            + comp["from_open_deals_after_reopen_cents"]
             - comp["from_open_deals_cents"]
+        )
+        <= 12
+    )
+    assert (
+        abs(
+            comp["from_future_pipeline_not_yet_created_cents"]
+            + comp["from_lost_deals_reopening_cents"]
+            - comp["from_future_pipeline_cents"]
         )
         <= 12
     )
     ran = {c["name"]: c for c in doc["checks"]}
     for s in ("Enterprise", "Mid-Market", "SMB", "Total"):
-        assert ran[f"open_deal_expectation_rows_equal_currently_open:{s}"]["ok"]
-        assert ran[f"open_deals_split_sums_to_from_open_deals:{s}"]["ok"]
+        for name in (
+            "open_deal_expectation_rows_equal_currently_open",
+            "open_deal_expectation_rows_after_reopen_equal_composition",
+            "open_deal_expectation_rows_equal_from_open_deals",
+            "open_deals_split_sums_to_from_open_deals",
+            "future_pipeline_split_sums_to_from_future_pipeline",
+        ):
+            assert ran[f"{name}:{s}"]["ok"], name
     assert ran["open_deal_win_probabilities_within_zero_and_one"]["ok"]
 
 
