@@ -115,7 +115,7 @@ function renderRow(v, r) {
     ${cellBtn("plan", tint(r.plan.tone), `<div class="num">${esc(r.plan.text)}</div>
       <div class="line2"><b class="${ink(r.plan.tone)}">${esc(r.planPct)}</b> of target</div>
       <div class="line3">${esc(r.planDelta)}</div>`)}
-    ${cellBtn("closed", "", `<div class="num">${esc(r.closed.text)}</div><div class="line3"${sub}>${esc(r.open.text)}</div>`)}
+    ${cellBtn("closed", "", `<div class="num">${esc(r.closed.text)}</div><div class="line3 opensub"${sub}>${esc(r.open.count)} open${r.open.amount.kind === "na" ? "" : `<span class="listed"> · ${esc(r.open.amount.text)} listed</span>`} · ${esc(r.open.expected)}</div>`)}
     ${cellBtn("forecast", tint(r.forecast.tone), `<div class="num">${esc(r.forecast.text)}${was(r.forecastWas)}</div>
       <div class="line2"><b class="${ink(r.forecast.tone)}">${esc(r.forecastPct)}</b> of target</div>
       <div class="fbar"><i class="c" style="${pctStyle(r.fbar.closed.left, r.fbar.closed.width)}"></i><i class="t" style="${pctStyle(r.fbar.rest.left, r.fbar.rest.width)}"></i><i class="tick" style="left:${r.fbar.tick}%"></i></div>`, rangeWhy)}
@@ -224,7 +224,7 @@ function renderPage() {
 
 // ---- the drawers ------------------------------------------------------------------------------
 
-const COL_WIDTH = { id: "122px", source: "minmax(0,1fr)", stage: "minmax(0,1fr)", created: "78px", closed: "78px", cycle: "48px", days: "48px", age: "48px", amount: "78px" };
+const COL_WIDTH = { id: "112px", source: "minmax(0,1fr)", stage: "minmax(0,1fr)", created: "74px", closed: "74px", cycle: "48px", days: "48px", age: "40px", amount: "74px", prob: "54px", expected: "88px" };
 const SORT_FIRST = { id: "asc", source: "asc", stage: "asc" };
 
 function head(title, subtitle) {
@@ -261,7 +261,7 @@ function renderTable(table) {
   const th = a.columns
     .map((c) => {
       const on = a.sortKey === c.key;
-      return `<button type="button" class="th${c.align ? " r" : ""}" data-action="sort" data-key="${c.key}" aria-sort="${on ? (a.dir === "asc" ? "ascending" : "descending") : "none"}">${esc(c.label)}${on ? (a.dir === "asc" ? " ↑" : " ↓") : ""}</button>`;
+      return `<button type="button" class="th${c.align ? " r" : ""}" data-action="sort" data-key="${c.key}" aria-sort="${on ? (a.dir === "asc" ? "ascending" : "descending") : "none"}"${c.hint ? ` title="${esc(c.hint)}"` : ""}>${esc(c.label)}${on ? (a.dir === "asc" ? " ↑" : " ↓") : ""}</button>`;
     })
     .join("");
   const rows = a.rows
@@ -269,7 +269,11 @@ function renderTable(table) {
       (r) => `<div class="deal" ${tpl}>${a.columns
         .map((c) => {
           const cell = r.cells[c.key];
-          const cls = `${c.align ? "r " : ""}${c.key === "id" ? "id" : c.key === "amount" ? "amt" : "small"}`;
+          const cls = `${c.align ? "r " : ""}${c.key === "id" ? "id" : c.key === "amount" || c.key === "expected" ? "amt" : "small"}`;
+          if (c.key === "expected") {
+            const mark = cell.imputed ? `<span title="${esc(cell.reason)}">*</span>` : "";
+            return `<div class="${cls} exp"><i class="ebar" style="width:${r.bar ?? 0}%"></i><span>${esc(cell.text)}${mark}</span></div>`;
+          }
           return `<div class="${cls}">${cell.kind === "na" ? show(cell) : esc(cell.text)}</div>`;
         })
         .join("")}</div>`,
@@ -278,13 +282,11 @@ function renderTable(table) {
   const filters =
     a.filterOptions.length > 1
       ? `<span class="seg" role="group" aria-label="Filter">${a.filterOptions
-          .map((o) => `<button type="button" data-action="filter" data-value="${esc(o.value ?? "")}" aria-pressed="${a.filter === o.value}">${esc(o.label)} ${o.count}</button>`)
+          .map((o) => `<button type="button" data-action="filter" data-value="${esc(o.value ?? "")}" aria-pressed="${a.filter === o.value}">${esc(o.label)} ${o.count}${o.expected ? ` · ${esc(o.expected.text)}` : ""}</button>`)
           .join("")}</span>`
       : "";
-  const tot = a.total;
-  const totalText = `${tot.count} deal${tot.count === 1 ? "" : "s"}${table.hasAmount ? `, ${tot.text}` : ""}${tot.unknown ? `, ${tot.unknown} without an amount` : ""}`;
   return `<div class="dtable">
-    <div class="dealtools">${filters}<span class="grow"></span><span class="small tline">${esc(totalText)}</span></div>
+    <div class="dealtools">${filters}<span class="grow"></span><span class="small tline">${esc(a.total.line)}</span></div>
     ${a.note ? `<div class="small">${esc(a.note)}</div>` : ""}
     <div class="deal h" ${tpl}>${th}</div>${rows}
     ${a.hidden ? `<button type="button" class="link more" data-action="showall">Show all ${a.matching}</button>` : ""}
@@ -299,8 +301,9 @@ function renderComposition(c) {
       (p, i) => `<div class="cpart"><i class="sw ${fill[i]}"></i><span class="small">${esc(p.label)}</span><b class="num">${esc(p.text)}</b></div>`,
     )
     .join("");
+  const split = `<span class="small split">${esc(c.parts[1].split.text)}</span>`;
   const hint = c.parts[1].hint ? `<span class="hint" title="${esc(c.parts[1].hint)}">What open deals include</span>` : "";
-  return `<div class="comp"><div class="cbar">${bar}</div><div class="cparts">${legend}</div>${hint}</div>`;
+  return `<div class="comp"><div class="cbar">${bar}</div><div class="cparts">${legend}</div>${split}${hint}</div>`;
 }
 
 function renderCellDrawer(d) {

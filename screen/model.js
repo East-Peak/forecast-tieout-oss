@@ -449,18 +449,26 @@ const days = (n) => ({ cell: { kind: "value", text: `${n} d` }, sort: n });
 
 /** A table the screen sorts and filters. `rows` hold display cells, a sort value per column, and filter tags. */
 function makeTable({ columns, rows, defaultSort, filterField, allOption = true, defaultFilter = null, note = null, hasAmount = true, order = [] }) {
+  const hasExpected = rows.some((r) => r.expected !== undefined);
+  const withExpected = (option, of) => {
+    if (!hasExpected) return option;
+    const cents = sum(of.map((r) => r.expected));
+    return { ...option, expected: { cents, text: fmtMillions(cents) } };
+  };
   const counts = new Map();
   for (const r of rows) counts.set(r.tags[filterField], (counts.get(r.tags[filterField]) ?? 0) + 1);
-  const options = [...counts].sort((a, b) => rank(order, a[0]) - rank(order, b[0]) || b[1] - a[1] || String(a[0]).localeCompare(String(b[0]))).map(([value, count]) => ({ value, label: String(value), count }));
+  const options = [...counts].sort((a, b) => rank(order, a[0]) - rank(order, b[0]) || b[1] - a[1] || String(a[0]).localeCompare(String(b[0]))).map(([value, count]) => withExpected({ value, label: String(value), count }, rows.filter((r) => r.tags[filterField] === value)));
   return {
     columns,
     rows,
     defaultSort,
     filterField,
-    filterOptions: allOption ? [{ value: null, label: "All", count: rows.length }, ...options] : options,
+    filterOptions: allOption ? [withExpected({ value: null, label: "All", count: rows.length }, rows), ...options] : options,
     defaultFilter,
     note,
     hasAmount,
+    hasExpected,
+    barKey: hasExpected ? "expected" : null,
   };
 }
 
@@ -485,9 +493,18 @@ export function arrangeTable(table, { sortKey, dir, filter, limit } = {}) {
   const cents = sum(known);
   const rows = matching.map(({ r }) => r);
   const shown = limit ? rows.slice(0, limit) : rows;
+  const top = table.barKey ? Math.max(0, ...shown.map((r) => r.sort[table.barKey] ?? 0)) : 0;
+  const painted = table.barKey ? shown.map((r) => ({ ...r, bar: top ? ((r.sort[table.barKey] ?? 0) / top) * 100 : 0 })) : shown;
+  const expectedCents = table.hasExpected ? sum(rows.map((r) => r.expected)) : null;
+  const count = `${rows.length} deal${rows.length === 1 ? "" : "s"}`;
+  const money = table.hasAmount ? fmtMillions(cents) : "";
+  const unknown = rows.length - known.length;
+  const line = table.hasExpected
+    ? `${count}, ${money} listed, ${fmtMillions(expectedCents)} expected this year`
+    : `${count}${money ? `, ${money}` : ""}`;
   return {
     columns: table.columns,
-    rows: shown,
+    rows: painted,
     matching: rows.length,
     hidden: rows.length - shown.length,
     sortKey: key,
@@ -498,8 +515,10 @@ export function arrangeTable(table, { sortKey, dir, filter, limit } = {}) {
     total: {
       count: rows.length,
       cents,
-      text: table.hasAmount ? fmtMillions(cents) : "",
-      unknown: rows.length - known.length,
+      text: money,
+      unknown,
+      expectedCents,
+      line: `${line}${unknown ? `, ${unknown} without an amount` : ""}`,
     },
   };
 }
@@ -560,20 +579,32 @@ function closedTable(doc, name) {
 }
 
 function openTable(doc, name) {
+  const basis = doc.deals.expected_by_deal?.available ? doc.deals.expected_by_deal.basis : null;
   const rows = doc.deals.open
     .filter((d) => name === "Total" || d.segment === name)
     .map((d) => {
       const age = days(d.age_days);
-      return dealRow(d, {
-        cells: { stage: { kind: "value", text: d.stage }, age: age.cell },
-        sort: { stage: d.stage, age: age.sort },
+      const expected = { kind: "value", text: fmtDollars(d.expected_cents_fiscal_year) };
+      if (d.expected_uses_lane_average_size) {
+        expected.imputed = true;
+        expected.reason = "no amount on record: the engine used the lane’s average deal size";
+      }
+      const row = dealRow(d, {
+        cells: {
+          stage: { kind: "value", text: d.stage },
+          age: age.cell,
+          prob: { kind: "value", text: `${Math.round(d.win_probability_fiscal_year * 100)}%` },
+          expected,
+        },
+        sort: { stage: d.stage, age: age.sort, prob: d.win_probability_fiscal_year, expected: d.expected_cents_fiscal_year },
         tags: { stage: d.stage },
       });
+      return { ...row, expected: d.expected_cents_fiscal_year };
     });
   return makeTable({
-    columns: [COL.id, COL.source, COL.stage, COL.created, COL.age, COL.amount],
+    columns: [COL.id, COL.source, COL.stage, COL.created, COL.age, COL.amount, { key: "prob", label: "Win this FY", align: "r", hint: basis }, { key: "expected", label: "Expected", align: "r" }],
     rows,
-    defaultSort: { key: "amount", dir: "desc" },
+    defaultSort: { key: "expected", dir: "desc" },
     filterField: "stage",
   });
 }
@@ -687,7 +718,17 @@ function compositionView(doc, name) {
   let left = 0;
   const parts = COMPOSITION.map(([key, label]) => {
     const width = total ? (c[key] / total) * 100 : 0;
-    const part = { key, label, cents: c[key], text: fmtMillions(c[key]), left, width, hint: key === "from_open_deals_cents" ? (defs[key] ?? null) : null };
+    const open = key === "from_open_deals_cents";
+    const today = c.from_open_deals_currently_open_cents;
+    const reopen = c.from_reopen_expectation_cents;
+    const split = open
+      ? {
+          openToday: { cents: today, text: fmtThousands(today) },
+          reopen: { cents: reopen, text: fmtThousands(reopen) },
+          text: `${fmtThousands(today)} from deals open today, ${fmtThousands(reopen)} allowance for lost deals reopening`,
+        }
+      : null;
+    const part = { key, label, cents: c[key], text: fmtMillions(c[key]), left, width, split, hint: open ? (defs[key] ?? null) : null };
     left += width;
     return part;
   });
@@ -934,7 +975,10 @@ function rowView(doc, name, { sc, on, unit, shareOf }) {
     open: {
       count: g.open_deal_count,
       amount,
-      text: amount.kind === "na" ? `${g.open_deal_count} open` : `${g.open_deal_count} open · ${amount.text} listed`,
+      expected: `${fmtMillions(doc.forecast_composition[name].from_open_deals_cents)} expected`,
+      text: [`${g.open_deal_count} open`, amount.kind === "na" ? null : `${amount.text} listed`, `${fmtMillions(doc.forecast_composition[name].from_open_deals_cents)} expected`]
+        .filter(Boolean)
+        .join(" · "),
     },
     forecast: { cents: forecastCents, text: fmtMillions(forecastCents), tone: shareTone(forecastCents, target) },
     forecastWas: was(on, g.forecast_cents, forecastCents),

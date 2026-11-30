@@ -704,7 +704,7 @@ test("forecast: open deals sum to the listed amount, sortable, filterable by sta
     const all = arrangeTable(t, {});
     assert.equal(all.total.cents, doc.grid[name].open_amount_cents, name);
     assert.equal(all.total.count, doc.grid[name].open_deal_count, name);
-    assert.deepEqual(t.columns.map((c) => c.key), ["id", "source", "stage", "created", "age", "amount"]);
+    assert.deepEqual(t.columns.map((c) => c.key), ["id", "source", "stage", "created", "age", "amount", "prob", "expected"]);
   }
   const t = cellDrawer(doc, "Total", "forecast").table;
   assert.equal(t.filterField, "stage");
@@ -928,4 +928,105 @@ test("the document's conditional text is sentence-cased for display, never rewri
   assert.equal(t.conditional, SC(FOCUS).conditional);
   assert.equal(t.sentence, SC(FOCUS).conditional.charAt(0).toUpperCase() + SC(FOCUS).conditional.slice(1));
   assert.match(t.sentence, /^Conditional what-if/);
+});
+
+// ---- what the forecast expects from each open deal --------------------------------------------------
+
+const TOL = 12; // the document's own composition tolerance, in cents
+const expectedSum = (rows) => sum(rows.map((r) => r.sort.expected));
+
+test("open deals: expected values per segment add up to the open-today part of the forecast", () => {
+  for (const name of SEGMENTS) {
+    const t = cellDrawer(doc, name, "forecast").table;
+    const open = doc.forecast_composition[name].from_open_deals_currently_open_cents;
+    assert.ok(Math.abs(expectedSum(t.rows) - open) <= TOL, name);
+    assert.equal(arrangeTable(t, {}).total.expectedCents, expectedSum(t.rows));
+  }
+});
+
+test("open deals table: win probability and expected after the amount, expected descending first", () => {
+  const t = cellDrawer(doc, "Total", "forecast").table;
+  assert.deepEqual(t.columns.map((c) => c.key), ["id", "source", "stage", "created", "age", "amount", "prob", "expected"]);
+  assert.deepEqual([t.defaultSort.key, t.defaultSort.dir], ["expected", "desc"]);
+  const a = arrangeTable(t, {}).rows.map((r) => r.sort.expected);
+  assert.deepEqual(a, [...a].sort((x, y) => y - x));
+  const p = arrangeTable(t, { sortKey: "prob", dir: "asc" }).rows.map((r) => r.sort.prob);
+  assert.deepEqual(p, [...p].sort((x, y) => x - y));
+});
+
+test("the win probability reads as a whole percent, the expected figure in dollars", () => {
+  const t = cellDrawer(doc, "Total", "forecast").table;
+  const src = doc.deals.open.find((d) => d.id === t.rows[0].id);
+  const r = t.rows[0];
+  assert.equal(r.cells.prob.text, `${Math.round(src.win_probability_fiscal_year * 100)}%`);
+  assert.equal(r.cells.expected.text, fmtDollars(src.expected_cents_fiscal_year));
+  assert.match(r.cells.prob.text, /^\d+%$/);
+});
+
+test("the probability header carries the document's own basis, nothing else", () => {
+  const t = cellDrawer(doc, "Total", "forecast").table;
+  assert.equal(t.columns.find((c) => c.key === "prob").hint, doc.deals.expected_by_deal.basis);
+  assert.equal(t.columns.find((c) => c.key === "expected").hint ?? null, null);
+});
+
+test("the expected bar is scaled to the largest expected value among the visible rows", () => {
+  const t = cellDrawer(doc, "Total", "forecast").table;
+  const all = arrangeTable(t, {});
+  const top = Math.max(...all.rows.map((r) => r.sort.expected));
+  for (const r of all.rows) assert.ok(Math.abs(r.bar - (r.sort.expected / top) * 100) < 1e-9);
+  const stage = arrangeTable(t, { filter: "Discovery" });
+  const top2 = Math.max(...stage.rows.map((r) => r.sort.expected));
+  assert.ok(Math.abs(Math.max(...stage.rows.map((r) => r.bar)) - 100) < 1e-9);
+  assert.ok(top2 <= top);
+  assert.equal(arrangeTable(cellDrawer(doc, "Total", "closed").table, {}).rows[0].bar, undefined);
+});
+
+test("the totals line names the listed and the expected dollars", () => {
+  const a = arrangeTable(cellDrawer(doc, "Enterprise", "forecast").table, {});
+  assert.equal(
+    a.total.line,
+    `${a.total.count} deals, ${fmtMillions(a.total.cents)} listed, ${fmtMillions(a.total.expectedCents)} expected this year`,
+  );
+  const c = arrangeTable(cellDrawer(doc, "Enterprise", "closed").table, {});
+  assert.equal(c.total.line, `${c.total.count} deals, ${fmtMillions(c.total.cents)}`);
+});
+
+test("each stage filter carries its expected dollars and they add to the whole", () => {
+  const t = cellDrawer(doc, "Total", "forecast").table;
+  const stages = t.filterOptions.slice(1);
+  for (const o of stages) {
+    const rows = t.rows.filter((r) => r.tags.stage === o.value);
+    assert.equal(o.expected.cents, expectedSum(rows));
+    assert.equal(o.expected.text, fmtMillions(expectedSum(rows)));
+  }
+  assert.equal(sum(stages.map((o) => o.expected.cents)), t.filterOptions[0].expected.cents);
+  assert.equal(cellDrawer(doc, "Total", "closed").table.filterOptions[1].expected, undefined);
+});
+
+test("a deal with no recorded amount shows its expected figure marked as the lane's average size", () => {
+  const d = clone();
+  Object.assign(d.deals.open[0], { amount_cents: { status: "unavailable", reason: "none on record" }, expected_uses_lane_average_size: true });
+  const r = arrangeTable(cellDrawer(d, "Total", "forecast").table, {}).rows.find((x) => x.id === d.deals.open[0].id);
+  assert.equal(r.cells.amount.kind, "na");
+  assert.equal(r.cells.expected.imputed, true);
+  assert.match(r.cells.expected.reason, /average/);
+  assert.equal(arrangeTable(cellDrawer(doc, "Total", "forecast").table, {}).rows.every((x) => !x.cells.expected.imputed), true);
+});
+
+test("the open-deal part splits into deals open today and an allowance for reopening", () => {
+  const p = cellDrawer(doc, "Enterprise", "forecast").composition.parts[1];
+  const c = doc.forecast_composition.Enterprise;
+  assert.equal(p.split.openToday.cents, c.from_open_deals_currently_open_cents);
+  assert.equal(p.split.reopen.cents, c.from_reopen_expectation_cents);
+  assert.equal(p.split.text, `${fmtThousands(c.from_open_deals_currently_open_cents)} from deals open today, ${fmtThousands(c.from_reopen_expectation_cents)} allowance for lost deals reopening`);
+  assert.equal(cellDrawer(doc, "Enterprise", "forecast").composition.parts.length, 3);
+  assert.equal(cellDrawer(doc, "Enterprise", "forecast").composition.parts[0].split, null);
+});
+
+test("the closed cell's sub-line adds the expected dollars from open deals", () => {
+  for (const r of buildView(doc).rows) {
+    const c = doc.forecast_composition[r.name];
+    assert.equal(r.open.expected, `${fmtMillions(c.from_open_deals_cents)} expected`);
+    assert.equal(r.open.text, `${r.open.count} open · ${r.open.amount.text} listed · ${fmtMillions(c.from_open_deals_cents)} expected`);
+  }
 });

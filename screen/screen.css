@@ -283,3 +283,11 @@ button.cell, button.item, button.inrow { cursor: pointer; }
 button.cell { position: relative; }
 .chev { position: absolute; top: 5px; right: 5px; color: var(--text3); opacity: 0; pointer-events: none; }
 button.cell:hover .chev, button.cell:focus-visible .chev, button.cell[aria-expanded="true"] .chev { opacity: 1; }
+
+/* what the forecast expects from each open deal */
+.deal > div { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.deal .exp { position: relative; }
+.deal .exp .ebar { position: absolute; left: 0; top: 2px; bottom: 2px; background: rgba(18, 61, 43, 0.16); }
+.deal .exp span { position: relative; }
+.split { display: block; color: var(--text3); }
+@media (min-width: 1200px) { body.drawer-open .listed { display: none; } }
