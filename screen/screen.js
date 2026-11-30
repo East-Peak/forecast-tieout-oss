@@ -14,6 +14,7 @@ const state = {
   active: null, // the one what-if that is on: a scenario id, or null
   table: {}, // the open drawer's table: { sortKey, dir, filter, all }
   how: false,
+  support: false,
   small: false,
   unused: false,
   checks: false,
@@ -195,17 +196,12 @@ function renderFooter(v) {
         : ""
     }`;
   const c = v.checks;
-  const checks = `<button type="button" class="link" data-action="checks" aria-expanded="${state.checks}">${esc(c.text)}</button>
-    ${
-      state.checks
-        ? `<ul class="plainlist">${c.items
-            .map(
-              (i) =>
-                `<li class="${i.ok ? "" : "fail"}" ${i.basis ? `title="${esc(i.basis)}"` : ""}>${esc(i.name)}: ${i.ok ? "ok" : `differs by ${esc(i.difference)} ${esc(i.unit)}`}${i.kind === "independent" ? " (independent)" : ""}</li>`,
-            )
-            .join("")}</ul>`
-        : ""
-    }`;
+  const row = (i) => {
+    const what = i.status === "failed" ? `differs by ${esc(i.difference)} ${esc(i.unit)}` : i.status === "skipped" ? `skipped${i.reason ? `, ${esc(i.reason)}` : ""}` : "ok";
+    return `<li class="${i.status === "failed" ? "fail" : i.status === "skipped" ? "skip" : ""}"${i.basis ? ` title="${esc(i.basis)}"` : ""}>${esc(i.name)}: ${what}${i.kind === "independent" ? " (independent)" : ""}</li>`;
+  };
+  const checks = `<button type="button" class="link" data-action="checks" aria-expanded="${state.checks}" title="${c.independent} of them compare two separately computed sources">${esc(c.text)}</button>
+    ${state.checks ? `<ul class="plainlist">${c.items.map(row).join("")}</ul>` : ""}`;
   return `<footer class="foot">${unused}${checks}</footer>`;
 }
 
@@ -225,7 +221,12 @@ function renderPage() {
 // ---- the drawers ------------------------------------------------------------------------------
 
 const COL_WIDTH = { id: "106px", source: "minmax(0,1.3fr)", stage: "minmax(0,1fr)", created: "74px", closed: "74px", cycle: "48px", days: "48px", age: "40px", amount: "74px", prob: "54px", expected: "88px" };
-const SORT_FIRST = { id: "asc", source: "asc", stage: "asc" };
+Object.assign(COL_WIDTH, {
+  month: "72px", ramped: "64px", open: "64px", load: "44px", admissions: "72px", exits: "64px", used: "60px",
+  start: "92px", months: "74px", tenured: "86px", opps: "56px", sourced: "70px", employment: "88px", assignment: "100px",
+  opportunities: "88px", role: "44px", segment: "minmax(0,1fr)", planned: "88px", slip: "84px", employed: "64px", short: "88px",
+});
+const SORT_FIRST = { id: "asc", source: "asc", stage: "asc", month: "asc", start: "asc", planned: "asc", employment: "asc", assignment: "asc", role: "asc", segment: "asc" };
 
 function head(title, subtitle) {
   const back = state.back ? `<button type="button" class="link back" data-action="back">Back</button>` : "";
@@ -342,22 +343,131 @@ function renderToggle(t) {
   </div>`;
 }
 
+function lanesHtml(lanes) {
+  return lanes
+    .map((l) => `<dd>${esc(l.name)}: ${l.reason ? `<span class="na" title="${esc(l.reason)}">${esc(l.text)}</span>` : `${esc(l.text)}, weight ${esc(l.weight)}`}</dd>`)
+    .join("");
+}
+
+function boxHtml(b, i, d) {
+  const unlike = i === 1 && d.notLikeForLike ? `<span class="nl" title="${esc(d.notLikeForLike.reason)}">${esc(d.notLikeForLike.text)}</span>` : "";
+  const big = b.na
+    ? `<span class="big na" title="${esc(b.reason)}">${esc(b.text)}</span>`
+    : `<span class="big${b.wide ? " wide" : ""}"${b.hint ? ` title="${esc(b.hint)}"` : ""}>${esc(b.text)}</span>`;
+  return `<div${b.low ? ' class="low"' : ""}><span class="label"${b.labelHint ? ` title="${esc(b.labelHint)}"` : ""}>${esc(b.label)}</span>${unlike}${big}<span class="small">${esc(b.sub)}</span></div>`;
+}
+
+// ---- the charts of the input drawers ------------------------------------------------------------
+
+function renderSeries(chart, title = "") {
+  const bar = (b) =>
+    b.na ? `<i class="b na" title="${esc(b.reason)}"></i>` : `<i class="b s-${b.cls}${b.overlay ? " ov" : ""}" style="height:${b.pct}%"></i>`;
+  const cols = chart.months
+    .map(
+      (m) => `<div class="mc-col${m.faded ? " faded" : ""}" title="${esc(m.title)}">
+        <div class="mc-bars">${m.bars.map(bar).join("")}${m.tick ? `<i class="tk" style="bottom:${m.tick.pct}%"></i>` : ""}</div>
+        <div class="mc-l">${esc(m.label)}${m.tag ? `<b>${esc(m.tag)}</b>` : ""}</div></div>`,
+    )
+    .join("");
+  const lines = chart.lines.length
+    ? `<div class="mc-lines">${chart.lines.map((l) => `<i class="ln s-${l.key}${l.dashed ? " dashed" : ""}${l.dotted ? " dotted" : ""}" style="bottom:${l.pct}%"><span>${esc(l.text)}</span></i>`).join("")}</div>`
+    : "";
+  const key = chart.key
+    .map((k) => (k.shape ? `<span><i class="ks ks-${k.shape} s-${k.cls}"></i>${esc(k.text)}</span>` : `<span>${esc(k.text)}</span>`))
+    .join("");
+  return `<div class="chart">${title ? `<div class="key"><h3>${esc(title)}</h3></div>` : ""}<div class="mc-top">${esc(chart.scale.text)}</div>
+    <div class="mchart">${cols}${lines}</div><div class="key mc-key">${key}</div></div>`;
+}
+
+function renderRamp(r) {
+  const W = 600;
+  const H = 120;
+  const pt = ([x, y]) => `${(x * W).toFixed(1)},${((1 - y) * H).toFixed(1)}`;
+  const X = (x) => (x * W).toFixed(1);
+  const Y = (y) => ((1 - y) * H).toFixed(1);
+  const drops = ["plan", "fitted"]
+    .filter((k) => r.crossingX[k] !== null)
+    .map((k) => `<line class="drop s-${k}" x1="${X(r.crossingX[k])}" x2="${X(r.crossingX[k])}" y1="${Y(r.half)}" y2="${H}"/>`)
+    .join("");
+  const svg = `<svg class="ramp" viewBox="0 0 ${W} ${H}" role="img" aria-label="Ramp curve">
+    <line class="half" x1="0" x2="${W}" y1="${Y(r.half)}" y2="${Y(r.half)}"/>
+    <polyline class="curve s-plan" points="${r.plan.map(pt).join(" ")}"/>
+    <polyline class="curve s-fitted" points="${r.fitted.map(pt).join(" ")}"/>
+    ${drops}
+    ${r.dots.map((d) => `<circle class="rawdot" cx="${X(d.x)}" cy="${Y(d.y)}" r="3.5"><title>${esc(d.title)}</title></circle>`).join("")}
+  </svg>`;
+  const labels = `<div class="ramp-x" style="grid-template-columns:repeat(${r.months}, minmax(0, 1fr))">${r.labels.map((m) => `<div>${m}</div>`).join("")}</div>`;
+  const key = r.key.map((k) => `<span><i class="ks ks-${k.shape} s-${k.cls}"></i>${esc(k.text)}</span>`).join("");
+  return `<div class="chart"><div class="mc-top">${esc(r.top)}</div>${svg}${labels}<div class="key mc-key">${key}</div></div>`;
+}
+
+function renderStrip(st) {
+  const dots = st.dots.map((d) => `<i class="sdot" style="left:${d.x}%;bottom:${d.level * 9}px" title="${esc(d.title)}"></i>`).join("");
+  const med = st.median ? `<i class="smed" style="left:${st.median.x}%" title="${esc(st.median.text)}"><span>${esc(st.median.text)}</span></i>` : "";
+  return `<div class="chart"><div class="strip" style="height:${st.levels * 9 + 14}px">${dots}${med}</div>
+    <div class="strip-x"><span>${esc(st.zeroText)}</span><span>${esc(st.reachText)}</span></div></div>`;
+}
+
+function renderRows(columns, rows, cells) {
+  const tpl = `style="grid-template-columns:minmax(0,1fr) ${columns.slice(1).map(() => "104px").join(" ")}"`;
+  return `<div class="dtable"><div class="deal h" ${tpl}>${columns.map((c, i) => `<div${i ? ' class="r"' : ""}>${esc(c)}</div>`).join("")}</div>${rows
+    .map((r) => `<div class="deal" ${tpl}>${cells(r).map((c, i) => `<div class="${i ? "r " : ""}small">${c}</div>`).join("")}</div>`)
+    .join("")}</div>`;
+}
+
+function renderPooling(p) {
+  const rows = p.support.rows;
+  const open = state.support
+    ? renderRows(p.support.columns, rows, (r) => [esc(r.name), esc(r.numeratorText), esc(r.denominatorText), esc(r.rate)])
+    : "";
+  return `<button type="button" class="link" data-action="support" aria-expanded="${state.support}" title="${esc(p.hint)}">${esc(p.title)}</button>${open}`;
+}
+
+function renderInputBody(d) {
+  const lines = (list) => list.map((l) => `<div class="small">${esc(l.text)}</div>`).join("");
+  switch (d.rowsKind) {
+    case "monthly_flow": {
+      const src = renderRows(["Lane", "MQLs", "Opportunities", "Rate"], d.bySource.rows, (r) => [
+        esc(r.name), esc(r.mqlsText), r.opportunities.kind === "na" ? show(r.opportunities) : esc(r.opportunities.text), r.reason ? show({ kind: "na", text: r.rate, reason: r.reason }) : esc(r.rate),
+      ]);
+      const cover = d.coverage ? `<div class="small"><span class="hint" title="${esc(d.coverage.hint)}">${esc(d.coverage.text)}</span></div>` : "";
+      const pool = d.pooling ? `<div class="pool" title="${esc(d.pooling.hint)}">${lines(d.pooling.lines)}</div>` : "";
+      const offer = d.offerRatio.lines.length ? `<div class="pool" title="${esc(d.offerRatio.hint)}">${lines(d.offerRatio.lines)}</div>` : "";
+      return `${renderSeries(d.chart)}${src}${cover}${pool}${offer}${d.pooling ? renderPooling(d.pooling) : ""}`;
+    }
+    case "person_month":
+      return `${d.charts.map((c) => renderSeries(c, c.title)).join("")}${renderTable(d.table)}
+        ${d.pooling ? `<div class="pool small" title="${esc(d.pooling.hint)}">${esc(d.pooling.text)}</div>${renderPooling(d.pooling)}` : ""}`;
+    case "team_month":
+      return `${renderSeries(d.chart)}${d.rampLine ? `<div class="small" title="${esc(d.howTaken)}">${esc(d.rampLine)}</div>` : ""}${renderTable(d.table)}`;
+    case "person_months":
+      return `${renderRamp(d.ramp)}${renderTable(d.table)}<div class="small">${esc(d.rowsLine)}</div>`;
+    case "requisitions":
+      return `${renderStrip(d.strip)}${renderTable(d.table)}`;
+    default:
+      return `${renderSeries(d.chart)}${renderTable(d.table)}`;
+  }
+}
+
+function renderInputDrawer(d) {
+  const how = state.how
+    ? `<div class="how"><dl>${d.how.entries.map((e) => `<dt>${esc(e.label)}</dt><dd>${esc(e.text)}</dd>`).join("")}${d.how.lanes.length ? `<dt>modeled by lane</dt>${lanesHtml(d.how.lanes)}` : ""}</dl></div>`
+    : "";
+  return `${head(d.title, d.subtitle)}<div class="rates">${d.boxes.map((b, i) => boxHtml(b, i, d)).join("")}</div>
+    <div class="small">${esc(d.window)} <button type="button" class="link" data-action="how" aria-expanded="${state.how}">How this is counted</button></div>${how}
+    ${d.toggle ? renderToggle(d.toggle) : ""}${renderInputBody(d)}`;
+}
+
 function renderItemDrawer(d) {
+  if (d.rowsKind) return renderInputDrawer(d);
   const boxes = d.hasEvidence
-    ? d.boxes
-        .map(
-          (b, i) => `<div${b.low ? ' class="low"' : ""}><span class="label">${esc(b.label)}</span>${i === 1 && d.notLikeForLike ? `<span class="nl" title="${esc(d.notLikeForLike.reason)}">${esc(d.notLikeForLike.text)}</span>` : ""}
-            <span class="big"${b.hint ? ` title="${esc(b.hint)}"` : ""}>${esc(b.text)}</span><span class="small">${esc(b.sub)}</span></div>`,
-        )
-        .join("")
+    ? d.boxes.map((b, i) => boxHtml(b, i, d)).join("")
     : `<div><span class="label">The plan assumed</span><span class="big">${esc(d.planText)}</span><span class="small">${esc(d.owner)}</span></div>
        <div><span class="label">Running at</span><span class="big">${d.observed.kind === "na" ? show(d.observed) : esc(d.observed.text)}</span></div>`;
   let body = "";
   if (d.hasEvidence) {
     const e = d;
-    const lanes = e.estimatorLanes
-      .map((l) => `<dd>${esc(l.name)}: ${l.reason ? `<span class="na" title="${esc(l.reason)}">${esc(l.text)}</span>` : `${esc(l.text)}, weight ${esc(l.weight)}`}</dd>`)
-      .join("");
+    const lanes = lanesHtml(e.estimatorLanes);
     const how = state.how
       ? `<div class="how">${esc(e.estimator ?? "")}<dl>${Object.entries(e.definitions)
           .map(([k, t]) => `<dt>${esc(k.replace(/_/g, " "))}</dt><dd>${esc(t)}</dd>`)
@@ -420,6 +530,7 @@ function openDrawer(drawer, opener, { fromDrawer = false } = {}) {
   state.drawer = drawer;
   state.opener = fromDrawer && state.back ? state.back.opener : opener;
   state.how = false;
+  state.support = false;
   renderPage();
   $drawer.querySelector(".close")?.focus();
 }
@@ -441,6 +552,7 @@ function goBack() {
   state.opener = opener;
   state.table = {};
   state.how = false;
+  state.support = false;
   renderPage();
   $drawer.querySelector(".close")?.focus();
 }
@@ -493,6 +605,10 @@ const actions = {
   },
   how() {
     state.how = !state.how;
+    redrawDrawer();
+  },
+  support() {
+    state.support = !state.support;
     redrawDrawer();
   },
   small() {

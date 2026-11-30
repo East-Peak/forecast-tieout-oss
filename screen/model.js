@@ -119,12 +119,40 @@ const METRIC_NAMES = {
   provisional_cost_per_mql: "Cost per MQL",
   provisional_source_mix: "Source mix",
   provisional_spend: "Spend",
+  // the fields the input drawers label
+  mqls: "MQLs",
+  offers: "Offers",
+  admissions: "Admissions",
+  opportunities: "Opportunities",
+  opportunities_created: "Opportunities created",
+  opportunities_sourced: "Opportunities sourced",
+  opportunities_sourced_by_tenured: "Opportunities sourced by tenured people",
+  person_months: "Person-months",
+  tenured_person_months: "Tenured person-months",
+  employed_heads: "Employed heads",
+  planned_heads: "Planned heads",
+  ramped_heads: "Ramped heads",
+  short_of_plan: "Short of plan",
+  open_end: "Open at end",
+  load_end: "Load per ramped AE at month end",
+  capacity_exits: "Capacity exits",
+  used_for_ceiling: "Used for the estimate",
+  slip_days: "Slip",
+  planned_start: "Planned start",
+  employment_start: "Employment start",
+  current_assignment_start: "Current assignment start",
+  pooling_support: "Pooling support",
+  group: "Group",
+  ratio: "Ratio",
+  raw_ratio: "Raw ratio",
+  floored_at_one: "Floored at one",
 };
 
-/** A metric's name from the one map; one the map does not know keeps its id, underscores replaced. */
+/** A metric's, or a field's, name from the one map; one the map does not know keeps its id, underscores replaced. */
 export function metricLabel(metric) {
   return METRIC_NAMES[metric] ?? metric.replace(/_/g, " ");
 }
+export const fieldLabel = metricLabel;
 
 export function laneLabel(planLane) {
   return planLane
@@ -236,17 +264,25 @@ function itemName(item) {
 const readable = (name) => name.replace(/_/g, " ").replace(":", " · ");
 
 export function checksView(doc) {
-  const total = doc.checks.length;
-  const failing = doc.checks.filter((c) => !c.ok);
+  const summary = doc.check_summary ?? {
+    ok: doc.checks.filter((c) => c.status === "ok").length,
+    skipped: doc.checks.filter((c) => c.status === "skipped").length,
+    failed: doc.checks.filter((c) => c.status === "failed").length,
+  };
+  const total = summary.ok + summary.skipped + summary.failed;
+  const failing = doc.checks.filter((c) => c.status === "failed");
   const independent = doc.checks.filter((c) => c.kind === "independent").length;
   return {
     total,
-    passing: total - failing.length,
+    passing: summary.ok,
+    skipped: summary.skipped,
     independent,
-    text: `${total - failing.length} of ${total} checks pass (${independent} independent)`,
+    text: `${summary.ok} of ${total} checks pass${summary.skipped > 0 ? `, ${summary.skipped} skipped` : ""}`,
     items: doc.checks.map((c) => ({
       name: readable(c.name),
       ok: c.ok,
+      status: c.status,
+      reason: c.reason ?? null,
       kind: c.kind,
       basis: c.basis,
       difference: c.difference_cents,
@@ -448,7 +484,7 @@ function amountCell(v) {
 const days = (n) => ({ cell: { kind: "value", text: `${n} d` }, sort: n });
 
 /** A table the screen sorts and filters. `rows` hold display cells, a sort value per column, and filter tags. */
-function makeTable({ columns, rows, defaultSort, filterField, allOption = true, defaultFilter = null, note = null, hasAmount = true, order = [] }) {
+function makeTable({ columns, rows, defaultSort, filterField, allOption = true, defaultFilter = null, note = null, hasAmount = true, order = [], noun = ["deal", "deals"], summary = null }) {
   const hasExpected = rows.some((r) => r.expected !== undefined);
   const withExpected = (option, of) => {
     if (!hasExpected) return option;
@@ -469,6 +505,8 @@ function makeTable({ columns, rows, defaultSort, filterField, allOption = true, 
     hasAmount,
     hasExpected,
     barKey: hasExpected ? "expected" : null,
+    noun,
+    summary,
   };
 }
 
@@ -496,10 +534,12 @@ export function arrangeTable(table, { sortKey, dir, filter, limit } = {}) {
   const top = table.barKey ? Math.max(0, ...shown.map((r) => r.sort[table.barKey] ?? 0)) : 0;
   const painted = table.barKey ? shown.map((r) => ({ ...r, bar: top ? ((r.sort[table.barKey] ?? 0) / top) * 100 : 0 })) : shown;
   const expectedCents = table.hasExpected ? sum(rows.map((r) => r.expected)) : null;
-  const count = `${rows.length} deal${rows.length === 1 ? "" : "s"}`;
+  const count = `${rows.length} ${table.noun[rows.length === 1 ? 0 : 1]}`;
   const money = table.hasAmount ? fmtMillions(cents) : "";
-  const unknown = rows.length - known.length;
-  const line = table.hasExpected
+  const unknown = table.hasAmount ? rows.length - known.length : 0;
+  const line = table.summary
+    ? `${count}, ${table.summary(rows)}`
+    : table.hasExpected
     ? `${count}, ${money} listed, ${fmtMillions(expectedCents)} expected this year`
     : `${count}${money ? `, ${money}` : ""}`;
   return {
@@ -785,6 +825,7 @@ export function evidenceView(doc, evidenceId) {
   const item = allItems(doc).find((i) => i.evidence_id === evidenceId);
   const ev = item ? evidenceOf(doc, item) : null;
   if (!ev) return null;
+  if (ev.rows_kind) return inputEvidence(doc, item, ev);
   const unit = ev.unit;
   const metric = item.metric;
   const hasLost = ev.counts.lost !== undefined;
@@ -859,6 +900,510 @@ export function evidenceView(doc, evidenceId) {
       unresolved: s.censored ?? 0,
       widthPct: { won: share(s.won, total(s)), lost: share(s.lost, total(s)), unresolved: share(s.censored, total(s)) },
     })),
+  };
+}
+
+// ---- the plan inputs that are not deals ----------------------------------------------------------
+// One drawer per rows_kind. Every sentence on screen is a document field or a field name humanized.
+
+const num = (n, d = 1) => n.toLocaleString("en-US", { maximumFractionDigits: d });
+const isNum = (v) => typeof v === "number" && Number.isFinite(v);
+const lc = (text) => lowerFirst(text);
+const monthName = (m) => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
+const span = ([a, b]) => `${monthName(a)} to ${monthName(b)}`;
+const wholeLane = (lane) => lane.split(";").map((kv) => kv.split("=")[1]).filter((v) => v && v !== "*").join(", ");
+const parentName = (p) => (p === "*" ? "all segments" : wholeLane(p));
+const signed = (n) => (n < 0 ? `${MINUS}${num(-n, 1)}` : num(n, 1));
+
+const figCell = (v, d = 1, show = (x) => num(x, d)) =>
+  isNum(v)
+    ? { cell: { kind: "value", text: show(v) }, sort: v }
+    : { cell: isStatus(v) ? cellView(v, String) : { kind: "na", text: NA, reason: "no value in the document" }, sort: null };
+const textCell = (text, sort = text) => ({ cell: { kind: "value", text }, sort });
+
+/** A sortable table of rows `{ id, cols: { key: { cell, sort } }, tags }`; no filter row, no money. */
+function inputTable({ columns, rows, defaultSort, noun, summary }) {
+  return makeTable({
+    columns,
+    rows: rows.map(({ id, cols, tags = {} }) => ({
+      id,
+      cents: null,
+      cells: Object.fromEntries(Object.entries(cols).map(([k, c]) => [k, c.cell])),
+      sort: Object.fromEntries(Object.entries(cols).map(([k, c]) => [k, c.sort])),
+      tags: { all: "all", ...tags },
+    })),
+    defaultSort,
+    filterField: "all",
+    allOption: false,
+    hasAmount: false,
+    noun,
+    summary,
+  });
+}
+const sortSum = (rows, key) => sum(rows.map((r) => r.sort[key] ?? 0));
+
+/** Months along the bottom, bars and a tick scaled to the tallest of everything drawn, lines across. */
+function finishChart(months, lines, key) {
+  const top = Math.max(0, ...months.flatMap((m) => [...m.bars, m.tick ?? {}].map((b) => b.value ?? 0)), ...lines.map((l) => l.value));
+  const scale = top || 1;
+  const pctOf = (v) => ((v ?? 0) / scale) * 100;
+  for (const m of months) {
+    for (const b of m.bars) b.pct = pctOf(b.value);
+    if (m.tick) m.tick.pct = pctOf(m.tick.value);
+  }
+  for (const l of lines) l.pct = pctOf(l.value);
+  return { months, lines, key, scale: { value: scale, text: num(scale, 1) } };
+}
+
+function monthSlot(i, month, n) {
+  const mo = Number(month.slice(5, 7));
+  return {
+    month,
+    label: n > 14 ? (mo % 6 === 1 ? MONTHS[mo - 1] : "") : monthLabel(i, mo),
+    tag: month.endsWith("-01") || i === 0 ? `’${month.slice(2, 4)}` : null,
+  };
+}
+
+const naBar = (cls, reason) => ({ cls, value: null, na: true, reason });
+const barOfNumber = (cls, v) => (isNum(v) ? { cls, value: v } : naBar(cls, isStatus(v) ? v.reason : "no value in the document"));
+
+function flowView(ev) {
+  const months = [...new Set(ev.rows.map((r) => r.month))].sort();
+  const chart = finishChart(
+    months.map((month, i) => {
+      const mine = ev.rows.filter((r) => r.month === month);
+      const mqls = sum(mine.map((r) => r.mqls));
+      const opps = sum(mine.map((r) => (isNum(r.opportunities_created) ? r.opportunities_created : 0)));
+      const faded = !mine.some((r) => r.in_offers_per_mql_window);
+      return {
+        ...monthSlot(i, month, months.length),
+        faded,
+        title: `${monthName(month)}: ${num(mqls)} MQLs, ${num(opps)} opportunities${faded ? ", outside the window" : ""}`,
+        bars: [{ cls: "mql", value: mqls }, { cls: "opp", value: opps, overlay: true }],
+        tick: null,
+      };
+    }),
+    [],
+    [
+      { shape: "bar", cls: "mql", text: fieldLabel("mqls") },
+      { shape: "bar", cls: "opp", text: lc(fieldLabel("opportunities_created")) },
+      { shape: null, text: "light months are outside the window" },
+    ],
+  );
+  const rows = ev.by_source_lane.map((l) => {
+    const opps = isNum(l.opportunities) ? l.opportunities : null;
+    const why = isStatus(l.opportunities) ? l.opportunities.reason : "no value in the document";
+    return {
+      name: wholeLane(l.source_lane),
+      mqls: l.mqls,
+      mqlsText: num(l.mqls),
+      opportunities: opps === null ? { kind: "na", text: NA, reason: why, count: null } : { kind: "value", text: num(opps), count: opps },
+      rate: opps === null ? NA : fmtValue(opps / l.mqls, "ratio"),
+      reason: opps === null ? why : null,
+    };
+  });
+  const included = ev.raw.lanes_included?.length ?? 0;
+  const left = ev.raw.lanes_excluded ?? [];
+  const ps = ev.pooling_support;
+  const supportRow = (l, other) => ({ name: wholeLane(l.lane), numerator: l.offers, denominator: l.mqls, numeratorText: num(l.offers), denominatorText: num(l.mqls), rate: fmtValue(l.offers / l.mqls, "count"), other });
+  return {
+    chart,
+    bySource: { rows },
+    coverage: ev.raw.complete === false ? { text: `${included} of ${included + left.length} lanes included`, hint: left.map((x) => `${wholeLane(x.lane)}: ${x.reason}`).join("; ") } : null,
+    pooling: ps && {
+      hint: ps.method,
+      title: fieldLabel("pooling_support"),
+      lines: ps.lanes.map((l) => ({ lane: wholeLane(l.lane), text: `${wholeLane(l.lane)} borrows from ${parentName(l.parent)}: weight ${fmtValue(l.weight_on_parent, "ratio")}` })),
+      support: { columns: ["Lane", fieldLabel("offers"), fieldLabel("mqls"), "Offers per MQL"], rows: [...ps.lanes.map((l) => supportRow(l, false)), ...ps.other_lanes.map((l) => supportRow(l, true))] },
+    },
+    offerRatio: {
+      hint: ev.modeled_basis,
+      lines: (ev.offer_ratio_support ?? [])
+        .filter((x) => x.group !== "the lane" || x.floored_at_one)
+        .map((x) => ({
+          text: `${wholeLane(x.lane)}: ${lc(fieldLabel("group"))} ${x.group}, ${lc(fieldLabel("ratio"))} ${num(x.ratio, 2)}${x.floored_at_one ? `, ${lc(fieldLabel("floored_at_one"))}, ${lc(fieldLabel("raw_ratio"))} ${num(x.raw_ratio, 2)}` : ""}`,
+        })),
+    },
+  };
+}
+
+function peopleSummary(rows) {
+  return `${num(sortSum(rows, "sourced"))} sourced in ${num(sortSum(rows, "tenured"))} tenured person-months`;
+}
+
+function sourcingView(ev) {
+  const rows = ev.rows;
+  const series = (key, cls) => ({
+    ...finishChart(
+      rows.map((r, i) => ({
+        ...monthSlot(i, r.month, rows.length),
+        faded: false,
+        title: `${monthName(r.month)}: ${num(r[key], 2)}`,
+        bars: [{ cls, value: r[key] }],
+        tick: null,
+      })),
+      [],
+      [{ shape: "bar", cls, text: lc(fieldLabel(key)) }],
+    ),
+    title: fieldLabel(key),
+  });
+  const ps = ev.pooling_support;
+  return {
+    charts: [series("opportunities_sourced_by_tenured", "mql"), series("tenured_person_months", "used")],
+    table: inputTable({
+      columns: [
+        { key: "id", label: "Person" },
+        { key: "start", label: "Start" },
+        { key: "months", label: fieldLabel("person_months"), align: "r" },
+        { key: "tenured", label: "Tenured months", align: "r" },
+        { key: "opps", label: "Sourced", align: "r" },
+        { key: "sourced", label: "By tenured", align: "r" },
+      ],
+      rows: ev.people.map((p) => ({
+        id: p.person_id,
+        cols: {
+          id: textCell(p.person_id),
+          start: textCell(fmtDate(p.start_date, true), p.start_date),
+          months: figCell(p.person_months),
+          tenured: figCell(p.tenured_person_months),
+          opps: figCell(p.opportunities_sourced),
+          sourced: figCell(p.opportunities_sourced_by_tenured),
+        },
+      })),
+      defaultSort: { key: "id", dir: "asc" },
+      noun: ["person", "people"],
+      summary: peopleSummary,
+    }),
+    pooling: ps && {
+      hint: ps.method,
+      title: fieldLabel("pooling_support"),
+      text: `Own rate ${fmtValue(ps.own_rate, "count")}, pooled toward ${fmtValue(ps.implied_parent_rate, "count")} (weight ${fmtValue(ps.weight_on_parent, "ratio")})`,
+      support: {
+        columns: ["Segment", fieldLabel("opportunities_sourced_by_tenured"), fieldLabel("tenured_person_months"), "Rate"],
+        rows: ps.other_segments.map((o) => ({
+          name: o.segment,
+          numerator: o.opportunities_sourced_by_tenured,
+          denominator: o.tenured_person_months,
+          numeratorText: num(o.opportunities_sourced_by_tenured),
+          denominatorText: num(o.tenured_person_months),
+          rate: fmtValue(o.opportunities_sourced_by_tenured / o.tenured_person_months, "count"),
+        })),
+      },
+    },
+  };
+}
+
+/** Month-by-month percentages, a trailing run of one value collapsed: "0%, 0%, 100% from month 3". */
+function rampText(ws) {
+  const p = (w) => `${Math.round(w * 100)}%`;
+  let start = ws.length;
+  while (start > 1 && ws[start - 2] === ws.at(-1)) start--;
+  return ws.length - start + 1 > 1 ? [...ws.slice(0, start - 1).map(p), `${p(ws.at(-1))} from month ${start}`].join(", ") : ws.map(p).join(", ");
+}
+
+function capacityView(ev) {
+  const rows = ev.rows;
+  const peak = ev.raw.historical_maximum;
+  const lines = [
+    ...(isNum(ev.evidence_value) ? [{ key: "modeled", value: ev.evidence_value, text: `model ${num(ev.evidence_value, 1)}` }] : []),
+    { key: "plan", value: ev.plan_value, dashed: true, text: `plan ${num(ev.plan_value, 1)}` },
+    ...(peak ? [{ key: "max", value: peak.value, dotted: true, text: `highest ${num(peak.value, 1)}, ${monthName(peak.month)}` }] : []),
+  ];
+  const chart = finishChart(
+    rows.map((r, i) => {
+      const cls = !r.usable ? "off" : r.used_for_ceiling ? "used" : "ok";
+      return {
+        ...monthSlot(i, r.month, rows.length),
+        faded: false,
+        title: `${monthName(r.month)}: ${isNum(r.load_end) ? num(r.load_end, 1) : NA}${r.used_for_ceiling ? ", used for the estimate" : r.usable ? "" : ", not usable"}`,
+        bars: [{ ...barOfNumber(cls, r.load_end) }],
+        tick: null,
+      };
+    }),
+    lines,
+    [
+      { shape: "bar", cls: "ok", text: lc(fieldLabel("load_end")) },
+      { shape: "bar", cls: "used", text: lc(fieldLabel("used_for_ceiling")) },
+      { shape: "bar", cls: "off", text: "not usable" },
+      ...lines.map((l) => ({ shape: "line", cls: l.key, text: l.text })),
+    ],
+  );
+  const ramp = ev.carry_ramp;
+  const used = (r) => (r.used_for_ceiling ? "used" : r.usable ? "" : "unusable");
+  return {
+    chart,
+    table: inputTable({
+      columns: [
+        { key: "month", label: "Month" },
+        { key: "ramped", label: fieldLabel("ramped_heads"), align: "r" },
+        { key: "open", label: fieldLabel("open_end"), align: "r" },
+        { key: "load", label: "Load", align: "r" },
+        { key: "admissions", label: fieldLabel("admissions"), align: "r" },
+        { key: "exits", label: fieldLabel("capacity_exits"), align: "r" },
+        { key: "used", label: "Used" },
+      ],
+      rows: rows.map((r) => ({
+        id: r.month,
+        cols: {
+          month: textCell(monthName(r.month), r.month),
+          ramped: figCell(r.ramped_heads, 2),
+          open: figCell(r.open_end),
+          load: figCell(r.load_end),
+          admissions: figCell(r.admissions),
+          exits: figCell(r.capacity_exits),
+          used: textCell(used(r), r.used_for_ceiling ? 1 : 0),
+        },
+      })),
+      defaultSort: { key: "month", dir: "desc" },
+      noun: ["month", "months"],
+      summary: (rs) => `${rs.filter((r) => r.cells.used.text === "used").length} used for the estimate`,
+    }),
+    rampLine: ramp && !ramp.identical ? `Plan counts a new AE as ${rampText(ramp.plan)}; the model as ${ramp.modeled ? rampText(ramp.modeled) : NA}` : null,
+    howTaken: ev.how_taken,
+  };
+}
+
+const firstAtHalf = (ws) => {
+  const i = ws.findIndex((w) => w >= 0.5);
+  return i < 0 ? null : i + 1;
+};
+
+function rampView(ev) {
+  const curve = ev.curves.find((c) => /^sourcing/.test(c.curve)) ?? ev.curves[0];
+  const n = curve.plan_weights.length;
+  const yMax = Math.max(1, ...ev.bins.map((b) => b.raw_ratio_to_tenured), ...curve.evidence_weights, ...curve.plan_weights);
+  const steps = (ws) => ws.flatMap((w, i) => [[i / n, w / yMax], [(i + 1) / n, w / yMax]]);
+  const rawBin = ev.bins.find((b) => b.raw_ratio_to_tenured >= 0.5);
+  const crossing = { plan: firstAtHalf(curve.plan_weights), fitted: firstAtHalf(curve.evidence_weights), raw: rawBin ? { first: rawBin.first_tenure_month, last: rawBin.last_tenure_month } : null };
+  const binText = (b) => `month${b.last_tenure_month > b.first_tenure_month ? "s" : ""} ${b.first_tenure_month}${b.last_tenure_month > b.first_tenure_month ? ` to ${b.last_tenure_month}` : ""}`;
+  return {
+    ramp: {
+      months: n,
+      yMax,
+      top: fmtValue(yMax, "ratio"),
+      plan: steps(curve.plan_weights),
+      fitted: steps(curve.evidence_weights),
+      half: 0.5 / yMax,
+      dots: ev.bins.map((b) => ({
+        x: (b.first_tenure_month - 1 + b.last_tenure_month) / 2 / n,
+        y: b.raw_ratio_to_tenured / yMax,
+        title: `${binText(b)}: raw ${num(b.raw_ratio_to_tenured, 2)}, fitted ${num(b.fitted_ratio, 2)}, ${num(b.person_months, 1)} person-months`,
+      })),
+      crossing,
+      crossingX: { plan: crossing.plan && (crossing.plan - 0.5) / n, fitted: crossing.fitted && (crossing.fitted - 0.5) / n },
+      labels: Array.from({ length: n }, (_, i) => i + 1),
+      key: [
+        { shape: "line", cls: "plan", text: `plan${crossing.plan ? `, half at month ${crossing.plan}` : ""}` },
+        { shape: "line", cls: "fitted", text: `fitted${crossing.fitted ? `, half at month ${crossing.fitted}` : ""}` },
+        { shape: "dot", cls: "raw", text: `raw by tenure bin${rawBin ? `, half at ${binText(rawBin)}` : ""}` },
+      ],
+    },
+    rawBin: rawBin ? binText(rawBin) : null,
+    table: inputTable({
+      columns: [
+        { key: "id", label: "Person" },
+        { key: "employment", label: fieldLabel("employment_start") },
+        { key: "assignment", label: "Assignment start" },
+        { key: "tenured", label: "Tenured months", align: "r" },
+        { key: "opportunities", label: "Opportunities", align: "r" },
+      ],
+      rows: ev.people.map((p) => ({
+        id: p.person_id,
+        cols: {
+          id: textCell(p.person_id),
+          employment: textCell(fmtDate(p.employment_start, true), p.employment_start),
+          assignment: textCell(fmtDate(p.current_assignment_start, true), p.current_assignment_start),
+          tenured: figCell(p.tenured_person_months),
+          opportunities: figCell(p.opportunities_sourced),
+        },
+      })),
+      defaultSort: { key: "id", dir: "asc" },
+      noun: ["person", "people"],
+      summary: (rs) => `${num(sortSum(rs, "tenured"))} tenured person-months`,
+    }),
+    rowsLine: `${ev.rows.length} person-months behind the fit`,
+  };
+}
+
+function slipView(ev) {
+  const hired = ev.rows.filter((r) => r.kind === "hired");
+  const median = isNum(ev.raw.km_median_days) ? ev.raw.km_median_days : null;
+  const max = Math.max(1, ...hired.map((r) => r.slip_days));
+  const reach = Math.max(max, median ?? 0);
+  const seen = new Map();
+  const dots = hired.map((r) => {
+    const level = seen.get(r.slip_days) ?? 0;
+    seen.set(r.slip_days, level + 1);
+    return { id: r.id, days: r.slip_days, x: (r.slip_days / reach) * 100, level, title: `${r.id}: ${r.slip_days} d` };
+  });
+  const start = (r) =>
+    r.kind === "hired"
+      ? textCell(fmtDate(r.start, true), r.start)
+      : r.kind === "open"
+        ? { cell: { kind: "value", text: "open", detail: `waiting ${r.waiting_days} d so far` }, sort: null }
+        : { cell: { kind: "value", text: "not yet due", detail: "the planned start is after the as-of date" }, sort: null };
+  const slip = (r) =>
+    r.kind === "hired"
+      ? { cell: { kind: "value", text: `${r.slip_days} d` }, sort: r.slip_days }
+      : r.kind === "open"
+        ? { cell: { kind: "value", text: `${r.waiting_days}+ d`, detail: "still open: censored at its wait so far" }, sort: null }
+        : { cell: { kind: "na", text: NA, reason: "not yet due" }, sort: null };
+  return {
+    strip: {
+      dots,
+      levels: Math.max(1, ...[...seen.values()]),
+      max,
+      reach,
+      zeroText: fmtValue(0, ev.unit),
+      reachText: fmtValue(reach, ev.unit),
+      median: median === null ? null : { days: median, x: (median / reach) * 100, text: `median ${median} d` },
+    },
+    table: inputTable({
+      columns: [
+        { key: "id", label: "Requisition" },
+        { key: "role", label: "Role" },
+        { key: "segment", label: "Segment" },
+        { key: "planned", label: fieldLabel("planned_start") },
+        { key: "start", label: "Started" },
+        { key: "slip", label: fieldLabel("slip_days"), align: "r" },
+      ],
+      rows: ev.rows.map((r) => ({
+        id: r.id,
+        cols: { id: textCell(r.id), role: textCell(r.role), segment: textCell(r.segment), planned: textCell(fmtDate(r.planned_start, true), r.planned_start), start: start(r), slip: slip(r) },
+        tags: { kind: r.kind },
+      })),
+      defaultSort: { key: "planned", dir: "desc" },
+      noun: ["requisition", "requisitions"],
+      summary: (rs) => ["hired", "open", "not_yet_due"].map((k) => [k, rs.filter((r) => r.tags.kind === k).length]).filter(([, c]) => c).map(([k, c]) => `${c} ${k.replace(/_/g, " ")}`).join(", "),
+    }),
+  };
+}
+
+function headsView(ev) {
+  const rows = ev.rows;
+  const chart = finishChart(
+    rows.map((r, i) => {
+      const cls = r.employed_source === "roster" ? "roster" : "projected";
+      return {
+        ...monthSlot(i, r.month, rows.length),
+        faded: false,
+        title: `${monthName(r.month)}: ${isNum(r.employed_heads) ? num(r.employed_heads, 1) : NA} employed (${r.employed_source}), ${isNum(r.planned_heads) ? num(r.planned_heads, 1) : NA} planned`,
+        bars: [barOfNumber(cls, r.employed_heads)],
+        tick: isNum(r.planned_heads) ? { value: r.planned_heads } : null,
+      };
+    }),
+    [],
+    [
+      { shape: "bar", cls: "roster", text: `${lc(fieldLabel("employed_heads"))}, roster` },
+      { shape: "bar", cls: "projected", text: `${lc(fieldLabel("employed_heads"))}, projection` },
+      { shape: "tick", cls: "plan", text: lc(fieldLabel("planned_heads")) },
+    ],
+  );
+  return {
+    chart,
+    table: inputTable({
+      columns: [
+        { key: "month", label: "Month" },
+        { key: "planned", label: "Planned", align: "r" },
+        { key: "employed", label: "Employed", align: "r" },
+        { key: "source", label: "Source" },
+        { key: "short", label: fieldLabel("short_of_plan"), align: "r" },
+      ],
+      rows: rows.map((r) => ({
+        id: r.month,
+        cols: {
+          month: textCell(monthName(r.month), r.month),
+          planned: figCell(r.planned_heads),
+          employed: figCell(r.employed_heads),
+          source: textCell(r.employed_source),
+          short: figCell(r.short_of_plan, 1, signed),
+        },
+      })),
+      defaultSort: { key: "month", dir: "asc" },
+      noun: ["month", "months"],
+      summary: (rs) => `${rs.filter((r) => r.cells.source.text === "roster").length} from the roster`,
+    }),
+  };
+}
+
+const BOXES = {
+  // the sub line and label of the modeled box, and the whole raw box, by rows_kind
+  monthly_flow: (ev) => ({
+    modeled: `over ${ev.estimator.by_model_lane.filter((l) => !isStatus(l)).length} lanes`,
+    raw: { label: "raw rate", value: ev.raw.value, sub: `${num(ev.raw.numerator)} of ${num(ev.raw.denominator)} MQLs` },
+    window: `${num(ev.raw.offers_per_mql.denominator)} MQLs, ${span(ev.estimation_window.offers_per_mql_months)}.`,
+  }),
+  person_month: (ev) => ({
+    modeled: ev.pooling_support ? `pooled, ${fmtValue(ev.pooling_support.weight_on_parent, "ratio")} on the parent` : "",
+    raw: { label: "raw, tenured months", value: ev.raw.value, sub: `${num(ev.raw.numerator)} in ${num(ev.raw.denominator)} person-months` },
+    window: `${num(ev.raw.denominator)} tenured person-months, ${ev.estimation_window.segment}, ${span(ev.estimation_window.months)}.`,
+  }),
+  team_month: (ev) => ({
+    modeled: `${ev.estimator.quantile} quantile of ${ev.raw.constrained_months} months`,
+    raw: { label: "rebuilt from the rows", value: ev.raw.value, sub: `${ev.raw.constrained_months} constrained of ${ev.raw.usable_months} months`, reason: ev.raw.reason },
+    window: `${ev.raw.constrained_months} constrained of ${ev.raw.usable_months} usable months, ${span(ev.estimation_window.months)}.`,
+  }),
+  person_months: (ev) => {
+    const bin = ev.bins.find((b) => b.raw_ratio_to_tenured >= 0.5);
+    return {
+      modeled: `fitted over ${num(ev.estimator.tenured_person_months, 0)} tenured person-months`,
+      raw: { label: "raw, by tenure bin", text: bin ? `month${bin.last_tenure_month > bin.first_tenure_month ? "s" : ""} ${bin.first_tenure_month}${bin.last_tenure_month > bin.first_tenure_month ? ` to ${bin.last_tenure_month}` : ""}` : null, sub: "first bin at half the tenured rate", reason: "no tenure bin reaches half the tenured rate" },
+      window: `${ev.rows.length} person-months, ${span(ev.estimation_window.months)}.`,
+    };
+  },
+  requisitions: (ev) => ({
+    modeled: `Kaplan-Meier, ${ev.raw.completed} completed, ${ev.raw.open} open`,
+    raw: { label: "raw median", value: ev.raw.median_completed_days, sub: `mean ${fmtValue(ev.raw.mean_completed_days, ev.unit) ?? NA}, ${ev.raw.completed} completed`, reason: "no completed hire" },
+    window: `${ev.raw.completed} completed, ${ev.raw.open} open, ${ev.rows.filter((r) => r.kind === "not_yet_due").length} not yet due, as of ${fmtDate(ev.estimation_window.as_of, true)}.`,
+  }),
+  month: (ev) => {
+    const last = ev.rows.filter((r) => r.employed_source === "roster" && isNum(r.employed_heads)).at(-1);
+    return {
+      modeled: "",
+      raw: { label: "roster, last month", value: last?.employed_heads, sub: last ? `${monthName(last.month)}` : "", reason: "no month of the roster has employed heads" },
+      window: `${ev.rows.length} months, roster through ${fmtDate(ev.estimation_window.roster_through, true)}.`,
+    };
+  },
+};
+
+const KIND_VIEWS = { monthly_flow: flowView, person_month: sourcingView, team_month: capacityView, person_months: rampView, requisitions: slipView, month: headsView };
+
+/** A box of the drawer's top: a figure by unit with its basis on hover, or a quiet absence with its reason. */
+function inputBox(label, text, { sub = "", hint = null, absent, reason }) {
+  return text === null
+    ? { label, text: absent, na: true, reason, sub, hint: null, labelHint: hint, low: false, wide: false }
+    : { label, text, na: false, reason: null, sub, hint, labelHint: null, low: false, wide: text.length > 8 };
+}
+
+const scalarEntries = (o) =>
+  Object.entries(o ?? {})
+    .filter(([, v]) => v !== null && typeof v !== "object")
+    .map(([k, v]) => ({ label: lc(fieldLabel(k)), text: isNum(v) ? num(v, 3) : String(v) }));
+
+/** The evidence drawer of a plan input that no deal rows stand behind: three boxes, the window, how it is counted, and what its kind charts. */
+function inputEvidence(doc, item, ev) {
+  const unit = ev.unit;
+  const b = BOXES[ev.rows_kind](ev);
+  const rawText = b.raw.text !== undefined ? b.raw.text : fmtValue(b.raw.value, unit);
+  const seg = planSegment(item.plan_lane);
+  const lane = laneLabel(item.plan_lane);
+  const lanes = (ev.estimator?.by_model_lane ?? []).map((l) =>
+    isStatus(l) ? { name: wholeLane(l.lane), text: NA, reason: l.reason } : { name: wholeLane(l.lane), text: fmtValue(l.modeled_value, unit), weight: fmtValue(l.exposure_weight, "ratio") },
+  );
+  return {
+    rowsKind: ev.rows_kind,
+    metric: item.metric,
+    title: metricLabel(item.metric),
+    subtitle: `${seg ?? "All segments"}${lane ? ` · ${lane}` : ""}`,
+    boxes: [
+      inputBox("The plan assumed", fmtValue(ev.plan_value, unit), { sub: [item.owner, fmtDate(doc.meta.freeze_date, false)].filter(Boolean).join(", "), hint: ev.plan_basis, absent: NA, reason: "the plan states no value" }),
+      inputBox("Running at, modeled", fmtValue(ev.evidence_value, unit), { sub: b.modeled, hint: ev.modeled_basis, absent: "not identified", reason: ev.evidence_note ?? "the evidence has no estimate" }),
+      inputBox(`Running at, ${b.raw.label}`, rawText, { sub: b.raw.sub, absent: NA, reason: b.raw.reason ?? ev.raw.reason ?? "no raw figure in the document" }),
+    ],
+    notLikeForLike: notLikeOf(ev),
+    window: b.window,
+    how: { entries: [{ label: "formula", text: ev.raw.formula }, ...scalarEntries(ev.estimator), ...scalarEntries(ev.estimation_window)], lanes },
+    ...KIND_VIEWS[ev.rows_kind](ev),
   };
 }
 

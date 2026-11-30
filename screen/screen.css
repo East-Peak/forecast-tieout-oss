@@ -300,3 +300,52 @@ button.cell:hover .chev, button.cell:focus-visible .chev, button.cell[aria-expan
 .seg.filters button[aria-pressed="true"] { border-color: var(--brand); }
 .fx { font-size: 11px; font-weight: 400; color: var(--text3); }
 .seg button[aria-pressed="true"] .fx { color: rgba(255, 255, 255, 0.72); }
+
+/* the drawers of the plan inputs that are not deals */
+.rates .big.na { font: italic 400 15px Inter, system-ui, sans-serif; padding: 6px 0; }
+.mchart { position: relative; }
+.mc-col.faded .b { opacity: 0.4; }
+.mc-bars .b.s-mql { background: rgba(18, 61, 43, 0.28); }
+.mc-bars .b.s-opp { background: var(--brand); }
+.mc-bars .b.ov { position: absolute; left: 25%; bottom: 0; width: 50%; }
+.mc-bars .b.s-used { background: var(--brand); }
+.mc-bars .b.s-ok { background: rgba(18, 61, 43, 0.4); }
+.mc-bars .b.s-off { background: transparent; border: 1px solid var(--text3); border-bottom: 0; }
+.mc-bars .b.s-roster { background: var(--brand); }
+.mc-bars .b.s-projected { background: rgba(18, 61, 43, 0.28); }
+.mc-lines { position: absolute; left: 0; right: 0; top: 0; height: 104px; pointer-events: none; }
+.ln { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--text); }
+.ln.dashed { border-top-style: dashed; border-top-color: var(--text2); }
+.ln.dotted { border-top-style: dotted; border-top-color: var(--text3); }
+.ln span { position: absolute; right: 0; bottom: 1px; font-size: 10px; color: var(--text2); background: #fff; padding: 0 2px; }
+.ks.s-mql { background: rgba(18, 61, 43, 0.28); }
+.ks.s-opp, .ks.s-used, .ks.s-roster { background: var(--brand); }
+.ks.s-ok { background: rgba(18, 61, 43, 0.4); }
+.ks.s-off { background: transparent; border: 1px solid var(--text3); }
+.ks.s-projected { background: rgba(18, 61, 43, 0.28); }
+.ks-line { width: 14px; height: 0; border-top: 1px solid var(--text); }
+.ks-line.s-plan { border-top-style: dashed; border-top-color: var(--text2); }
+.ks-line.s-max { border-top-style: dotted; border-top-color: var(--text3); }
+.ks-line.s-fitted { border-top: 2px solid var(--brand); }
+.ks-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text); }
+.ks-tick.s-plan { background: var(--text); }
+.ramp { width: 100%; height: auto; display: block; border-bottom: 1px solid var(--text3); overflow: visible; }
+.ramp .half { stroke: var(--line); stroke-dasharray: 2 3; }
+.ramp .curve { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.ramp .curve.s-fitted { stroke: var(--brand); }
+.ramp .curve.s-plan { stroke: var(--text2); stroke-width: 1.5; stroke-dasharray: 5 3; }
+.ramp .drop { stroke-width: 1; stroke-dasharray: 1 3; }
+.ramp .drop.s-fitted { stroke: var(--brand); }
+.ramp .drop.s-plan { stroke: var(--text2); }
+.ramp .rawdot { fill: var(--text); }
+.ramp-x { display: grid; font: 500 11px var(--display); color: var(--text2); text-align: center; padding-top: 3px; }
+.strip { position: relative; border-bottom: 1px solid var(--text3); margin: 0 6px; }
+.sdot { position: absolute; width: 7px; height: 7px; margin-left: -3.5px; border-radius: 50%; background: var(--brand); }
+.smed { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px solid var(--text); }
+.smed span { position: absolute; top: -2px; left: 4px; font-size: 10px; color: var(--text2); white-space: nowrap; }
+.strip-x { display: flex; justify-content: space-between; font-size: 11px; color: var(--text2); padding: 3px 6px 0; }
+.pool { display: flex; flex-direction: column; gap: 2px; }
+.plainlist .skip { color: var(--text3); }
+.drawer > .link { align-self: flex-start; }
+.rates .big.wide { font-size: 19px; padding: 5px 0; }
+.deal.h > div { white-space: normal; overflow: visible; }

@@ -22,6 +22,7 @@ import {
   arrangeTable,
   toggleScenario,
   metricLabel,
+  fieldLabel,
   PARTS,
 } from "./model.js";
 
@@ -357,7 +358,9 @@ test("the toggle has two points: observed and planned, from the item's own scena
 });
 
 test("a scenario-only item opens a drawer with plan, observed and the toggle, and no rows", () => {
-  const paid = itemDrawer(doc, "mql_to_opportunity|source=Paid");
+  const bare = clone();
+  bare.evidence_by_item = {};
+  const paid = itemDrawer(bare, "mql_to_opportunity|source=Paid");
   assert.equal(paid.hasEvidence, false);
   assert.equal(paid.noRows, "no deal rows behind this input");
   assert.equal(paid.table, null);
@@ -399,6 +402,7 @@ test("an item with neither evidence nor scenario has no drawer", () => {
   const it = d.bridge.Total.assumptions.items.find((i) => i.item_id === "mql_to_opportunity|source=Paid");
   for (const b of Object.values(d.bridge)) for (const i of b.assumptions.items) if (i.item_id === it.item_id) i.scenario_id = null;
   d.scenario_by_item = {};
+  d.evidence_by_item = {};
   assert.equal(itemDrawer(d, it.item_id), null);
   const views = segmentDetail(d, "Total");
   assert.equal(views.items.concat(views.smaller.items).find((i) => i.itemId === it.item_id).hasDrawer, false);
@@ -461,13 +465,15 @@ test("all checks passing: no alert, and the footer counts them", () => {
   assert.equal(c.total, doc.checks.length);
   assert.equal(c.passing, doc.checks.length);
   assert.equal(c.independent, doc.checks.filter((x) => x.kind === "independent").length);
-  assert.equal(c.text, `${c.total} of ${c.total} checks pass (${c.independent} independent)`);
+  assert.equal(c.text, `${c.total} of ${c.total} checks pass`);
 });
 
 test("a failing check in a mutated copy surfaces as a top-level alert", () => {
   const d = clone();
   d.checks[3].ok = false;
+  d.checks[3].status = "failed";
   d.checks[3].difference_cents = 12345;
+  d.check_summary = { ok: d.checks.length - 1, skipped: 0, failed: 1 };
   const v = buildView(d);
   assert.ok(v.alert);
   assert.equal(v.alert.failing.length, 1);
@@ -630,6 +636,7 @@ test("sorting keeps rows with no value last in either direction and ties in a st
     columns: [{ key: "n" }],
     defaultSort: { key: "n", dir: "asc" },
     filterOptions: [],
+    noun: ["deal", "deals"],
     rows: [
       { id: "a", cells: {}, sort: { n: 2 }, tags: {}, cents: 1 },
       { id: "b", cells: {}, sort: { n: null }, tags: {}, cents: 1 },
@@ -739,8 +746,8 @@ test("won deals in the open month are reported apart and kept out of the closed 
 // ---- the item drawers --------------------------------------------------------------------------
 
 test("every item with an evidence_id yields a drawer with the fields its metric needs", () => {
-  const items = allItems().filter((i) => i.evidence_id);
-  assert.equal(new Set(items.map((i) => i.evidence_id)).size, Object.keys(doc.evidence_by_item).length);
+  const items = allItems().filter((i) => i.evidence_id && !doc.evidence_by_item[i.evidence_id].rows_kind);
+  assert.ok(items.length > 0);
   for (const it of items) {
     const d = itemDrawer(doc, it.item_id);
     assert.ok(d && d.hasEvidence, it.item_id);
@@ -1062,4 +1069,336 @@ test("the open deals table has no created column; the created date rides on the 
   const src = doc.deals.open.find((d) => d.id === t.rows[0].id);
   assert.equal(t.rows[0].cells.age.detail, `Created ${fmtDate(src.created, true)}`);
   assert.equal(t.rows[0].cells.age.text, `${src.age_days} d`);
+});
+
+// ---- the checks footer, from check_summary --------------------------------------------------------
+
+test("the checks line reads check_summary: passes of all, skipped only when there are some", () => {
+  const c = checksView(doc);
+  assert.equal(c.text, `${doc.check_summary.ok} of ${doc.checks.length} checks pass`);
+  assert.ok(!/skipped/.test(c.text));
+  const d = clone();
+  d.checks[0] = { ...d.checks[0], ok: null, status: "skipped", reason: "nothing was compared", difference_cents: null, difference: null };
+  d.check_summary = { ok: d.checks.length - 1, skipped: 1, failed: 0 };
+  const v = checksView(d);
+  assert.equal(v.text, `${d.checks.length - 1} of ${d.checks.length} checks pass, 1 skipped`);
+  assert.equal(v.items[0].status, "skipped");
+  assert.equal(v.items[0].reason, "nothing was compared");
+  assert.equal(buildView(d).alert, null);
+});
+
+test("a failed check keeps the red alert and each row carries its status", () => {
+  const d = clone();
+  d.checks[1] = { ...d.checks[1], ok: false, status: "failed", difference_cents: 5, difference: 5 };
+  d.check_summary = { ok: d.checks.length - 1, skipped: 0, failed: 1 };
+  const v = buildView(d);
+  assert.equal(v.alert.failing.length, 1);
+  assert.match(v.alert.text, /1 of \d+ checks fail/);
+  assert.deepEqual(new Set(v.checks.items.map((i) => i.status)), new Set(["ok", "failed"]));
+  assert.equal(v.checks.text, `${d.checks.length - 1} of ${d.checks.length} checks pass`);
+});
+
+// ---- names ---------------------------------------------------------------------------------------
+
+test("field labels come from the one name map; an unknown key keeps its text, underscores replaced", () => {
+  assert.equal(fieldLabel("mqls"), "MQLs");
+  assert.equal(fieldLabel("tenured_person_months"), "Tenured person-months");
+  assert.equal(fieldLabel("short_of_plan"), "Short of plan");
+  assert.equal(fieldLabel("a_key_nobody_named"), "a key nobody named");
+  assert.equal(metricLabel("mqls"), "MQLs");
+});
+
+// ---- the seven plan inputs that are not deals ------------------------------------------------------
+
+const KINDS = ["monthly_flow", "person_month", "team_month", "person_months", "requisitions", "month"];
+const kindOf = (i) => doc.evidence_by_item[i.evidence_id]?.rows_kind;
+const idsOf = (kind) => [...new Set(allItems().filter((i) => kindOf(i) === kind).map((i) => i.item_id))];
+const near = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) <= eps, `${a} vs ${b}`);
+const dr = (id, d = doc) => itemDrawer(d, id);
+
+test("every non-deal item opens its evidence in every segment's expansion and plan inputs", () => {
+  const metrics = new Set();
+  for (const name of SEGMENTS) {
+    const d = segmentDetail(doc, name);
+    const views = d.items.concat(d.smaller.items);
+    for (const v of views) {
+      const it = doc.bridge[name].assumptions.items.find((i) => i.item_id === v.itemId);
+      const kind = kindOf(it);
+      if (!kind) continue;
+      metrics.add(it.metric);
+      assert.equal(v.hasEvidence, true, `${name} ${v.itemId}`);
+      assert.equal(dr(v.itemId).rowsKind, kind);
+    }
+    for (const row of cellDrawer(doc, name, "plan").inputs) {
+      const it = doc.bridge[name].assumptions.items.find((i) => i.item_id === row.itemId);
+      if (kindOf(it)) assert.equal(row.hasDrawer, true);
+    }
+  }
+  assert.equal(metrics.size, 7);
+  assert.deepEqual(KINDS.filter((k) => idsOf(k).length === 0), []);
+});
+
+test("every drawer of a non-deal item has three boxes, formatted by unit, with the bases on hover", () => {
+  for (const kind of KINDS) {
+    for (const id of idsOf(kind)) {
+      const d = dr(id);
+      const ev = doc.evidence_by_item[id];
+      assert.equal(d.boxes.length, 3, id);
+      assert.equal(d.boxes[0].text, fmtValue(ev.plan_value, ev.unit));
+      assert.equal(d.boxes[0].hint, ev.plan_basis);
+      assert.equal(d.boxes[1].hint ?? d.boxes[1].labelHint, ev.modeled_basis);
+      assert.ok(d.window.length > 0 && d.toggle, id);
+      assert.equal(d.how.entries[0].text, ev.raw.formula);
+      assert.equal(d.notLikeForLike !== null, ev.comparable === false, id);
+      if (ev.comparable === false) assert.equal(d.notLikeForLike.reason, ev.comparable_reason);
+    }
+  }
+});
+
+test("a modeled or raw value the document lacks is a quiet not-identified or not-available, never zero", () => {
+  const smb = dr("provisional_carrying_capacity_per_ae|segment=SMB");
+  assert.equal(smb.boxes[1].na, true);
+  assert.equal(smb.boxes[1].text, "not identified");
+  assert.equal(smb.boxes[2].na, true);
+  assert.equal(smb.boxes[2].text, "not available");
+  assert.equal(smb.boxes[2].reason, doc.evidence_by_item["provisional_carrying_capacity_per_ae|segment=SMB"].raw.reason);
+  const heads = dr("provisional_planned_heads|role=AE;segment=Enterprise");
+  assert.equal(heads.boxes[1].text, "not identified");
+  assert.ok(heads.boxes[1].reason.includes("requisitions"));
+  const id = "provisional_hire_slip_days|role=AE";
+  const d = clone();
+  d.evidence_by_item[id].evidence_value = null;
+  d.evidence_by_item[id].evidence_note = "survival never reaches one half";
+  d.evidence_by_item[id].comparable = false;
+  d.evidence_by_item[id].comparable_reason = "survival never reaches one half";
+  d.evidence_by_item[id].raw.km_median_days = null;
+  const slip = dr(id, d);
+  assert.equal(slip.boxes[1].na, true);
+  assert.equal(slip.boxes[1].text, "not identified");
+  assert.equal(slip.boxes[1].reason, "survival never reaches one half");
+  assert.equal(slip.strip.median, null);
+  assert.equal(slip.notLikeForLike.reason, "survival never reaches one half");
+});
+
+test("how it is counted discloses the formula, the estimator's scalars, and the lanes behind a pooled rate", () => {
+  const mql = dr("mql_to_opportunity|source=Paid");
+  const labels = mql.how.entries.map((e) => e.label);
+  assert.ok(labels.includes("weights note") || labels.includes("method"));
+  assert.ok(mql.how.entries.every((e) => e.text !== "undefined" && e.label));
+  assert.equal(mql.how.lanes.length, doc.evidence_by_item["mql_to_opportunity|source=Paid"].estimator.by_model_lane.length);
+  assert.equal(mql.how.lanes.filter((l) => l.reason).length, 1);
+});
+
+test("monthly flow: MQLs with opportunities inside them, months past the window lighter", () => {
+  for (const id of idsOf("monthly_flow")) {
+    const ev = doc.evidence_by_item[id];
+    const c = dr(id).chart;
+    const months = [...new Set(ev.rows.map((r) => r.month))];
+    assert.equal(c.months.length, months.length);
+    const inside = c.months.filter((m) => !m.faded);
+    assert.ok(inside.length < c.months.length);
+    assert.equal(sum(inside.map((m) => m.bars[0].value)), ev.raw.offers_per_mql.denominator, id);
+    assert.equal(sum(inside.map((m) => m.bars[1].value)), ev.raw.numerator, id);
+    assert.equal(c.months[0].bars[1].overlay, true);
+    // an opportunity can be created the month after its MQL: the inner bar may stand taller than its slot's MQLs
+    assert.equal(c.scale.value, Math.max(...c.months.flatMap((m) => [m.bars[0].value, m.bars[1].value])));
+    near(Math.max(...c.months.flatMap((m) => [m.bars[0].pct, m.bars[1].pct])), 100);
+    assert.ok(c.key.length >= 2);
+  }
+});
+
+test("monthly flow: the by-source rows sum to the raw figure, rates plain", () => {
+  for (const id of idsOf("monthly_flow")) {
+    const ev = doc.evidence_by_item[id];
+    const t = dr(id).bySource;
+    assert.equal(t.rows.length, ev.by_source_lane.length);
+    assert.equal(sum(t.rows.map((r) => r.opportunities.count)), ev.raw.numerator, id);
+    assert.equal(sum(t.rows.map((r) => r.mqls)), ev.raw.offers_per_mql.denominator, id);
+    const r0 = t.rows[0];
+    assert.equal(r0.rate, fmtValue(r0.opportunities.count / r0.mqls, "ratio"));
+  }
+  const paid = dr("mql_to_opportunity|source=Paid").bySource.rows;
+  assert.deepEqual(paid.map((r) => r.name), ["Mid-Market, Paid", "SMB, Paid"]);
+});
+
+test("monthly flow: an incomplete figure says how many lanes it covers, the rest on hover", () => {
+  const paid = dr("mql_to_opportunity|source=Paid").coverage;
+  assert.equal(paid.text, "2 of 3 lanes included");
+  assert.match(paid.hint, /Enterprise, Paid: no MQLs in the window/);
+  assert.equal(dr("mql_to_opportunity|source=Events").coverage, null);
+});
+
+test("monthly flow: one pooling line per lane, from the document's own fields; support rows add up", () => {
+  const id = "mql_to_opportunity|source=Events";
+  const ev = doc.evidence_by_item[id];
+  const p = dr(id).pooling;
+  assert.equal(p.lines.length, ev.pooling_support.lanes.length);
+  assert.equal(p.lines[0].text, `Enterprise, Events borrows from Enterprise: weight ${fmtValue(ev.pooling_support.lanes[0].weight_on_parent, "ratio")}`);
+  assert.equal(p.hint, ev.pooling_support.method);
+  const others = p.support.rows.filter((r) => r.other);
+  assert.equal(sum(others.map((r) => r.numerator)), ev.pooling_support.other_lanes_total.offers);
+  assert.equal(sum(others.map((r) => r.denominator)), ev.pooling_support.other_lanes_total.mqls);
+  const r = p.support.rows[0];
+  assert.equal(r.rate, fmtValue(r.numerator / r.denominator, "count"));
+});
+
+test("monthly flow: the team fallback or the floor shows up, and only then", () => {
+  assert.deepEqual(dr("mql_to_opportunity|source=Paid").offerRatio.lines, []);
+  const abm = dr("mql_to_opportunity|source=ABM").offerRatio;
+  assert.equal(abm.lines.length, 1);
+  assert.match(abm.lines[0].text, /^Enterprise, ABM: .*its team/);
+  const d = clone();
+  d.evidence_by_item["mql_to_opportunity|source=Paid"].offer_ratio_support[0].floored_at_one = true;
+  assert.match(dr("mql_to_opportunity|source=Paid", d).offerRatio.lines[0].text, /floored at one/);
+});
+
+test("sourcing rates: two small charts over the same months, one scale each", () => {
+  for (const id of idsOf("person_month")) {
+    const ev = doc.evidence_by_item[id];
+    const [a, b] = dr(id).charts;
+    assert.equal(a.months.length, ev.rows.length);
+    assert.equal(b.months.length, ev.rows.length);
+    assert.equal(sum(a.months.map((m) => m.bars[0].value)), ev.raw.numerator, id);
+    near(sum(b.months.map((m) => m.bars[0].value)), ev.raw.denominator);
+    assert.equal(a.scale.value, Math.max(...ev.rows.map((r) => r.opportunities_sourced_by_tenured)));
+    near(b.scale.value, Math.max(...ev.rows.map((r) => r.tenured_person_months)));
+    assert.notEqual(a.title, b.title);
+  }
+});
+
+test("sourcing rates: people sum to the raw figure, sortable, and the pooling line says own rate and parent", () => {
+  for (const id of idsOf("person_month")) {
+    const ev = doc.evidence_by_item[id];
+    const d = dr(id);
+    const t = arrangeTable(d.table, {});
+    assert.equal(t.rows.length, ev.people.length);
+    assert.equal(sum(t.rows.map((r) => r.sort.sourced)), ev.raw.numerator);
+    near(sum(t.rows.map((r) => r.sort.tenured)), ev.raw.denominator);
+    const desc = arrangeTable(d.table, { sortKey: "sourced", dir: "desc" }).rows.map((r) => r.sort.sourced);
+    assert.deepEqual(desc, [...desc].sort((x, y) => y - x));
+    assert.equal(d.pooling.text, `Own rate ${fmtValue(ev.pooling_support.own_rate, "count")}, pooled toward ${fmtValue(ev.pooling_support.implied_parent_rate, "count")} (weight ${fmtValue(ev.pooling_support.weight_on_parent, "ratio")})`);
+    assert.equal(d.pooling.support.rows.length, ev.pooling_support.other_segments.length);
+  }
+});
+
+test("carrying capacity: load bars, the two hairlines, used months darker and unusable ones hollow", () => {
+  for (const id of idsOf("team_month")) {
+    const ev = doc.evidence_by_item[id];
+    const d = dr(id);
+    assert.equal(d.chart.months.length, ev.rows.length);
+    assert.equal(d.chart.months.filter((m) => m.bars[0].cls === "used").length, ev.raw.constrained_months, id);
+    assert.equal(d.chart.months.filter((m) => m.bars[0].cls !== "off").length, ev.raw.usable_months);
+    const plan = d.chart.lines.find((l) => l.key === "plan");
+    assert.equal(plan.value, ev.plan_value);
+    const modeled = d.chart.lines.find((l) => l.key === "modeled");
+    assert.equal(modeled ? modeled.value : null, ev.evidence_value);
+    const top = Math.max(...ev.rows.map((r) => r.load_end), ev.plan_value, ev.evidence_value ?? 0);
+    assert.equal(d.chart.scale.value, top);
+    assert.equal(d.chart.lines.find((l) => l.key === "max").value, ev.raw.historical_maximum.value);
+    assert.match(d.chart.lines.find((l) => l.key === "max").text, new RegExp(`${ev.raw.historical_maximum.value}`));
+    assert.equal(arrangeTable(d.table, {}).rows.length, ev.rows.length);
+  }
+  const cap = dr("provisional_carrying_capacity_per_ae|segment=Enterprise");
+  assert.equal(cap.chart.lines.find((l) => l.key === "plan").dashed, true);
+  const off = clone();
+  off.evidence_by_item["provisional_carrying_capacity_per_ae|segment=Enterprise"].rows[0].usable = false;
+  assert.equal(dr("provisional_carrying_capacity_per_ae|segment=Enterprise", off).chart.months[0].bars[0].cls, "off");
+});
+
+test("carrying capacity: the month table's used column counts the constrained months; SMB draws no model hairline", () => {
+  const id = "provisional_carrying_capacity_per_ae|segment=Mid-Market";
+  const t = arrangeTable(dr(id).table, {});
+  assert.equal(t.rows.filter((r) => r.cells.used.text === "used").length, doc.evidence_by_item[id].raw.constrained_months);
+  assert.deepEqual(dr(id).table.columns.map((c) => c.key), ["month", "ramped", "open", "load", "admissions", "exits", "used"]);
+  assert.equal(dr("provisional_carrying_capacity_per_ae|segment=SMB").chart.lines.find((l) => l.key === "modeled"), undefined);
+});
+
+test("carrying capacity: the two ramps in a line, month by month, only when they differ", () => {
+  const d = dr("provisional_carrying_capacity_per_ae|segment=Enterprise");
+  assert.equal(d.rampLine, "Plan counts a new AE as 0%, 0%, 100% from month 3; the model as 0%, 50%");
+  const same = clone();
+  const ev = same.evidence_by_item["provisional_carrying_capacity_per_ae|segment=Enterprise"];
+  ev.carry_ramp.identical = true;
+  assert.equal(dr("provisional_carrying_capacity_per_ae|segment=Enterprise", same).rampLine, null);
+});
+
+test("ramp days: the plan's step and the fitted curve as two lines, raw ratios as dots, the half crossing marked", () => {
+  const id = "provisional_ramp_days|role=AE";
+  const ev = doc.evidence_by_item[id];
+  const r = dr(id).ramp;
+  assert.equal(r.months, 12);
+  assert.equal(r.dots.length, ev.bins.length);
+  near(r.dots[1].y * r.yMax, ev.bins[1].raw_ratio_to_tenured);
+  assert.equal(r.plan.length, 2 * r.months);
+  assert.equal(r.fitted.length, 2 * r.months);
+  assert.deepEqual(r.crossing.plan, 3);
+  assert.deepEqual(r.crossing.fitted, 4);
+  assert.deepEqual(r.crossing.raw, { first: 4, last: 6 });
+  assert.ok(r.yMax >= 1);
+  assert.ok(r.key.some((k) => /plan/.test(k.text)) && r.key.some((k) => /fitted/.test(k.text)));
+  assert.deepEqual(dr(id).boxes[2].text, "months 4 to 6");
+});
+
+test("ramp days: people table sums to the tenured person-months; the person-month rows stay a count", () => {
+  const id = "provisional_ramp_days|role=AE";
+  const ev = doc.evidence_by_item[id];
+  const d = dr(id);
+  const t = arrangeTable(d.table, {});
+  assert.equal(t.rows.length, ev.people.length);
+  near(sum(t.rows.map((r) => r.sort.tenured)), ev.raw.tenured_person_months);
+  assert.equal(sum(t.rows.map((r) => r.sort.opportunities)), sum(ev.rows.map((r) => r.opportunities_sourced)));
+  assert.equal(d.rowsLine, `${ev.rows.length} person-months behind the fit`);
+  assert.equal(d.rows, undefined);
+});
+
+test("hire slip: a dot per completed requisition, the median marked, and a sortable table of all of them", () => {
+  const id = "provisional_hire_slip_days|role=AE";
+  const ev = doc.evidence_by_item[id];
+  const d = dr(id);
+  assert.equal(d.strip.dots.length, ev.raw.completed);
+  assert.equal(d.strip.median.days, ev.raw.km_median_days);
+  assert.equal(d.strip.max, Math.max(...ev.rows.filter((r) => r.kind === "hired").map((r) => r.slip_days)));
+  const t = arrangeTable(d.table, {});
+  assert.equal(t.rows.length, ev.rows.length);
+  const open = t.rows.filter((r) => r.cells.start.text === "not yet due");
+  assert.equal(open.length, ev.rows.filter((r) => r.kind === "not_yet_due").length);
+  assert.equal(open[0].cells.slip.kind, "na");
+  const desc = arrangeTable(d.table, { sortKey: "slip", dir: "desc" }).rows.map((r) => r.sort.slip);
+  assert.equal(desc[0], 90);
+  assert.equal(desc.at(-1), null);
+  assert.equal(d.boxes[1].text, "21 d");
+  assert.equal(d.notLikeForLike, null);
+});
+
+test("hire slip: an open requisition is open, with its wait so far", () => {
+  const id = "provisional_hire_slip_days|role=AE";
+  const d = clone();
+  const rows = d.evidence_by_item[id].rows;
+  rows[0] = { ...rows[0], kind: "open", start: null, slip_days: null, waiting_days: 40 };
+  const t = arrangeTable(dr(id, d).table, {});
+  const r = t.rows.find((x) => x.id === rows[0].id);
+  assert.equal(r.cells.start.text, "open");
+  assert.match(r.cells.slip.text, /40/);
+});
+
+test("planned heads: employed bars (roster solid, projected light) against the planned tick", () => {
+  const id = "provisional_planned_heads|role=AE;segment=Enterprise";
+  const ev = doc.evidence_by_item[id];
+  const d = dr(id);
+  assert.equal(d.chart.months.length, ev.rows.length);
+  assert.deepEqual(d.chart.months.map((m) => m.bars[0].cls), ev.rows.map((r) => (r.employed_source === "roster" ? "roster" : "projected")));
+  assert.deepEqual(d.chart.months.map((m) => m.tick.value), ev.rows.map((r) => r.planned_heads));
+  assert.equal(d.chart.scale.value, Math.max(...ev.rows.map((r) => Math.max(r.employed_heads, r.planned_heads))));
+  const t = arrangeTable(d.table, {});
+  assert.equal(t.rows.length, ev.rows.length);
+  assert.deepEqual(t.rows[0].cells.source.text, "roster");
+  assert.equal(t.rows.filter((r) => r.cells.short.text.startsWith("−")).length, ev.rows.filter((r) => r.short_of_plan < 0).length);
+  assert.equal(d.boxes[2].text, fmtValue(ev.rows.filter((r) => r.employed_source === "roster").at(-1).employed_heads, "count"));
+  assert.ok(d.chart.key.length >= 3);
+});
+
+test("a drawer's table says what it counts, with no deal wording", () => {
+  const t = arrangeTable(dr("provisional_ramp_days|role=AE").table, {});
+  assert.match(t.total.line, /people/);
+  assert.ok(!/deal|without an amount/.test(t.total.line));
 });
