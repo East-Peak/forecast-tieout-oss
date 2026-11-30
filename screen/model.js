@@ -313,7 +313,7 @@ function itemView(doc, item) {
     // Only a win rate's evidence is a count of deals, won out of created; other metrics' exposure is another unit.
     count:
       item.metric === "win_rate" && whole(item.evidence_count) && whole(item.evidence_exposure)
-        ? `${item.evidence_count} of ${item.evidence_exposure}`
+        ? `${item.evidence_count} won of ${item.evidence_exposure} deals`
         : "",
     range: rangeView(item),
     hasEvidence: !!ev && ev.metric === item.metric && ev.plan_lane === item.plan_lane,
@@ -530,6 +530,11 @@ function titleOf(doc) {
   return focus ? `The plan ties in total. ${focus} doesn’t.` : "The plan ties in total.";
 }
 
+/** The old figure, only when the what-if is on and the displayed text actually changes. */
+function was(on, before, after) {
+  return on && fmtMillions(before) !== fmtMillions(after) ? { cents: before, text: fmtMillions(before) } : null;
+}
+
 function rowView(doc, name, { sc, on, unit, shareOf }) {
   const g = doc.grid[name];
   const forecastCents = on ? sc.forecast_cents[name] : g.forecast_cents;
@@ -558,7 +563,7 @@ function rowView(doc, name, { sc, on, unit, shareOf }) {
       text: amount.kind === "na" ? `${g.open_deal_count} open` : `${g.open_deal_count} open · ${amount.text} listed`,
     },
     forecast: { cents: forecastCents, text: fmtMillions(forecastCents), tone: shareTone(forecastCents, target) },
-    forecastWas: on ? { cents: g.forecast_cents, text: fmtMillions(g.forecast_cents) } : null,
+    forecastWas: was(on, g.forecast_cents, forecastCents),
     forecastRange: cellView(g.forecast_range, fmtMillions),
     forecastPct: pct(forecastCents, target),
     fbar: {
@@ -568,7 +573,7 @@ function rowView(doc, name, { sc, on, unit, shareOf }) {
     },
     gap,
     gapNote: gapCents > 0 ? "short" : "ahead",
-    gapWas: on ? { cents: g.gap_cents, text: fmtMillions(g.gap_cents) } : null,
+    gapWas: was(on, g.gap_cents, gapCents),
     parts: PARTS.map((key) => ({ key, cents: centsOf(parts[key]) ?? 0 })),
     bar: barSegments(parts, unit),
     why: whySentence(parts),

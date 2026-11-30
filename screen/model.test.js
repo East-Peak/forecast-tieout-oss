@@ -294,7 +294,7 @@ test("the what-if reaches every grid row and says what was held", () => {
   for (const r of plan.rows) {
     assert.equal(r.forecast.cents, doc.scenario.forecast_cents[r.name]);
     assert.equal(r.gap.cents, doc.scenario.gap_cents[r.name]);
-    assert.equal(r.forecastWas.cents, doc.grid[r.name].forecast_cents);
+    if (r.forecastWas) assert.equal(r.forecastWas.cents, doc.grid[r.name].forecast_cents);
   }
   assert.match(plan.scenario.holding, /everything else as observed/);
   assert.equal(buildView(doc).scenario.on, false);
@@ -413,4 +413,30 @@ test("header reads the plan, freeze and as-of dates from meta", () => {
 test("the title names the focus segment when the plan ties in total", () => {
   const t = buildView(doc).title;
   assert.equal(t, "The plan ties in total. Enterprise doesn’t.");
+});
+
+test("the old figure is struck through only where the displayed value differs", () => {
+  const plan = buildView(doc, { scenario: "plan" });
+  for (const name of ["Mid-Market", "SMB"]) {
+    const r = row(plan, name);
+    assert.equal(r.forecastWas, null, name);
+    assert.equal(r.gapWas, null, name);
+  }
+  const ent = row(plan, "Enterprise");
+  assert.equal(ent.forecastWas.text, fmtMillions(doc.grid.Enterprise.forecast_cents));
+  assert.equal(ent.gapWas.text, fmtMillions(doc.grid.Enterprise.gap_cents));
+  assert.ok(plan.headline.forecastWas && plan.headline.gapWas);
+  for (const r of buildView(doc).rows) assert.equal(r.forecastWas, null);
+});
+
+test("a change that rounds to the same text is unchanged on screen", () => {
+  const d = clone();
+  d.scenario.forecast_cents.SMB += 300;
+  d.scenario.gap_cents.SMB -= 300;
+  assert.equal(row(buildView(d, { scenario: "plan" }), "SMB").forecastWas, null);
+});
+
+test("the win rate's count reads as won of created deals", () => {
+  const wr = segmentDetail(doc, "Enterprise").items.find((i) => i.hasEvidence);
+  assert.equal(wr.count, "8 won of 56 deals");
 });
