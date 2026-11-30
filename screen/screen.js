@@ -38,7 +38,7 @@ function show(cell) {
 function renderHeader(v) {
   const h = v.header;
   const whatIf = v.scenario?.on
-    ? `<span class="whatif"><span title="${esc(v.scenario.hint)}">${esc(v.scenario.chip)}</span><button type="button" data-action="reset">Reset</button></span>`
+    ? `<span class="whatif"><span class="chip" title="${esc(`${v.scenario.chip}. ${v.scenario.hint}`)}">${esc(v.scenario.chip)}</span><button type="button" data-action="reset">Reset</button></span>`
     : "";
   return `<header class="bar">
     <span class="brand">${esc(h.name)}</span>
@@ -71,7 +71,7 @@ function figure(label, value, { tone = "", was = null, title = "", sub = "" } = 
 function renderTop(v) {
   const hd = v.headline;
   const rangeWhy = hd.forecastRange.kind === "na" ? `No range: ${hd.forecastRange.reason}` : "";
-  const why = v.scenario?.on ? v.scenario.conditional : "";
+  const why = hd.forecastWhy;
   return `<section class="top">
     <h1>${esc(v.title)}</h1>
     <div class="figures">
@@ -139,7 +139,7 @@ function renderItem(v, it, d, extra = "") {
       : `<span class="rangetext ${rg.tone === "neutral" ? "" : rg.tone}">${rg.kind === "na" ? show(rg) : esc(rg.text)}</span>`;
   const count = it.count ? ` <span class="lane">${esc(it.count)}</span>` : "";
   const evNote = it.evidence.note ? ` title="${esc(it.evidence.note)}"` : "";
-  const unlike = it.notLikeForLike ? ` <span class="nl" title="${esc(it.notLikeForLike.reason)}">${esc(it.notLikeForLike.text)}</span>` : "";
+  const unlike = it.notLikeForLike ? `<span class="nl" title="${esc(it.notLikeForLike.reason)}">${esc(it.notLikeForLike.text)}</span>` : "";
   const body = `<span><span style="font-weight:${live ? 600 : 500}">${esc(it.name)}</span> <span class="lane">${esc(it.lane)}</span>${unlike}</span>
     <span class="r plan">${esc(it.plan.text)}</span>
     <span class="r"><b style="font-weight:600"${evNote}>${it.evidence.kind === "na" ? show(it.evidence) : esc(it.evidence.text)}</b>${count}</span>
@@ -334,7 +334,7 @@ function renderToggle(t) {
     <span class="small">What if it ran</span>
     <span class="seg" role="group" aria-label="What if">${pos}</span>
     <button type="button" class="btn" data-action="reset"${state.active ? "" : " disabled"}>Reset</button>
-    <span class="small" style="flex-basis:100%"${t.baseline ? ` title="${esc(t.baseline)}"` : ""}>${t.on ? `${esc(t.addBack.text)} to the forecast. ` : ""}${esc(t.conditional)}${t.elsewhere ? " Turning this on replaces the other what-if." : ""}</span>
+    <span class="small" style="flex-basis:100%"${t.baseline ? ` title="${esc(t.baseline)}"` : ""}>${t.on ? `${esc(t.addBack.text)} to the forecast. ` : ""}${esc(t.sentence)}.${t.elsewhere ? " Turning this on replaces the other what-if." : ""}</span>
   </div>`;
 }
 
@@ -342,7 +342,7 @@ function renderItemDrawer(d) {
   const boxes = d.hasEvidence
     ? d.boxes
         .map(
-          (b, i) => `<div${b.low ? ' class="low"' : ""}><span class="label">${esc(b.label)}${i === 1 && d.notLikeForLike ? ` <span class="nl" title="${esc(d.notLikeForLike.reason)}">${esc(d.notLikeForLike.text)}</span>` : ""}</span>
+          (b, i) => `<div${b.low ? ' class="low"' : ""}><span class="label">${esc(b.label)}</span>${i === 1 && d.notLikeForLike ? `<span class="nl" title="${esc(d.notLikeForLike.reason)}">${esc(d.notLikeForLike.text)}</span>` : ""}
             <span class="big"${b.hint ? ` title="${esc(b.hint)}"` : ""}>${esc(b.text)}</span><span class="small">${esc(b.sub)}</span></div>`,
         )
         .join("")

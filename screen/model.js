@@ -832,6 +832,7 @@ function whatIfView(doc, item, active) {
     elsewhere: !!active && active !== item.scenario_id,
     name: itemName(item),
     conditional: sc.conditional,
+    sentence: sc.conditional.charAt(0).toUpperCase() + sc.conditional.slice(1),
     baseline: compound ? sc.baseline : null,
     addBack: { cents: sc.add_back_cents, text: fmtSignedThousands(sc.add_back_cents) },
     positions: [
@@ -988,7 +989,8 @@ export function buildView(doc, { active = null } = {}) {
       forecast: total.forecast,
       forecastWas: total.forecastWas,
       forecastRange: total.forecastRange,
-      forecastLabel: on ? `Forecast, ${name} as planned` : "Forecast today",
+      forecastLabel: on ? "Forecast, what-if" : "Forecast today",
+      forecastWhy: on ? `${name} as planned: ${act.sc.conditional}` : "",
       gap: total.gap,
       gapWas: total.gapWas,
       gapLabel: on ? (shortOf ? "Still short by" : "Ahead by") : shortOf ? "Gap to target" : "Ahead of target",

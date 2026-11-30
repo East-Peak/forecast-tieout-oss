@@ -913,3 +913,19 @@ test("under a what-if the forecast drawer shows the what-if figure with the base
   const same = cellDrawer(doc, "Mid-Market", "forecast", { active: FOCUS });
   assert.equal(same.totals[0].was, null);
 });
+
+// ---- round 3 -----------------------------------------------------------------------------------
+
+test("the what-if forecast label stays short; the full description rides on hover", () => {
+  const on = buildView(doc, { active: FOCUS });
+  assert.equal(on.headline.forecastLabel, "Forecast, what-if");
+  assert.equal(on.headline.forecastWhy, `${on.scenario.name} as planned: ${SC(FOCUS).conditional}`);
+  assert.equal(buildView(doc).headline.forecastLabel, "Forecast today");
+});
+
+test("the document's conditional text is sentence-cased for display, never rewritten", () => {
+  const t = itemDrawer(doc, FOCUS).toggle;
+  assert.equal(t.conditional, SC(FOCUS).conditional);
+  assert.equal(t.sentence, SC(FOCUS).conditional.charAt(0).toUpperCase() + SC(FOCUS).conditional.slice(1));
+  assert.match(t.sentence, /^Conditional what-if/);
+});
