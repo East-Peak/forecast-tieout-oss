@@ -25,7 +25,6 @@ child that is negligible and for a thick one the weight on the parent is small.
 import math
 from dataclasses import dataclass, field, replace
 from functools import partial
-from math import lgamma, log, log1p
 
 import numpy as np
 
@@ -172,6 +171,22 @@ class Pooled:
     prior_source: str  # empirical_bayes | fallback | given | none
     sd: float  # posterior sd of the value, given the parent's value
     n_siblings: int = 0
+    strength_at_bound: bool | None = (
+        None  # the fitted strength is the lower or upper bound
+    )
+    strength_plateau: tuple[float, float] | None = (
+        None  # strengths the likelihood cannot tell from the best
+    )
+    strength_interval: tuple[float, float] | None = (
+        None  # 95% profile-likelihood interval of the strength
+    )
+    strength_interval_open: tuple[bool, bool] | None = (
+        None  # that interval runs to the (lower, upper) bound
+    )
+    weight_plateau: tuple[float, float] | None = (
+        None  # the parent weight over the plateau (smallest, largest)
+    )
+    weight_interval: tuple[float, float] | None = None  # ... and over the interval
 
 
 @dataclass(frozen=True)
@@ -196,74 +211,217 @@ STRENGTH_STEP = 0.01  # the grid's spacing in strength: 1%
 STRENGTH_TOLERANCE = (
     1e-6  # log-likelihood differences below this say nothing about the strength
 )
-_COARSE = 8  # the global pass looks at every eighth grid point
+PROFILE_INTERVAL_DROP = (
+    1.92  # half the chi-square(1) 95% point: the profile-likelihood interval
+)
+_STIRLING = 20.0  # from here the Stirling series is exact to about 5e-13
+_SUPPORTED_COUNT = 1e5  # the float path is accurate to 1e-9 per term for counts and exposures up to this
+_SUPPORTED_STRENGTH = (
+    1e6  # ... and for strengths up to this; beyond either, the exact path is used
+)
+_HALF_LOG_TWO_PI = 0.9189385332046727
 
 
-def _grid_max(ll, lo: float, hi: float) -> float:
-    """The smallest grid strength in [lo, hi] whose log-likelihood is within the tolerance of the grid's best.
+@dataclass(frozen=True)
+class StrengthFit:
+    """The prior strength and how well the likelihood pins it down (the diagnostics are None unless fitted)."""
 
-    Differences in log-likelihood below the tolerance carry no information about the strength, so the estimate
-    must not depend on them (last-bit noise in `lgamma` moves a flat peak's argmax, never a tolerance band).
-    Among indistinguishable strengths the least pooling is taken, so a lane keeps its own evidence unless the
-    data ask for more. The grid is fixed (steps of 1% from `lo`); a coarse pass finds where the likelihood is
-    within the tolerance of its best, and only there is the fine grid evaluated (exact for a unimodal likelihood).
+    strength: float
+    source: str
+    at_bound: bool | None = None  # the selected strength is the upper or lower bound
+    plateau: tuple[float, float] | None = (
+        None  # grid strengths within the tolerance of the best
+    )
+    interval: tuple[float, float] | None = (
+        None  # grid strengths within 1.92 of the best (95% profile)
+    )
+    interval_open: tuple[bool, bool] | None = (
+        None  # the interval runs to the (lower, upper) bound
+    )
+
+
+def _fit_grid(ll, lo: float, hi: float, source: str = "empirical_bayes") -> StrengthFit:
+    """Fit the strength by evaluating the likelihood on the whole fixed grid, 1% apart from `lo` to `hi`.
+
+    The estimate is the LARGEST grid strength whose log-likelihood is within the tolerance of the grid's best.
+    Numerically indistinguishable strengths must not be told apart by last-bit noise; the largest is taken
+    because it reproduces what the earlier search returned whenever the likelihood rises toward the upper
+    bound (the bound itself), so the estimate changes only where the earlier answer was arbitrary.
+    The estimate changes under evaluation noise only if a grid point's log-likelihood lies within the
+    evaluation error of the band's edge. `ll` takes and returns an array over the grid.
     """
-    low, span = math.log(lo), math.log(hi / lo)
-    steps = _COARSE * max(1, math.ceil(span / math.log1p(STRENGTH_STEP) / _COARSE))
-    seen: dict[int, float] = {}
-
-    def at(i: int) -> float:
-        if i not in seen:
-            seen[i] = ll(math.exp(low + span * i / steps))
-        return seen[i]
-
-    coarse = range(0, steps + 1, _COARSE)
-    best = max(at(i) for i in coarse)
-    for i in coarse:
-        if seen[i] >= best - STRENGTH_TOLERANCE:
-            for j in range(max(0, i - _COARSE + 1), min(steps, i + _COARSE - 1) + 1):
-                at(j)
-    top = max(seen.values())
-    first = min(i for i, v in seen.items() if v >= top - STRENGTH_TOLERANCE)
-    return math.exp(low + span * first / steps)
+    steps = max(1, math.ceil(math.log(hi / lo) / math.log1p(STRENGTH_STEP)))
+    grid = lo * (hi / lo) ** (np.arange(steps + 1) / steps)
+    grid[0], grid[-1] = lo, hi
+    values = np.broadcast_to(np.asarray(ll(grid), dtype=float), grid.shape)
+    best = np.nanmax(values)
+    plateau = np.flatnonzero(values >= best - STRENGTH_TOLERANCE)
+    interval = np.flatnonzero(values >= best - PROFILE_INTERVAL_DROP)
+    chosen = int(plateau[-1])
+    return StrengthFit(
+        float(grid[chosen]),
+        source,
+        chosen in (0, steps),
+        (float(grid[plateau[0]]), float(grid[plateau[-1]])),
+        (float(grid[interval[0]]), float(grid[interval[-1]])),
+        (bool(interval[0] == 0), bool(interval[-1] == steps)),
+    )
 
 
-_STIRLING = 20.0  # from here the Stirling series is exact to about 1e-13
-_SMALL = 100.0  # below this lgamma is below 360, so its platform-to-platform noise is far below the tolerance
-
-
-def _rise(x: float, n: float) -> float:
-    """lgamma(x + n) - lgamma(x) without the cancellation of two large lgamma values."""
-    y = x + n
-    if y < _SMALL and n > 0:
-        return lgamma(y) - lgamma(x)
-    if n == 0:
-        return 0.0
-    if n < 0:
-        return -_rise(y, -n)
-    if x < _STIRLING:
-        return _stirling(y) - lgamma(x)
-    x2, y2 = x * x, y * y
-    series = (1 / y - 1 / x) / 12 - (1 / (y * y2) - 1 / (x * x2)) / 360
-    series += (1 / (y * y2 * y2) - 1 / (x * x2 * x2)) / 1260
-    return (x - 0.5) * log1p(n / x) + n * log(y) - n + series
-
-
-def _stirling(y: float) -> float:
+def _stirling(y):
     """lgamma(y) from the Stirling series, for y of 20 or more."""
     series = 1 / (12 * y) - 1 / (360 * y**3) + 1 / (1260 * y**5)
-    return (y - 0.5) * log(y) - y + 0.9189385332046727 + series
+    return (y - 0.5) * np.log(y) - y + _HALF_LOG_TWO_PI + series
+
+
+def _lgamma(z):
+    """lgamma over an array of positive values from the Stirling series, shifted up by recurrence below 20."""
+    z = np.asarray(z, dtype=float)
+    out = np.empty(z.shape)
+    big = z >= _STIRLING
+    out[big] = _stirling(z[big])
+    low = z[~big]
+    prod = low.copy()
+    for j in range(1, 20):
+        prod *= low + j
+    out[~big] = _stirling(low + 20.0) - np.log(prod)
+    return out
+
+
+def _rise(x, n):
+    """lgamma(x + n) - lgamma(x) for x > 0 and n >= 0 (arrays broadcast), without the cancellation of
+    two large lgamma values: the difference of the Stirling series from x of 20, else the series less
+    lgamma(x). Accurate to 1e-9 for counts and exposures up to `_SUPPORTED_COUNT`; the strengths x up to
+    `_SUPPORTED_STRENGTH`; the likelihood uses the exact path outside that."""
+    x, n = np.broadcast_arrays(np.asarray(x, dtype=float), np.asarray(n, dtype=float))
+    y = x + n
+    out = np.empty(x.shape)
+    big = x >= _STIRLING
+    xb, nb, yb = x[big], n[big], y[big]
+    series = (1 / yb - 1 / xb) / 12 - (1 / yb**3 - 1 / xb**3) / 360
+    series += (1 / yb**5 - 1 / xb**5) / 1260
+    out[big] = (xb - 0.5) * np.log1p(nb / xb) + nb * np.log(yb) - nb + series
+    out[~big] = _lgamma(y[~big]) - _lgamma(x[~big])
+    return out
+
+
+_BERNOULLI = (
+    (1, 12), (-1, 360), (1, 1260), (-1, 1680), (1, 1188), (-691, 360360), (1, 156), (-3617, 122400),
+)  # fmt: skip
+
+
+def _lgamma_exact(z):
+    """lgamma of a positive Decimal to about 40 digits: the Stirling series after shifting above 60."""
+    from decimal import Decimal
+
+    prod, k = Decimal(1), 0
+    while z + k < 60:
+        prod *= z + k
+        k += 1
+    y = z + k
+    series = sum(
+        Decimal(num) / (Decimal(den) * y ** (2 * i + 1))
+        for i, (num, den) in enumerate(_BERNOULLI)
+    )
+    half = Decimal(
+        "0.918938533204672741780329736405617639861397473637783412817151540482765695927260397694743298635954197"
+    )
+    return (y - Decimal("0.5")) * y.ln() - y + half + series - prod.ln()
+
+
+def _rise_exact(x, n):
+    return _lgamma_exact(x + n) - _lgamma_exact(x)
+
+
+class _Float:
+    rise = staticmethod(_rise)
+    log = staticmethod(np.log)
+    log1p = staticmethod(np.log1p)
+    number = staticmethod(float)
+    dtype = float
+
+
+class _Exact:
+    rise = staticmethod(np.frompyfunc(_rise_exact, 2, 1))
+    log = staticmethod(np.frompyfunc(lambda v: v.ln(), 1, 1))
+    log1p = staticmethod(np.frompyfunc(lambda v: (1 + v).ln(), 1, 1))
+    dtype = object
+
+    @staticmethod
+    def number(v):
+        from decimal import Decimal
+
+        return Decimal(float(v))
+
+
+def _centered_loglik(sibs: list["Counts"], mu: float, terms, ref: float, trials: bool):
+    """The log-likelihood of the strength over an array of strengths, up to a constant: each sibling's
+    term less its value at `ref` (strength-independent pieces drop out before summing), summed over the
+    siblings in a canonical order so the sum cannot differ by platform or by the order they came in."""
+    sibs = sorted(sibs, key=lambda c: (c.count, c.exposure))
+
+    def ll(m):
+        scalar = np.ndim(m) == 0
+        m = np.atleast_1d(np.asarray(m, dtype=float))
+        c = np.array([[s.count] for s in sibs], dtype=float).reshape(-1, 1)
+        e = np.array([[s.exposure] for s in sibs], dtype=float).reshape(-1, 1)
+        supported = (
+            (c >= 0).all()
+            and (e > 0).all()
+            and (c <= _SUPPORTED_COUNT).all()
+            and (e <= _SUPPORTED_COUNT).all()
+            and (e >= c).all() >= trials
+            and m.max() <= _SUPPORTED_STRENGTH
+        )
+        be = _Float if supported else _Exact
+        if supported:
+            cc, ee, mm, rr, mu_ = c, e, m, np.array([ref]), mu
+        else:
+            conv = np.vectorize(be.number, otypes=[object])
+            cc, ee, mm, rr, mu_ = conv(c), conv(e), conv(m), conv([ref]), be.number(mu)
+        t = terms(be, cc, ee, mu_, mm) - terms(be, cc, ee, mu_, rr)
+        total = t.sum(axis=0)
+        out = np.array([float(v) for v in total]) if not supported else total
+        return float(out[0]) if scalar else out
+
+    return ll
+
+
+def _beta_terms(be, c, e, mu, m):
+    return be.rise(m * mu, c) + be.rise(m * (1 - mu), e - c) - be.rise(m, e)
+
+
+def _gamma_terms(be, c, e, mu, m):
+    return be.rise(m * mu, c) - m * mu * be.log1p(e / m) - c * be.log(m + e)
+
+
+def _weights(strengths: tuple[float, float] | None, exposure: float):
+    """The parent weight m / (exposure + m) at each end of a strength range."""
+    return None if strengths is None else tuple(m / (exposure + m) for m in strengths)
+
+
+def _strength_fit(
+    loglik, siblings: int, fallback: float, options: PoolOptions
+) -> StrengthFit:
+    if options.strength is not None:
+        return StrengthFit(options.strength, "given")
+    if siblings < options.min_siblings:
+        return StrengthFit(fallback, "fallback")
+    return _fit_grid(loglik, *options.strength_bounds)
 
 
 def _strength(
-    loglik, siblings: int, fallback: float, options: PoolOptions
+    loglik,
+    siblings: int,
+    fallback: float,
+    options: PoolOptions,
+    record: list | None = None,
 ) -> tuple[float, str]:
-    if options.strength is not None:
-        return options.strength, "given"
-    if siblings < options.min_siblings:
-        return fallback, "fallback"
-    lo, hi = options.strength_bounds
-    return _grid_max(loglik, lo, hi), "empirical_bayes"
+    """The strength and its source; the whole `StrengthFit` is appended to `record` when one is given."""
+    fit = _strength_fit(loglik, siblings, fallback, options)
+    if record is not None:
+        record.append(fit)
+    return fit.strength, fit.source
 
 
 def _totals(data: dict, h: Hierarchy, zero) -> dict:
@@ -297,16 +455,9 @@ class _Beta:
 
     @staticmethod
     def loglik(sibs: list[Counts], mu: float):
-        mu = min(max(mu, 1e-6), 1 - 1e-6)
-
-        def ll(m: float) -> float:
-            a, b = m * mu, m * (1 - mu)
-            return sum(
-                _rise(a, c.count) + _rise(b, c.exposure - c.count) - _rise(m, c.exposure)
-                for c in sibs
-            )  # fmt: skip
-
-        return ll
+        return _centered_loglik(
+            sibs, min(max(mu, 1e-6), 1 - 1e-6), _beta_terms, 1.0, True
+        )
 
     @staticmethod
     def child(c: Counts, mu: float, m: float) -> tuple[float, float, float]:
@@ -343,17 +494,7 @@ class _Gamma:
 
     @staticmethod
     def loglik(sibs: list[Counts], mu: float):
-        mu = max(mu, 1e-9)
-
-        def ll(m: float) -> float:
-            a, b = m * mu, m
-            return sum(
-                _rise(a, c.count) - a * math.log1p(c.exposure / b)
-                + c.count * math.log(c.exposure / (b + c.exposure))
-                for c in sibs
-            )  # fmt: skip
-
-        return ll
+        return _centered_loglik(sibs, max(mu, 1e-9), _gamma_terms, 1.0, False)
 
     @staticmethod
     def child(c: Counts, mu: float, m: float) -> tuple[float, float, float]:
@@ -403,14 +544,16 @@ def _pool_counts(
             est[node] = Pooled(node, mu, 0.0, 0.0, p, mu, 1.0, None, "none", est[p].sd)
             continue
         sibs = [total[s] for s in h.children(p) if total[s].exposure > 0]
-        m, source = _strength(
+        fit = _strength_fit(
             model.loglik(sibs, mu), len(sibs), model.fallback(options), options
         )
+        m, source = fit.strength, fit.source
         value, weight, sd = model.child(c, mu, m)
         strength[node] = m
         est[node] = Pooled(
-            node, value, c.count, c.exposure, p, mu, weight, m, source, sd, len(sibs)
-        )
+            node, value, c.count, c.exposure, p, mu, weight, m, source, sd, len(sibs),
+            fit.at_bound, fit.plateau, fit.interval, fit.interval_open, _weights(fit.plateau, c.exposure), _weights(fit.interval, c.exposure),
+        )  # fmt: skip
 
     def draw(rng: np.random.Generator, size: int) -> dict[str, np.ndarray]:
         out: dict[str, np.ndarray] = {}
@@ -631,6 +774,22 @@ class PooledIncidence:
     sample: Sample = field(repr=False, default=None)
     own_deals: float = 0.0
     notes: tuple[str, ...] = ()
+    strength_at_bound: bool | None = (
+        None  # a fitted interval's strength is the lower or upper bound
+    )
+    strength_plateau: tuple[float, float] | None = (
+        None  # `prior_strength` taken at each interval's plateau ends
+    )
+    strength_interval: tuple[float, float] | None = (
+        None  # ... and at the ends of its 95% profile interval
+    )
+    strength_interval_open: tuple[bool, bool] | None = (
+        None  # a fitted interval is unbounded below, above
+    )
+    weight_plateau: tuple[float, float] | None = (
+        None  # `weight` over the plateau (smallest, largest)
+    )
+    weight_interval: tuple[float, float] | None = None  # ... and over the interval
 
 
 @dataclass(frozen=True, eq=False)
@@ -663,6 +822,7 @@ def _interval_strengths(
     size: int,
     fallback_fit,
     options: PoolOptions,
+    fits: dict | None = None,
 ):
     """Prior strength for each cause (win, loss) and interval of `INCIDENCE_INTERVAL_DAYS`, fitted
     by the beta-binomial on the siblings' own interval hazards around the parent's. An interval
@@ -682,12 +842,16 @@ def _interval_strengths(
             if options.strength is not None:
                 out[c, j] = options.strength
             elif len(rows) >= options.min_siblings and sum(r.count for r in rows) > 0:
+                record: list = []
                 out[c, j] = _strength(
                     _Beta.loglik(rows, mu),
                     len(rows),
                     options.fallback_strength,
                     options,
+                    record,
                 )[0]
+                if fits is not None and record:
+                    fits[c, j] = record[0]
     notes = []
     for c, cause in enumerate(("win", "loss")):
         seen = np.flatnonzero(
@@ -699,6 +863,8 @@ def _interval_strengths(
             if len(seen):
                 src = int(seen[np.argmin(np.abs(seen - j) + 1e-3 * (seen > j))])
                 out[c, j] = out[c, src]
+                if fits is not None and (c, src) in fits:
+                    fits[c, j] = fits[c, src]
                 notes.append(
                     f"{cause} strength for days {j * days}-{(j + 1) * days - 1} borrowed from days {src * days}-{(src + 1) * days - 1}: too few siblings or events to fit"
                 )
@@ -708,6 +874,42 @@ def _interval_strengths(
                     f"{cause} strength for days {j * days}-{(j + 1) * days - 1} is the win-probability fit: no interval had siblings and events to fit"
                 )
     return out, tuple(notes)
+
+
+def _geometric_by_events(grid: np.ndarray, events: np.ndarray, mass: float) -> float:
+    """The strengths of the two causes, averaged, then averaged over the intervals by their events."""
+    if mass > 0:
+        return float(np.exp((np.log(grid.mean(axis=0)) * events).sum() / mass))
+    return float(grid.mean())
+
+
+def _incidence_diagnostics(
+    fits: dict, strength: np.ndarray, summary, units: float
+) -> tuple:
+    """(at bound, plateau, interval, interval open, weight plateau, weight interval) of the pooled
+    strength, from the per-interval fits: each end summarized as the strength itself is; all None when
+    no interval was fitted here."""
+    if not fits:
+        return (None,) * 6
+
+    def ends(field: str) -> tuple[float, float]:
+        low, high = strength.copy(), strength.copy()
+        for (c, j), fit in fits.items():
+            low[c, j], high[c, j] = getattr(fit, field)
+        return summary(low), summary(high)
+
+    plateau, interval = ends("plateau"), ends("interval")
+    return (
+        any(f.at_bound for f in fits.values()),
+        plateau,
+        interval,
+        (
+            any(f.interval_open[0] for f in fits.values()),
+            any(f.interval_open[1] for f in fits.values()),
+        ),
+        _weights(plateau, units),
+        _weights(interval, units),
+    )
 
 
 def _combine(child: Sample, up: Sample, strength: np.ndarray, min_at_risk: int):
@@ -823,6 +1025,7 @@ def pool_incidence(
         sibs = [c for c in h.children(p) if c in own and own[c].effective_n > 0]
 
         size = max(int(s.time.max()), int(up.sample.time.max())) + 1
+        fits: dict = {}
         strength, notes = _interval_strengths(
             [total[c] for c in sibs],
             up.sample,
@@ -834,6 +1037,7 @@ def pool_incidence(
                 options,
             ),
             options,
+            fits,
         )
         pooled = _combine(s, up.sample, strength, min_at_risk)
         fit = aalen_johansen(pooled, horizon_days, min_at_risk) if pooled else None
@@ -850,15 +1054,14 @@ def pool_incidence(
             d_win + d_loss, np.arange(0, len(at_risk), INCIDENCE_INTERVAL_DAYS)
         )
         mass = events.sum()
-        m = float(
-            np.exp((np.log(strength.mean(axis=0)) * events).sum() / mass)
-            if mass > 0
-            else strength.mean()
-        )
+
+        summary = partial(_geometric_by_events, events=events, mass=mass)
+        m = summary(strength)
+        diagnostics = _incidence_diagnostics(fits, strength, summary, units(node))
         source = (
             "given" if options.strength is not None else "empirical_bayes_by_interval"
         )
         out[node] = PooledIncidence(
-            node, shown(fit, node), own[node].wins, s.total, p, m / (units(node) + m), m, source, pooled, units(node), notes
+            node, shown(fit, node), own[node].wins, s.total, p, m / (units(node) + m), m, source, pooled, units(node), notes, *diagnostics
         )  # fmt: skip
     return PooledIncidenceSet(h, out)

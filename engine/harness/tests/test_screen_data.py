@@ -1071,13 +1071,14 @@ def test_seed_one_demand_limited_reconciles_and_reproduces_the_known_figures(
     near = lambda cents, dollars: abs(whole(cents) - dollars) <= dollars * 1e-6
     assert whole(grid["Total"]["target_cents"]) == 13_574_366
     assert whole(grid["Enterprise"]["target_cents"]) == 5_475_554
-    # Re-pinned with the grid-searched prior strength; before: Total plan_implied 13_495_499, forecast 12_206_157;
-    # Enterprise plan_implied 3_567_965, forecast 2_372_461; scenario forecast 12_698_326.
-    assert near(grid["Total"]["plan_implied_cents"], 13_496_102)
-    assert near(grid["Total"]["forecast_cents"], 12_206_256)
-    assert near(grid["Enterprise"]["plan_implied_cents"], 3_568_426)
-    assert near(grid["Enterprise"]["forecast_cents"], 2_372_560)
-    assert near(doc["scenario"]["forecast_cents"]["Total"], 12_762_806)
+    # Re-pinned with the grid-searched prior strength. origin/main: Total plan_implied 13_495_499, forecast 12_206_157;
+    # Enterprise plan_implied 3_567_965, forecast 2_372_461; scenario 12_698_326. First grid rule (smallest within
+    # tolerance): 13_496_102, 12_206_256, 3_568_426, 2_372_560, 12_762_806.
+    assert near(grid["Total"]["plan_implied_cents"], 13_496_010)
+    assert near(grid["Total"]["forecast_cents"], 12_206_124)
+    assert near(grid["Enterprise"]["plan_implied_cents"], 3_567_650)
+    assert near(grid["Enterprise"]["forecast_cents"], 2_372_423)
+    assert near(doc["scenario"]["forecast_cents"]["Total"], 12_652_966)
     assert doc["evidence"]["metric"] == "win_rate"
     assert doc["evidence"]["plan_lane"] == "segment=Enterprise;source.group=Marketing"
     assert doc["meta"]["synthetic"] is True
@@ -1126,13 +1127,14 @@ def test_seed_one_monthly_composition_and_deals_reconcile_to_the_grid(
             "open_deal_rows_equal_forecast_open_book"} <= names  # fmt: skip
     comp = doc["forecast_composition"]["Total"]
     near = lambda cents, dollars: abs(round(cents / 100) - dollars) <= dollars * 1e-6
-    # re-pinned with the grid-searched prior strength; before: open deals 2_839_439, future pipeline 3_542_318
+    # re-pinned with the grid-searched prior strength. origin/main: open deals 2_839_439, future pipeline 3_542_318;
+    # first grid rule: 2_839_523 and 3_542_333
     assert (
         comp["closed_to_date_cents"] == 582_440_000
         and comp["part_month_actual_cents"] == 0
     )
-    assert near(comp["from_open_deals_cents"], 2_839_523) and near(
-        comp["from_future_pipeline_cents"], 3_542_333
+    assert near(comp["from_open_deals_cents"], 2_839_358) and near(
+        comp["from_future_pipeline_cents"], 3_542_366
     )
     deals = doc["deals"]
     assert (len(deals["closed_won"]), len(deals["open"])) == (212, 151)

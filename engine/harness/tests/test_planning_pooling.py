@@ -488,7 +488,7 @@ def test_an_unfitted_interval_borrows_from_the_nearest_originally_fitted_one(
     assert out[1].tolist() == [10.0, 10.0, 10.0, 50.0, 50.0, 50.0]
 
 
-# ---- the prior strength is the least pooling the likelihood cannot tell from the best ------------
+# ---- the prior strength: the largest the likelihood cannot tell from the best ------------------------
 
 
 def search(loglik, bounds=(0.5, 1e5)):
@@ -498,10 +498,19 @@ def search(loglik, bounds=(0.5, 1e5)):
     return pooling._strength(loglik, 9, 20.0, options)[0]
 
 
-def random_siblings(rng, kind):
-    """One sibling set: dispersed, binomially noisy, or near-identical (a likelihood that is nearly flat)."""
+def fit(loglik, bounds=(0.5, 1e5)):
+    from engine.harness.planning import pooling
+
+    return pooling._strength_fit(loglik, 9, 20.0, PoolOptions(strength_bounds=bounds))
+
+
+def beta_siblings(rng, kind):
+    """dispersed: a real spread; flat: near-identical rates; monotone: exactly one rate (no excess spread at all)."""
     k = int(rng.integers(3, 25))
     n = rng.integers(5, 2000, k).astype(float)
+    if kind == "monotone":
+        n = np.maximum(10.0, np.round(n, -1))
+        return [Counts(0.3 * float(x), float(x)) for x in n]
     if kind == "flat":
         p = np.full(k, 0.3) + rng.normal(0, 1e-4, k)
     else:
@@ -510,22 +519,118 @@ def random_siblings(rng, kind):
     return [Counts(float(rng.binomial(int(x), q)), float(x)) for x, q in zip(n, p)]
 
 
-def test_noise_far_below_the_tolerance_never_moves_the_estimate():
+def gamma_siblings(rng, kind):
+    k = int(rng.integers(3, 25))
+    expo = rng.uniform(5, 500, k)
+    if kind == "monotone":
+        return [Counts(0.3 * float(round(x)), float(round(x))) for x in expo]
+    if kind == "flat":
+        rate = np.full(k, 0.3) + rng.normal(0, 1e-4, k)
+    else:
+        m = float(np.exp(rng.uniform(np.log(1), np.log(500))))
+        rate = rng.gamma(m * 0.3, 1 / m, k)
+    return [Counts(float(rng.poisson(q * x)), float(x)) for x, q in zip(expo, rate)]
+
+
+def configurations(seed, reps):
+    """Every family and kind, `reps` times each: (family, kind, siblings, loglik)."""
     from engine.harness.planning import pooling
 
-    rng = np.random.default_rng(2024)
+    rng = np.random.default_rng(seed)
+    for family, make in (
+        (pooling._Beta, beta_siblings),
+        (pooling._Gamma, gamma_siblings),
+    ):
+        for kind in ("dispersed", "flat", "monotone"):
+            for _ in range(reps):
+                sibs = make(rng, kind)
+                yield family, kind, sibs, family.loglik(sibs, 0.3)
+
+
+def naive_loglik(family, sibs, mu, m):
+    """The textbook form, one strength at a time with math.lgamma, as an oracle."""
+    import math
+
+    from engine.harness.planning import pooling
+
+    a, b = m * mu, m * (1 - mu)
+    if family is pooling._Beta:
+        return math.fsum(
+            math.lgamma(c.count + a) + math.lgamma(c.exposure - c.count + b)
+            - math.lgamma(c.exposure + m) - math.lgamma(a) - math.lgamma(b) + math.lgamma(m)
+            for c in sibs
+        )  # fmt: skip
+    return math.fsum(
+        math.lgamma(c.count + a) - math.lgamma(a)
+        + a * math.log(m / (m + c.exposure)) + c.count * math.log(c.exposure / (m + c.exposure))
+        for c in sibs
+    )  # fmt: skip
+
+
+def exhaustive_grid(lo=0.5, hi=1e5):
+    import math
+
+    from engine.harness.planning import pooling
+
+    steps = max(1, math.ceil(math.log(hi / lo) / math.log1p(pooling.STRENGTH_STEP)))
+    grid = [lo * (hi / lo) ** (i / steps) for i in range(steps + 1)]
+    grid[0], grid[-1] = lo, hi
+    return grid
+
+
+def test_noise_far_below_the_tolerance_does_not_move_the_estimate_in_both_families():
     noise = np.random.default_rng(7)
     moved = []
-    for i in range(240):
-        sibs = random_siblings(rng, "flat" if i % 6 == 0 else "dispersed")
-        if i % 2:
-            ll = pooling._Beta.loglik(sibs, 0.3)
-        else:
-            ll = pooling._Gamma.loglik(sibs, 0.3)
-        noisy = lambda m, ll=ll: ll(m) + noise.uniform(-1e-9, 1e-9)
+    for i, (family, kind, sibs, ll) in enumerate(configurations(2024, 40)):
+        noisy = lambda m, ll=ll: ll(m) + noise.uniform(-1e-9, 1e-9, np.shape(m))
         if search(ll) != search(noisy):
-            moved.append(i)
+            moved.append((i, family.name, kind))
     assert not moved, moved
+
+
+def test_the_estimate_is_the_largest_grid_strength_within_the_tolerance_of_an_exhaustive_oracle():
+    from engine.harness.planning import pooling
+
+    grid, checked = np.array(exhaustive_grid()), 0
+    tol, slack = pooling.STRENGTH_TOLERANCE, 1e-7  # slack: the oracle's own rounding
+    for family, kind, sibs, ll in configurations(99, 20):
+        values = np.array([naive_loglik(family, sibs, 0.3, m) for m in grid])
+        chosen = int(np.argmin(np.abs(grid - search(ll))))
+        assert values[chosen] >= values.max() - tol - slack, (family.name, kind)
+        assert not (values[chosen + 1 :] >= values.max() - tol + slack).any(), (
+            family.name,
+            kind,
+        )
+        checked += 1
+    assert checked >= 100
+
+
+def test_a_non_unimodal_likelihood_is_searched_over_the_whole_grid():
+    from engine.harness.planning import pooling
+
+    sibs = [Counts(31.0, 48.0), Counts(13.0, 30.0), Counts(1265.0, 1777.0)]
+    mu = 0.7036049954470806
+    ll = pooling._Beta.loglik(sibs, mu)
+    grid = exhaustive_grid()
+    values = np.array([naive_loglik(pooling._Beta, sibs, mu, m) for m in grid])
+    got = search(ll)
+    assert values[np.argmin(np.abs(np.array(grid) - got))] >= values.max() - 1e-6 - 1e-7
+    assert (
+        got < 1e4
+    )  # the coarse-then-fine search ended near the bound and lost 4e-5 of log-likelihood
+
+
+def test_a_monotone_likelihood_ends_exactly_at_the_upper_bound_in_both_families():
+    seen = 0
+    for family, kind, sibs, ll in configurations(5, 15):
+        if kind != "monotone":
+            continue
+        f = fit(ll)
+        assert (
+            f.strength == 1e5 and f.at_bound is True and f.interval_open[1] is True
+        ), family.name
+        seen += 1
+    assert seen == 30
 
 
 def test_a_sharply_peaked_likelihood_gives_a_strength_within_one_percent_of_the_maximizer():
@@ -536,50 +641,182 @@ def test_a_sharply_peaked_likelihood_gives_a_strength_within_one_percent_of_the_
     sibs = [Counts(float(rng.binomial(3000, q)), 3000.0) for q in p]
     ll = pooling._Beta.loglik(sibs, 0.3)
     lo, hi = np.log(0.5), np.log(1e5)
-    for _ in range(
-        200
-    ):  # ternary search: unimodal here, and exact far beyond the grid's 1%
+    for _ in range(200):
         u, v = lo + (hi - lo) / 3, hi - (hi - lo) / 3
         lo, hi = (u, hi) if ll(float(np.exp(u))) < ll(float(np.exp(v))) else (lo, v)
     exact = float(np.exp((lo + hi) / 2))
     assert search(ll) == pytest.approx(exact, rel=0.01)
-    assert 5 < exact < 1e4  # a real interior peak, not a bound
+    assert 5 < exact < 1e4
 
 
-def test_a_flat_likelihood_takes_the_smallest_strength_in_bounds():
-    assert search(lambda m: 0.0) == pytest.approx(0.5, rel=1e-12)
-    assert search(lambda m: 0.0, bounds=(2.0, 50.0)) == pytest.approx(2.0, rel=1e-12)
+def test_a_flat_likelihood_takes_the_upper_bound_whatever_the_bounds():
+    assert search(lambda m: np.zeros_like(m)) == 1e5
+    assert search(lambda m: np.zeros_like(m), bounds=(2.0, 50.0)) == 50.0
+    f = fit(lambda m: np.zeros_like(m))
+    assert f.plateau == (0.5, 1e5) and f.at_bound and f.interval_open == (True, True)
 
 
-def test_a_difference_below_the_tolerance_is_no_reason_to_pool_more():
+def test_a_difference_below_the_tolerance_is_not_a_reason_to_stop_short():
     peak = 400.0
-    ll = lambda m: -1e-7 * ((np.log(m) - np.log(peak)) ** 2)
-    assert search(ll) < peak  # within 1e-6 of the best from well below it
-    assert search(lambda m: -((np.log(m) - np.log(peak)) ** 2)) == pytest.approx(
-        peak, rel=0.01
+    ll = lambda m: -1e-7 * (np.log(m) - np.log(peak)) ** 2
+    assert search(ll) > peak  # within 1e-6 of the best, so the largest such strength
+    sharp = lambda m: -((np.log(m) - np.log(peak)) ** 2)
+    assert search(sharp) == pytest.approx(peak, rel=0.01)
+
+
+def test_a_grid_point_at_the_edge_of_the_band_can_flip_the_estimate():
+    """Documented, not hidden: a value within evaluation error of the band's edge decides the answer."""
+
+    def edge(delta):
+        return lambda m: np.where(m <= 2.0, 0.0, -1e-6 + delta)
+
+    below, above = search(edge(-1e-10)), search(edge(1e-10))
+    assert below <= 2.0 < above == 1e5
+
+
+def test_the_likelihood_does_not_depend_on_the_order_the_siblings_come_in():
+    from engine.harness.planning import pooling
+
+    rng = np.random.default_rng(8)
+    sibs = beta_siblings(rng, "dispersed")
+    m = np.array(exhaustive_grid())
+    base = pooling._Beta.loglik(sibs, 0.3)(m)
+    for _ in range(5):
+        shuffled = list(sibs)
+        rng.shuffle(shuffled)
+        assert np.array_equal(pooling._Beta.loglik(shuffled, 0.3)(m), base)
+
+
+def test_the_diagnostics_say_where_the_likelihood_is_flat():
+    from engine.harness.planning import pooling
+
+    rng = np.random.default_rng(3)
+    f = fit(pooling._Beta.loglik(beta_siblings(rng, "dispersed"), 0.3))
+    assert f.plateau[0] <= f.strength == f.plateau[1] or f.strength <= f.plateau[1]
+    assert f.interval[0] <= f.plateau[0] <= f.plateau[1] <= f.interval[1]
+    assert f.at_bound is False and f.interval_open == (False, False)
+    given = pooling._strength_fit(None, 9, 20.0, PoolOptions(strength=5.0))
+    assert (given.strength, given.source, given.plateau, given.at_bound) == (
+        5.0,
+        "given",
+        None,
+        None,
     )
+    few = pooling._strength_fit(None, 1, 20.0, PoolOptions())
+    assert (few.source, few.interval) == ("fallback", None)
 
 
-def test_a_search_costs_a_few_hundred_evaluations_not_a_thousand():
-    from engine.harness.planning import pooling
+def test_pooled_nodes_carry_the_strength_diagnostics_and_the_weight_range_they_imply():
+    parent = {f"l{i}": "*" for i in range(8)} | {"*": None}
+    rng = np.random.default_rng(2)
+    data = {f"l{i}": Counts(float(rng.binomial(300, 0.3)), 300.0) for i in range(8)}
+    e = pool_beta_binomial(data, Hierarchy(parent)).estimates["l0"]
+    assert e.strength_plateau[0] <= e.prior_strength <= e.strength_plateau[1]
+    assert e.strength_interval[0] <= e.strength_plateau[0]
+    lo, hi = e.weight_plateau
+    assert lo <= e.weight <= hi + 1e-12 and 0 < lo <= hi < 1
+    assert e.weight_interval[0] <= lo and hi <= e.weight_interval[1]
+    forced = pool_beta_binomial(data, Hierarchy(parent), PoolOptions(strength=5.0))
+    assert forced.estimates["l0"].strength_plateau is None
+    inc = timing_siblings()[1].estimates["l0"]
+    assert (
+        inc.strength_plateau[0]
+        <= inc.prior_strength
+        <= inc.strength_plateau[1] * (1 + 1e-9)
+    )
+    assert (
+        inc.weight_interval[0]
+        <= inc.weight_plateau[0]
+        <= inc.weight_plateau[1]
+        <= inc.weight_interval[1]
+    )
+    assert isinstance(inc.strength_at_bound, bool)
 
-    sibs = random_siblings(np.random.default_rng(3), "dispersed")
-    ll = pooling._Beta.loglik(sibs, 0.3)
-    calls = []
-    search(lambda m: calls.append(m) or ll(m))
-    assert len(calls) <= 400
+
+# ---- the log-gamma rise is accurate across what the likelihood can be asked for --------------------
 
 
-def test_the_log_gamma_rise_is_stable_where_log_gamma_itself_cancels():
-    import math
+def decimal_lgamma(z):
+    """lgamma to 60 digits, independently: shift to 400 and use many Stirling terms (Bernoulli numbers by recursion)."""
+    from decimal import Decimal, getcontext
+    from fractions import Fraction
 
-    from engine.harness.planning import pooling
-
-    for x, n in ((0.003, 7.0), (0.4, 120.0), (3.0, 2.5), (35.0, 4000.0)):
-        assert pooling._rise(x, n) == pytest.approx(
-            math.lgamma(x + n) - math.lgamma(x), rel=1e-11, abs=1e-11
+    getcontext().prec = 70
+    z = Decimal(z)
+    shift, prod = 0, Decimal(1)
+    while z + shift < 400:
+        prod *= z + shift
+        shift += 1
+    y = z + shift
+    bern = [Fraction(1)]
+    for m in range(1, 25):
+        bern.append(
+            -sum(Fraction(_comb(m + 1, k)) * bern[k] for k in range(m)) / (m + 1)
         )
-    for x in (25.0, 3e3, 1e5):  # a whole number of steps is a sum of logs
-        direct = math.fsum(math.log(x + k) for k in range(5000))
-        assert pooling._rise(x, 5000.0) == pytest.approx(direct, rel=1e-13)
-    assert pooling._rise(7.0, 0.0) == 0.0
+    total = (
+        (y - Decimal("0.5")) * y.ln()
+        - y
+        + (
+            2
+            * Decimal(
+                "3.14159265358979323846264338327950288419716939937510582097494459"
+            )
+        ).ln()
+        / 2
+    )
+    for k in range(1, 13):
+        b = bern[2 * k]
+        total += (
+            Decimal(b.numerator)
+            / Decimal(b.denominator)
+            / (Decimal(2 * k * (2 * k - 1)) * y ** (2 * k - 1))
+        )
+    return total - prod.ln()
+
+
+def _comb(n, k):
+    from math import comb
+
+    return comb(n, k)
+
+
+def test_the_log_gamma_rise_is_accurate_to_a_billionth_over_the_supported_range():
+    from engine.harness.planning import pooling
+
+    xs = [1e-3, 0.4, 3.0, 19.999, 20.0, 20.001, 150.0, 5e3, 1e5, 1e6]
+    ns = [0.0, 1e-3, 1.0, 2.5, 80.0, 1234.5, 5e4, 1e5]
+    worst = 0.0
+    for x in xs:
+        for n in ns:
+            ref = decimal_lgamma(x + n) - decimal_lgamma(x)
+            got = float(pooling._rise(x, n))
+            worst = max(worst, abs(got - float(ref)))
+    assert worst < 1e-9, worst
+
+
+def test_beyond_the_supported_range_the_likelihood_is_exact_not_wrong():
+    from engine.harness.planning import pooling
+
+    sibs = [Counts(3e8, 9e8), Counts(1e8, 5e8), Counts(2e8, 4e8)]
+    ll = pooling._Gamma.loglik(sibs, 0.3)
+    got = ll(np.array([5.0, 50.0]))
+    assert np.isfinite(got).all()
+    assert (
+        pooling._Gamma.loglik(list(reversed(sibs)), 0.3)(np.array([5.0, 50.0])).tolist()
+        == got.tolist()
+    )
+    ref = []
+    for m in (5.0, 50.0):
+        from decimal import Decimal
+
+        a, b = Decimal(m) * Decimal.from_float(0.3), Decimal(m)
+        ref.append(
+            sum(
+                decimal_lgamma(Decimal(c.count) + a)
+                - decimal_lgamma(a)
+                - a * (1 + Decimal(c.exposure) / b).ln()
+                - Decimal(c.count) * (b + Decimal(c.exposure)).ln()
+                for c in sibs
+            )
+        )
+    assert got[1] - got[0] == pytest.approx(float(ref[1] - ref[0]), rel=1e-12, abs=1e-9)

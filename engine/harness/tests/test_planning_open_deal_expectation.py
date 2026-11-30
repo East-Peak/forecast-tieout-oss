@@ -19,20 +19,21 @@ from engine.harness.tests.test_planning_reopen import reopening, run_world
 
 NONE = {"Paid": [0.0] * 3, "Partner": [0.0] * 3}
 REL = 1e-6
-# the cached seed-1 demand_limited point run at the mid-year date. Re-pinned when the prior strength moved to a
-# tolerance-banded grid search (it no longer depends on the last bit of lgamma). Old values, from the golden-section
-# search on macOS: bookings_open 3046536.1588455103, bookings_new 22361929.54579069, bookings 25408465.7046362,
-# wins_open 71.44979720983216, wins_new 827.479492904885, losses 2642.293104850664,
-# unidentified 2.4198335122988857, unidentified_dollars 445762.68171004433.
+# the cached seed-1 demand_limited point run at the mid-year date. Re-pinned twice as the prior strength's search
+# changed: on origin/main (golden section, macOS) the values were bookings_open 3046536.1588455103, bookings_new
+# 22361929.54579069, bookings 25408465.7046362, wins_open 71.44979720983216, wins_new 827.479492904885,
+# losses 2642.293104850664, unidentified 2.4198335122988857, unidentified_dollars 445762.68171004433; with the
+# smallest-within-tolerance rule (replaced) bookings_open was 3031454.0097612715 and unidentified 2.238898772878384.
+# Now: the largest grid strength within 1e-6 of the best, over the whole grid.
 PINNED_TOTALS = {
-    "bookings_open": 3031454.0097612715,
-    "bookings_new": 22327479.41328172,
-    "bookings": 25358933.42304299,
-    "wins_open": 71.40600829790063,
-    "wins_new": 827.3384322874376,
-    "losses": 2642.529955240344,
-    "unidentified": 2.238898772878384,
-    "unidentified_dollars": 388137.18996469816,
+    "bookings_open": 3058902.3062374005,
+    "bookings_new": 22391029.486845545,
+    "bookings": 25449931.793082945,
+    "wins_open": 71.48561929928715,
+    "wins_new": 827.6033869450255,
+    "losses": 2642.0927753734272,
+    "unidentified": 2.565188083849223,
+    "unidentified_dollars": 492124.1439127155,
 }
 PIN_REL = 1e-9  # the same on macOS and Linux
 OPTIONS_FINGERPRINT = "205e10f68903ecb1"
