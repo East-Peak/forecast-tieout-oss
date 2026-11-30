@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from engine.harness.contract.snapshot import Measure
 from engine.harness.planning.bridge import (
     CurveChange,
     GapBridge,
@@ -19,9 +20,13 @@ from engine.harness.planning.bridge import (
     WhatIf,
 )
 from engine.harness.planning.plan_assumptions import Unused
+from engine.harness.planning.roster import RampCurve
+from engine.harness.planning.workload import CeilingOptions, estimate_ceilings
 from engine.harness.scripts import screen_data
 from engine.harness.synth.params import CompanyParams
 from engine.harness.tests.generated_support import generated_dir
+from engine.harness.tests.test_planning_workload import K as WORKLOAD_K
+from engine.harness.tests.test_planning_workload import end_of, flow_world
 
 ALPHA, BETA = "segment=Alpha", "segment=Beta"
 
@@ -471,9 +476,7 @@ def test_a_substituted_freeze_evidence_run_never_leaves_a_bare_zero():
     assert (
         paths["bridge.Alpha.parts.evidence_refresh_of_unstated_inputs"] == "substituted"
     )
-    assert all(c["ok"] for c in doc["checks"]), [
-        c for c in doc["checks"] if not c["ok"]
-    ]
+    assert not screen_data.blocking(doc["checks"]), screen_data.blocking(doc["checks"])
 
 
 def test_a_missing_open_amount_makes_the_cell_unavailable_and_keeps_the_known_subtotal():
@@ -530,9 +533,7 @@ def test_every_check_passes_on_a_consistent_document():
     doc = small_doc()
     names = [c["name"] for c in doc["checks"]]
     assert len(names) == len(set(names))
-    assert all(c["ok"] for c in doc["checks"]), [
-        c for c in doc["checks"] if not c["ok"]
-    ]
+    assert not screen_data.blocking(doc["checks"]), screen_data.blocking(doc["checks"])
     assert {"parts_sum_to_target_less_forecast:Alpha", "parts_sum_to_target_less_forecast:Total",
             "segments_sum_to_total:target", "segments_sum_to_total:plan_implied",
             "segments_sum_to_total:forecast", "grid_gap_equals_bridge_parts:Total",
@@ -979,9 +980,7 @@ def test_without_exploration_the_new_blocks_are_unavailable_not_empty():
         assert doc[key]["status"] == "unavailable"
     assert set(doc["evidence_by_item"]) == {WIN_ID, SIZE_ID, CYCLE_ID}
     assert doc["evidence_by_item"][SIZE_ID]["status"] == "unavailable"
-    assert all(c["ok"] for c in doc["checks"]), [
-        c for c in doc["checks"] if not c["ok"]
-    ]
+    assert not screen_data.blocking(doc["checks"]), screen_data.blocking(doc["checks"])
 
 
 @pytest.mark.parametrize("seed", ["101", "120"])
@@ -1064,9 +1063,7 @@ def test_seed_one_demand_limited_reconciles_and_reproduces_the_known_figures(
     seed_one_document,
 ):
     doc = seed_one_document
-    assert all(c["ok"] for c in doc["checks"]), [
-        c for c in doc["checks"] if not c["ok"]
-    ]
+    assert not screen_data.blocking(doc["checks"]), screen_data.blocking(doc["checks"])
     grid = doc["grid"]
     whole = lambda cents: round(cents / 100)
     # Engine dollars are pinned from macOS and differ on Linux: about $14 on the $13.5M runs and
@@ -1769,6 +1766,9 @@ def capacity_input(**over):
     return {
         "rows": rows,
         "estimator": estimator,
+        "carry_ramp": screen_data._carry_ramp(
+            (0.0, 0.5), (0.0, 0.5), "the option default (priors.CARRY_RAMP_WEIGHTS)"
+        ),
         "window": {
             "months": ["2025-03", "2025-07"],
             "known_at": "2025-07-31T23:59:59Z",
@@ -1796,7 +1796,12 @@ def ramp_input(**over):
             "source": "evidence estimate at T",
         }
     ]
+    observed = [pm_row(p["person_id"], "2025-06", p["segment"], p["start_date"],
+                       [m * screen_data.DAYS_PER_MONTH for m in p["person_months_by_bin"]],
+                       p["tenured_person_months"] * screen_data.DAYS_PER_MONTH, p["opportunities_sourced"])
+                for p in people]  # fmt: skip
     return {
+        "person_months": observed,
         "people": people,
         "bins": bins,
         "estimator": estimator,
@@ -1884,8 +1889,12 @@ def test_capacity_checks_rebuild_the_ceiling_from_the_rows():
     doc = nd2_doc()
     names = {f"evidence_constrained_rows_equal_estimator_months@{CAP_ID}", f"evidence_usable_rows_equal_estimator_months_used@{CAP_ID}",
              f"evidence_ceiling_rebuilt_from_rows_equals_estimator@{CAP_ID}", f"evidence_modeled_value_equals_estimator_ceiling@{CAP_ID}"}  # fmt: skip
+    shared = {n for n in names if n.startswith("evidence_constrained_rows")}
+    assert all(check(doc, n)["ok"] for n in names)
     assert all(
-        check(doc, n)["ok"] and check(doc, n)["kind"] == "independent" for n in names
+        check(doc, n)["kind"]
+        == ("document_consistency" if n in shared else "independent")
+        for n in names
     )
     bad = capacity_input()
     bad["rows"][1] = {**bad["rows"][1], "used_for_ceiling": False}
@@ -1914,7 +1923,9 @@ def test_an_unidentified_ceiling_keeps_the_rows_and_says_why_there_is_no_value()
 def test_ramp_evidence_lists_the_people_and_both_curves_and_the_bins_sum_to_the_estimators():
     doc = nd2_doc()
     ev = nd(doc, RAMP_ID)
-    assert ev["rows_kind"] == "people" and [r["person_id"] for r in ev["rows"]] == [
+    assert ev["rows_kind"] == "person_months" and [
+        r["person_id"] for r in ev["people"]
+    ] == [
         "P-1",
         "P-2",
     ]
@@ -1953,7 +1964,8 @@ def test_hire_slip_evidence_lists_each_requisition_and_rebuilds_the_kaplan_meier
     assert [r["kind"] for r in ev["rows"]][-1] == "not_yet_due"
     for n in (f"evidence_hired_rows_equal_estimator_completed@{SLIP_ID}", f"evidence_open_rows_equal_estimator_open@{SLIP_ID}",
               f"evidence_survival_rebuilt_from_rows_equals_estimator@{SLIP_ID}", f"evidence_km_median_equals_modeled_value@{SLIP_ID}"):  # fmt: skip
-        assert check(doc, n)["ok"] and check(doc, n)["kind"] == "independent"
+        want = "document_consistency" if "survival_rebuilt" in n else "independent"
+        assert check(doc, n)["ok"] and check(doc, n)["kind"] == want
     bad = slip_input()
     bad["rows"][0] = {**bad["rows"][0], "slip_days": 3}
     assert not check(
@@ -1992,8 +2004,9 @@ def test_seed_one_ramp_and_hire_slip_rows_reproduce_the_estimators_own_summaries
     items = seed_one_document["evidence_by_item"]
     ramp = items["provisional_ramp_days|role=AE"]
     assert (
-        ramp["rows_kind"] == "people"
-        and len(ramp["rows"]) == 21
+        ramp["rows_kind"] == "person_months"
+        and len(ramp["people"]) == 21
+        and len(ramp["rows"]) > 21
         and len(ramp["curves"]) == 2
     )
     assert ramp["plan_value"] == 75.0 and ramp["evidence_value"] == pytest.approx(
@@ -2014,6 +2027,509 @@ def test_seed_one_ramp_and_hire_slip_rows_reproduce_the_estimators_own_summaries
     ran = {
         c["name"]: c for c in seed_one_document["checks"] if c["kind"] == "independent"
     }
-    for prefix in ("evidence_ceiling_rebuilt_from_rows_equals_estimator@", "evidence_bin_person_months_equal_estimator@",
-                   "evidence_survival_rebuilt_from_rows_equals_estimator@"):  # fmt: skip
+    for prefix in (
+        "evidence_ceiling_rebuilt_from_rows_equals_estimator@",
+        "evidence_bin_person_months_equal_estimator@",
+    ):
         assert any(n.startswith(prefix) and ran[n]["ok"] for n in ran), prefix
+    every = {c["name"]: c for c in seed_one_document["checks"]}
+    assert any(
+        n.startswith("evidence_survival_rebuilt_from_rows_equals_estimator@")
+        and c["status"] == "ok"
+        for n, c in every.items()
+    )
+
+
+# ---- review round: skipped checks, planned heads for BDRs, hand-built Kaplan-Meier ----------------
+
+
+def future_bdr_heads(whole=False, **over):
+    gone = screen_data.unavailable("the forecast projects heads for AE teams only")
+    rows = [hrow("2025-06", 3.0, True, 3 if whole else 2, {"Alpha": 2, "Beta": 1}, "roster", None),
+            hrow("2025-07", 4.0, True, 4 if whole else 3, {"Alpha": 3, "Beta": 1}, "roster", None),
+            hrow("2025-08", 5.0, True, gone, gone, "projection")]  # fmt: skip
+    return {"rows": rows, "window": {"as_of": "2025-07-31"}, **over}
+
+
+def bdr_heads_doc(plan_lane, **over):
+    b = small_bridge()
+    one = nd_item(
+        "provisional_planned_heads",
+        plan_lane,
+        "count",
+        5.0,
+        None,
+        ("*",),
+        note="by month",
+    )
+    ex = explore_input()
+    ex["evidence"] = {
+        **ex["evidence"],
+        f"provisional_planned_heads|{plan_lane}": future_bdr_heads(
+            whole=plan_lane == "role=BDR", **over
+        ),
+    }
+    return small_doc(GapBridge(**{**b.__dict__, "items": (*b.items, one)}), explore=ex)
+
+
+def test_a_check_with_nothing_to_compare_is_skipped_with_its_reason_not_passed():
+    empty = screen_data._check(
+        "none", 0, 0, compared=0, reason="no month has both heads"
+    )
+    assert (empty["status"], empty["ok"], empty["reason"]) == (
+        "skipped",
+        None,
+        "no month has both heads",
+    )
+    held, broke = (
+        screen_data._check("a", 1, 1, compared=3),
+        screen_data._check("b", 1, 2),
+    )
+    assert (held["status"], held["ok"]) == ("ok", True) and (
+        broke["status"],
+        broke["ok"],
+    ) == ("failed", False)
+
+
+def test_the_document_counts_ok_skipped_and_failed_checks_apart_and_only_failed_ones_block():
+    doc = bdr_heads_doc("role=BDR;segment=Alpha")
+    counts = Counter(c["status"] for c in doc["checks"])
+    assert doc["check_summary"] == {
+        "ok": counts["ok"],
+        "skipped": counts["skipped"],
+        "failed": counts["failed"],
+    }
+    assert counts["skipped"] >= 1 and counts["failed"] == 0
+    assert screen_data.blocking(doc["checks"]) == []
+    assert screen_data.blocking([screen_data._check("x", 1, 2)])[0]["name"] == "x"
+
+
+@pytest.mark.parametrize(
+    "plan_lane", ["role=BDR;segment=Alpha", "role=BDR", "role=BDR;segment=Gamma"]
+)
+def test_bdr_planned_heads_with_unavailable_future_cells_report_skips_instead_of_crashing(
+    plan_lane,
+):
+    doc = bdr_heads_doc(plan_lane)
+    i = f"provisional_planned_heads|{plan_lane}"
+    ran = [c for c in doc["checks"] if c["name"].endswith(f"@{i}")]
+    assert ran and all(c["status"] != "failed" for c in ran)
+    by = check(doc, f"evidence_heads_by_segment_equal_employed@{i}")
+    if plan_lane.endswith("Gamma"):
+        assert by["status"] == "skipped" and "Gamma" in by["reason"]
+    else:
+        assert by["status"] == "ok"
+    roster = check(doc, f"evidence_roster_heads_equal_snapshot_heads@{i}")
+    assert roster["status"] == "skipped" and "snapshot" in roster["reason"]
+
+
+def test_a_planned_head_that_is_unavailable_skips_the_plan_value_check():
+    i = HEADS_ID
+    rows = heads_input()["rows"]
+    rows[-1] = {
+        **rows[-1],
+        "planned_heads": screen_data.unavailable("no plan line yet"),
+    }
+    doc = nd_doc(**{HEADS_ID: heads_input(rows=rows)})
+    assert (
+        check(doc, f"evidence_last_planned_head_equals_plan_value@{i}")["status"]
+        == "skipped"
+    )
+
+
+def test_the_constrained_mask_and_survival_checks_share_the_estimators_algorithm_so_they_are_consistency_checks():
+    doc = nd2_doc()
+    for n in (f"evidence_constrained_rows_equal_estimator_months@{CAP_ID}",
+              f"evidence_survival_rebuilt_from_rows_equals_estimator@{SLIP_ID}"):  # fmt: skip
+        assert (
+            check(doc, n)["kind"] == "document_consistency"
+            and check(doc, n)["basis"] is None
+        )
+
+
+def hand_slip_input(**over):
+    """Five hires, two open: hand-computed Kaplan-Meier (see the comment in the test)."""
+
+    def row(kind, i, slip, waiting):
+        return {"kind": kind, "id": i, "role": "AE", "team": "Alpha-AE", "segment": "Alpha", "planned_start": "2025-01-01",
+                "start": None, "slip_days": slip, "waiting_days": waiting}  # fmt: skip
+
+    rows = [row("hired", "P-1", 5, None), row("hired", "P-2", 5, None), row("hired", "P-3", 10, None),
+            row("hired", "P-4", 20, None), row("open", "R-1", None, 8), row("open", "R-2", None, 15)]  # fmt: skip
+    estimator = {"source": "AE", "n_completed": 4, "n_open": 2, "days": [5, 10, 20], "survival": [2 / 3, 4 / 9, 0.0],
+                 "max_followup": 20}  # fmt: skip
+    return {
+        "rows": rows,
+        "estimator": estimator,
+        "window": {"as_of": "2025-07-31"},
+        **over,
+    }
+
+
+def test_the_hire_slip_curve_matches_a_kaplan_meier_computed_by_hand():
+    # day 5: 6 at risk, 2 hired -> 4/6; day 10: 3 at risk (10, 20, open 15), 1 hired -> 4/6 * 2/3 = 4/9; day 20: 1 at risk, 1 hired -> 0
+    days, survival, follow = screen_data._km([5, 5, 10, 20], [8, 15])
+    assert (days, follow) == ((5, 10, 20), 20)
+    assert survival == pytest.approx((2 / 3, 4 / 9, 0.0))
+    b = small_bridge()
+    one = nd_item("provisional_hire_slip_days", "role=AE", "days", 0.0, 10.0, ("*",))
+    ex = explore_input()
+    ex["evidence"] = {**ex["evidence"], SLIP_ID: hand_slip_input()}
+    doc = small_doc(GapBridge(**{**b.__dict__, "items": (*b.items, one)}), explore=ex)
+    ev = nd(doc, SLIP_ID)
+    assert ev["raw"]["km_median_days"] == 10 and ev["raw"]["km"][
+        "survival"
+    ] == pytest.approx([2 / 3, 4 / 9, 0.0])
+    assert (
+        check(doc, f"evidence_survival_rebuilt_from_rows_equals_estimator@{SLIP_ID}")[
+            "status"
+        ]
+        == "ok"
+    )
+
+
+def test_an_unidentified_hire_slip_median_shows_no_value_with_its_reason_and_is_not_comparable():
+    s = hand_slip_input()
+    s["rows"] = [r for r in s["rows"] if r["kind"] == "hired"][:1] * 5 + [
+        {**s["rows"][-1], "waiting_days": 100, "id": f"R-{k}"} for k in range(6)]  # fmt: skip
+    s["rows"] = [
+        {**r, "slip_days": 10} if r["kind"] == "hired" else r for r in s["rows"]
+    ]
+    s["estimator"] = {
+        "source": "AE",
+        "n_completed": 5,
+        "n_open": 6,
+        "days": [10],
+        "survival": [6 / 11],
+        "max_followup": 100,
+    }
+    b = small_bridge()
+    note = "the evidence's start-delay median is not identified: survival stays above one half through the 100-day follow-up"
+    one = nd_item(
+        "provisional_hire_slip_days", "role=AE", "days", 0.0, None, ("*",), note=note
+    )
+    ex = explore_input()
+    ex["evidence"] = {**ex["evidence"], SLIP_ID: s}
+    ev = nd(
+        small_doc(GapBridge(**{**b.__dict__, "items": (*b.items, one)}), explore=ex),
+        SLIP_ID,
+    )
+    assert ev["evidence_value"] is None and "not identified" in ev["evidence_note"]
+    assert ev["raw"]["km_median_days"] is None and ev["comparable"] is False
+    assert "not identified" in ev["comparable_reason"]
+
+
+# ---- review round: raw availability against estimate availability, pooling inputs ----------------
+
+
+def masked_opportunities(rows, lane):
+    gone = screen_data.unavailable("opportunities_created is masked in the month")
+    return [
+        {**r, "opportunities_created": gone} if r["source_lane"] == lane else r
+        for r in rows
+    ]
+
+
+def test_a_masked_opportunity_count_leaves_the_estimator_lane_in_and_marks_the_raw_figure_incomplete():
+    s = mql_input()
+    s["lanes"][1] = {**s["lanes"][1], "opportunities_available": False}
+    s["rows"] = masked_opportunities(s["rows"], MQL_LANES[1])
+    doc = nd_doc(**{MQL_ID: s})
+    ev = nd(doc, MQL_ID)
+    raw = ev["raw"]
+    assert (raw["numerator"], raw["denominator"]) == (7, 30) and raw[
+        "complete"
+    ] is False
+    assert raw["lanes_included"] == [MQL_LANES[0]]
+    assert [x["lane"] for x in raw["lanes_excluded"]] == [
+        MQL_LANES[1]
+    ] and "opportunities_created" in raw["lanes_excluded"][0]["reason"]
+    for part in ("offers_per_mql", "offers_per_admission"):
+        assert (
+            raw[part]["complete"] is True
+            and raw[part]["lanes_included"] == list(MQL_LANES)
+            and raw[part]["lanes_excluded"] == []
+        )
+    est = ev["estimator"]
+    assert est["by_model_lane"][1]["modeled_value"] == 0.15 and est["by_model_lane"][1][
+        "exposure_weight"
+    ] == pytest.approx(40 / 70)
+    assert est["weights_renormalized"] is False and est["lanes_without_weight"] == []
+    assert all(check(doc, f"evidence_{n}@{MQL_ID}")["status"] == "ok" for n in
+               ("rows_equal_estimator_offers", "rows_equal_estimator_mqls", "lane_weights_reproduce_modeled_value", "by_source_lane_sums_to_raw"))  # fmt: skip
+    assert {r["source_lane"]: r["opportunities"] for r in ev["by_source_lane"]}[
+        MQL_LANES[0]
+    ] == 7
+
+
+def test_a_lane_without_an_estimate_is_listed_with_its_reason_and_the_weights_say_they_were_renormalized():
+    s = mql_input()
+    s["lanes"][1] = {"lane": MQL_LANES[1], "unavailable": "mqls masked in the window"}
+    s["rows"] = [r for r in s["rows"] if r["source_lane"] == MQL_LANES[0]]
+    ev = nd(nd_doc(**{MQL_ID: s}), MQL_ID)
+    raw = ev["raw"]
+    assert raw["complete"] is False and raw["lanes_excluded"] == [
+        {"lane": MQL_LANES[1], "reason": "mqls masked in the window"}
+    ]
+    assert raw["offers_per_mql"]["lanes_excluded"] == raw["lanes_excluded"]
+    assert ev["estimator"]["weights_renormalized"] is True and ev["estimator"][
+        "lanes_without_weight"
+    ] == [MQL_LANES[1]]
+    assert "renormalized" in ev["estimator"]["weights_note"]
+
+
+def test_every_mql_lane_present_is_a_complete_raw_figure():
+    raw = nd(nd_doc(), MQL_ID)["raw"]
+    assert (
+        raw["complete"] is True
+        and raw["lanes_included"] == list(MQL_LANES)
+        and raw["lanes_excluded"] == []
+    )
+
+
+def team_support(floored, group="its team"):
+    return {"group": group, "ratio": 1.0 if floored else 5.0, "raw_ratio": 0.8 if floored else 5.0, "floored_at_one": floored,
+            "lanes": [{"lane": MQL_LANES[0], "offers": 8, "admissions": 10}, {"lane": "segment=Alpha;source=Paid", "offers": 0, "admissions": 0}]}  # fmt: skip
+
+
+def test_the_offer_ratio_fallback_and_floor_are_stated_per_lane_with_the_rows_they_used():
+    s = mql_input()
+    s["lanes"][0] = {**s["lanes"][0], "offer_ratio_support": team_support(True)}
+    s["lanes"][1] = {
+        **s["lanes"][1],
+        "offer_ratio_support": team_support(False, "the lane"),
+    }
+    ev = nd(nd_doc(**{MQL_ID: s}), MQL_ID)
+    first, second = ev["offer_ratio_support"]
+    assert (
+        first["lane"] == MQL_LANES[0]
+        and first["group"] == "its team"
+        and first["floored_at_one"] is True
+        and len(first["lanes"]) == 2
+    )
+    assert second["group"] == "the lane" and second["floored_at_one"] is False
+    text = ev["modeled_basis"]
+    assert (
+        f"{MQL_LANES[0]}: the team fallback applied; the ratio was floored at 1" in text
+    )
+    assert f"{MQL_LANES[1]}: the lane's own ratio; not floored" in text
+
+
+def test_pooling_support_names_the_other_lanes_the_pooled_fit_also_consumed():
+    pool = {"method": "gamma-Poisson over MQL-driven lanes", "lanes": [{"lane": MQL_LANES[0], "parent": ALPHA, "offers": 30, "mqls": 30, "weight_on_parent": 0.2, "implied_parent_rate": 0.9}],
+            "other_lanes": [{"lane": "segment=Alpha;source=Paid", "parent": ALPHA, "offers": 9, "mqls": 12}],
+            "other_lanes_total": {"offers": 9, "mqls": 12}}  # fmt: skip
+    ev = nd(nd_doc(**{MQL_ID: mql_input(pooling_support=pool)}), MQL_ID)
+    assert ev["pooling_support"] == pool
+
+
+def test_sourcing_pooling_support_is_passed_through_beside_the_segments_own_rows():
+    pool = {"parent": "*", "weight_on_parent": 0.4, "implied_parent_rate": 3.0,
+            "other_segments": [{"segment": "Beta", "opportunities_sourced_by_tenured": 40, "tenured_person_months": 10.0}]}  # fmt: skip
+    ev = nd(nd_doc(**{BDR_ID: sourcing_input(pooling_support=pool)}), BDR_ID)
+    assert ev["pooling_support"] == pool and ev["rows_kind"] == "person_month"
+
+
+# ---- review round: carrying ramps, the estimator's own stock mask, ramp observations -------------
+
+STEP_RAMP = (0.0,) * 2 + (1.0,) * 10
+
+
+def test_identical_carrying_ramps_are_comparable_and_a_stated_step_ramp_is_not():
+    default = screen_data._carry_ramp(None, (0.0, 0.5), "the option default")
+    assert (
+        default["identical"] is True
+        and default["plan"] == [0.0, 0.5]
+        and "default" in default["plan_source"]
+    )
+    padded = screen_data._carry_ramp(
+        (0.0, 0.5, 1.0, 1.0), (0.0, 0.5), "the option default"
+    )
+    assert padded["identical"] is True
+    step = screen_data._carry_ramp(STEP_RAMP, (0.0, 0.5), "the option default")
+    assert (
+        step["identical"] is False
+        and step["plan"] == list(STEP_RAMP)
+        and step["modeled"] == [0.0, 0.5]
+    )
+    assert RampCurve(tuple(step["plan"])).weight(2) != RampCurve(
+        tuple(step["modeled"])
+    ).weight(2)
+    snapshot = screen_data._carry_ramp(
+        None, None, "the snapshot's own ramped_heads count"
+    )
+    assert (
+        snapshot["identical"] is False
+        and snapshot["modeled"] is None
+        and "snapshot" in snapshot["modeled_source"]
+    )
+
+
+def test_capacity_is_not_comparable_when_the_plans_ramp_differs_from_the_one_the_model_counts_heads_by():
+    ramp = screen_data._carry_ramp(
+        STEP_RAMP, (0.0, 0.5), "the option default (priors.CARRY_RAMP_WEIGHTS)"
+    )
+    ev = nd(nd2_doc(**{CAP_ID: capacity_input(carry_ramp=ramp)}), CAP_ID)
+    assert ev["comparable"] is False and ev["carry_ramp"] == ramp
+    assert "ramp" in ev["comparable_reason"] and "step" in ev["comparable_reason"]
+    assert "ramped AE" in ev["plan_basis"] and "carry_ramp" in ev["modeled_basis"]
+    assert nd(nd2_doc(), CAP_ID)["comparable"] is True
+
+
+def capacity_world(queue_masked=(), exits=None):
+    heads = [2] * 4 + [1] * 10
+    snap, labels = flow_world(heads, [16] * 4 + [14] * 10, [16] * 4 + [14] * 10, [3] * 4 + [0] * 2 + [3] * 8,
+                              queue=[2] * 13 + [0], capacity_exits=exits if exits is not None else [1] * 14)  # fmt: skip
+    if queue_masked:
+        missing = np.zeros((1, 14), dtype=bool)
+        missing[0, list(queue_masked)] = True
+        snap = dataclasses.replace(
+            snap,
+            queue_end=Measure(
+                ("lane", "month"), np.where(missing, 0, snap.queue_end.values), missing
+            ),
+        )
+    return snap, labels
+
+
+def capacity_rows_of(snap, labels):
+    opts = CeilingOptions()
+    ramped, heads = np.array([2.0] * 4 + [1.0] * 10), np.array([2.0] * 4 + [1.0] * 10)
+    return screen_data._capacity_rows(
+        snap, 0, ramped, heads, set(), opts, date.fromisoformat(end_of(labels[-1]))
+    )
+
+
+def test_capacity_rows_take_the_stock_mask_from_the_estimator_and_mask_the_queue_cell_apart():
+    snap, labels = capacity_world(queue_masked=(5,))
+    rows, selection = capacity_rows_of(snap, labels)
+    row = rows[5]
+    assert (
+        row["usable"] is True
+        and row["open_end"] == 14
+        and isinstance(row["load_end"], float)
+    )
+    assert row["queue_end"]["status"] == "unavailable" and rows[4]["queue_end"] == 2
+    assert row["capacity_exits"] == 1
+    assert selection["queue_known"] is False and selection["exits_known"] is True
+
+
+def test_capacity_rows_show_the_demand_pressure_and_overhang_the_estimator_selects_months_by():
+    snap, labels = capacity_world(queue_masked=(5,))
+    rows, _ = capacity_rows_of(snap, labels)
+    assert [r["departure_overhang"] for r in rows] == [False] * 4 + [True] * 3 + [
+        False
+    ] * 7
+    chosen = [
+        r
+        for r in rows
+        if r["usable"]
+        and r["demand_pressed"] is True
+        and r["admitted"]
+        and not r["departure_overhang"]
+    ]
+    payload = estimate_ceilings(snap, end_of(labels[-1]), WORKLOAD_K)["AE-X"].payload
+    assert len(chosen) == payload.constrained_months > 0
+
+
+def test_a_capacity_exit_cell_that_is_masked_is_unavailable_and_a_world_without_either_signal_has_no_pressure():
+    snap, labels = capacity_world()
+    missing = np.zeros(snap.exits.values.shape, dtype=bool)
+    missing[0, 3, 0] = True
+    snap = dataclasses.replace(
+        snap,
+        exits=Measure(
+            snap.exits.axes, np.where(missing, 0, snap.exits.values), missing
+        ),
+    )
+    rows, selection = capacity_rows_of(snap, labels)
+    assert (
+        rows[3]["capacity_exits"]["status"] == "unavailable"
+        and selection["exits_known"] is False
+    )
+    assert all(
+        r["demand_pressed"] is True for r in rows[:13]
+    )  # the queue alone presses
+    both = np.ones((1, 14), dtype=bool)
+    snap = dataclasses.replace(
+        snap,
+        queue_end=Measure(("lane", "month"), np.zeros((1, 14), dtype=np.int64), both),
+    )
+    rows, selection = capacity_rows_of(snap, labels)
+    assert (
+        selection["queue_known"] is False
+        and rows[0]["demand_pressed"]["status"] == "unavailable"
+    )
+
+
+def test_the_ceiling_is_never_rebuilt_over_unavailable_load_cells():
+    s = capacity_input()
+    gone = screen_data.unavailable("no ramped head, or the stock is masked")
+    s["rows"][0] = {**s["rows"][0], "load_end": gone, "load_after_admissions": gone}
+    ev = nd(nd2_doc(**{CAP_ID: s}), CAP_ID)
+    assert ev["raw"]["value"] is None and "unavailable" in ev["raw"]["reason"]
+
+
+def pm_row(person, month, segment, started, bin_days, tenured, sourced):
+    return {"person_id": person, "month": month, "segment": segment, "assignment_start": started,
+            "tenure_bin_days": bin_days, "tenured_days": tenured, "opportunities_sourced": sourced}  # fmt: skip
+
+
+def ramp_person_months():
+    return [pm_row("P-1", "2025-05", "Alpha", "2023-01-02", [0.0, 0.0, 0.0, 0.0], 31.0, 4),
+            pm_row("P-1", "2025-06", "Alpha", "2023-01-02", [0.0, 0.0, 0.0, 0.0], 30.0, 5),
+            pm_row("P-2", "2025-05", "Beta", "2025-02-03", [0.0, 0.0, 28.0, 0.0], 0.0, 1),
+            pm_row("P-2", "2025-06", "Beta", "2025-02-03", [0.0, 0.0, 0.0, 30.0], 0.0, 2)]  # fmt: skip
+
+
+def test_ramp_evidence_leads_with_the_person_month_observations_the_fit_consumed():
+    pm = ramp_person_months()
+    ev = nd(nd2_doc(**{RAMP_ID: ramp_input(person_months=pm)}), RAMP_ID)
+    assert ev["rows_kind"] == "person_months" and ev["rows"] == pm
+    assert [p["person_id"] for p in ev["people"]] == ["P-1", "P-2"]
+    pb = ev["raw"]["person_months_by_bin"]
+    assert pb == pytest.approx(
+        [0.0, 0.0, 28.0 / screen_data.DAYS_PER_MONTH, 30.0 / screen_data.DAYS_PER_MONTH]
+    )
+    assert ev["raw"]["tenured_person_months"] == pytest.approx(
+        61.0 / screen_data.DAYS_PER_MONTH
+    )
+
+
+def test_ramp_checks_reconcile_the_person_month_rows_and_the_per_person_view_to_the_estimator():
+    pm = ramp_person_months()
+    est = {**ramp_input()["estimator"], "person_months": [0.0, 0.0, 28.0 / screen_data.DAYS_PER_MONTH, 30.0 / screen_data.DAYS_PER_MONTH],
+           "tenured_person_months": 61.0 / screen_data.DAYS_PER_MONTH}  # fmt: skip
+    people = [{**p, "person_months_by_bin": b, "tenured_person_months": t, "opportunities_sourced": n} for p, b, t, n in zip(
+        ramp_input()["people"], [[0.0] * 4, [0.0, 0.0, 28.0 / screen_data.DAYS_PER_MONTH, 30.0 / screen_data.DAYS_PER_MONTH]],
+        [61.0 / screen_data.DAYS_PER_MONTH, 0.0], [9, 3], strict=True)]  # fmt: skip
+    doc = nd2_doc(
+        **{RAMP_ID: ramp_input(person_months=pm, estimator=est, people=people)}
+    )
+    for n in (
+        "bin_person_months_equal_estimator",
+        "tenured_person_months_equal_estimator",
+    ):
+        c = check(doc, f"evidence_{n}@{RAMP_ID}")
+        assert c["status"] == "ok" and c["kind"] == "independent"
+    assert (
+        check(doc, f"evidence_people_sum_to_person_month_rows@{RAMP_ID}")["kind"]
+        == "document_consistency"
+    )
+    assert (
+        check(doc, f"evidence_people_sum_to_person_month_rows@{RAMP_ID}")["status"]
+        == "ok"
+    )
+    bad = [
+        {**r, "tenure_bin_days": [0.0, 0.0, 29.0, 0.0]}
+        if r["person_id"] == "P-2" and r["month"] == "2025-05"
+        else r
+        for r in pm
+    ]
+    broken = nd2_doc(
+        **{RAMP_ID: ramp_input(person_months=bad, estimator=est, people=people)}
+    )
+    assert (
+        check(broken, f"evidence_bin_person_months_equal_estimator@{RAMP_ID}")["status"]
+        == "failed"
+    )
