@@ -106,7 +106,7 @@ def search_record(name: str, siblings: int, result: float, evals: list[float]) -
         "siblings": siblings,
         "result": result,
         "evals": evals,
-        "spread": max(evals) - min(evals),
+        "spread": max(evals) - min(evals) if evals else 0.0,
         "sha": _sha("\n".join(repr(v) for v in evals).encode()),
         "sha9": _sha("\n".join(_nine(v) for v in evals).encode()),
     }

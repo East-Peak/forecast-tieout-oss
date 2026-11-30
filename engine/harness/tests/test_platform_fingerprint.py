@@ -131,3 +131,7 @@ def test_search_trace_record_keeps_every_evaluation_and_its_spread():
     nudged = [float(np.nextafter(v, 0)) for v in evals]
     r2 = pf.search_record("s[3]", 4, 12.5, nudged)
     assert r["sha"] != r2["sha"] and r["sha9"] == r2["sha9"]
+
+
+def test_a_search_that_never_evaluated_anything_has_zero_spread():
+    assert pf.search_record("s", 1, 20.0, [])["spread"] == 0.0
