@@ -3,25 +3,34 @@
 Run `python -m engine.harness.scripts.screen_data --variant demand_limited --seed 1 --workdir DIR --out screen.json`.
 Money is integer cents. A cell the engine cannot supply is `{"status": "unavailable", "reason": ...}`, never
 zero. The file is written only when every reconciliation check holds; seeds 101 to 120 are refused.
+Schema 2 adds the rows behind every number: the monthly series, the forecast's composition, the deals,
+and evidence and a what-if for every item the engine can trace.
 """
 
 import argparse
 import json
 import shutil
+import statistics
 import subprocess
 import sys
 from collections import Counter
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 
 import numpy as np
 
+from engine.harness.contract.snapshot import WON
+from engine.harness.planning.amounts import _amount_at
+from engine.harness.planning.assumptions import DealSize
 from engine.harness.planning.bridge import GapBridge, Item, _Runs, gap_bridge
-from engine.harness.planning.clock import add_months
+from engine.harness.planning.clock import add_months, check_clocks
+from engine.harness.planning.estimate import won_amounts
 from engine.harness.planning.forecast import ForecastOptions
-from engine.harness.planning.incidence import CREATION, observe
+from engine.harness.planning.incidence import CREATION, observe, recording_lag_days
 from engine.harness.planning.pipeline import open_book
-from engine.harness.planning.tieout import TARGET_METRIC, _cell_cents
+from engine.harness.planning.plan_assumptions import _median_day
+from engine.harness.planning.tieout import TARGET_METRIC, _cell_cents, tie_out
 from engine.harness.scripts import report_common as rc
 from engine.harness.scripts.backtest_dev import (
     HELD_OUT_SEEDS,
@@ -30,9 +39,14 @@ from engine.harness.scripts.backtest_dev import (
     generate_company,
 )
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 FISCAL_YEAR_START_MONTH = 2
 ROUNDING_TOLERANCE_CENTS = 100
+COMPOSITION_TOLERANCE_CENTS = 12
+RATE_TOLERANCE = 1e-9
+CENTS_TOLERANCE = 1e-6
+MONTHS_IN_YEAR = 12
+DAY = np.timedelta64(1, "D")
 PARTS = (
     "plan_never_tied",
     "state_against_phasing",
@@ -50,6 +64,43 @@ DEFINITIONS = {
     "raw_resolved_rate": "won over won plus lost among the rows; a count, not the model's estimate",
     "modeled_rate": "the exposure-weighted average over the model lanes of each lane's pooled cumulative-incidence win rate; compare with the raw rate only through the estimator block",
 }
+EVIDENCE_METRICS = {
+    "win_rate": ("modeled_rate", "rate"),
+    "sales_cycle_median": ("modeled_days", "days"),
+    "average_deal": ("modeled_cents", "cents"),
+}
+WEIGHT_TOLERANCE = {
+    "rate": RATE_TOLERANCE,
+    "days": RATE_TOLERANCE,
+    "cents": CENTS_TOLERANCE,
+}
+MONTHLY_REASONS = {
+    "target": "the plan states no bookings target for the month",
+    "plan_implied": "the plan run covers neither measured nor forecast bookings for the month",
+    "forecast": "the run covers neither measured nor forecast bookings for the month",
+    "total": "a segment has no figure for the month",
+}
+COMPOSITION_DEFINITIONS = {
+    "closed_to_date_cents": "bookings of the fiscal year's months closed by the as-of date, as measured",
+    "from_open_deals_cents": "expected bookings this fiscal year from deals open at the as-of date, including the expected reopening of deals lost shortly before it (the engine books those in the open pipeline and does not separate them)",
+    "from_future_pipeline_cents": "expected bookings this fiscal year from deals not yet created at the as-of date",
+    "part_month_actual_cents": "measured bookings of a month still open at the as-of date, zero when the as-of date is a month end",
+}
+CYCLE_DEFINITIONS = {
+    "modeled_days": "the exposure-weighted average over the model lanes of each lane's median day: the first day by which half of the lane's eventual win incidence has accrued, from creation",
+    "raw_won_cycle_days": "median and mean days from creation to close of the won deals in the cohort; resolved wins only, so it runs short of the modeled days while slow deals are still open",
+}
+SIZE_DEFINITIONS = {
+    "modeled_cents": "the exposure-weighted average over the model lanes of each lane's expected booked dollars per win (ordinary mean and large-deal share, pooled along the lane hierarchy)",
+    "raw_won_amount_cents": "mean and median amount booked at the close, over the won deals in the estimator's trailing window; a count of dollars, not the model's estimate",
+}
+SIZE_ROW_BASIS = "each row is one deal won in the window, in the lane it was in at the close, at the amount recorded by the close"
+EXPECTED_BY_DEAL_REASON = "the engine reports expected wins and bookings by lane and month only; per-deal expectations would need the run to keep each open deal's curve outcome by period"
+DEAL_DEFINITIONS = {
+    "closed_won": "every deal won in the fiscal year to the as-of date, in the lane it held at the close; amount_cents is the latest amount recorded by the knowledge time, which the snapshot counts; amount_at_close_cents is the amount in effect at the close, which the deal size estimate books; recorded_amount_cents is the amount on record at the last monthly landmark before the close, null when the deal was not open at one",
+    "open": "every deal open at the as-of date; amount_cents is the amount on record by the knowledge time, null (with amount: unavailable) when none is recorded",
+    "reconciliation": "closed_won_rows_cents counts wins in months closed by the as-of date and reconciles to the grid's closed to date; wins in the open month are reported apart",
+}
 FORECAST_RANGE_REASON = "the forecast is an expectation run; the engine's simulation quantiles are not part of the bridge"
 
 
@@ -66,6 +117,11 @@ def fiscal_quarter(day: date) -> str:
 
 def _name(lane: str) -> str:
     return lane.split("=", 1)[1]
+
+
+def item_id(item: Item) -> str:
+    """A stable id of an item: its metric and plan lane, which name one plan input series."""
+    return f"{item.metric}|{item.plan_lane or '*'}"
 
 
 def _plan_segment(plan_lane: str) -> str | None:
@@ -96,6 +152,7 @@ def _dollars(what, lane: str | None):
 
 def _item_entry(item: Item, lane: str | None) -> dict:
     return {
+        "item_id": item_id(item),
         "metric": item.metric,
         "plan_lane": item.plan_lane,
         "unit": item.unit,
@@ -123,6 +180,7 @@ def _without_dollars(item: Item) -> dict | None:
     if not missing:
         return None
     return {
+        "item_id": item_id(item),
         "metric": item.metric,
         "plan_lane": item.plan_lane,
         "measures": [m for m, _ in missing],
@@ -290,8 +348,8 @@ def pick_item(b: GapBridge, lane: str) -> Item | None:
     )
 
 
-def estimator_block(lanes: list[dict] | None) -> dict:
-    """How the modeled rate comes about: the method and, per model lane, its rate and exposure weight."""
+def estimator_block(lanes: list[dict] | None, **described) -> dict:
+    """How the modeled value comes about: the method and, per model lane, its value and exposure weight."""
     if lanes is None:
         return unavailable("the engine's estimates were not read for this item")
     have = [x for x in lanes if "unavailable" not in x]
@@ -310,6 +368,7 @@ def estimator_block(lanes: list[dict] | None) -> dict:
         "pools_toward_parent": True,
         "rate": "win incidence over win plus loss incidence at the last supported day, from creation",
         "aggregation": "exposure-weighted average over the model lanes",
+        **described,
         "by_model_lane": by_lane,
     }
 
@@ -325,20 +384,8 @@ def evidence_block(
         return unavailable(
             "deals are traced for a win rate item only, and the segment's largest item is not one"
         )
-    by_quarter: dict[str, Counter] = {}
-    by_lane: dict[str, Counter] = {}
-    for r in rows:
-        by_quarter.setdefault(
-            fiscal_quarter(date.fromisoformat(r["created"])), Counter()
-        )[r["outcome"]] += 1
-        by_lane.setdefault(r["source_lane"], Counter())[r["outcome"]] += 1
-    counts = Counter(r["outcome"] for r in rows)
+    counts, by_quarter, by_lane = _tables(rows, OUTCOMES)
     resolved = counts["won"] + counts["lost"]
-    deals = sorted(
-        (r for r in rows if r["outcome"] != "censored"),
-        key=lambda r: (r["closed"], r["id"]),
-        reverse=True,
-    )
     return {
         "metric": item.metric,
         "plan_lane": item.plan_lane,
@@ -354,25 +401,143 @@ def evidence_block(
         "definitions": DEFINITIONS,
         "estimation_window": window,
         "counts": {o: counts[o] for o in OUTCOMES},
-        "by_fiscal_quarter_of_creation": [
-            {"quarter": q, **{o: c[o] for o in OUTCOMES}}
+        "by_fiscal_quarter_of_creation": by_quarter,
+        "by_source_lane": by_lane,
+        "deals": _deal_rows(rows, lambda r: r["outcome"] != "censored"),
+    }
+
+
+def _tables(rows: list[dict], outcomes: tuple[str, ...]):
+    """Counts of the cohort by outcome, and by fiscal quarter of creation and by source lane."""
+    by_quarter: dict[str, Counter] = {}
+    by_lane: dict[str, Counter] = {}
+    for r in rows:
+        by_quarter.setdefault(
+            fiscal_quarter(date.fromisoformat(r["created"])), Counter()
+        )[r["outcome"]] += 1
+        by_lane.setdefault(r["source_lane"], Counter())[r["outcome"]] += 1
+    return (
+        Counter(r["outcome"] for r in rows),
+        [
+            {"quarter": q, **{o: c[o] for o in outcomes}}
             for q, c in sorted(by_quarter.items())
         ],
-        "by_source_lane": [
-            {"source_lane": ln, **{o: c[o] for o in OUTCOMES}}
+        [
+            {"source_lane": ln, **{o: c[o] for o in outcomes}}
             for ln, c in sorted(by_lane.items())
         ],
-        "deals": [
-            {
-                "id": r["id"],
-                "source_lane": r["source_lane"],
-                "created": r["created"],
-                "closed": r["closed"],
-                "outcome": r["outcome"],
-                "amount_cents": r["amount"],
-            }
-            for r in deals
-        ],
+    )
+
+
+def _deal_rows(rows: list[dict], keep, cycle_days: bool = False) -> list[dict]:
+    """The cohort's rows that `keep` selects, newest close first, in the compact row shape."""
+    out = []
+    for r in sorted(
+        (r for r in rows if keep(r)),
+        key=lambda r: (r["closed"] or "", r["id"]),
+        reverse=True,
+    ):
+        row = {
+            "id": r["id"],
+            "source_lane": r["source_lane"],
+            "created": r["created"],
+            "closed": r["closed"],
+            "outcome": r["outcome"],
+            "amount_cents": r["amount"],
+        }
+        if cycle_days:
+            row["cycle_days"] = _days(r)
+        out.append(row)
+    return out
+
+
+def _days(row: dict) -> int:
+    return (date.fromisoformat(row["closed"]) - date.fromisoformat(row["created"])).days
+
+
+def _spread(values: list, label: str) -> dict:
+    """The count, median and mean of a plain list of figures; no median or mean for an empty list."""
+    if not values:
+        return {label: 0, "median": None, "mean": None}
+    return {
+        label: len(values),
+        "median": statistics.median(values),
+        "mean": sum(values) / len(values),
+    }
+
+
+def _cycle_block(item: Item, rows, window, lanes) -> dict:
+    counts, by_quarter, by_lane = _tables(rows, OUTCOMES)
+    return {
+        "metric": item.metric,
+        "plan_lane": item.plan_lane,
+        "plan_value": item.plan_value,
+        "modeled_days": item.evidence_value,
+        "raw_won_cycle_days": _spread(
+            [_days(r) for r in rows if r["outcome"] == "won"], "won"
+        ),
+        "estimator": estimator_block(
+            lanes, rate="median day of the cumulative win incidence, from creation"
+        ),
+        "row_basis": ROW_BASIS,
+        "definitions": {**DEFINITIONS, **CYCLE_DEFINITIONS},
+        "estimation_window": window,
+        "counts": {o: counts[o] for o in OUTCOMES},
+        "by_fiscal_quarter_of_creation": by_quarter,
+        "by_source_lane": by_lane,
+        "deals": _deal_rows(rows, lambda r: r["outcome"] == "won", cycle_days=True),
+    }
+
+
+def _size_block(item: Item, rows, window, lanes) -> dict:
+    counts, by_quarter, by_lane = _tables(rows, ("won",))
+    return {
+        "metric": item.metric,
+        "plan_lane": item.plan_lane,
+        "plan_value": item.plan_value,
+        "modeled_cents": item.evidence_value,
+        "raw_won_amount_cents": _spread(
+            [r["amount"] for r in rows if r["amount"] is not None], "won"
+        ),
+        "estimator": estimator_block(
+            lanes,
+            rate="expected booked dollars per win, in cents",
+            method="ordinary_mean_plus_large_deal_share",
+        ),
+        "row_basis": SIZE_ROW_BASIS,
+        "definitions": SIZE_DEFINITIONS,
+        "estimation_window": window,
+        "counts": {"won": counts["won"]},
+        "by_fiscal_quarter_of_creation": by_quarter,
+        "by_source_lane": by_lane,
+        "deals": _deal_rows(rows, lambda r: True),
+    }
+
+
+def item_evidence_block(item: Item, supplied: dict | None) -> dict:
+    """The evidence of one item: its cohort and estimator as the metric defines them, or why there is none."""
+    if supplied is None:
+        return unavailable("the item's cohort was not read")
+    if "unavailable" in supplied:
+        return unavailable(supplied["unavailable"])
+    rows, window, lanes = (
+        supplied["rows"],
+        supplied.get("window", {}),
+        supplied.get("estimator_lanes"),
+    )
+    if item.metric == "win_rate":
+        return evidence_block(item, rows, window, lanes)
+    return (_cycle_block if item.metric == "sales_cycle_median" else _size_block)(
+        item, rows, window, lanes
+    )
+
+
+def evidence_by_item(b: GapBridge, supplied: dict) -> dict:
+    """Evidence for every item whose metric has a cohort the engine can trace, keyed by item id."""
+    return {
+        item_id(i): item_evidence_block(i, supplied.get(item_id(i)))
+        for i in b.items
+        if i.metric in EVIDENCE_METRICS
     }
 
 
@@ -408,6 +573,158 @@ def scenario_block(b: GapBridge, item: Item | None) -> dict:
     }
 
 
+def scenario_by_item(b: GapBridge) -> dict:
+    """The two-point what-if of every item that has an add-back run in every segment."""
+    out = {}
+    for i in b.items:
+        block = scenario_block(b, i)
+        if _usable(block):
+            out[item_id(i)] = block
+    return out
+
+
+# ---- the rows behind the grid --------------------------------------------------------------------
+
+
+def _series(
+    rows: list[dict], name: str, reason: str, closed_only: bool = False
+) -> list:
+    return [
+        r[name]
+        if r[name] is not None and (r["closed"] or not closed_only)
+        else unavailable(
+            reason
+            if r["closed"] or not closed_only
+            else "the month is not closed at the as-of date"
+        )
+        for r in rows
+    ]
+
+
+def monthly_blocks(raw: dict | None) -> dict:
+    """Per segment and Total, the twelve fiscal months: target, plan run, measured bookings of closed months and forecast."""
+    if raw is None:
+        return unavailable("the monthly series were not supplied")
+    out = {}
+    for seg, rows in raw.items():
+        cells = {
+            "target_cents": _series(rows, "target", MONTHLY_REASONS["target"]),
+            "plan_implied_cents": _series(
+                rows, "plan_implied", MONTHLY_REASONS["plan_implied"]
+            ),
+            "actual_closed_cents": _series(
+                rows,
+                "actual",
+                "no measured bookings for the closed month",
+                closed_only=True,
+            ),
+            "forecast_cents": _series(rows, "forecast", MONTHLY_REASONS["forecast"]),
+        }
+        out[seg] = [
+            {
+                "month": r["month"],
+                "closed": r["closed"],
+                **{k: v[i] for k, v in cells.items()},
+            }
+            for i, r in enumerate(rows)
+        ]
+    first = next(iter(out.values()))
+    out["Total"] = [
+        {
+            "month": m["month"],
+            "closed": m["closed"],
+            **{
+                k: _sum_cells([out[seg][i][k] for seg in raw])
+                for k in (
+                    "target_cents",
+                    "plan_implied_cents",
+                    "actual_closed_cents",
+                    "forecast_cents",
+                )
+            },
+        }
+        for i, m in enumerate(first)
+    ]
+    return out
+
+
+def _sum_cells(cells: list):
+    """The sum of the segments' cells, or the reason all of them lack one, or that some do."""
+    missing = [c for c in cells if not isinstance(c, int)]
+    if not missing:
+        return sum(cells)
+    reasons = {c["reason"] for c in missing}
+    return unavailable(
+        reasons.pop()
+        if len(missing) == len(cells) and len(reasons) == 1
+        else MONTHLY_REASONS["total"]
+    )
+
+
+def composition_blocks(raw: dict | None, grid: dict) -> dict:
+    """Per segment and Total: the forecast as closed to date, open deals and deals not yet created."""
+    if raw is None:
+        return unavailable("the forecast's composition was not supplied")
+    if "unavailable" in raw:
+        return unavailable(raw["unavailable"])
+    out = {}
+    for seg in grid:
+        parts = [raw[s] for s in raw] if seg == "Total" else [raw[seg]]
+        out[seg] = {
+            "closed_to_date_cents": grid[seg]["closed_to_date_cents"],
+            "from_open_deals_cents": sum(p["open_cents"] for p in parts),
+            "from_future_pipeline_cents": sum(p["new_cents"] for p in parts),
+            "part_month_actual_cents": sum(p["part_month_actual_cents"] for p in parts),
+            "model_lanes_without_future_production": [
+                x for p in parts for x in p["lanes_without_future"]
+            ],
+        }
+    out["Total"]["definitions"] = COMPOSITION_DEFINITIONS
+    return out
+
+
+def _rows_of(rows: list[dict], seg: str) -> list[dict]:
+    return rows if seg == "Total" else [r for r in rows if r["segment"] == seg]
+
+
+def _won_closed_by(rows: list[dict], as_of: date, closed: bool) -> int:
+    """Booked cents of the wins in months closed (or not yet closed) by `as_of`; a win with no amount adds nothing."""
+    return sum(
+        r["amount_cents"] or 0
+        for r in rows
+        if month_closed_by(r["closed"][:7], as_of) == closed
+    )
+
+
+def deals_block(raw: dict | None, grid: dict, as_of: date) -> dict:
+    """The deals behind the grid, known at the as-of date: wins to date and the open book, with their reconciliation."""
+    if raw is None:
+        return unavailable("the deals were not supplied")
+    reconciliation = {}
+    for seg, g in grid.items():
+        won, live = _rows_of(raw["closed_won"], seg), _rows_of(raw["open"], seg)
+        counted = _won_closed_by(won, as_of, True)
+        reconciliation[seg] = {
+            "closed_to_date_cents": g["closed_to_date_cents"],
+            "closed_won_rows_cents": counted,
+            "residual_cents": g["closed_to_date_cents"] - counted,
+            "won_after_last_closed_month_cents": _won_closed_by(won, as_of, False),
+            "closed_won_count": len(won),
+            "closed_won_without_amount": sum(r["amount_cents"] is None for r in won),
+            "open_rows_count": len(live),
+            "open_rows_known_amount_cents": sum(r["amount_cents"] or 0 for r in live),
+            "open_rows_without_amount": sum(r["amount_cents"] is None for r in live),
+        }
+    return {
+        "known_at": raw["known_at"],
+        "definitions": DEAL_DEFINITIONS,
+        "closed_won": raw["closed_won"],
+        "open": raw["open"],
+        "expected_by_deal": unavailable(EXPECTED_BY_DEAL_REASON),
+        "reconciliation": reconciliation,
+    }
+
+
 # ---- the checks ----------------------------------------------------------------------------------
 
 INDEPENDENT = "independent"
@@ -416,16 +733,18 @@ CONSISTENCY = "document_consistency"
 
 def _check(
     name: str,
-    left: int,
-    right: int,
-    tolerance: int = 0,
+    left: float,
+    right: float,
+    tolerance: float = 0,
     unit: str = "cents",
     basis: str | None = None,
 ) -> dict:
-    """One check: `independent` when `basis` names two separately computed sources, else arithmetic within the document."""
+    """One check: `independent` when `basis` names two separately computed sources, else arithmetic within the document.
+    `difference` and `tolerance` are in `unit`; the `_cents` fields repeat them for the money checks the screen reads."""
     difference = left - right
     return {"name": name, "ok": abs(difference) <= tolerance, "kind": INDEPENDENT if basis else CONSISTENCY,
-            "basis": basis, "difference_cents": difference, "tolerance_cents": tolerance, "unit": unit}  # fmt: skip
+            "basis": basis, "difference_cents": difference, "tolerance_cents": tolerance, "unit": unit,
+            "difference": difference, "tolerance": tolerance}  # fmt: skip
 
 
 def _usable(cell) -> bool:
@@ -456,12 +775,134 @@ def _independent_checks(doc: dict) -> list[dict]:
         checks.append(_check("open_deal_count_equals_forecast_open_book", grid["Total"]["open_deal_count"],
                              src["forecast_open_book_deals"], unit="count",
                              basis="open deals counted from the open book against the forecast's own count"))  # fmt: skip
+    if "forecast_open_book_deals" in src and _usable(doc["deals"]):
+        checks.append(_check("open_deal_rows_equal_forecast_open_book", len(doc["deals"]["open"]),
+                             src["forecast_open_book_deals"], unit="count",
+                             basis="open deal rows read from the observations against the forecast's own count"))  # fmt: skip
     ev = doc["evidence"]
     lanes = ev.get("estimator", {}).get("by_model_lane") if _usable(ev) else None
     if lanes and all("status" not in x for x in lanes):
         checks.append(_check("evidence_cohort_equals_estimator_input_count", sum(ev["counts"].values()),
                              sum(x["wins"] + x["losses"] + x["censored"] for x in lanes), unit="count",
                              basis="deal rows traced from the observations against the counts the estimator itself used"))  # fmt: skip
+    return checks
+
+
+def _scenario_item_checks(doc: dict) -> list[dict]:
+    """The same identities as the focus what-if, once for each item's what-if (segments taken together)."""
+    grid, checks = doc["grid"], []
+    segments = [s for s in grid if s != "Total"]
+    for i, sc in doc["scenario_by_item"].items():
+        checks += [
+            _check(f"scenario_less_base_equals_add_back@{i}",
+                   sc["forecast_cents"]["Total"] - sc["reset_forecast_cents"]["Total"], sc["add_back_cents"]),
+            *(_check(f"scenario_segments_sum_to_total:{f.removesuffix('_cents')}@{i}",
+                     sum(sc[f][s] for s in segments), sc[f]["Total"]) for f in ("forecast_cents", "gap_cents")),
+            _check(f"scenario_gap_equals_target_less_forecast@{i}",
+                   sum(abs(sc["gap_cents"][s] - (grid[s]["target_cents"] - sc["forecast_cents"][s])) for s in grid), 0),
+            _check(f"scenario_base_equals_grid_forecast@{i}",
+                   sum(abs(sc["reset_forecast_cents"][s] - grid[s]["forecast_cents"]) for s in grid), 0),
+        ]  # fmt: skip
+    return checks
+
+
+def _evidence_item_checks(doc: dict) -> list[dict]:
+    """For each traced item: rows against counts, breakdowns against counts, and the estimator against the rows and the modeled value."""
+    checks = []
+    for i, ev in doc["evidence_by_item"].items():
+        if not _usable(ev):
+            continue
+        key, unit = EVIDENCE_METRICS[ev["metric"]]
+        counts = ev["counts"]
+        shown = counts["won"] + (counts["lost"] if ev["metric"] == "win_rate" else 0)
+        checks.append(
+            _check(
+                f"evidence_counts_equal_deal_rows@{i}",
+                shown,
+                len(ev["deals"]),
+                unit="count",
+            )
+        )
+        for name in ("by_fiscal_quarter_of_creation", "by_source_lane"):
+            checks.append(_check(f"evidence_{name}_sum_to_counts@{i}",
+                                 sum(abs(sum(r[o] for r in ev[name]) - counts[o]) for o in counts), 0, unit="count"))  # fmt: skip
+        lanes = (
+            ev["estimator"].get("by_model_lane") if _usable(ev["estimator"]) else None
+        )
+        if not lanes or any("status" in x for x in lanes) or ev[key] is None:
+            continue
+        checks.append(_check(f"evidence_lane_weights_reproduce_modeled_value@{i}",
+                             sum(x[key] * x["exposure_weight"] for x in lanes), ev[key],
+                             WEIGHT_TOLERANCE[unit], unit,
+                             "the item's modeled value from the bridge against the lanes' values the estimator holds, weighted by exposure"))  # fmt: skip
+        if ev["metric"] == "average_deal":
+            checks.append(_check(f"evidence_cohort_equals_estimator_input_count@{i}", counts["won"],
+                                 sum(x["n_wins"] for x in lanes), unit="count",
+                                 basis="won deals traced from the observations against the wins the estimator itself used"))  # fmt: skip
+            if all("won_total_cents" in x for x in lanes):
+                checks.append(_check(f"evidence_amounts_equal_estimator_input_total@{i}",
+                                     sum(r["amount_cents"] or 0 for r in ev["deals"]), sum(x["won_total_cents"] for x in lanes),
+                                     basis="booked amounts of the won deal rows against the amounts the estimator itself pooled"))  # fmt: skip
+        else:
+            checks.append(_check(f"evidence_cohort_equals_estimator_input_count@{i}", sum(counts.values()),
+                                 sum(x["wins"] + x["losses"] + x["censored"] for x in lanes), unit="count",
+                                 basis="deal rows traced from the observations against the counts the estimator itself used"))  # fmt: skip
+    return checks
+
+
+def _monthly_checks(doc: dict) -> list[dict]:
+    """Each monthly series against the grid figure it spreads: the plan's months, the plan run, the measured months and the forecast."""
+    if not _usable(doc["monthly"]):
+        return []
+    grid, checks = doc["grid"], []
+    for s, g in grid.items():
+        rows = doc["monthly"][s]
+        stated = [m for m in rows if isinstance(m["target_cents"], int)]
+        closed = [m for m in rows if m["closed"]]
+        total = lambda ms, k: sum(m[k] for m in ms if isinstance(m[k], int))
+        checks += [
+            _check(f"monthly_target_equals_grid:{s}", total(rows, "target_cents"), g["target_cents"],
+                   basis="the plan's target by month, from a second tie-out run, against the bridge's target"),
+            _check(f"monthly_plan_implied_equals_grid:{s}", total(stated, "plan_implied_cents"), g["plan_implied_cents"],
+                   basis="the plan run's months over the plan's stated months, from a second tie-out run, against the bridge's run B"),
+            _check(f"monthly_forecast_equals_grid:{s}", total(stated, "forecast_cents"), g["forecast_cents"],
+                   ROUNDING_TOLERANCE_CENTS, basis="a second D run's months over the plan's stated months against the bridge's D"),
+            _check(f"monthly_actual_closed_equals_closed_to_date:{s}", total(closed, "actual_closed_cents"), g["closed_to_date_cents"],
+                   basis="the second D run's measured months against the bridge's closed bookings"),
+            _check(f"monthly_closed_forecast_equals_actual:{s}", total(closed, "forecast_cents"), total(closed, "actual_closed_cents")),
+        ]  # fmt: skip
+    return checks
+
+
+def _composition_checks(doc: dict) -> list[dict]:
+    comp = doc["forecast_composition"]
+    if not _usable(comp):
+        return []
+    return [
+        _check(f"forecast_composition_sums_to_forecast:{s}",
+               c["closed_to_date_cents"] + c["from_open_deals_cents"] + c["from_future_pipeline_cents"] + c["part_month_actual_cents"],
+               doc["grid"][s]["forecast_cents"], COMPOSITION_TOLERANCE_CENTS,
+               basis="the second D run's open and new bookings with the closed months against the bridge's D; each month rounds the two parts apart")
+        for s, c in comp.items()
+    ]  # fmt: skip
+
+
+def _deal_checks(doc: dict) -> list[dict]:
+    """The deal rows against the grid: wins to date against closed bookings, open rows against the open book."""
+    deals = doc["deals"]
+    if not _usable(deals):
+        return []
+    as_of, checks = date.fromisoformat(doc["meta"]["as_of"]), []
+    for s, g in doc["grid"].items():
+        won, live = _rows_of(deals["closed_won"], s), _rows_of(deals["open"], s)
+        known = [r["amount_cents"] for r in live if r["amount_cents"] is not None]
+        checks += [
+            _check(f"closed_won_equals_closed_to_date:{s}", _won_closed_by(won, as_of, True), g["closed_to_date_cents"],
+                   basis="booked amounts of the won deal rows against the bridge's closed bookings from the snapshot"),
+            _check(f"open_deal_rows_equal_grid_count:{s}", len(live), g["open_deal_count"], unit="count"),
+            _check(f"open_deal_rows_equal_grid_known_amount:{s}", sum(known), g["open_amount_known_cents"]),
+            _check(f"open_deal_rows_equal_grid_missing_amount:{s}", len(live) - len(known), g["open_deals_missing_amount"], unit="count"),
+        ]  # fmt: skip
     return checks
 
 
@@ -511,7 +952,15 @@ def run_checks(doc: dict) -> list[dict]:
             for o in OUTCOMES:
                 checks.append(_check(f"evidence_{key}_sum_to_counts:{o}", sum(r[o] for r in ev[key]),
                                      ev["counts"][o], unit="count"))  # fmt: skip
-    return checks + _independent_checks(doc)
+    return (
+        checks
+        + _scenario_item_checks(doc)
+        + _evidence_item_checks(doc)
+        + _monthly_checks(doc)
+        + _composition_checks(doc)
+        + _deal_checks(doc)
+        + _independent_checks(doc)
+    )
 
 
 def list_unavailable(node, path: str = "") -> list[dict]:
@@ -534,13 +983,33 @@ def list_unavailable(node, path: str = "") -> list[dict]:
 # ---- the document --------------------------------------------------------------------------------
 
 
+def _link_items(doc: dict) -> None:
+    """Give each bridge item the ids of its evidence and its what-if, null where there is none."""
+    for block in doc["bridge"].values():
+        a = block["assumptions"]
+        for entry in (*a["items"], *a["items_without_dollars"]):
+            i = entry["item_id"]
+            entry["evidence_id"] = i if i in doc["evidence_by_item"] else None
+            entry["scenario_id"] = i if i in doc["scenario_by_item"] else None
+
+
 def assemble(
-    meta: dict, b: GapBridge, book: dict, evidence: dict | None, sources: dict
+    meta: dict,
+    b: GapBridge,
+    book: dict,
+    evidence: dict | None,
+    sources: dict,
+    explore: dict | None = None,
 ) -> dict:
-    """The document from the computed bridge, the open book by lane, the item's cohort and the separate sources."""
+    """The document from the computed bridge, the open book by lane, the focus item's cohort, the separate
+    sources and the exploration inputs (monthly rows, composition, deals and every item's cohort)."""
     focus = focus_lane(b)
     item = pick_item(b, focus) if focus else None
-    ev = evidence or {}
+    ev, explore = evidence or {}, explore or {}
+    grid = grid_blocks(b, book)
+    supplied = dict(explore.get("evidence") or {})
+    if item and item.metric == "win_rate" and evidence is not None:
+        supplied[item_id(item)] = evidence
     doc = {
         "schema_version": SCHEMA_VERSION,
         "meta": {
@@ -557,14 +1026,20 @@ def assemble(
         "notes": list(b.notes),
         "unused_plan_inputs": unused_blocks(b),
         "open_deals_without_known_lane": sources.get("open_deals_without_known_lane"),
-        "grid": grid_blocks(b, book),
+        "grid": grid,
         "bridge": bridge_blocks(b),
         "evidence": evidence_block(
             item, ev.get("rows"), ev.get("window", {}), ev.get("estimator_lanes")
         ),
         "scenario": scenario_block(b, item),
+        "monthly": monthly_blocks(explore.get("monthly")),
+        "forecast_composition": composition_blocks(explore.get("composition"), grid),
+        "deals": deals_block(explore.get("deals"), grid, date.fromisoformat(b.as_of)),
+        "evidence_by_item": evidence_by_item(b, supplied),
+        "scenario_by_item": scenario_by_item(b),
         "reconciliation_sources": sources,
     }
+    _link_items(doc)
     doc["checks"] = run_checks(doc)
     doc["unavailable"] = list_unavailable(doc)
     return doc
@@ -617,18 +1092,22 @@ def _book_row(closed: int, amounts) -> dict:
     }
 
 
-def _recorded_amount_cents(deals, deal: int, known_at: str) -> int | None:
-    seen = np.flatnonzero(
-        (deals.amount_deal == deal)
-        & (deals.amount_recorded <= np.datetime64(known_at.rstrip("Z")))
+def _latest_amounts(deals, known_at: str) -> dict[int, int]:
+    """Each deal's last amount recorded by the knowledge time, in cents, by deal row."""
+    seen = deals.amount_recorded <= np.datetime64(known_at.rstrip("Z"))
+    return dict(
+        zip(deals.amount_deal[seen].tolist(), deals.amount_cents[seen].tolist())
     )
-    return int(deals.amount_cents[seen[-1]]) if len(seen) else None
 
 
-def _cohort(mid, item: Item) -> tuple[list[dict], dict]:
-    """The created-in-window deals behind a win rate item, resolved or not, and the window they sit in."""
+def _observed(mid):
+    """The creation-cohort observations the estimator fits, and the options it fits them with."""
     options = _estimate_options().incidence
-    obs = observe(mid.deals, rc.MID_YEAR, mid.known_at, options)
+    return observe(mid.deals, rc.MID_YEAR, mid.known_at, options), options
+
+
+def _cohort(mid, item: Item, obs, options, amounts) -> tuple[list[dict], dict]:
+    """The created-in-window deals behind a win rate or cycle item, resolved or not, and the window they sit in."""
     index = {ln: i for i, ln in enumerate(obs.lanes)}
     creation = obs.stage_labels.index(CREATION)
     lanes = [index[ln] for ln in item.model_lanes if ln in index]
@@ -646,7 +1125,7 @@ def _cohort(mid, item: Item) -> tuple[list[dict], dict]:
                 if event
                 else None,
                 "outcome": OUTCOMES[event - 1] if event else "censored",
-                "amount": _recorded_amount_cents(mid.deals, deal, mid.known_at),
+                "amount": amounts.get(deal),
             }
         )
     window = {
@@ -660,7 +1139,7 @@ def _cohort(mid, item: Item) -> tuple[list[dict], dict]:
 
 
 def _estimator_lanes(mid, item: Item) -> list[dict]:
-    """Each model lane's pooled win rate, exposure and counts from the evidence the bridge read."""
+    """Each model lane's pooled value (win rate, or median day for a cycle), exposure and counts from the evidence the bridge read."""
     estimates = mid.evidence.resolve().assumptions
     out = []
     for lane in item.model_lanes:
@@ -675,10 +1154,15 @@ def _estimator_lanes(mid, item: Item) -> list[dict]:
             )
             continue
         inc, prov = creation.incidence, found.provenance
+        value = (
+            {"modeled_days": float(_median_day(inc))}
+            if item.metric == "sales_cycle_median"
+            else {"modeled_rate": float(inc.win[-1] / (inc.win[-1] + inc.loss[-1]))}
+        )
         out.append(
             {
                 "lane": lane,
-                "modeled_rate": float(inc.win[-1] / (inc.win[-1] + inc.loss[-1])),
+                **value,
                 "exposure": float(prov.exposure),
                 "count": float(prov.count),
                 "parent": prov.parent,
@@ -688,6 +1172,143 @@ def _estimator_lanes(mid, item: Item) -> list[dict]:
                 "censored": int(creation.censored),
             }
         )
+    return out
+
+
+def _won_spells(deals, known_at, after, through, last_only: bool = False) -> list[dict]:
+    """Won spells closed after `after` and by `through`, recorded by K: the deal, the close, the amount in effect
+    at the close (as `won_amounts` reads it), the latest amount by `through` and the lane held at the close
+    (None where the evidence has none)."""
+    sd = deals.spell_deal
+    final = np.append(sd[1:] != sd[:-1], True)
+    picked = np.flatnonzero(
+        (deals.spell_outcome == WON)
+        & (deals.spell_close_date > after)
+        & (deals.spell_close_date <= through)
+        & (deals.spell_end_recorded_at <= known_at)
+        & (final if last_only else True)
+    )
+    out = []
+    for r in picked:
+        d, close = int(sd[r]), deals.spell_close_date[r]
+        a0, a1 = np.searchsorted(deals.amount_deal, [d, d + 1])
+        l0, l1 = np.searchsorted(deals.lane_deal, [d, d + 1])
+        cents = _amount_at(
+            deals, a0, a1, (close + DAY).astype("datetime64[s]"), known_at
+        )
+        latest = _amount_at(
+            deals, a0, a1, (through + DAY).astype("datetime64[s]"), known_at
+        )
+        seen = np.flatnonzero(
+            (deals.lane_valid_from[l0:l1] <= close)
+            & (deals.lane_recorded_at[l0:l1] <= known_at)
+        )
+        out.append(
+            {
+                "deal": d,
+                "spell": int(r),
+                "created": str(deals.created[d]),
+                "closed": str(close),
+                "cents": None if cents is None else int(cents),
+                "latest": None if latest is None else int(latest),
+                "lane": deals.lanes[int(deals.lane_index[l0 + seen[-1]])]
+                if len(seen)
+                else None,
+                "amounts": (int(a0), int(a1)),
+            }
+        )
+    return out
+
+
+def _size_input(mid, item: Item, won: list[dict], window: dict, totals: dict) -> dict:
+    """The won deals behind a deal size item (the estimator's trailing window, own lanes) and its lanes' estimates."""
+    estimates = mid.evidence.resolve().assumptions
+    lanes = []
+    for lane in item.model_lanes:
+        found = estimates.get(("deal_size", lane))
+        size = getattr(found, "payload", None)
+        if not isinstance(size, DealSize):
+            lanes.append(
+                {
+                    "lane": lane,
+                    "unavailable": "the evidence has no deal size estimate for the lane",
+                }
+            )
+            continue
+        prov = found.provenance
+        lanes.append(
+            {
+                "lane": lane,
+                "modeled_cents": size.expected_dollars * 100.0,
+                "exposure": float(prov.exposure),
+                "count": float(prov.count),
+                "parent": prov.parent,
+                "weight_on_parent": prov.weight,
+                "n_wins": int(size.n_wins),
+                "won_total_cents": totals.get(lane, 0),
+            }
+        )
+    rows = [
+        {
+            "id": str(mid.deals.deal_ids[w["deal"]]),
+            "source_lane": w["lane"],
+            "created": w["created"],
+            "closed": w["closed"],
+            "outcome": "won",
+            "amount": w["cents"],
+        }
+        for w in won
+        if w["lane"] in item.model_lanes
+    ]
+    return {"rows": rows, "window": window, "estimator_lanes": lanes}
+
+
+def _item_inputs(b: GapBridge, mid) -> dict:
+    """Every traceable item's cohort and estimator lanes, or why its cohort cannot be read."""
+    obs, options = _observed(mid)
+    amounts = _latest_amounts(mid.deals, mid.known_at)
+    T, K = check_clocks(rc.MID_YEAR, mid.known_at)
+    months = _estimate_options().size_months
+    lag = options.lag_quantile
+    through = (
+        T
+        if lag is None
+        else min(
+            T,
+            K.astype("datetime64[D]")
+            - int(recording_lag_days(mid.deals, K, lag)) * DAY,
+        )
+    )
+    after = add_months(T, -months)
+    won = [
+        w
+        for w in _won_spells(mid.deals, K, after, through)
+        if w["cents"] is not None and w["lane"] is not None
+    ]
+    sizes = won_amounts(mid.deals, T, K, months, through if lag is not None else None)
+    totals = {ln: int(np.rint(v * 100).sum()) for ln, v in sizes.items()}
+    window = {
+        "closed_after": str(after),
+        "closed_through": str(through),
+        "size_months": months,
+    }
+    out = {}
+    for i in b.items:
+        if i.metric == "average_deal":
+            out[item_id(i)] = _size_input(mid, i, won, window, totals)
+        elif i.metric in EVIDENCE_METRICS:
+            rows, span = _cohort(mid, i, obs, options, amounts)
+            out[item_id(i)] = (
+                {
+                    "rows": rows,
+                    "window": span,
+                    "estimator_lanes": _estimator_lanes(mid, i),
+                }
+                if rows
+                else {
+                    "unavailable": "none of the item's model lanes has a deal created in the estimator's window"
+                }
+            )
     return out
 
 
@@ -705,12 +1326,16 @@ def _fiscal_months(b: GapBridge) -> list[str]:
     ]
 
 
-def _sources(b: GapBridge, mid, plan, book) -> dict:
-    """Figures read apart from the bridge: a second D run, the plan's target lines, the snapshot's bookings."""
-    months, snap = _fiscal_months(b), mid.snapshot
-    fc = _Runs(
+def _second_d_run(b: GapBridge, mid):
+    """The current forecast run again, apart from the bridge's own."""
+    return _Runs(
         mid, rc.MID_YEAR, dict(b.runs)["D"].horizon_months, mid.known_at
     ).forecast(mid.evidence, ForecastOptions())
+
+
+def _sources(b: GapBridge, mid, plan, book, fc) -> dict:
+    """Figures read apart from the bridge: a second D run, the plan's target lines, the snapshot's bookings."""
+    months, snap = _fiscal_months(b), mid.snapshot
     closed_months = [
         i
         for i, m in enumerate(snap.months)
@@ -744,6 +1369,126 @@ def _sources(b: GapBridge, mid, plan, book) -> dict:
     }
 
 
+def _covered_cents(fc, rows: list[int], month: str) -> int | None:
+    """The run's cents for a month, or None where it covers the month with neither measured nor forecast bookings."""
+    covered = month in fc.months or month in fc.actual_months
+    return _cell_cents(fc, rows, month) if covered else None
+
+
+def _monthly(b: GapBridge, fc, tie) -> dict:
+    """Per segment and fiscal month: the plan's target, the plan run, measured bookings of closed months and the forecast."""
+    target = {(m.lane, m.month): m.target_cents for m in tie.months}
+    out = {}
+    for x in b.by_lane:
+        rows, plan_rows = (
+            _segment_rows(fc.lanes, x.lane),
+            _segment_rows(tie.forecast.lanes, x.lane),
+        )
+        out[_name(x.lane)] = [
+            {
+                "month": m,
+                "closed": month_closed_by(m, rc.MID_YEAR),
+                "target": target.get((x.lane, m)),
+                "plan_implied": _covered_cents(tie.forecast, plan_rows, m),
+                "actual": int(
+                    fc.actual_bookings_cents[rows, fc.actual_months.index(m)].sum()
+                )
+                if m in fc.actual_months and month_closed_by(m, rc.MID_YEAR)
+                else None,
+                "forecast": _covered_cents(fc, rows, m),
+            }
+            for m in _fiscal_months(b)
+        ]
+    return out
+
+
+def _composition(b: GapBridge, fc) -> dict:
+    """Per segment: the forecast's bookings this year from open deals and from deals not yet created, from the run's two sources."""
+    months = _fiscal_months(b)
+    ahead = [i for i, m in enumerate(fc.months) if m in months]
+    open_month = [
+        i
+        for i, m in enumerate(fc.actual_months)
+        if m in months and not month_closed_by(m, rc.MID_YEAR)
+    ]
+    out = {}
+    for x in b.by_lane:
+        rows = _segment_rows(fc.lanes, x.lane)
+        out[_name(x.lane)] = {
+            "open_cents": sum(
+                round(float(fc.bookings_open[rows, p].sum()) * 100) for p in ahead
+            ),
+            "new_cents": sum(
+                round(float(np.nansum(fc.bookings_new[rows, p])) * 100) for p in ahead
+            ),
+            "part_month_actual_cents": int(
+                fc.actual_bookings_cents[np.ix_(rows, open_month)].sum()
+            )
+            if open_month
+            else 0,
+            "lanes_without_future": [
+                fc.lanes[i] for i in rows if fc.lanes[i] in fc.unavailable
+            ],
+        }
+    return out
+
+
+def _won_row(mid, w: dict, as_of) -> dict:
+    """One win to date: the booked amount, and the amount on record at the last monthly landmark before the close."""
+    deals, close = mid.deals, np.datetime64(w["closed"], "D")
+    marks = [
+        m
+        for m in (add_months(as_of, -k) for k in range(1, 25))
+        if deals.spell_start[w["spell"]] <= m < close
+    ]
+    mark = (max(marks) + DAY).astype("datetime64[s]") if marks else None
+    recorded = _amount_at(deals, *w["amounts"], mark, mark) if marks else None
+    return {
+        "id": str(deals.deal_ids[w["deal"]]),
+        "segment": _segment(w["lane"]),
+        "source_lane": w["lane"],
+        "created": w["created"],
+        "closed": w["closed"],
+        "amount_cents": w["latest"],
+        "amount_at_close_cents": w["cents"],
+        "recorded_amount_cents": int(recorded) if recorded else None,
+        "cycle_days": (
+            date.fromisoformat(w["closed"]) - date.fromisoformat(w["created"])
+        ).days,
+    }
+
+
+def _segment(lane: str) -> str:
+    return _name(lane.split(";")[0])
+
+
+def _open_row(mid, book, i: int) -> dict:
+    lane, age = mid.snapshot.lanes[book.lane[i]], int(book.age_days[i])
+    known = not np.isnan(book.amount[i])
+    row = {
+        "id": book.deal_id[i],
+        "segment": _segment(lane),
+        "source_lane": lane,
+        "stage": book.stage[i],
+        "created": str(rc.MID_YEAR - timedelta(days=age)),
+        "age_days": age,
+        "amount_cents": int(np.rint(book.amount[i] * 100)) if known else None,
+    }
+    return row if known else {**row, "amount": "unavailable"}
+
+
+def _deals(b: GapBridge, mid, book) -> dict:
+    """The wins of the fiscal year to date and the open deals, as known at the as-of date."""
+    T, K = check_clocks(rc.MID_YEAR, mid.known_at)
+    year_start = np.datetime64(date(b.fiscal_year, FISCAL_YEAR_START_MONTH, 1), "D")
+    wins = _won_spells(mid.deals, K, year_start - DAY, T, last_only=True)
+    return {
+        "known_at": mid.known_at,
+        "closed_won": [_won_row(mid, w, T) for w in wins if w["lane"] is not None],
+        "open": [_open_row(mid, book, i) for i in range(len(book))],
+    }
+
+
 def build(root: Path, variant: str, seed: int) -> dict:
     """The screen document for the generated company at `root`."""
     freeze, mid, plan = (
@@ -754,14 +1499,6 @@ def build(root: Path, variant: str, seed: int) -> dict:
     b = gap_bridge(freeze, mid, plan, rc.MID_YEAR, ForecastOptions())
     focus = focus_lane(b)
     item = pick_item(b, focus) if focus else None
-    evidence = None
-    if item and item.metric == "win_rate":
-        rows, window = _cohort(mid, item)
-        evidence = {
-            "rows": rows,
-            "window": window,
-            "estimator_lanes": _estimator_lanes(mid, item),
-        }
     book = open_book(
         mid.deals,
         rc.MID_YEAR,
@@ -769,12 +1506,25 @@ def build(root: Path, variant: str, seed: int) -> dict:
         mid.snapshot.lanes,
         _estimate_options().incidence,
     )
+    fc = _second_d_run(b, mid)
+    tie = tie_out(
+        freeze.snapshot, freeze.deals, freeze.roster, plan, freeze.evidence,
+        plan.frozen_on, replace(ForecastOptions(), known_at=freeze.known_at),
+    )  # fmt: skip
+    inputs = _item_inputs(b, mid)
+    explore = {
+        "monthly": _monthly(b, fc, tie),
+        "composition": _composition(b, fc),
+        "deals": _deals(b, mid, book),
+        "evidence": inputs,
+    }
     return assemble(
         {"variant": variant, "seed": seed, "commit": _commit()},
         b,
         _book_by_lane(b, mid, book),
-        evidence,
-        _sources(b, mid, plan, book),
+        inputs.get(item_id(item)) if item and item.metric == "win_rate" else None,
+        _sources(b, mid, plan, book, fc),
+        explore,
     )
 
 

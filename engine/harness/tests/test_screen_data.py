@@ -2,6 +2,7 @@
 
 import copy
 import json
+from collections import Counter
 from datetime import date
 
 import pytest
@@ -49,9 +50,9 @@ def small_bridge() -> GapBridge:
         item("win_rate", f"{ALPHA};source.group=M", what_if(dollars(120), [(ALPHA, dollars(120))]),
              what_if(dollars(150), [(ALPHA, dollars(150)), (BETA, 0)])),
         item("average_deal", f"{BETA};source.group=M", what_if(dollars(-30), [(BETA, dollars(-30))]),
-             what_if(dollars(-30), [(BETA, dollars(-30))])),
+             what_if(dollars(-30), [(ALPHA, 0), (BETA, dollars(-30))]), plan=2_500_000.0, evidence=2_000_000.0),
         item("sales_cycle_median", f"{BETA};source.group=M", what_if(None, reason="no run"),
-             what_if(None, reason="no run")),
+             what_if(None, reason="no run"), plan=90.0, evidence=60.0),
     )  # fmt: skip
     return GapBridge(
         "FY-test", "2025-02-01", "2025-07-31", 2025, lanes, (), items=items,
@@ -68,9 +69,9 @@ BOOK = {
 }  # fmt: skip
 
 ESTIMATOR = [
-    {"lane": f"{ALPHA};source=ABM", "modeled_rate": 0.2, "exposure": 30.0, "count": 4.0,
+    {"lane": f"{ALPHA};source=ABM", "modeled_rate": 0.08, "exposure": 30.0, "count": 4.0,
      "parent": ALPHA, "weight_on_parent": 0.3, "wins": 1, "losses": 1, "censored": 0},
-    {"lane": f"{ALPHA};source=Paid", "modeled_rate": 0.1, "exposure": 10.0, "count": 1.0,
+    {"lane": f"{ALPHA};source=Paid", "modeled_rate": 0.16, "exposure": 10.0, "count": 1.0,
      "parent": ALPHA, "weight_on_parent": None, "wins": 0, "losses": 1, "censored": 1},
 ]  # fmt: skip
 
@@ -105,10 +106,88 @@ def meta():
     return {"variant": "v", "seed": 1, "commit": None}
 
 
-def small_doc(b=None, evidence=None, sources=None) -> dict:
+MONTHS = [f"2025-{m:02d}" for m in range(2, 13)] + ["2026-01"]
+WIN_ID = f"win_rate|{ALPHA};source.group=M"
+SIZE_ID = f"average_deal|{BETA};source.group=M"
+CYCLE_ID = f"sales_cycle_median|{BETA};source.group=M"
+
+
+def split(total, n=12):
+    base, rest = divmod(total, n)
+    return [base + (i < rest) for i in range(n)]
+
+
+def month_rows(target, implied, forecast, closed):
+    t, p, a = split(target), split(implied), split(closed, 6)
+    f = a + split(forecast - closed, 6)
+    return [{"month": m, "closed": i < 6, "target": t[i], "plan_implied": p[i],
+             "actual": a[i] if i < 6 else None, "forecast": f[i]} for i, m in enumerate(MONTHS)]  # fmt: skip
+
+
+def won(i, seg, closed, cents, created="2025-01-05"):
+    days = (date.fromisoformat(closed) - date.fromisoformat(created)).days
+    return {"id": i, "segment": seg, "source_lane": f"segment={seg};source=ABM", "created": created,
+            "closed": closed, "amount_cents": cents, "amount_at_close_cents": cents + 300,
+            "recorded_amount_cents": cents + 500, "cycle_days": days}  # fmt: skip
+
+
+def open_row(i, seg, cents):
+    row = {"id": i, "segment": seg, "source_lane": f"segment={seg};source=ABM", "stage": "Discovery",
+           "created": "2025-06-01", "age_days": 60, "amount_cents": cents}  # fmt: skip
+    return row if cents is not None else {**row, "amount": "unavailable"}
+
+
+def cohort(prefix, seg, spec):
+    return [{"id": f"{prefix}{k}", "source_lane": f"segment={seg};source=ABM", "created": created,
+             "closed": closed, "outcome": outcome, "amount": amount}
+            for k, (created, closed, outcome, amount) in enumerate(spec, 1)]  # fmt: skip
+
+
+CYCLE_ROWS = cohort("c", "Beta", [
+    ("2025-01-01", "2025-03-02", "won", 1), ("2025-02-01", "2025-06-01", "won", 2),
+    ("2025-03-01", "2025-03-31", "won", 3), ("2025-04-01", "2025-05-01", "lost", 4),
+    ("2025-06-01", None, "censored", 5)])  # fmt: skip
+SIZE_ROWS = cohort("s", "Beta", [
+    ("2024-08-01", "2024-12-01", "won", 1_000_000), ("2024-09-01", "2025-02-01", "won", 2_000_000),
+    ("2025-01-01", "2025-05-01", "won", 6_000_000)])  # fmt: skip
+
+
+def explore_input(**over):
+    return {
+        "monthly": {"Alpha": month_rows(dollars(1000), dollars(800), dollars(500), dollars(100)),
+                    "Beta": month_rows(dollars(500), dollars(520), dollars(540), dollars(200))},
+        "composition": {"Alpha": {"open_cents": dollars(250), "new_cents": dollars(150),
+                                  "part_month_actual_cents": 0, "lanes_without_future": []},
+                        "Beta": {"open_cents": dollars(240), "new_cents": dollars(100),
+                                 "part_month_actual_cents": 0, "lanes_without_future": [f"{BETA};source=X"]}},
+        "deals": {"known_at": "2025-07-31T23:59:59Z",
+                  "closed_won": [won("w1", "Alpha", "2025-03-10", dollars(60)), won("w2", "Alpha", "2025-06-10", dollars(40)),
+                                 won("w3", "Beta", "2025-05-10", dollars(200))],
+                  "open": [open_row("p1", "Alpha", dollars(15)), open_row("p2", "Alpha", dollars(25)),
+                           open_row("p3", "Beta", dollars(20)), open_row("p4", "Beta", dollars(40)),
+                           open_row("p5", "Beta", None)]},
+        "evidence": {
+            CYCLE_ID: {"rows": CYCLE_ROWS, "window": {"created_after": "2023-07-31"},
+                       "estimator_lanes": [{"lane": f"{BETA};source=ABM", "modeled_days": 50.0, "exposure": 20.0,
+                                            "count": 2.0, "parent": BETA, "weight_on_parent": None,
+                                            "wins": 3, "losses": 1, "censored": 1},
+                                           {"lane": f"{BETA};source=Paid", "modeled_days": 70.0, "exposure": 20.0,
+                                            "count": 0.0, "parent": BETA, "weight_on_parent": None,
+                                            "wins": 0, "losses": 0, "censored": 0}]},
+            SIZE_ID: {"rows": SIZE_ROWS, "window": {"closed_after": "2023-07-31"},
+                      "estimator_lanes": [{"lane": f"{BETA};source=ABM", "modeled_cents": 1_800_000.0, "exposure": 3.0,
+                                           "count": 3.0, "parent": BETA, "weight_on_parent": None, "n_wins": 3, "won_total_cents": 9_000_000},
+                                          {"lane": f"{BETA};source=Paid", "modeled_cents": 2_200_000.0, "exposure": 3.0,
+                                           "count": 0.0, "parent": BETA, "weight_on_parent": None, "n_wins": 0, "won_total_cents": 0}]},
+        },
+        **over,
+    }  # fmt: skip
+
+
+def small_doc(b=None, evidence=None, sources=None, explore=None) -> dict:
     return screen_data.assemble(
         meta(), b or small_bridge(), BOOK, evidence_input() if evidence is None else evidence,
-        SOURCES if sources is None else sources,
+        SOURCES if sources is None else sources, explore_input() if explore is None else explore,
     )  # fmt: skip
 
 
@@ -133,7 +212,7 @@ def test_a_month_is_closed_once_its_last_day_has_passed():
 
 def test_the_document_is_versioned_and_labeled_synthetic():
     doc = small_doc()
-    assert doc["schema_version"] == 1
+    assert doc["schema_version"] == 2
     assert doc["meta"]["synthetic"] is True
     assert doc["meta"]["as_of"] == "2025-07-31" and doc["meta"]["fiscal_year"] == 2025
     assert (
@@ -279,7 +358,7 @@ def test_the_estimator_block_names_the_method_and_each_lane_weight():
     )
     abm, paid = est["by_model_lane"]
     assert (
-        abm["modeled_rate"] == 0.2
+        abm["modeled_rate"] == 0.08
         and abm["exposure_weight"] == 0.75
         and paid["exposure_weight"] == 0.25
     )
@@ -454,20 +533,36 @@ INDEPENDENT = {
     "open_deal_count_equals_forecast_open_book",
     "evidence_cohort_equals_estimator_input_count",
 }  # fmt: skip
+FROM_EXPLORATION = {
+    f"{label}:{s}"
+    for label in ("monthly_target_equals_grid", "monthly_plan_implied_equals_grid", "monthly_forecast_equals_grid",
+                  "monthly_actual_closed_equals_closed_to_date", "forecast_composition_sums_to_forecast",
+                  "closed_won_equals_closed_to_date")
+    for s in ("Alpha", "Beta", "Total")
+} | {
+    f"{label}@{i}"
+    for label in ("evidence_cohort_equals_estimator_input_count", "evidence_lane_weights_reproduce_modeled_value")
+    for i in (WIN_ID, SIZE_ID, CYCLE_ID)
+} | {f"evidence_amounts_equal_estimator_input_total@{SIZE_ID}"}  # fmt: skip
+NEEDS_SOURCES = {"open_deal_rows_equal_forecast_open_book"}
 
 
 def test_every_check_says_whether_it_is_independent_or_document_consistency():
     checks = small_doc()["checks"]
     assert {c["kind"] for c in checks} == {"independent", "document_consistency"}
-    assert {c["name"] for c in checks if c["kind"] == "independent"} == INDEPENDENT
+    assert {
+        c["name"] for c in checks if c["kind"] == "independent"
+    } == INDEPENDENT | FROM_EXPLORATION | NEEDS_SOURCES
     assert all(c["basis"] for c in checks if c["kind"] == "independent")
 
 
 def test_independent_checks_are_skipped_not_faked_when_a_source_is_absent():
     doc = small_doc(sources={})
-    assert not INDEPENDENT & {c["name"] for c in doc["checks"]} - {
+    names = {c["name"] for c in doc["checks"]}
+    assert not (INDEPENDENT | NEEDS_SOURCES) & names - {
         "evidence_cohort_equals_estimator_input_count"
     }
+    assert FROM_EXPLORATION <= names
     assert all(c["ok"] for c in doc["checks"])
 
 
@@ -485,13 +580,36 @@ def test_independent_checks_are_skipped_not_faked_when_a_source_is_absent():
         (lambda d: d["reconciliation_sources"]["snapshot_closed_cents"].update(Beta=1), "closed_to_date_equals_snapshot_bookings:Beta"),
         (lambda d: d["reconciliation_sources"].update(forecast_open_book_deals=9), "open_deal_count_equals_forecast_open_book"),
         (lambda d: d["evidence"]["estimator"]["by_model_lane"][0].update(wins=5), "evidence_cohort_equals_estimator_input_count"),
+        (lambda d: d["monthly"]["Alpha"][0].update(target_cents=1), "monthly_target_equals_grid:Alpha"),
+        (lambda d: d["monthly"]["Beta"][1].update(plan_implied_cents=1), "monthly_plan_implied_equals_grid:Beta"),
+        (lambda d: d["monthly"]["Alpha"][8].update(forecast_cents=1), "monthly_forecast_equals_grid:Alpha"),
+        (lambda d: d["monthly"]["Beta"][2].update(actual_closed_cents=1), "monthly_actual_closed_equals_closed_to_date:Beta"),
+        (lambda d: d["monthly"]["Alpha"][2].update(forecast_cents=1), "monthly_closed_forecast_equals_actual:Alpha"),
+        (lambda d: d["forecast_composition"]["Alpha"].update(from_open_deals_cents=1), "forecast_composition_sums_to_forecast:Alpha"),
+        (lambda d: d["deals"]["closed_won"].pop(), "closed_won_equals_closed_to_date:Beta"),
+        (lambda d: d["deals"]["open"].pop(0), "open_deal_rows_equal_grid_count:Alpha"),
+        (lambda d: d["deals"]["open"][2].update(amount_cents=1), "open_deal_rows_equal_grid_known_amount:Beta"),
+        (lambda d: d["deals"]["open"][4].update(amount_cents=7), "open_deal_rows_equal_grid_missing_amount:Beta"),
+        (lambda d: d["deals"]["open"].pop(), "open_deal_rows_equal_forecast_open_book"),
+        (lambda d: d["evidence_by_item"][CYCLE_ID]["deals"].pop(), f"evidence_counts_equal_deal_rows@{CYCLE_ID}"),
+        (lambda d: d["evidence_by_item"][SIZE_ID]["by_source_lane"][0].update(won=9), f"evidence_by_source_lane_sum_to_counts@{SIZE_ID}"),
+        (lambda d: d["evidence_by_item"][CYCLE_ID]["by_fiscal_quarter_of_creation"][0].update(lost=9), f"evidence_by_fiscal_quarter_of_creation_sum_to_counts@{CYCLE_ID}"),
+        (lambda d: d["evidence_by_item"][WIN_ID]["estimator"]["by_model_lane"][0].update(modeled_rate=0.9), f"evidence_lane_weights_reproduce_modeled_value@{WIN_ID}"),
+        (lambda d: d["evidence_by_item"][SIZE_ID]["estimator"]["by_model_lane"][0].update(n_wins=9), f"evidence_cohort_equals_estimator_input_count@{SIZE_ID}"),
+        (lambda d: d["evidence_by_item"][SIZE_ID]["deals"][0].update(amount_cents=1), f"evidence_amounts_equal_estimator_input_total@{SIZE_ID}"),
+        (lambda d: d["scenario_by_item"][WIN_ID]["forecast_cents"].update(Total=1), f"scenario_less_base_equals_add_back@{WIN_ID}"),
+        (lambda d: d["scenario_by_item"][SIZE_ID]["gap_cents"].update(Beta=1), f"scenario_gap_equals_target_less_forecast@{SIZE_ID}"),
     ],
 )  # fmt: skip
 def test_a_broken_document_fails_the_named_check_with_its_difference(edit, failing):
     doc = copy.deepcopy(small_doc())
     edit(doc)
     broken = next(c for c in screen_data.run_checks(doc) if c["name"] == failing)
-    assert broken["ok"] is False and broken["difference_cents"] != 0
+    assert (
+        broken["ok"] is False
+        and broken["difference_cents"] != 0
+        and broken["difference"] != 0
+    )
 
 
 def test_rounding_tolerance_applies_only_where_stated():
@@ -515,6 +633,269 @@ def test_unavailable_cells_are_listed_with_their_paths():
     paths = {u["path"] for u in small_doc()["unavailable"]}
     assert "grid.Alpha.forecast_range" in paths
     assert "bridge.Beta.assumptions.items_without_dollars.0" not in paths
+
+
+def test_monthly_series_hold_twelve_fiscal_months_per_segment_and_total():
+    monthly = small_doc()["monthly"]
+    assert list(monthly) == ["Alpha", "Beta", "Total"]
+    alpha = monthly["Alpha"]
+    assert [m["month"] for m in alpha] == MONTHS
+    assert all(
+        isinstance(m["target_cents"], int) and isinstance(m["plan_implied_cents"], int)
+        for m in alpha
+    )
+    assert sum(m["target_cents"] for m in alpha) == dollars(1000)
+    assert sum(m["forecast_cents"] for m in alpha) == dollars(500)
+    assert [m["actual_closed_cents"] for m in alpha[:6]] == split(dollars(100), 6)
+    assert [m["forecast_cents"] for m in alpha[:6]] == [
+        m["actual_closed_cents"] for m in alpha[:6]
+    ]
+    late = alpha[6]["actual_closed_cents"]
+    assert late["status"] == "unavailable" and "not closed" in late["reason"]
+    total = monthly["Total"]
+    assert (
+        total[0]["target_cents"]
+        == monthly["Alpha"][0]["target_cents"] + monthly["Beta"][0]["target_cents"]
+    )
+    assert (
+        total[7]["forecast_cents"]
+        == alpha[7]["forecast_cents"] + monthly["Beta"][7]["forecast_cents"]
+    )
+    assert total[6]["actual_closed_cents"]["status"] == "unavailable"
+
+
+def test_a_month_the_plan_does_not_state_is_unavailable_and_the_total_follows():
+    explore = explore_input()
+    explore["monthly"]["Beta"][3] = {**explore["monthly"]["Beta"][3], "target": None}
+    doc = small_doc(explore=explore)
+    cell = doc["monthly"]["Beta"][3]["target_cents"]
+    assert cell["status"] == "unavailable" and "plan" in cell["reason"]
+    assert doc["monthly"]["Total"][3]["target_cents"]["status"] == "unavailable"
+    assert check(doc, "monthly_target_equals_grid:Beta")["ok"] is False
+
+
+def test_forecast_composition_names_closed_open_deals_and_future_pipeline():
+    comp = small_doc()["forecast_composition"]
+    assert comp["Alpha"]["closed_to_date_cents"] == dollars(100)
+    assert (
+        comp["Alpha"]["from_open_deals_cents"],
+        comp["Alpha"]["from_future_pipeline_cents"],
+    ) == (dollars(250), dollars(150))
+    assert comp["Beta"]["model_lanes_without_future_production"] == [f"{BETA};source=X"]
+    assert comp["Total"]["from_open_deals_cents"] == dollars(490) and comp["Total"][
+        "closed_to_date_cents"
+    ] == dollars(300)
+    assert "reopen" in comp["Total"]["definitions"]["from_open_deals_cents"]
+    assert (
+        check(small_doc(), "forecast_composition_sums_to_forecast:Total")[
+            "tolerance_cents"
+        ]
+        == 12
+    )
+
+
+def test_a_composition_the_engine_cannot_split_is_unavailable_with_the_reason():
+    reason = "the run does not split bookings by source"
+    doc = small_doc(explore=explore_input(composition={"unavailable": reason}))
+    assert doc["forecast_composition"] == {"status": "unavailable", "reason": reason}
+    assert "forecast_composition" in {u["path"] for u in doc["unavailable"]}
+
+
+def test_part_month_actuals_are_a_named_part_of_the_composition_not_a_residual():
+    explore = explore_input()
+    explore["composition"]["Alpha"] = {
+        **explore["composition"]["Alpha"],
+        "open_cents": dollars(200),
+        "part_month_actual_cents": dollars(50),
+    }
+    doc = small_doc(explore=explore)
+    assert doc["forecast_composition"]["Alpha"]["part_month_actual_cents"] == dollars(
+        50
+    )
+    assert check(doc, "forecast_composition_sums_to_forecast:Alpha")["ok"] is True
+
+
+def test_deals_list_the_rows_behind_the_grid_known_at_the_as_of_date():
+    deals = small_doc()["deals"]
+    assert deals["known_at"] == "2025-07-31T23:59:59Z"
+    assert [d["id"] for d in deals["closed_won"]] == ["w1", "w2", "w3"]
+    assert (
+        deals["closed_won"][0]["cycle_days"] == 64
+        and deals["closed_won"][0]["recorded_amount_cents"] == dollars(60) + 500
+    )
+    assert [d["id"] for d in deals["open"]][-1] == "p5"
+    assert (
+        deals["open"][-1]["amount"] == "unavailable"
+        and deals["open"][-1]["amount_cents"] is None
+    )
+    assert (
+        deals["expected_by_deal"]["status"] == "unavailable"
+        and "per-deal" in deals["expected_by_deal"]["reason"]
+    )
+    rec = deals["reconciliation"]["Alpha"]
+    assert (
+        rec["closed_to_date_cents"],
+        rec["closed_won_rows_cents"],
+        rec["residual_cents"],
+    ) == (dollars(100), dollars(100), 0)
+    assert rec["won_after_last_closed_month_cents"] == 0
+    assert deals["reconciliation"]["Beta"]["open_rows_without_amount"] == 1
+
+
+def test_a_win_in_the_part_month_is_reported_apart_from_the_closed_months():
+    explore = explore_input()
+    explore["deals"]["closed_won"].append(won("w4", "Alpha", "2025-07-31", dollars(5)))
+    explore["deals"]["closed_won"].append(won("w5", "Alpha", "2025-08-15", dollars(7)))
+    doc = small_doc(explore=explore)
+    rec = doc["deals"]["reconciliation"]["Alpha"]
+    assert rec["won_after_last_closed_month_cents"] == dollars(7) and rec[
+        "closed_won_rows_cents"
+    ] == dollars(105)
+    assert check(doc, "closed_won_equals_closed_to_date:Alpha")["ok"] is False
+
+
+def test_evidence_by_item_covers_win_rate_cycle_and_deal_size_items_only():
+    doc = small_doc()
+    assert set(doc["evidence_by_item"]) == {WIN_ID, SIZE_ID, CYCLE_ID}
+    assert doc["evidence_by_item"][WIN_ID] == doc["evidence"]
+    alpha = doc["bridge"]["Alpha"]["assumptions"]["items"][0]
+    assert (
+        alpha["item_id"] == WIN_ID
+        and alpha["evidence_id"] == WIN_ID
+        and alpha["scenario_id"] == WIN_ID
+    )
+    (beta_size,) = doc["bridge"]["Beta"]["assumptions"]["items"]
+    assert beta_size["evidence_id"] == SIZE_ID and beta_size["scenario_id"] == SIZE_ID
+    (cycle,) = doc["bridge"]["Beta"]["assumptions"]["items_without_dollars"]
+    assert cycle["evidence_id"] == CYCLE_ID and cycle["scenario_id"] is None
+
+
+def test_an_item_of_another_metric_has_no_evidence_id():
+    b = small_bridge()
+    other = item("mql_to_opportunity", "source=Paid", what_if(dollars(5), [(ALPHA, dollars(5))]),
+                 what_if(dollars(5), [(ALPHA, dollars(5)), (BETA, 0)]))  # fmt: skip
+    doc = small_doc(GapBridge(**{**b.__dict__, "items": (*b.items, other)}))
+    entry = next(
+        i
+        for i in doc["bridge"]["Total"]["assumptions"]["items"]
+        if i["metric"] == "mql_to_opportunity"
+    )
+    assert (
+        entry["evidence_id"] is None
+        and entry["scenario_id"] == "mql_to_opportunity|source=Paid"
+    )
+    assert "mql_to_opportunity|source=Paid" not in doc["evidence_by_item"]
+
+
+def test_cycle_evidence_gives_the_modeled_days_beside_raw_median_and_mean_of_won_deals():
+    ev = small_doc()["evidence_by_item"][CYCLE_ID]
+    assert (ev["metric"], ev["plan_value"], ev["modeled_days"]) == (
+        "sales_cycle_median",
+        90.0,
+        60.0,
+    )
+    assert ev["raw_won_cycle_days"] == {"won": 3, "median": 60, "mean": 70.0}
+    assert ev["counts"] == {"won": 3, "lost": 1, "censored": 1}
+    assert (
+        sorted(d["cycle_days"] for d in ev["deals"]) == [30, 60, 120]
+        and len(ev["deals"]) == 3
+    )
+    assert "median day" in ev["definitions"]["modeled_days"]
+    quarters = {q["quarter"]: q for q in ev["by_fiscal_quarter_of_creation"]}
+    assert quarters["FY2024 Q4"]["won"] == 1 and quarters["FY2025 Q1"]["won"] == 2
+
+
+def test_deal_size_evidence_gives_mean_and_median_won_amount_from_the_estimators_wins():
+    ev = small_doc()["evidence_by_item"][SIZE_ID]
+    assert (ev["metric"], ev["plan_value"], ev["modeled_cents"]) == (
+        "average_deal",
+        2_500_000.0,
+        2_000_000.0,
+    )
+    assert ev["raw_won_amount_cents"] == {
+        "won": 3,
+        "mean": 3_000_000.0,
+        "median": 2_000_000.0,
+    }
+    assert ev["counts"] == {"won": 3}
+    assert [d["amount_cents"] for d in ev["deals"]] == [6_000_000, 2_000_000, 1_000_000]
+    assert ev["estimation_window"] == {"closed_after": "2023-07-31"}
+    assert [x["exposure_weight"] for x in ev["estimator"]["by_model_lane"]] == [
+        0.5,
+        0.5,
+    ]
+
+
+def test_an_item_whose_cohort_cannot_be_reproduced_is_unavailable_with_the_reason():
+    explore = explore_input()
+    explore["evidence"][CYCLE_ID] = {
+        "unavailable": "the estimator's cohort is not in the observations"
+    }
+    doc = small_doc(explore=explore)
+    assert doc["evidence_by_item"][CYCLE_ID] == {
+        "status": "unavailable",
+        "reason": "the estimator's cohort is not in the observations",
+    }
+    assert (
+        doc["bridge"]["Beta"]["assumptions"]["items_without_dollars"][0]["evidence_id"]
+        == CYCLE_ID
+    )
+    assert not [c for c in doc["checks"] if c["name"].endswith(f"@{CYCLE_ID}")]
+
+
+def test_weights_check_states_its_unit_and_numeric_tolerance():
+    doc = small_doc()
+    win = check(doc, f"evidence_lane_weights_reproduce_modeled_value@{WIN_ID}")
+    assert (win["unit"], win["kind"], win["ok"]) == (
+        "rate",
+        "independent",
+        True,
+    ) and 0 < win["tolerance"] <= 1e-6
+    assert (
+        check(doc, f"evidence_lane_weights_reproduce_modeled_value@{CYCLE_ID}")["unit"]
+        == "days"
+    )
+    assert (
+        check(doc, f"evidence_lane_weights_reproduce_modeled_value@{SIZE_ID}")["unit"]
+        == "cents"
+    )
+
+
+def test_scenario_by_item_holds_the_two_point_what_if_for_each_item_with_an_add_back():
+    doc = small_doc()
+    assert set(doc["scenario_by_item"]) == {WIN_ID, SIZE_ID}
+    assert doc["scenario_by_item"][WIN_ID] == doc["scenario"]
+    size = doc["scenario_by_item"][SIZE_ID]
+    assert (
+        size["add_back_cents"] == dollars(-30)
+        and size["item"]["metric"] == "average_deal"
+    )
+    assert size["forecast_cents"] == {
+        "Alpha": dollars(500),
+        "Beta": dollars(510),
+        "Total": dollars(1010),
+    }
+    assert (
+        size["gap_cents"]["Beta"] == dollars(-10)
+        and size["holds_everything_else_at_evidence"] is True
+    )
+    assert check(doc, f"scenario_segments_sum_to_total:forecast@{SIZE_ID}")["ok"]
+
+
+def test_scenario_by_item_leaves_out_an_item_without_an_add_back_run():
+    doc = small_doc()
+    assert CYCLE_ID not in doc["scenario_by_item"]
+
+
+def test_without_exploration_the_new_blocks_are_unavailable_not_empty():
+    doc = screen_data.assemble(meta(), small_bridge(), BOOK, evidence_input(), SOURCES)
+    for key in ("monthly", "forecast_composition", "deals"):
+        assert doc[key]["status"] == "unavailable"
+    assert set(doc["evidence_by_item"]) == {WIN_ID, SIZE_ID, CYCLE_ID}
+    assert doc["evidence_by_item"][SIZE_ID]["status"] == "unavailable"
+    assert all(c["ok"] for c in doc["checks"]), [
+        c for c in doc["checks"] if not c["ok"]
+    ]
 
 
 @pytest.mark.parametrize("seed", ["101", "120"])
@@ -584,7 +965,7 @@ def test_a_passing_document_is_written(monkeypatch, tmp_path):
         )
         == 0
     )
-    assert json.loads(out.read_text())["schema_version"] == 1
+    assert json.loads(out.read_text())["schema_version"] == 2
 
 
 @pytest.fixture(scope="module")
@@ -646,3 +1027,72 @@ def test_seed_one_independent_checks_ran_and_hold(seed_one_document):
     assert expected <= set(ran)
     assert all(c["ok"] for c in ran.values()), [c for c in ran.values() if not c["ok"]]
     assert seed_one_document["open_deals_without_known_lane"] == 0
+
+
+def test_seed_one_monthly_composition_and_deals_reconcile_to_the_grid(
+    seed_one_document,
+):
+    doc = seed_one_document
+    assert [m["month"] for m in doc["monthly"]["Total"]] == MONTHS
+    assert [m["closed"] for m in doc["monthly"]["Total"]] == [True] * 6 + [False] * 6
+    names = {c["name"] for c in doc["checks"]}
+    assert {"monthly_target_equals_grid:Total", "monthly_forecast_equals_grid:Enterprise",
+            "forecast_composition_sums_to_forecast:Total", "closed_won_equals_closed_to_date:SMB",
+            "open_deal_rows_equal_forecast_open_book"} <= names  # fmt: skip
+    comp = doc["forecast_composition"]["Total"]
+    near = lambda cents, dollars: abs(round(cents / 100) - dollars) <= dollars * 0.001
+    assert (
+        comp["closed_to_date_cents"] == 582_440_000
+        and comp["part_month_actual_cents"] == 0
+    )
+    assert near(comp["from_open_deals_cents"], 2_839_439) and near(
+        comp["from_future_pipeline_cents"], 3_542_318
+    )
+    deals = doc["deals"]
+    assert (len(deals["closed_won"]), len(deals["open"])) == (212, 151)
+    assert doc["grid"]["Total"]["open_deal_count"] == 151
+    assert {r["segment"] for r in deals["open"]} <= {"Enterprise", "Mid-Market", "SMB"}
+    assert all(r["residual_cents"] == 0 for r in deals["reconciliation"].values())
+    assert len({r["id"] for r in deals["open"]}) == len(deals["open"])
+    assert all(r["closed"] <= doc["meta"]["as_of"] for r in deals["closed_won"])
+
+
+def test_seed_one_every_traceable_item_has_evidence_and_the_rest_do_not(
+    seed_one_document,
+):
+    doc = seed_one_document
+    entries = [
+        e for block in doc["bridge"].values() for a in block["assumptions"].values()
+        if isinstance(a, list) for e in a
+    ]  # fmt: skip
+    assert entries
+    for e in entries:
+        traced = e["metric"] in screen_data.EVIDENCE_METRICS
+        assert (e["evidence_id"] is not None) == traced
+        assert e["evidence_id"] is None or e["evidence_id"] in doc["evidence_by_item"]
+        assert e["scenario_id"] is None or e["scenario_id"] in doc["scenario_by_item"]
+    by_metric = Counter(
+        b["metric"] for b in doc["evidence_by_item"].values() if "metric" in b
+    )
+    assert by_metric == {"win_rate": 9, "sales_cycle_median": 9, "average_deal": 9}
+    assert len(doc["scenario_by_item"]) == 43
+    focus = next(
+        i
+        for i in doc["evidence_by_item"].values()
+        if i.get("plan_lane") == doc["evidence"]["plan_lane"]
+        and i["metric"] == "win_rate"
+    )
+    assert focus == doc["evidence"]
+    assert doc["scenario_by_item"] and all(
+        s["holds_everything_else_at_evidence"] for s in doc["scenario_by_item"].values()
+    )
+
+
+def test_seed_one_evidence_cohorts_reproduce_the_estimators_own_inputs(
+    seed_one_document,
+):
+    ran = {c["name"] for c in seed_one_document["checks"] if c["kind"] == "independent"}
+    for i, ev in seed_one_document["evidence_by_item"].items():
+        if "status" not in ev:
+            assert f"evidence_cohort_equals_estimator_input_count@{i}" in ran
+            assert f"evidence_lane_weights_reproduce_modeled_value@{i}" in ran
