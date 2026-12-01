@@ -341,7 +341,11 @@ SENSITIVITY_NOTE = (
     "its endpoint is that of the interval fitted given the moved parent, not the endpoint its best run recorded. "
     "An item's three values come from the family that feeds its own estimate; an item whose own estimate has no "
     "fitted strength to move is not_varied. These are three values, not a confidence interval and not a bound: an "
-    "item's dollars need not move in one direction with the strength. A triple whose runs could forecast "
+    "item's dollars need not move in one direction with the strength. An end where no strength of the family "
+    "moved is unchanged (equal to best, not a second estimate). An end that is the open end of the interval is "
+    "the search bound, not an estimate (0.5 or 100,000): such a strength leans wholly on its parent (the high "
+    "end) or on its own history alone (the low end), and borrow_most_at_bound and borrow_least_at_bound count, "
+    "over the family's strengths that moved, how many sat on that bound. A triple whose runs could forecast "
     "different lanes says what differs in coverage_differs"
 )
 
@@ -351,12 +355,20 @@ def _triple_cell(value: int | None):
 
 
 def _triple(t) -> dict:
+    def end(name):
+        if name in t.unchanged:
+            return {
+                "status": "unchanged",
+                "reason": "no strength of the family moved at this end: the run is the best run",
+            }
+        return _triple_cell(getattr(t, name))
+
     return {
         "best": _triple_cell(t.best),
-        "borrow_least": _triple_cell(t.borrow_least),
-        "borrow_most": _triple_cell(t.borrow_most),
+        "borrow_least": end("borrow_least"),
+        "borrow_most": end("borrow_most"),
         "coverage_differs": t.coverage_differs or None,
-    }
+    }  # fmt: skip
 
 
 def _witness_block(w) -> dict:
@@ -364,6 +376,7 @@ def _witness_block(w) -> dict:
         "state": w.state,
         "requested": dict(w.requested),
         "observed": {family: list(choices) for family, choices in w.observed},
+        "reused": w.reused,
     }
 
 
@@ -385,6 +398,7 @@ def _family_block(f) -> dict:
     return {
         "family": f.family,
         "skipped": f.skipped or None,
+        "not_run": f.not_run or None,
         "feeds_items": [m for m, (kind, _) in MAPPING.items() if kind == f.family],
         "counts": f.counts,
         "runs": {
@@ -399,11 +413,11 @@ def _family_block(f) -> dict:
     }  # fmt: skip
 
 
-def sensitivity_block(runs: BridgeSensitivity | None) -> dict:
+def sensitivity_block(runs: BridgeSensitivity | None) -> dict:  # None: not run
     """The family-by-family figures, the families (with counts of fitted and moved strengths), what each
     run's estimates reported, and each run's lane status."""
     if runs is None:
-        return unavailable("the sensitivity runs were not supplied")
+        return {"status": "not_run"}
     items = {}
     for (metric, lane), got in runs.items().items():
         entry = {"family": got.family, "not_varied": got.not_varied or None}
@@ -411,6 +425,10 @@ def sensitivity_block(runs: BridgeSensitivity | None) -> dict:
             entry |= {
                 "removal_cents": _triple(got.removal),
                 "add_back_cents": _triple(got.add_back),
+            }
+            entry |= {
+                f"{name}_at_bound": {"at_bound": at, "moved": moved}
+                for name, (at, moved) in got.bound_counts.items()
             }
         items[f"{metric}|{lane or '*'}"] = entry
     return {
@@ -1416,7 +1434,9 @@ def _expected_witnesses(family: str, choice: str, found: list[dict]) -> int:
     for w in found:
         wrong += w["requested"] != {family: choice}
         for name, choices in w["observed"].items():
-            allowed = {choice, "best"} if name == family else {"best"}
+            allowed = (
+                {choice, "best"} if name == family and not w["reused"] else {"best"}
+            )
             wrong += not set(choices) <= allowed
     return int(wrong)
 
@@ -1426,8 +1446,13 @@ def _sensitivity_checks(doc: dict) -> list[dict]:
     figures, to the cent; that every family, lane and item is present; and that each alternate's estimates
     (the fits they report) were made with the stated choice for their family alone. Absent without the runs."""
     sens = doc["sensitivity"]
-    if not _usable(sens):
-        return []
+    if sens.get("status") == "not_run":
+        return [
+            _skipped(
+                "sensitivity_not_run",
+                "the sensitivity runs were not requested (--sensitivity)",
+            )
+        ]
     checks, bridge, grid = [], doc["bridge"], doc["grid"]
     for family, lanes in sens["forecast_cents"].items():
         checks += [
@@ -1449,7 +1474,7 @@ def _sensitivity_checks(doc: dict) -> list[dict]:
                 checks.append(_check(f"sensitivity_best_equals_bridge_{measure}@{entry['item_id']}",
                                      found[field]["best"], entry[field]))  # fmt: skip
     for f in sens["families"]:
-        if f["skipped"]:
+        if f["skipped"] or f["not_run"]:
             continue
         for name, run in f["runs"].items():
             wrong = _expected_witnesses(f["family"], CHOICES[name], run["witnesses"])
@@ -2955,8 +2980,9 @@ def _sensitivity(freeze, mid, plan, b: GapBridge, best_fits: dict) -> BridgeSens
     )  # fmt: skip
 
 
-def build(root: Path, variant: str, seed: int) -> dict:
-    """The screen document for the generated company at `root`."""
+def build(root: Path, variant: str, seed: int, sensitivity: bool = False) -> dict:
+    """The screen document for the generated company at `root`. `sensitivity` adds the family-by-family runs
+    (several bridges and estimates more: minutes)."""
     fits: dict[str, dict] = {"freeze": {}, "today": {}}
     freeze, mid, plan = (
         rc.build_state(root, rc.PLAN_DATE, fits["freeze"]),
@@ -2992,7 +3018,7 @@ def build(root: Path, variant: str, seed: int) -> dict:
         inputs.get(item_id(item)) if item and item.metric == "win_rate" else None,
         _sources(b, mid, plan, book, fc),
         explore,
-        _sensitivity(freeze, mid, plan, b, fits),
+        _sensitivity(freeze, mid, plan, b, fits) if sensitivity else None,
     )
 
 
@@ -3001,6 +3027,11 @@ def main(argv=None) -> int:
     ap.add_argument("--variant", choices=VARIANTS, required=True)
     ap.add_argument("--seed", type=int, required=True)
     ap.add_argument("--workdir", type=Path, required=True)
+    ap.add_argument(
+        "--sensitivity",
+        action="store_true",
+        help="also run the bridge with each pooling family's strengths at the ends of their intervals (slow)",
+    )
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument(
         "--keep", action="store_true", help="keep the generated company's folder"
@@ -3011,7 +3042,7 @@ def main(argv=None) -> int:
     args.workdir.mkdir(parents=True, exist_ok=True)
     root = generate_company(args.variant, args.seed, args.workdir)
     try:
-        doc = build(root, args.variant, args.seed)
+        doc = build(root, args.variant, args.seed, sensitivity=args.sensitivity)
     finally:
         if not args.keep:
             shutil.rmtree(root, ignore_errors=True)

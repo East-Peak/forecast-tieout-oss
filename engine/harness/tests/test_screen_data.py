@@ -580,7 +580,8 @@ def test_independent_checks_are_skipped_not_faked_when_a_source_is_absent():
         "evidence_cohort_equals_estimator_input_count"
     }
     assert FROM_EXPLORATION <= names
-    assert all(c["ok"] for c in doc["checks"])
+    assert not screen_data.blocking(doc["checks"])
+    assert all(c["ok"] for c in doc["checks"] if c["status"] != "skipped")
 
 
 @pytest.mark.parametrize(
@@ -1011,7 +1012,7 @@ def test_a_failing_check_exits_nonzero_and_writes_no_file(
     doc = copy.deepcopy(small_doc())
     doc["bridge"]["Alpha"]["parts"]["plan_never_tied"] = 1
     doc["checks"] = screen_data.run_checks(doc)
-    monkeypatch.setattr(screen_data, "build", lambda root, variant, seed: doc)
+    monkeypatch.setattr(screen_data, "build", lambda root, variant, seed, **kw: doc)
     monkeypatch.setattr(screen_data, "generate_company", lambda v, s, w: w / "x")
     out = tmp_path / "s.json"
     code = screen_data.main(
@@ -1033,7 +1034,7 @@ def test_a_failing_check_exits_nonzero_and_writes_no_file(
 
 def test_a_passing_document_is_written(monkeypatch, tmp_path):
     doc = small_doc()
-    monkeypatch.setattr(screen_data, "build", lambda root, variant, seed: doc)
+    monkeypatch.setattr(screen_data, "build", lambda root, variant, seed, **kw: doc)
     monkeypatch.setattr(screen_data, "generate_company", lambda v, s, w: w / "x")
     out = tmp_path / "s.json"
     assert (
@@ -1089,6 +1090,11 @@ def sensitivity_of(b=None, least=-500, most=700):
     b = b or small_bridge()
     families = {}
     for family in FAMILIES:
+        if family in ("reopen", "run_rate"):
+            families[family] = FamilyRuns(
+                family, "", {}, not_run="feeds no plan assumption"
+            )
+            continue
         if family not in ("win_probability", "deal_size"):
             families[family] = FamilyRuns(
                 family, "no fitted strength: every strength is given or a fallback", {}
@@ -1100,6 +1106,8 @@ def sensitivity_of(b=None, least=-500, most=700):
                 "open_high": 1,
                 "moved_borrow_least": 3,
                 "moved_borrow_most": 2,
+                "at_bound_borrow_least": 0,
+                "at_bound_borrow_most": 2,
             }
             for s in ("freeze", "today")
         }
@@ -1140,7 +1148,7 @@ def test_the_sensitivity_block_has_families_with_counts_and_a_triple_per_family_
         "win_rate",
         "sales_cycle_median",
     ]
-    assert "no fitted strength" in by_name["reopen"]["skipped"]
+    assert "no fitted strength" in by_name["offers_per_mql"]["skipped"]
     assert (
         by_name["win_probability"]["runs"]["borrow_least"]["strength_choice"]
         == "interval_low"
@@ -1286,16 +1294,87 @@ def test_a_broken_or_incomplete_sensitivity_block_fails_the_named_check(edit, fa
     assert broken["status"] == "failed" and broken["difference"] != 0
 
 
-def test_a_document_without_the_sensitivity_runs_says_so_and_has_no_sensitivity_checks():
+def test_a_document_without_the_sensitivity_runs_says_not_run_and_skips_its_checks():
     doc = small_doc()
-    assert doc["sensitivity"]["status"] == "unavailable"
-    assert not any(c["name"].startswith("sensitivity_") for c in doc["checks"])
+    assert doc["sensitivity"] == {"status": "not_run"}
+    named = named_checks(doc)
+    assert list(named) == ["sensitivity_not_run"]
+    assert named["sensitivity_not_run"]["status"] == "skipped"
+    assert named["sensitivity_not_run"]["ok"] is None
+    assert not screen_data.blocking(doc["checks"])
 
 
-@pytest.fixture(scope="module")
+def test_families_that_feed_no_item_are_listed_not_run_with_the_reason():
+    by_name = {f["family"]: f for f in sens_doc()["sensitivity"]["families"]}
+    assert by_name["reopen"]["not_run"] == "feeds no plan assumption"
+    assert by_name["run_rate"]["not_run"] == "feeds no plan assumption"
+    assert by_name["win_probability"]["not_run"] is None
+    assert "reopen" not in sens_doc()["sensitivity"]["forecast_cents"]
+
+
+def test_an_unchanged_end_is_named_in_the_triple_not_repeated_as_a_number():
+    sens = sensitivity_of()
+    deal = sens.families["deal_size"]
+    sens.families["deal_size"] = dataclasses.replace(
+        deal,
+        unchanged=("borrow_most",),
+        bridges={**deal.bridges, "borrow_most": sens.best},
+    )
+    doc = screen_data.assemble(
+        meta(),
+        small_bridge(),
+        BOOK,
+        evidence_input(),
+        SOURCES,
+        explore_input(),
+        sensitivity=sens,
+    )
+    cell = doc["sensitivity"]["items"][DEAL]["removal_cents"]
+    assert cell["borrow_most"]["status"] == "unchanged" and isinstance(
+        cell["best"], int
+    )
+    assert isinstance(cell["borrow_least"], int)
+    total = doc["sensitivity"]["forecast_cents"]["deal_size"]["Total"]
+    assert total["borrow_most"]["status"] == "unchanged"
+    assert not screen_data.blocking(doc["checks"])
+
+
+def test_an_item_counts_moved_strengths_at_the_search_bound_and_the_note_says_what_that_means():
+    doc = sens_doc()["sensitivity"]
+    win = doc["items"][WIN]
+    assert win["borrow_most_at_bound"] == {"at_bound": 4, "moved": 4}
+    assert win["borrow_least_at_bound"] == {"at_bound": 0, "moved": 6}
+    assert "search bound, not an estimate" in doc["note"]
+
+
+def test_a_reused_best_state_is_a_valid_witness_only_if_it_reports_best():
+    doc = copy.deepcopy(sens_doc())
+    run = doc["sensitivity"]["families"][0]["runs"]["borrow_most"]
+    run["witnesses"][0].update(
+        reused=True, observed={"win_probability": ["best"], "deal_size": ["best"]}
+    )
+    ok = next(
+        c
+        for c in screen_data.run_checks(doc)
+        if c["name"]
+        == "sensitivity_win_probability_borrow_most_made_with_stated_choice"
+    )
+    assert ok["status"] == "ok"
+    run["witnesses"][0]["observed"]["win_probability"] = ["interval_high"]
+    bad = next(
+        c
+        for c in screen_data.run_checks(doc)
+        if c["name"]
+        == "sensitivity_win_probability_borrow_most_made_with_stated_choice"
+    )
+    assert bad["status"] == "failed"
+
+
+@pytest.fixture(scope="session")
 def seed_one_document():
+    """The one seed-one build of the session, with the sensitivity runs (the only one that runs them)."""
     root = generated_dir(CompanyParams.for_variant("demand_limited"), 1)
-    return screen_data.build(root, "demand_limited", 1)
+    return screen_data.build(root, "demand_limited", 1, sensitivity=True)
 
 
 def test_seed_one_carries_the_family_sensitivity_with_its_checks_passing(
