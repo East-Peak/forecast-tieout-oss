@@ -142,6 +142,11 @@ def _months_after(as_of: date, label: str) -> int:
     return (int(label[:4]) - as_of.year) * 12 + int(label[5:7]) - as_of.month
 
 
+def _forecast_cents(dollars: np.ndarray, lanes: list[int], column: int) -> int:
+    """Forecast dollars in cents: each lane-month is rounded once, a total is the sum of those."""
+    return sum(round(float(d) * 100) for d in dollars[lanes, column])
+
+
 def _cell_cents(fc: Forecast, lanes: list[int], label: str) -> int:
     """Measured cents of closed months, plus the forecast's dollars of the months ahead."""
     cents = 0
@@ -150,7 +155,7 @@ def _cell_cents(fc: Forecast, lanes: list[int], label: str) -> int:
             fc.actual_bookings_cents[lanes, fc.actual_months.index(label)].sum()
         )
     if label in fc.months:
-        cents += round(float(fc.bookings[lanes, fc.months.index(label)].sum()) * 100)
+        cents += _forecast_cents(fc.bookings, lanes, fc.months.index(label))
     return cents
 
 

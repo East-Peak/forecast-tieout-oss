@@ -88,6 +88,7 @@ from .tieout import (
     _arrange,
     _by_lane,
     _cell_cents,
+    _forecast_cents,
     _lanes_beneath,
     _months_after,
     tie_out,
@@ -985,7 +986,7 @@ def _status(run: str, fc: Forecast, lane: str, targets) -> RunStatus:
         for m in months
         if m in fc.actual_months
     ) + sum(
-        round(float(fc.supported_bookings[beneath, fc.months.index(m)].sum()) * 100)
+        _forecast_cents(fc.supported_bookings, beneath, fc.months.index(m))
         for m in months
         if m in fc.months
     )
@@ -1036,13 +1037,13 @@ def _phasing(
             for m in closed_months
         )  # as recorded: the rest of T's month, when T is mid-month, is not closed
         stub = sum(
-            round(float(fc_c.bookings[in_c, fc_c.months.index(m)].sum()) * 100)
+            _forecast_cents(fc_c.bookings, in_c, fc_c.months.index(m))
             for m in closed_months
             if m in fc_c.months
         )
         same = sum(_cell_cents(fc_b, in_b, m) for m in closed_months)
         open_pipeline = sum(
-            round(float(fc_c.bookings_open[in_c, fc_c.months.index(m)].sum()) * 100)
+            _forecast_cents(fc_c.bookings_open, in_c, fc_c.months.index(m))
             for m in targets[lane]
             if m in fc_c.months
         )

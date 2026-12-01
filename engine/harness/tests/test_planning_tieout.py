@@ -461,3 +461,18 @@ def test_seed_1_demand_limited_plan_asks_for_more_than_its_inputs_imply():
         ent.target_cents > evidence_ent
     )  # the plan inherits last year's one very large deal
     assert w.evidence is not None
+
+
+def test_a_containing_lanes_implied_cents_are_the_sum_of_its_parts_even_at_half_cents():
+    """Each model lane-month is rounded to cents once; a total is the sum of those, never a new rounding."""
+    from types import SimpleNamespace
+
+    from engine.harness.planning.tieout import _cell_cents
+
+    fc = SimpleNamespace(
+        actual_months=(),
+        months=("2025-03",),
+        bookings=np.array([[0.004], [0.004]]),  # 0.4 cent each: 0.8 cent together
+    )
+    parts = _cell_cents(fc, [0], "2025-03") + _cell_cents(fc, [1], "2025-03")
+    assert _cell_cents(fc, [0, 1], "2025-03") == parts
