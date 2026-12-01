@@ -25,6 +25,8 @@ from engine.harness.planning.roster import RampCurve
 from engine.harness.planning.sensitivity import BridgeSensitivity, FamilyRuns, Witness
 from engine.harness.planning.workload import CeilingOptions, estimate_ceilings
 from engine.harness.scripts import screen_data
+from engine.harness.synth.params import CompanyParams
+from engine.harness.tests.generated_support import generated_dir
 from engine.harness.tests.test_planning_workload import K as WORKLOAD_K
 from engine.harness.tests.test_planning_workload import end_of, flow_world
 
@@ -1288,6 +1290,12 @@ def test_a_document_without_the_sensitivity_runs_says_so_and_has_no_sensitivity_
     doc = small_doc()
     assert doc["sensitivity"]["status"] == "unavailable"
     assert not any(c["name"].startswith("sensitivity_") for c in doc["checks"])
+
+
+@pytest.fixture(scope="module")
+def seed_one_document():
+    root = generated_dir(CompanyParams.for_variant("demand_limited"), 1)
+    return screen_data.build(root, "demand_limited", 1)
 
 
 def test_seed_one_carries_the_family_sensitivity_with_its_checks_passing(
