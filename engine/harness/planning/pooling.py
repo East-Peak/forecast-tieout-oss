@@ -23,7 +23,7 @@ child that is negligible and for a thick one the weight on the parent is small.
 """
 
 import math
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from functools import partial
 
 import numpy as np
@@ -99,7 +99,10 @@ class Hierarchy:
         return tuple(order)
 
 
-@dataclass(frozen=True)
+STRENGTH_CHOICES = ("best", "interval_low", "interval_high")
+
+
+@dataclass(frozen=True, repr=False)
 class PoolOptions:
     min_siblings: int = 3  # siblings with data needed to estimate the prior strength
     fallback_strength: float = (
@@ -118,6 +121,23 @@ class PoolOptions:
     jeffreys_root: bool = (
         True  # False: the root is the raw ratio (so totals reproduce exactly)
     )
+    strength_choice: str = "best"  # best | interval_low | interval_high: which end of a FITTED strength's 95% interval is used
+
+    def __post_init__(self):
+        if self.strength_choice not in STRENGTH_CHOICES:
+            raise ValueError(
+                f"strength_choice must be one of {STRENGTH_CHOICES}, not {self.strength_choice!r}"
+            )
+
+    def __repr__(self) -> str:
+        """The default dataclass text, less `strength_choice` while it is "best": an options text (and
+        so the fingerprint of a run) is the same as before the choice existed."""
+        shown = [
+            f"{f.name}={getattr(self, f.name)!r}"
+            for f in fields(self)
+            if f.name != "strength_choice" or self.strength_choice != "best"
+        ]
+        return f"PoolOptions({', '.join(shown)})"
 
 
 @dataclass(frozen=True)
@@ -187,6 +207,9 @@ class Pooled:
         None  # the parent weight over the plateau (smallest, largest)
     )
     weight_interval: tuple[float, float] | None = None  # ... and over the interval
+    prior_choice: str = (
+        "best"  # which strength was used: the fitted best or an end of its interval
+    )
 
 
 @dataclass(frozen=True)
@@ -237,6 +260,9 @@ class StrengthFit:
     )
     interval_open: tuple[bool, bool] | None = (
         None  # the interval runs to the (lower, upper) bound
+    )
+    choice: str = (
+        "best"  # which strength `strength` is: the best or an end of the interval
     )
 
 
@@ -407,7 +433,11 @@ def _strength_fit(
         return StrengthFit(options.strength, "given")
     if siblings < options.min_siblings:
         return StrengthFit(fallback, "fallback")
-    return _fit_grid(loglik, *options.strength_bounds)
+    fit = _fit_grid(loglik, *options.strength_bounds)
+    if options.strength_choice == "best":
+        return fit
+    end = 0 if options.strength_choice == "interval_low" else 1
+    return replace(fit, strength=fit.interval[end], choice=options.strength_choice)
 
 
 def _strength(
@@ -552,7 +582,7 @@ def _pool_counts(
         strength[node] = m
         est[node] = Pooled(
             node, value, c.count, c.exposure, p, mu, weight, m, source, sd, len(sibs),
-            fit.at_bound, fit.plateau, fit.interval, fit.interval_open, _weights(fit.plateau, c.exposure), _weights(fit.interval, c.exposure),
+            fit.at_bound, fit.plateau, fit.interval, fit.interval_open, _weights(fit.plateau, c.exposure), _weights(fit.interval, c.exposure), fit.choice,
         )  # fmt: skip
 
     def draw(rng: np.random.Generator, size: int) -> dict[str, np.ndarray]:
@@ -790,6 +820,9 @@ class PooledIncidence:
         None  # `weight` over the plateau (smallest, largest)
     )
     weight_interval: tuple[float, float] | None = None  # ... and over the interval
+    prior_choice: str = (
+        "best"  # which strength was used: the fitted best or an end of its interval
+    )
 
 
 @dataclass(frozen=True, eq=False)
@@ -1062,6 +1095,7 @@ def pool_incidence(
             "given" if options.strength is not None else "empirical_bayes_by_interval"
         )
         out[node] = PooledIncidence(
-            node, shown(fit, node), own[node].wins, s.total, p, m / (units(node) + m), m, source, pooled, units(node), notes, *diagnostics
+            node, shown(fit, node), own[node].wins, s.total, p, m / (units(node) + m), m, source, pooled, units(node), notes, *diagnostics,
+            "best" if not fits else options.strength_choice,
         )  # fmt: skip
     return PooledIncidenceSet(h, out)

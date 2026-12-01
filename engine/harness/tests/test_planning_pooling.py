@@ -1,5 +1,7 @@
 """Pooling along the hierarchy: beta-binomial, gamma-Poisson, normal mean, censored incidence."""
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -731,6 +733,101 @@ def test_pooled_nodes_carry_the_strength_diagnostics_and_the_weight_range_they_i
         <= inc.weight_interval[1]
     )
     assert isinstance(inc.strength_at_bound, bool)
+
+
+# ---- how much a thin lane borrows: the strength taken at either end of its interval ----------------
+
+
+def spread_counts(seed=2, lanes=8):
+    parent = {f"l{i}": "*" for i in range(lanes)} | {"*": None}
+    rng = np.random.default_rng(seed)
+    data = {f"l{i}": Counts(float(rng.binomial(300, 0.3)), 300.0) for i in range(lanes)}
+    return data, Hierarchy(parent)
+
+
+def test_the_default_choice_leaves_the_options_text_and_so_every_fingerprint_unchanged():
+    assert "strength_choice" not in repr(PoolOptions())
+    assert "strength_choice='interval_low'" in repr(
+        PoolOptions(strength_choice="interval_low")
+    )
+    with pytest.raises(ValueError, match="strength_choice"):
+        PoolOptions(strength_choice="widest")
+
+
+@pytest.mark.parametrize("choice, end", [("interval_low", 0), ("interval_high", 1)])
+@pytest.mark.parametrize("family", [pool_beta_binomial, pool_gamma_poisson])
+def test_a_fitted_strength_is_replaced_by_its_own_interval_end_and_the_diagnostics_stay(
+    family, choice, end
+):
+    data, h = spread_counts()
+    best = family(data, h).estimates["l0"]
+    alt = family(data, h, PoolOptions(strength_choice=choice)).estimates["l0"]
+    assert best.prior_choice == "best" and alt.prior_choice == choice
+    assert alt.prior_strength == best.strength_interval[end]
+    assert alt.prior_source == "empirical_bayes"
+    assert (alt.strength_plateau, alt.strength_interval, alt.strength_at_bound) == (
+        best.strength_plateau,
+        best.strength_interval,
+        best.strength_at_bound,
+    )
+    assert alt.weight_interval == best.weight_interval
+
+
+def test_a_given_or_fallback_strength_is_not_moved_by_the_choice():
+    data, h = spread_counts(lanes=2)  # too few siblings to fit: the fallback
+    for options in (PoolOptions(), PoolOptions(strength=5.0)):
+        base = pool_beta_binomial(data, h, options).estimates["l0"]
+        alt = pool_beta_binomial(
+            data, h, replace(options, strength_choice="interval_high")
+        ).estimates["l0"]
+        assert alt.prior_strength == base.prior_strength
+        assert alt.prior_source == base.prior_source
+        assert alt.value == base.value
+
+
+def test_the_pooled_value_follows_the_chosen_strength():
+    data, h = spread_counts()
+    low, best, high = (
+        pool_beta_binomial(data, h, PoolOptions(strength_choice=c)).estimates["l0"]
+        for c in ("interval_low", "best", "interval_high")
+    )
+    assert low.prior_strength < best.prior_strength <= high.prior_strength
+    assert low.weight < best.weight <= high.weight
+
+
+def test_the_incidence_strengths_are_taken_at_the_interval_ends_and_recorded():
+    samples, best_set = timing_siblings()
+    parent = {k: "*" for k in samples} | {"*": None}
+    runs = {
+        c: pool_incidence(
+            samples, Hierarchy(parent), 365, 5, PoolOptions(strength_choice=c)
+        ).estimates["l0"]
+        for c in ("interval_low", "interval_high")
+    }
+    best = best_set.estimates["l0"]
+    assert best.prior_choice == "best"
+    low, high = runs["interval_low"], runs["interval_high"]
+    assert (low.prior_choice, high.prior_choice) == ("interval_low", "interval_high")
+    assert low.prior_strength == pytest.approx(best.strength_interval[0])
+    assert high.prior_strength == pytest.approx(best.strength_interval[1])
+    assert low.strength_interval == best.strength_interval
+
+
+def test_the_normal_mean_has_no_profile_interval_so_the_choice_leaves_it_at_best():
+    parent = {f"l{i}": "*" for i in range(6)} | {"*": None}
+    rng = np.random.default_rng(5)
+    data = {f"l{i}": Moments.of(rng.normal(100 + 10 * i, 20, 30)) for i in range(6)}
+    h = Hierarchy(parent)
+    base = pool_normal_mean(data, h).estimates["l0"]
+    alt = pool_normal_mean(
+        data, h, PoolOptions(strength_choice="interval_high")
+    ).estimates["l0"]
+    assert (alt.value, alt.prior_strength, alt.prior_source) == (
+        base.value,
+        base.prior_strength,
+        base.prior_source,
+    )
+    assert alt.prior_choice == "best" and alt.strength_interval is None
 
 
 # ---- the log-gamma rise is accurate across what the likelihood can be asked for --------------------
