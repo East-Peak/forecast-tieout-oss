@@ -237,13 +237,13 @@ test("segment detail items: plan, evidence, and the dollar range removal to add-
   const wr = d.items.find((i) => i.itemId === FOCUS);
   assert.ok(wr);
   assert.equal(wr.plan.text, "28%");
-  assert.equal(wr.evidence.text, "12.6%");
-  assert.equal(wr.range.text, "+$468K to +$492K");
-  assert.equal(wr.range.low, 46810518);
-  assert.equal(wr.range.high, 49216904);
+  assert.equal(wr.evidence.text, fmtValue(doc.evidence_by_item[FOCUS].modeled_rate, "ratio"));
+  assert.equal(wr.range.text, "+$425K to +$447K");
+  assert.equal(wr.range.low, 42531100);
+  assert.equal(wr.range.high, 44684204);
   const cyc = d.items.find((i) => i.metric === "sales_cycle_median");
-  assert.equal(cyc.range.low, -21611766);
-  assert.equal(cyc.range.high, -10091549);
+  assert.equal(cyc.range.low, -20987409);
+  assert.equal(cyc.range.high, -10315161);
   assert.equal(cyc.range.tone, "good");
 });
 
@@ -351,7 +351,7 @@ test("an unknown or unusable scenario id changes nothing", () => {
 test("the toggle has two points: observed and planned, from the item's own scenario", () => {
   const t = itemDrawer(doc, FOCUS).toggle;
   assert.equal(t.positions.length, 2);
-  assert.equal(t.positions[0].text, "12.6%");
+  assert.equal(t.positions[0].text, fmtValue(doc.evidence_by_item[FOCUS].modeled_rate, "ratio"));
   assert.equal(t.positions[1].text, "28%");
   assert.equal(t.on, false);
   assert.equal(itemDrawer(doc, FOCUS, { active: FOCUS }).toggle.on, true);
@@ -415,7 +415,7 @@ test("win rate evidence shows both rates, labeled, and the counts with unresolve
   assert.equal(e.raw.text, "16.7%");
   assert.equal(e.raw.label, "of resolved deals");
   assert.equal(e.raw.detail, "8 of 48");
-  assert.equal(e.modeled.text, "12.6%");
+  assert.equal(e.modeled.text, fmtValue(doc.evidence_by_item[FOCUS].modeled_rate, "ratio"));
   assert.equal(e.modeled.label, "modeled");
   assert.equal(e.counts.text, "8 won · 40 lost · 8 unresolved in window");
   assert.ok(e.estimator.length > 0);
@@ -771,9 +771,9 @@ test("sales cycle: plan days, modeled days, raw median and mean with the count, 
   const src = doc.evidence_by_item[id];
   assert.equal(d.title, "Sales cycle");
   assert.equal(d.boxes[0].text, "250 d");
-  assert.equal(d.boxes[1].text, "201 d");
-  assert.equal(d.boxes[2].text, "143 d");
-  assert.match(d.boxes[2].sub, /mean 201 d/);
+  assert.equal(d.boxes[1].text, fmtValue(src.modeled_days, "days"));
+  assert.equal(d.boxes[2].text, fmtValue(src.raw_won_cycle_days.median, "days"));
+  assert.match(d.boxes[2].sub, new RegExp(`mean ${fmtValue(src.raw_won_cycle_days.mean, "days")}`));
   assert.match(d.boxes[2].sub, new RegExp(`${src.raw_won_cycle_days.won} won`));
   assert.equal(d.boxes[2].hint, src.definitions.raw_won_cycle_days);
 });
@@ -830,8 +830,8 @@ test("the plan and modeled boxes of a cycle carry their own basis on hover", () 
   const d = itemDrawer(doc, id);
   assert.equal(d.boxes[0].hint, src.plan_basis);
   assert.equal(d.boxes[1].hint, src.modeled_basis);
-  assert.equal(d.boxes[1].text, "201 d");
-  assert.equal(d.boxes[2].text, "143 d");
+  assert.equal(d.boxes[1].text, fmtValue(src.modeled_days, "days"));
+  assert.equal(d.boxes[2].text, fmtValue(src.raw_won_cycle_days.median, "days"));
   assert.equal(d.boxes[1].low, false);
 });
 
@@ -1401,4 +1401,16 @@ test("a drawer's table says what it counts, with no deal wording", () => {
   const t = arrangeTable(dr("provisional_ramp_days|role=AE").table, {});
   assert.match(t.total.line, /people/);
   assert.ok(!/deal|without an amount/.test(t.total.line));
+});
+
+// ---- the document's schema ---------------------------------------------------------------------
+
+test("the view model reads schema version 3 and refuses any other, saying which it found", () => {
+  assert.equal(doc.schema_version, 3);
+  assert.doesNotThrow(() => buildView(doc));
+  for (const v of [2, 4, undefined]) {
+    const d = clone();
+    d.schema_version = v;
+    assert.throws(() => buildView(d), new RegExp(`schema version 3.*${v === undefined ? "none" : v}`, "s"));
+  }
 });

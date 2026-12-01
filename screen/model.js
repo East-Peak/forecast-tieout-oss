@@ -1548,7 +1548,16 @@ function rowView(doc, name, { sc, on, unit, shareOf }) {
   };
 }
 
+export const SCHEMA_VERSION = 3;
+
+function requireSchema(doc) {
+  if (doc.schema_version !== SCHEMA_VERSION) {
+    throw new Error(`This page reads schema version ${SCHEMA_VERSION}; the data is ${doc.schema_version ?? "none"}. Regenerate it (see README.md).`);
+  }
+}
+
 export function buildView(doc, { active = null } = {}) {
+  requireSchema(doc);
   const act = activeScenario(doc, active);
   const on = !!act;
   const scenarioDoc = on ? act.sc : null;
