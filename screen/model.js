@@ -439,7 +439,7 @@ export function firmness(doc, itemId, shownCents) {
   const ratio = spreadCents === 0 ? 0 : shownCents === 0 ? Infinity : spreadCents / Math.abs(shownCents);
   return {
     kind: "varied",
-    sentence: "Added to the forecast, by how much the estimate leans on the wider company.",
+    sentence: "What running as planned adds, by how much this estimate leans on the wider company.",
     how:
       "As planned, three model runs, not a confidence interval: thin segments borrow from the wider company's history, and the second and third rows lean on it as little and as much as the data allows. The dollars need not move in one direction, and the three need not bracket anything." +
       boundNote(entry),

@@ -136,14 +136,15 @@ function renderItem(v, it, d, extra = "") {
     rg.kind === "na"
       ? ""
       : `<span class="ibar"><i class="zero"></i><i class="rg ${rg.tone}" style="${pctStyle(rg.left, rg.width)}"></i></span>`;
+  const ring = it.soft ? `<i class="soft" role="img" aria-label="soft" title="This input's dollars move a lot with how much the model leans on the wider company."></i>` : "";
   const rangeText =
     live && rg.kind !== "na"
       ? `<span class="rangetext good">${esc(v.scenario.addBack.text)} to the forecast</span>`
-      : `<span class="rangetext ${rg.tone === "neutral" ? "" : rg.tone}">${rg.kind === "na" ? show(rg) : esc(rg.text)}</span>`;
+      : `<span class="rangetext ${rg.tone === "neutral" ? "" : rg.tone}">${ring}${rg.kind === "na" ? show(rg) : esc(rg.text)}</span>`;
   const count = it.count ? ` <span class="lane">${esc(it.count)}</span>` : "";
   const evNote = it.evidence.note ? ` title="${esc(it.evidence.note)}"` : "";
   const unlike = it.notLikeForLike ? `<span class="nl" title="${esc(it.notLikeForLike.reason)}">${esc(it.notLikeForLike.text)}</span>` : "";
-  const body = `<span><span class="${it.hasDrawer ? "opens" : ""}" style="font-weight:${live ? 600 : 500}">${esc(it.name)}</span>${it.soft ? `<i class="soft" role="img" aria-label="soft" title="This input's dollars move a lot with how much the model leans on the wider company."></i>` : ""} <span class="lane">${esc(it.lane)}</span>${unlike}</span>
+  const body = `<span><span class="${it.hasDrawer ? "opens" : ""}" style="font-weight:${live ? 600 : 500}">${esc(it.name)}</span> <span class="lane">${esc(it.lane)}</span>${unlike}</span>
     <span class="r plan">${esc(it.plan.text)}</span>
     <span class="r"><b style="font-weight:600"${evNote}>${it.evidence.kind === "na" ? show(it.evidence) : esc(it.evidence.text)}</b>${count}</span>
     <span class="rangecell">${bar}${rangeText}</span>`;
@@ -353,7 +354,7 @@ function renderFirmness(f) {
     })
     .join("");
   const cover = f.coverage ? `<div class="small">${esc(f.coverage)}</div>` : "";
-  return `<div class="firm"><div class="small">${esc(f.sentence)} <span class="hint" title="${esc(f.how)}">How to read this</span></div>${rows}${cover}</div>`;
+  return `<div class="firm"><div class="small fhead"><span>${esc(f.sentence)}</span><span class="hint" title="${esc(f.how)}">How to read this</span></div>${rows}${cover}</div>`;
 }
 
 function lanesHtml(lanes) {
