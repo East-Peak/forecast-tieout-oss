@@ -352,3 +352,47 @@ def test_missing_person_coverage_makes_a_sourcing_rate_incomplete():
             snap, None, snap.roster, h, "2025-12-31", "2025-12-31T00:00:00Z", opt
         )
         assert out.get("bdr_output", lane).provenance.completeness == complete
+
+
+# ---- how much thin lanes borrow, one pooling family at a time ----------------------------------------
+
+
+def test_the_default_estimate_options_text_has_no_strength_choices_and_bad_ones_are_refused():
+    assert "strength_choices" not in repr(EstimateOptions())
+    assert "strength_choices" in repr(
+        EstimateOptions(strength_choices={"deal_size": "interval_low"})
+    )
+    with pytest.raises(ValueError, match="family"):
+        EstimateOptions(strength_choices={"deal size": "interval_low"})
+    with pytest.raises(ValueError, match="strength_choice"):
+        EstimateOptions(strength_choices={"deal_size": "widest"})
+
+
+def fitted_by_family(snap, deals, choices):
+    log: dict = {}
+    out = estimate(
+        snap, deals, snap.roster, hierarchy_for(snap), AS_OF, K,
+        EstimateOptions(strength_choices=choices), fit_log=log,
+    )  # fmt: skip
+    return out, log
+
+
+def test_a_choice_moves_the_strengths_of_its_own_family_and_leaves_every_other_family_alone():
+    snap, _ = observable("capacity_constrained")
+    deals = deals_for(snap)
+    best, best_log = fitted_by_family(snap, deals, {})
+    assert {"win_probability", "deal_size"} <= set(best_log)
+    assert all(f.choice == "best" for fits in best_log.values() for f in fits)
+    low, low_log = fitted_by_family(snap, deals, {"deal_size": "interval_low"})
+    fitted = [f for f in low_log["deal_size"] if f.source == "empirical_bayes"]
+    assert fitted and all(f.choice == "interval_low" for f in fitted)
+    others = [f for fam, fits in low_log.items() if fam != "deal_size" for f in fits]
+    assert others and all(f.choice == "best" for f in others)
+    for kind in ("win_probability", "timing", "reopen", "offers_per_mql", "bdr_output"):
+        for lane in best.lanes(kind):
+            assert repr(best.get(kind, lane).payload) == repr(
+                low.get(kind, lane).payload
+            ), (kind, lane)
+    assert [f.strength for f in best_log["deal_size"]] != [
+        f.strength for f in low_log["deal_size"]
+    ]

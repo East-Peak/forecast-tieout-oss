@@ -62,6 +62,7 @@ from .clock import add_months, check_clocks, iso_instant
 from .demand import exit_shares, fit_demand
 from .incidence import IncidenceOptions, estimate_incidence
 from .pooling import (
+    STRENGTH_CHOICES,
     Counts,
     Hierarchy,
     LargeDealRule,
@@ -105,8 +106,28 @@ SOURCE_ROLES = {
 }
 ALL_KINDS = None
 
+# The pooling families, named by the assumption kind each estimates: each is one place that calls a pool
+# with its own prior strengths, so a choice of strength can move one at a time.
+#   win_probability   win and timing (pool_incidence over cells, stages and creation)  -> win_rate, sales_cycle_median
+#   deal_size         the large-deal share (beta-binomial); the size means are normal means by moments,
+#                     which have no strength to vary                                    -> average_deal
+#   reopen            reopening of lost deals, by interval since the loss (beta-binomial)  -> no plan metric
+#   offers_per_mql    the same-month offers-per-MQL flow ratio (gamma-Poisson)           -> mql_to_opportunity
+#   bdr_output        BDR opportunities per tenured person-month (gamma-Poisson)         -> provisional_bdr_opps_per_ramped_month
+#   ae_self_sourcing  AE self-sourcing per tenured person-month (gamma-Poisson)          -> provisional_ae_self_sourced_per_ramped_month
+#   run_rate          opportunities per month of a run-rate lane (gamma-Poisson)         -> no plan metric
+FAMILIES = (
+    "win_probability",
+    "deal_size",
+    "reopen",
+    "offers_per_mql",
+    "bdr_output",
+    "ae_self_sourcing",
+    "run_rate",
+)
 
-@dataclass(frozen=True)
+
+@dataclass(frozen=True, repr=False)
 class EstimateOptions:
     incidence: IncidenceOptions = field(default_factory=IncidenceOptions)
     pool: PoolOptions = field(default_factory=PoolOptions)
@@ -131,6 +152,28 @@ class EstimateOptions:
         None  # lane -> mql | bdr | ae_self | run_rate, overriding the source
     )
     kinds: tuple[str, ...] | None = None  # estimate only these kinds (None: all)
+    strength_choices: dict[str, str] = field(
+        default_factory=dict
+    )  # pooling family -> best | interval_low | interval_high (absent: `pool.strength_choice`)
+
+    def __post_init__(self):
+        for family, choice in self.strength_choices.items():
+            if family not in FAMILIES:
+                raise ValueError(f"unknown pooling family {family!r}: {FAMILIES}")
+            if choice not in STRENGTH_CHOICES:
+                raise ValueError(
+                    f"strength_choice for {family} must be one of {STRENGTH_CHOICES}, not {choice!r}"
+                )
+
+    def __repr__(self) -> str:
+        """The default dataclass text, less `strength_choices` while empty: the text of an option set that
+        moves no strength is what it was before the choices existed."""
+        shown = [
+            f"{f.name}={getattr(self, f.name)!r}"
+            for f in dataclasses.fields(self)
+            if f.name != "strength_choices" or self.strength_choices
+        ]
+        return f"EstimateOptions({', '.join(shown)})"
 
 
 def _blocks(idx: list[int], rng: np.random.Generator, length: int) -> list[int]:
@@ -162,6 +205,7 @@ class _Ctx:
         self, snapshot, as_of, known_at, hierarchy, options, rng=None, size_frame=None
     ):
         self.snap, self.opt, self.h = snapshot, options, hierarchy
+        self.fit_log: dict[str, list] | None = None  # family -> the fits its pools made
         self.size_frame = size_frame  # a replicate's: what the point estimate fixed
         self.size_made: SizeFrame | None = None  # what deal size fixed here
         self.T, self.K = check_clocks(as_of, known_at)
@@ -225,6 +269,14 @@ class _Ctx:
             self.opt.author,
             self.known,
             provenance,
+        )
+
+    def pool(self, family: str, **over) -> PoolOptions:
+        """The pool options of one family: the family's strength choice, and a log of its fits."""
+        log = None if self.fit_log is None else self.fit_log.setdefault(family, [])
+        choice = self.opt.strength_choices.get(family, self.opt.pool.strength_choice)
+        return dataclasses.replace(
+            self.opt.pool, strength_choice=choice, fit_log=log, **over
         )
 
     def unestimated(self, kind, lane, reason, status="unavailable") -> Assumption:
@@ -329,7 +381,7 @@ def _win_and_timing(ctx: _Ctx, deals: DealObservations | None) -> list[Assumptio
             ctx.h,
             inc.horizon_days,
             inc.min_at_risk,
-            ctx.opt.pool,
+            ctx.pool("win_probability"),
             {ln: e.n_deals for ln, e in estimates.items()},
         )
 
@@ -473,7 +525,7 @@ def _deal_size(ctx: _Ctx, deals: DealObservations | None, upto) -> list[Assumpti
     parts = split_large(values, ctx.segment, ctx.opt.large_deals, cuts)
     ordinary = {k: v.ordinary for k, v in parts.items() if v.ordinary.n}
     big = {k: v.large for k, v in parts.items() if v.large.n}
-    pool = ctx.opt.pool
+    pool = ctx.pool("deal_size")
     mean = pool_normal_mean(ordinary, ctx.h, pool, fixed("ordinary"))
     share = pool_beta_binomial(
         {
@@ -596,7 +648,7 @@ def _reopen(ctx: _Ctx, deals: DealObservations | None) -> list[Assumption]:
             ctx.unestimated("reopen", lane, "no lost deals in the window")
             for lane in lanes
         ]
-    pool = dataclasses.replace(ctx.opt.pool, jeffreys_root=False)
+    pool = ctx.pool("reopen", jeffreys_root=False)
     pooled = []
     for k in range(REOPEN_INTERVALS):
         data = {
@@ -673,7 +725,9 @@ def _mql(ctx: _Ctx) -> list[Assumption]:
             why[lane] = "no MQLs in the window: this lane's demand is not MQL-driven"
             continue
         data[lane] = Counts(arrivals, mqls)
-    pooled = pool_gamma_poisson(data, ctx.h, ctx.opt.pool) if data else None
+    pooled = (
+        pool_gamma_poisson(data, ctx.h, ctx.pool("offers_per_mql")) if data else None
+    )
     note = (
         "a trailing flow ratio (arrivals over MQLs of the same months, newest months left out): assumes "
         "stationarity and a short MQL-to-offer lag, and counts re-offers of one lead"
@@ -826,7 +880,6 @@ def _rates(ctx: _Ctx) -> list[Assumption]:
     per tenured person-month, then allocated to that segment's lanes by their shares of the role's
     sourced opportunities over the window, so the lanes sum to the aggregate. A run rate is per lane."""
     s, idx = ctx.snap, ctx.recent
-    pool = dataclasses.replace(ctx.opt.pool, jeffreys_root=False)
     out: list[Assumption] = []
     covered = s.sourced_by_person.bound == "exact"
     plans = (
@@ -862,7 +915,9 @@ def _rates(ctx: _Ctx) -> list[Assumption]:
                 agg[seg] = Counts(count, months)
         pooled = (
             pool_gamma_poisson(
-                agg, Hierarchy({k: "*" for k in agg} | {"*": None}), pool
+                agg,
+                Hierarchy({k: "*" for k in agg} | {"*": None}),
+                ctx.pool(kind, jeffreys_root=False),
             )
             if agg
             else None
@@ -924,7 +979,7 @@ def _rates(ctx: _Ctx) -> list[Assumption]:
                 data[lane] = Counts(
                     float(s.opportunities_created.values[i, idx].sum()), float(len(idx))
                 )
-        pooled = pool_gamma_poisson(data, ctx.h, ctx.opt.pool) if data else None
+        pooled = pool_gamma_poisson(data, ctx.h, ctx.pool("run_rate")) if data else None
         for lane in lanes:
             pe = _pooled(pooled, lane) if pooled else None
             if pe is None or lane in problems:
@@ -1175,8 +1230,10 @@ def _assemble(
     options,
     rng=None,
     size_frame=None,
+    fit_log: dict[str, list] | None = None,
 ) -> AssumptionSet:
     ctx = _context(snapshot, hierarchy, as_of, known_at, options, rng, size_frame)
+    ctx.fit_log = fit_log
     upto = _size_upto(ctx, deals)
     parts: list[list[Assumption]] = []
     if ctx.want("win_probability", "timing"):
@@ -1210,11 +1267,15 @@ def estimate(
     as_of,
     known_at,
     options: EstimateOptions = EstimateOptions(),
+    fit_log: dict[str, list] | None = None,
 ) -> AssumptionSet:
-    """The evidence AssumptionSet as of T with knowledge K (point estimates)."""
+    """The evidence AssumptionSet as of T with knowledge K (point estimates). `fit_log`, when given, is
+    filled with every strength fit each pooling family made (`StrengthFit`s, by family)."""
     if roster is not None and roster is not snapshot.roster:
         snapshot = dataclasses.replace(snapshot, roster=roster)
-    return _assemble(snapshot, deals, hierarchy, as_of, known_at, options)
+    return _assemble(
+        snapshot, deals, hierarchy, as_of, known_at, options, fit_log=fit_log
+    )
 
 
 # ---- the clustered bootstrap -----------------------------------------------------------------------
