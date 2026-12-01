@@ -91,15 +91,15 @@ def bridge_sensitivity(
     as_of: date,
     options,
     reestimate: Callable[[State, str], AssumptionSet],
+    best: GapBridge | None = None,
 ) -> BridgeSensitivity:
     """The bridge as `gap_bridge` gives it, and again with each state's evidence re-estimated at the
-    low and the high end of every fitted strength's interval (`reestimate(state, strength_choice)`)."""
-    bridges = {}
+    low and the high end of every fitted strength's interval (`reestimate(state, strength_choice)`).
+    A `best` bridge the caller already ran on these states is taken as the best run, not run again."""
+    bridges = {"best": best or gap_bridge(freeze, today, plan_lines, as_of, options)}
     for name, choice in CHOICES.items():
-        if choice == "best":
-            f, t = freeze, today
-        else:
+        if name != "best":
             f = replace(freeze, evidence=reestimate(freeze, choice))
             t = replace(today, evidence=reestimate(today, choice))
-        bridges[name] = gap_bridge(f, t, plan_lines, as_of, options)
+            bridges[name] = gap_bridge(f, t, plan_lines, as_of, options)
     return BridgeSensitivity(bridges)

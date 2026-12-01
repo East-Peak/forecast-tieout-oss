@@ -125,3 +125,12 @@ def test_the_module_does_not_import_duckdb():
     import engine.harness.planning.sensitivity as m
 
     assert "duckdb" not in Path(m.__file__).read_text()
+
+
+def test_a_bridge_already_run_is_taken_as_the_best_run_not_run_again():
+    freeze, today = states()
+    ordinary = gap_bridge(freeze, today, plan(), bs.TODAY, OPTIONS)
+    s = bridge_sensitivity(
+        freeze, today, plan(), bs.TODAY, OPTIONS, unmoved, best=ordinary
+    )
+    assert s.bridges["best"] is ordinary
