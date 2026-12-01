@@ -23,6 +23,7 @@ child that is negligible and for a thick one the weight on the parent is small.
 """
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, replace
 from functools import partial
 
@@ -192,7 +193,7 @@ class Pooled:
     parent_value: float | None
     weight: float | None  # weight on the parent; None at a root
     prior_strength: float | None
-    prior_source: str  # empirical_bayes | fallback | given | none
+    prior_source: str  # empirical_bayes | fallback | given | frozen | none
     sd: float  # posterior sd of the value, given the parent's value
     n_siblings: int = 0
     strength_at_bound: bool | None = (
@@ -556,8 +557,14 @@ class _Gamma:
 
 
 def _pool_counts(
-    model, data: dict[str, Counts], h: Hierarchy, options: PoolOptions
+    model,
+    data: dict[str, Counts],
+    h: Hierarchy,
+    options: PoolOptions,
+    strengths: Mapping[str, float] | None = None,
 ) -> PooledSet:
+    """Pool counts down the hierarchy. A node named in `strengths` takes that prior strength as given
+    (source "frozen", no plateau or interval); any other node fits its own."""
     total = _totals(data, h, Counts(0.0, 0.0))
     est: dict[str, Pooled] = {}
     strength: dict[str, float] = {}
@@ -587,6 +594,14 @@ def _pool_counts(
             est[node] = Pooled(node, mu, 0.0, 0.0, p, mu, 1.0, None, "none", est[p].sd)
             continue
         sibs = [total[s] for s in h.children(p) if total[s].exposure > 0]
+        if strengths is not None and node in strengths:
+            m = strengths[node]
+            value, weight, sd = model.child(c, mu, m)
+            strength[node] = m
+            est[node] = Pooled(
+                node, value, c.count, c.exposure, p, mu, weight, m, "frozen", sd, len(sibs),
+            )  # fmt: skip
+            continue
         fit = _strength_fit(
             model.loglik(sibs, mu), len(sibs), model.fallback(options), options
         )
@@ -616,17 +631,23 @@ def _pool_counts(
 
 
 def pool_beta_binomial(
-    data: dict[str, Counts], hierarchy: Hierarchy, options: PoolOptions = PoolOptions()
+    data: dict[str, Counts],
+    hierarchy: Hierarchy,
+    options: PoolOptions = PoolOptions(),
+    strengths: Mapping[str, float] | None = None,
 ) -> PooledSet:
-    """Probabilities: `Counts(successes, trials)` per node."""
-    return _pool_counts(_Beta, data, hierarchy, options)
+    """Probabilities: `Counts(successes, trials)` per node; `strengths` holds nodes' prior strengths fixed."""
+    return _pool_counts(_Beta, data, hierarchy, options, strengths)
 
 
 def pool_gamma_poisson(
-    data: dict[str, Counts], hierarchy: Hierarchy, options: PoolOptions = PoolOptions()
+    data: dict[str, Counts],
+    hierarchy: Hierarchy,
+    options: PoolOptions = PoolOptions(),
+    strengths: Mapping[str, float] | None = None,
 ) -> PooledSet:
-    """Rates with exposure: `Counts(events, exposure)` per node."""
-    return _pool_counts(_Gamma, data, hierarchy, options)
+    """Rates with exposure: `Counts(events, exposure)` per node; `strengths` holds nodes' prior strengths fixed."""
+    return _pool_counts(_Gamma, data, hierarchy, options, strengths)
 
 
 # ---- normal on the arithmetic mean -------------------------------------------------------

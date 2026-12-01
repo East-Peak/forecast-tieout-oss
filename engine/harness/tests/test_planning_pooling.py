@@ -965,3 +965,96 @@ def test_beyond_the_supported_range_the_likelihood_is_exact_not_wrong():
             )
         )
     assert got[1] - got[0] == pytest.approx(float(ref[1] - ref[0]), rel=1e-12, abs=1e-9)
+
+
+# ---- strengths held fixed (replicates of the point estimate) ---------------------------
+
+
+SIBLINGS = ("a", "b", "c")
+
+
+def bias_lanes():
+    return Hierarchy({k: "*" for k in SIBLINGS} | {"*": None})
+
+
+def resampled_mean(pool, point, strengths, keep, reps=400, seed=11):
+    """Mean of the first sibling's pooled value over binomial/Poisson-resampled counts."""
+    rng = np.random.default_rng(seed)
+    out = []
+    for _ in range(reps):
+        data = {k: keep(rng, v) for k, v in point.items()}
+        out.append(
+            pool(data, bias_lanes(), PoolOptions(jeffreys_root=False), strengths)
+        )
+    return float(np.mean([o.estimates["a"].value for o in out]))
+
+
+def test_a_given_strength_is_used_exactly_and_marked_frozen_for_both_families():
+    data = {"a": Counts(2.0, 20.0), "b": Counts(0.0, 60.0), "c": Counts(1.0, 40.0)}
+    for pool, mu in (
+        (pool_beta_binomial, 3.0 / 120.0),
+        (pool_gamma_poisson, 3.0 / 120.0),
+    ):
+        out = pool(data, bias_lanes(), PoolOptions(jeffreys_root=False), {"a": 7.0})
+        a = out.estimates["a"]
+        assert a.value == pytest.approx((2.0 + 7.0 * mu) / (20.0 + 7.0))
+        assert (a.prior_source, a.prior_strength) == ("frozen", 7.0)
+        assert a.strength_plateau is None and a.strength_interval is None
+        assert (
+            out.estimates["b"].prior_source == "empirical_bayes"
+        )  # absent: fitted as ever
+
+
+def test_a_frozen_strength_is_the_one_the_point_used_and_changes_nothing_else():
+    data = {"a": Counts(2.0, 20.0), "b": Counts(0.0, 60.0), "c": Counts(1.0, 40.0)}
+    point = pool_beta_binomial(data, bias_lanes(), PoolOptions(jeffreys_root=False))
+    held = {k: e.prior_strength for k, e in point.estimates.items() if e.prior_strength}
+    again = pool_beta_binomial(
+        data, bias_lanes(), PoolOptions(jeffreys_root=False), held
+    )
+    for k in SIBLINGS:
+        assert again.estimates[k].value == point.estimates[k].value
+    d = again.draw(np.random.default_rng(1), 5)
+    assert set(d) == set(point.estimates)
+
+
+def test_refitting_the_share_strength_on_resampled_counts_inflates_it_and_freezing_does_not():
+    # one child with 1 large in 20, the rest with none in more: the point shares are small, but a
+    # resample that drops the single large deal pushes the fitted strength to its ceiling and back,
+    # so the refit is convex in the resampled count
+    point = {"a": Counts(1.0, 20.0), "b": Counts(0.0, 60.0), "c": Counts(0.0, 60.0)}
+    opts = PoolOptions(jeffreys_root=False)
+    base = pool_beta_binomial(point, bias_lanes(), opts)
+    held = {k: e.prior_strength for k, e in base.estimates.items() if e.prior_strength}
+
+    def keep(rng, v):
+        return Counts(
+            float(rng.binomial(int(v.exposure), v.count / v.exposure)), v.exposure
+        )
+
+    target = base.estimates["a"].value
+    frozen = resampled_mean(pool_beta_binomial, point, held, keep)
+    refit = resampled_mean(pool_beta_binomial, point, None, keep)
+    assert frozen == pytest.approx(target, rel=0.1)
+    assert refit > 1.3 * target
+
+
+def test_refitting_a_rate_strength_on_resampled_counts_inflates_it_and_freezing_does_not():
+    # a small low-rate child beside a large high-rate sibling
+    point = {
+        "a": Counts(1.0, 12.0),
+        "b": Counts(240.0, 240.0),
+        "c": Counts(200.0, 200.0),
+    }
+    opts = PoolOptions(jeffreys_root=False)
+    base = pool_gamma_poisson(point, bias_lanes(), opts)
+    held = {k: e.prior_strength for k, e in base.estimates.items() if e.prior_strength}
+
+    def keep(rng, v):
+        return Counts(float(rng.poisson(v.count)), v.exposure)
+
+    target = base.estimates["a"].value
+    frozen = resampled_mean(pool_gamma_poisson, point, held, keep)
+    refit = resampled_mean(pool_gamma_poisson, point, None, keep)
+    assert frozen == pytest.approx(target, rel=0.1)
+    assert refit > 1.3 * target
