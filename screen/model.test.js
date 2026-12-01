@@ -26,6 +26,7 @@ import {
   PARTS,
   firmness,
   FIRM_BELOW,
+  firmnessTriple,
   SOFT_FROM,
 } from "./model.js";
 
@@ -1471,18 +1472,30 @@ test("firmness: an unchanged end is said so and does not widen the spread", () =
   assert.equal(f.spread.cents, Math.abs(s.best - s.borrow_least));
 });
 
-test("firmness: an unavailable end is not available with its reason, and the spread uses what is left", () => {
+test("firmness: an unavailable alternate reads not available with its reason and the grade is incomplete, never firm", () => {
   const d = clone();
   d.sensitivity.items[FOCUS].add_back_cents.borrow_most = { status: "unavailable", reason: "the run did not finish" };
   const f = firmness(d, FOCUS, addBackOf(FOCUS));
-  const s = d.sensitivity.items[FOCUS].add_back_cents;
   assert.equal(f.rows[2].kind, "na");
   assert.equal(f.rows[2].text, "not available");
   assert.equal(f.rows[2].reason, "the run did not finish");
-  assert.equal(f.spread.cents, Math.abs(s.best - s.borrow_least));
+  assert.equal(f.grade, "incomplete");
+  assert.equal(f.spread, null);
   d.sensitivity.items[FOCUS].add_back_cents.borrow_least = { status: "unavailable", reason: "x" };
-  assert.equal(firmness(d, FOCUS, addBackOf(FOCUS)).grade, "firm");
-  assert.equal(firmness(d, FOCUS, addBackOf(FOCUS)).spread.cents, 0);
+  assert.equal(firmness(d, FOCUS, addBackOf(FOCUS)).grade, "incomplete");
+  assert.equal(itemDrawer(d, FOCUS).firmness.grade, "incomplete");
+});
+
+test("firmness: unchanged at both ends is firm; at one end it grades on the figures that remain", () => {
+  const d = clone();
+  const e = d.sensitivity.items[FOCUS].add_back_cents;
+  const same = { status: "unchanged", reason: "r" };
+  Object.assign(e, { borrow_least: same, borrow_most: same });
+  const f = firmness(d, FOCUS, addBackOf(FOCUS));
+  assert.equal(f.grade, "firm");
+  assert.equal(f.spread.cents, 0);
+  e.borrow_most = e.best + 10;
+  assert.equal(firmness(d, FOCUS, addBackOf(FOCUS)).spread.cents, 10);
 });
 
 test("firmness: alternates on both sides of zero count their full distance", () => {
@@ -1509,12 +1522,40 @@ test("firmness: an item with no fitted strength gets the reason and no grade or 
   assert.equal(firmness(doc, "provisional_planned_heads|role=AE;segment=Enterprise", 1).kind, "not_varied");
 });
 
-test("firmness: nothing when the sensitivity entry is for a different figure than the one shown", () => {
-  assert.equal(firmness(doc, FOCUS, addBackOf(FOCUS) + 1), null);
-  assert.equal(firmness(doc, "no such item", 1), null);
-  const d = clone();
-  delete d.sensitivity;
-  assert.equal(firmness(d, FOCUS, addBackOf(FOCUS)), null);
+test("firmness: absence says which case it is", () => {
+  // the entry is for other dollars than the one shown (a segment's copy of a company-wide input)
+  const m = firmness(doc, FOCUS, addBackOf(FOCUS) + 1);
+  assert.equal(m.kind, "mismatch");
+  assert.match(m.text, /company-wide figure, not this segment's/);
+  // the item is not in a block that ran
+  const a = firmness(doc, "no such item", 1);
+  assert.equal(a.kind, "absent");
+  assert.match(a.text, /not measured for this input/);
+  // the block is missing, or says it was not run
+  const missing = clone();
+  delete missing.sensitivity;
+  assert.equal(firmness(missing, FOCUS, addBackOf(FOCUS)).kind, "not_run");
+  const notRun = clone();
+  notRun.sensitivity = { status: "not_run", reason: "no --sensitivity" };
+  assert.equal(firmness(notRun, FOCUS, addBackOf(FOCUS)).kind, "not_run");
+  assert.deepEqual(
+    [m.kind, a.kind, firmness(doc, "provisional_ramp_days|role=AE", 1).kind],
+    ["mismatch", "absent", "not_varied"],
+  );
+});
+
+test("page level: a document whose sensitivity was not run says so once, and marks nothing", () => {
+  assert.equal(buildView(doc).firmnessLine, null);
+  for (const mutate of [(d) => delete d.sensitivity, (d) => (d.sensitivity = { status: "not_run" })]) {
+    const d = clone();
+    mutate(d);
+    assert.equal(buildView(d).firmnessLine, "Firmness of assumption dollars was not run for this data.");
+    for (const n of Object.keys(d.bridge)) {
+      const s = segmentDetail(d, n);
+      assert.ok(s.items.concat(s.smaller.items).every((i) => !i.soft));
+    }
+    assert.equal(itemDrawer(d, FOCUS).firmness.kind, "not_run");
+  }
 });
 
 test("firmness: the longer reading says how many fitted strengths sat on the search bound; coverage differences pass through", () => {
@@ -1546,20 +1587,80 @@ test("the drawer carries the firmness of the add-back it shows; an item with no 
   assert.equal(itemDrawer(d, FOCUS).firmness, null);
 });
 
-test("bridge items are marked soft only when graded soft against their own add-back", () => {
-  const soft = new Set(Object.entries(GRADE_OF).filter(([, f]) => f.grade === "soft").map(([id]) => id));
-  const items = Object.keys(doc.bridge).flatMap((n) => segmentDetail(doc, n).items.concat(segmentDetail(doc, n).smaller.items));
-  assert.ok(items.some((i) => i.soft));
+const bridgeItems = (d, n) => {
+  const s = segmentDetail(d, n);
+  return s.items.concat(s.smaller.items);
+};
+const ownItem = (n, id) => doc.bridge[n].assumptions.items.find((x) => x.item_id === id);
+
+test("a bridge row is soft when its removal triple or its add-back triple grades soft", () => {
+  const id = "sales_cycle_median|segment=Enterprise;source.group=Partner";
+  const e = SENS()[id];
+  assert.equal(firmness(doc, id, addBackOf(id)).grade, "moderate");
+  assert.ok(Math.max(...["best", "borrow_least", "borrow_most"].map((k) => e.removal_cents[k])) - Math.min(...["best", "borrow_least", "borrow_most"].map((k) => e.removal_cents[k])) > Math.abs(e.removal_cents.best));
+  assert.equal(bridgeItems(doc, "Enterprise").find((i) => i.itemId === id).soft, true);
+});
+
+test("bridge rows: soft exactly when either of their own triples grades soft, and only against their own dollars", () => {
+  const grade = (e, own) => {
+    if (!e || e.best !== own) return null;
+    const v = ["best", "borrow_least", "borrow_most"].map((k) => (typeof e[k] === "number" ? e[k] : null)).filter((x) => x !== null);
+    const r = (Math.max(...v) - Math.min(...v)) / Math.abs(e.best);
+    return r >= 1 ? "soft" : "other";
+  };
+  let marked = 0;
   for (const n of Object.keys(doc.bridge)) {
-    const d = segmentDetail(doc, n);
-    for (const i of d.items.concat(d.smaller.items)) {
-      const own = doc.bridge[n].assumptions.items.find((x) => x.item_id === i.itemId);
-      const expect = soft.has(i.itemId) && own.add_back_cents === SENS()[i.itemId].add_back_cents.best;
+    for (const i of bridgeItems(doc, n)) {
+      const own = ownItem(n, i.itemId);
+      const s = SENS()[i.itemId];
+      const expect = !!s && !s.not_varied && (grade(s.add_back_cents, own.add_back_cents) === "soft" || grade(s.removal_cents, own.removal_cents) === "soft");
       assert.equal(i.soft, expect, `${n} ${i.itemId}`);
+      marked += i.soft ? 1 : 0;
     }
   }
-  // a segment's own copy of a company-wide input has other dollars, so it is not marked
-  const mid = segmentDetail(doc, "Mid-Market").items.concat(segmentDetail(doc, "Mid-Market").smaller.items);
-  const paid = mid.find((i) => i.itemId === "mql_to_opportunity|source=Paid");
-  if (paid) assert.equal(paid.soft, false);
+  assert.ok(marked > 0);
+  const paid = bridgeItems(doc, "Mid-Market").find((i) => i.itemId === "mql_to_opportunity|source=Paid");
+  assert.equal(paid.soft, false);
+});
+
+test("an incomplete triple never marks a row; a soft triple still does when the other is incomplete", () => {
+  const id = "sales_cycle_median|segment=Enterprise;source.group=Partner";
+  const d = clone();
+  d.sensitivity.items[id].removal_cents.borrow_most = { status: "unavailable", reason: "x" };
+  d.sensitivity.items[id].add_back_cents.borrow_most = { status: "unavailable", reason: "x" };
+  assert.equal(bridgeItems(d, "Enterprise").find((i) => i.itemId === id).soft, false);
+  assert.equal(bridgeItems(d, "Enterprise").find((i) => i.itemId === id).firmGrade, "incomplete");
+  const e = d.sensitivity.items[id].add_back_cents;
+  Object.assign(e, { borrow_least: e.best * 10, borrow_most: { status: "unavailable", reason: "x" } });
+  assert.equal(bridgeItems(d, "Enterprise").find((i) => i.itemId === id).firmGrade, "incomplete");
+});
+
+test("the drawer's hover gains a line when the removal figure is the softer one", () => {
+  const id = "sales_cycle_median|segment=Enterprise;source.group=Partner";
+  assert.match(itemDrawer(doc, id).firmness.how, /The removal figure moves more\./);
+  assert.doesNotMatch(itemDrawer(doc, FOCUS).firmness.how, /removal figure/);
+});
+
+test("a soft row keeps its flag while its what-if is active", () => {
+  const live = segmentDetail(doc, "Total", { active: FOCUS });
+  const it = live.items.concat(live.smaller.items).find((i) => i.itemId === FOCUS);
+  assert.equal(it.live, true);
+  assert.equal(it.soft, true);
+});
+
+test("grade counts over the varied items, by add-back, by removal, and by the row's worst", () => {
+  const rank = { firm: 0, moderate: 1, soft: 2 };
+  const count = (key) => {
+    const c = { firm: 0, moderate: 0, soft: 0, incomplete: 0 };
+    for (const [id, s] of Object.entries(SENS())) if (!s.not_varied) c[firmnessTriple(s[key]).grade]++;
+    return c;
+  };
+  assert.deepEqual(count("add_back_cents"), { firm: 10, moderate: 8, soft: 19, incomplete: 0 });
+  const rows = { firm: 0, moderate: 0, soft: 0 };
+  for (const [, s] of Object.entries(SENS())) {
+    if (s.not_varied) continue;
+    const worst = [s.add_back_cents, s.removal_cents].map((e) => firmnessTriple(e).grade).sort((a, b) => rank[b] - rank[a])[0];
+    rows[worst]++;
+  }
+  assert.deepEqual(rows, { firm: 10, moderate: 7, soft: 20 });
 });

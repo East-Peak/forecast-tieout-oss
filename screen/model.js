@@ -387,7 +387,8 @@ function itemView(doc, item) {
     hasDrawer: !!evidenceOf(doc, item) || !!scenarioOf(doc, item),
     live: false,
     notLikeForLike: notLikeOf(evidenceOf(doc, item)),
-    soft: firmness(doc, item.item_id, item.add_back_cents)?.grade === "soft",
+    firmGrade: rowGrade(doc, item),
+    soft: rowGrade(doc, item) === "soft",
   };
 }
 
@@ -422,33 +423,73 @@ function boundNote(entry) {
   );
 }
 
+const GRADE_RANK = { firm: 0, moderate: 1, soft: 2 };
+const SENSITIVITY_HOW =
+  "As planned, three model runs, not a confidence interval: thin segments borrow from the wider company's history, and the second and third rows lean on it as little and as much as the data allows. The dollars need not move in one direction, and the three need not bracket anything.";
+const NOT_RUN_LINE = "Firmness of assumption dollars was not run for this data.";
+
+const sensitivityRan = (doc) => !!doc.sensitivity?.items && doc.sensitivity.status !== "not_run";
+
+/**
+ * One triple (as modeled, leaning least, leaning most) graded by its spread over the size of the as-modeled figure.
+ * An alternate that is unavailable (not merely unchanged) makes the grade "incomplete": nothing is said about firmness.
+ */
+export function firmnessTriple(figures) {
+  const rows = SENSITIVITY_ROWS.map((spec) => sensitivityRow(figures, spec));
+  const coverage = figures.coverage_differs ?? null;
+  if (rows.some((r) => r.kind === "na")) return { rows, grade: "incomplete", spread: null, ratio: null, coverage };
+  const known = rows.filter((r) => r.kind === "value").map((r) => r.cents);
+  const best = figures.best;
+  const spreadCents = Math.max(...known) - Math.min(...known);
+  const ratio = spreadCents === 0 ? 0 : best === 0 ? Infinity : spreadCents / Math.abs(best);
+  return {
+    rows,
+    grade: ratio < FIRM_BELOW ? "firm" : ratio < SOFT_FROM ? "moderate" : "soft",
+    spread: { cents: spreadCents, text: fmtThousands(spreadCents) },
+    ratio,
+    coverage,
+  };
+}
+
 /**
  * How firm the add-back dollars shown for an item are: as modeled, and with the model leaning least and most on the
- * wider company. Null when the document has no entry for the item, or the entry is for other dollars than `shownCents`
- * (a segment's own copy of a company-wide input has its own figure). Not a confidence interval.
+ * wider company. Not a confidence interval. When there is no grade, says which case it is: the block was not run, the item
+ * is not in it, the item has no fitted strength, or the entry is for other dollars than `shownCents`.
  */
 export function firmness(doc, itemId, shownCents) {
-  const entry = doc.sensitivity?.items?.[itemId];
-  if (!entry) return null;
+  if (!sensitivityRan(doc)) return { kind: "not_run", text: NOT_RUN_LINE };
+  const entry = doc.sensitivity.items[itemId];
+  if (!entry) return { kind: "absent", text: "Firmness was not measured for this input." };
   if (entry.not_varied) return { kind: "not_varied", reason: entry.not_varied };
   const figures = entry.add_back_cents;
-  if (!figures || figures.best !== shownCents) return null;
-  const rows = SENSITIVITY_ROWS.map((spec) => sensitivityRow(figures, spec));
-  const known = [shownCents, ...rows.filter((r) => r.kind === "value").map((r) => r.cents)];
-  const spreadCents = Math.max(...known) - Math.min(...known);
-  const ratio = spreadCents === 0 ? 0 : shownCents === 0 ? Infinity : spreadCents / Math.abs(shownCents);
+  if (!figures || figures.best !== shownCents) {
+    return { kind: "mismatch", text: "Firmness was measured for the company-wide figure, not this segment's." };
+  }
+  const t = firmnessTriple(figures);
+  const removal = entry.removal_cents && typeof entry.removal_cents.best === "number" ? firmnessTriple(entry.removal_cents) : null;
+  const removalMore = !!removal && t.grade in GRADE_RANK && removal.grade in GRADE_RANK && GRADE_RANK[removal.grade] > GRADE_RANK[t.grade];
   return {
     kind: "varied",
     sentence: "What running as planned adds, by how much this estimate leans on the wider company.",
-    how:
-      "As planned, three model runs, not a confidence interval: thin segments borrow from the wider company's history, and the second and third rows lean on it as little and as much as the data allows. The dollars need not move in one direction, and the three need not bracket anything." +
-      boundNote(entry),
-    rows,
-    spread: { cents: spreadCents, text: fmtThousands(spreadCents) },
-    ratio,
-    grade: ratio < FIRM_BELOW ? "firm" : ratio < SOFT_FROM ? "moderate" : "soft",
-    coverage: figures.coverage_differs ?? null,
+    how: SENSITIVITY_HOW + boundNote(entry) + (removalMore ? " The removal figure moves more." : ""),
+    ...t,
   };
+}
+
+/** A bridge row's grade over both of its ends, each counted only against the row's own dollars; null when nothing applies. */
+function rowGrade(doc, item) {
+  const entry = sensitivityRan(doc) ? doc.sensitivity.items[item.item_id] : null;
+  if (!entry || entry.not_varied) return null;
+  const grades = [
+    [entry.add_back_cents, item.add_back_cents],
+    [entry.removal_cents, item.removal_cents],
+  ]
+    .filter(([e, own]) => e && e.best === own)
+    .map(([e]) => firmnessTriple(e).grade);
+  if (!grades.length) return null;
+  if (grades.includes("soft")) return "soft";
+  if (grades.includes("incomplete")) return "incomplete";
+  return grades.sort((x, y) => GRADE_RANK[y] - GRADE_RANK[x])[0];
 }
 
 // ---- one segment expanded ----------------------------------------------------------------------
@@ -1673,5 +1714,6 @@ export function buildView(doc, { active = null } = {}) {
     rows,
     checks,
     unused: unusedView(doc),
+    firmnessLine: sensitivityRan(doc) ? null : NOT_RUN_LINE,
   };
 }

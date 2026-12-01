@@ -139,7 +139,7 @@ function renderItem(v, it, d, extra = "") {
   const ring = it.soft ? `<i class="soft" role="img" aria-label="soft" title="This input's dollars move a lot with how much the model leans on the wider company."></i>` : "";
   const rangeText =
     live && rg.kind !== "na"
-      ? `<span class="rangetext good">${esc(v.scenario.addBack.text)} to the forecast</span>`
+      ? `<span class="rangetext good">${ring}${esc(v.scenario.addBack.text)} to the forecast</span>`
       : `<span class="rangetext ${rg.tone === "neutral" ? "" : rg.tone}">${ring}${rg.kind === "na" ? show(rg) : esc(rg.text)}</span>`;
   const count = it.count ? ` <span class="lane">${esc(it.count)}</span>` : "";
   const evNote = it.evidence.note ? ` title="${esc(it.evidence.note)}"` : "";
@@ -203,7 +203,8 @@ function renderFooter(v) {
   };
   const checks = `<button type="button" class="link" data-action="checks" aria-expanded="${state.checks}" title="${c.independent} of them compare two separately computed sources">${esc(c.text)}</button>
     ${state.checks ? `<ul class="plainlist">${c.items.map(row).join("")}</ul>` : ""}`;
-  return `<footer class="foot">${unused}${checks}</footer>`;
+  const firm = v.firmnessLine ? `<span>${esc(v.firmnessLine)}</span>` : "";
+  return `<footer class="foot">${unused}${checks}${firm}</footer>`;
 }
 
 function renderPage() {
@@ -345,7 +346,8 @@ function renderToggle(t) {
 }
 
 function renderFirmness(f) {
-  if (!f) return "";
+  if (!f || f.kind === "not_run") return "";
+  if (f.kind === "absent" || f.kind === "mismatch") return `<div class="small firm">${esc(f.text)}</div>`;
   if (f.kind === "not_varied") return `<div class="small firm">${esc(f.reason.charAt(0).toUpperCase() + f.reason.slice(1))}.</div>`;
   const rows = f.rows
     .map((r) => {
