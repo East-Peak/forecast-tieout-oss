@@ -1,13 +1,16 @@
-"""The bridge run three times: with each fitted strength at its best, and at either end of its own interval."""
+"""The bridge run three ways, one pooling family at a time."""
 
 import dataclasses
+from pathlib import Path
 
-from engine.harness.planning.bridge import gap_bridge
+from engine.harness.planning.bridge import RunStatus, gap_bridge
 from engine.harness.planning.forecast import ForecastOptions
+from engine.harness.planning.pooling import StrengthFit
 from engine.harness.planning.sensitivity import (
     BORROW_LEAST,
     BORROW_MOST,
     CHOICES,
+    _coverage_differs,
     bridge_sensitivity,
 )
 from engine.harness.tests import bridge_support as bs
@@ -18,10 +21,7 @@ OPTIONS = ForecastOptions(step_days=bs.OPTIONS_STEP)
 
 def plan():
     return bs.plan(
-        inputs=[
-            *bs.win_rate(bs.SMB, 0.9),
-            *bs.average_deal(bs.SMB, 2_000_000),
-        ]
+        inputs=[*bs.win_rate(bs.SMB, 0.9), *bs.average_deal(bs.SMB, 2_000_000)]
     )
 
 
@@ -29,108 +29,171 @@ def states():
     return bs.state(bs.FREEZE), bs.state(bs.TODAY)
 
 
-def run(reestimate):
+def fit(choice, moved=True, bound=False):
+    """A fitted strength: the best is the plateau's top (10); a moved one sits at an interval end."""
+    strength = (
+        10.0
+        if choice == "best" or not moved
+        else {"interval_low": 2.0, "interval_high": 400.0}[choice]
+    )
+    return StrengthFit(strength, "empirical_bayes", False, (8.0, 10.0), (2.0, 400.0), (False, bound), choice)  # fmt: skip
+
+
+def fits_of(requested, fitted=("win_probability", "deal_size"), still=("deal_size",)):
+    """The fits an estimate would log: the requested family at its choice, every other at best."""
+    out = {family: [fit("best")] for family in fitted}
+    out["offers_per_mql"] = [StrengthFit(20.0, "fallback")]
+    for family, choice in requested.items():
+        if family in fitted:
+            out[family] = [fit(choice, moved=family not in still)]
+    return out
+
+
+def reestimate(log=None, size=None):
+    def run(state, requested):
+        if log is not None:
+            log.append((state.as_of, tuple(requested.items())))
+        evidence = state.evidence
+        if requested and size:
+            value = size[next(iter(requested.values()))]
+            evidence = bs.stamped(
+                bs.evidence_at(**{f"deal_size|{bs.SMB}": deal_size(value)}), state.as_of
+            )
+        return evidence, fits_of(requested)
+
+    return run
+
+
+def run(**kw):
     freeze, today = states()
-    return (
-        freeze,
-        today,
-        bridge_sensitivity(freeze, today, plan(), bs.TODAY, OPTIONS, reestimate),
-    )
+    s = bridge_sensitivity(freeze, today, plan(), bs.TODAY, OPTIONS, reestimate(**kw))
+    return freeze, today, s
 
 
-def unmoved(state, choice):
-    return state.evidence
-
-
-def moved(state, choice):
-    """A stand-in for re-estimating: the deal size is lower when the lane borrows least, higher when most."""
-    size = {"interval_low": 8_000.0, "interval_high": 15_000.0}[choice]
-    return bs.stamped(
-        bs.evidence_at(**{f"deal_size|{bs.SMB}": deal_size(size)}), state.as_of
-    )
+MOVES = {"interval_low": 8_000.0, "interval_high": 15_000.0}
 
 
 def test_the_best_run_is_the_ordinary_bridge_itself():
-    freeze, today, s = run(unmoved)
+    freeze, today, s = run()
     plain = gap_bridge(freeze, today, plan(), bs.TODAY, OPTIONS)
-    assert s.bridges["best"].total == plain.total
-    assert s.bridges["best"].items == plain.items
-    assert s.bridges["best"].by_lane == plain.by_lane
+    assert s.best.total == plain.total and s.best.items == plain.items
+    ordinary = bridge_sensitivity(
+        freeze, today, plan(), bs.TODAY, OPTIONS, reestimate(), best=plain
+    )
+    assert ordinary.best is plain
 
 
-def test_the_alternates_are_the_two_ends_of_the_choice_and_reestimate_both_states():
+def test_each_family_is_re_estimated_alone_at_each_end_in_both_states():
     seen = []
+    run(log=seen)
+    families = {c[0][0] for _, c in [(a, b) for a, b in seen] if c}
+    assert "win_probability" in families and "deal_size" in families
+    for family in ("win_probability", "deal_size"):
+        for end in ("interval_low", "interval_high"):
+            assert sorted(a for a, c in seen if c == ((family, end),)) == sorted(
+                [bs.FREEZE, bs.TODAY]
+            )
+    assert all(len(c) == 1 for _, c in seen)
+    assert CHOICES[BORROW_LEAST] == "interval_low" and CHOICES[BORROW_MOST] == "interval_high"  # fmt: skip
 
-    def spy(state, choice):
-        seen.append((state.as_of, choice))
-        return state.evidence
 
-    run(spy)
-    assert CHOICES == {
-        "best": "best",
-        BORROW_LEAST: "interval_low",
-        BORROW_MOST: "interval_high",
+def test_a_family_with_no_fitted_strength_gets_no_run_and_says_why():
+    _, _, s = run(size=MOVES)
+    skipped = s.families["offers_per_mql"]
+    assert "no fitted strength" in skipped.skipped and skipped.bridges == {}
+    assert "offers_per_mql" not in s.forecast_total()
+    assert set(s.varied()) == {"win_probability", "deal_size"} - {
+        k for k, f in s.families.items() if f.skipped
     }
-    assert sorted(seen) == sorted(
-        (d, c) for d in (bs.FREEZE, bs.TODAY) for c in ("interval_low", "interval_high")
-    )
 
 
-def test_when_nothing_moves_the_three_values_agree_everywhere():
-    _, _, s = run(unmoved)
-    total = s.forecast_total()
-    assert total.best == total.borrow_least == total.borrow_most
-    for t in s.forecast_by_lane().values():
-        assert t.best == t.borrow_least == t.borrow_most
-    for removal, add_back in s.items().values():
-        assert removal.best == removal.borrow_least == removal.borrow_most
-        assert add_back.best == add_back.borrow_least == add_back.borrow_most
+def test_a_family_whose_strengths_do_not_move_is_skipped_with_that_reason():
+    _, _, s = run(size=MOVES)
+    assert s.families["deal_size"].skipped.startswith("no fitted strength moves")
+    assert "deal_size" not in s.forecast_total()
 
 
-def test_a_moved_strength_shows_in_the_forecast_and_in_the_items_as_three_values():
-    _, _, s = run(moved)
-    total = s.forecast_total()
+def test_an_end_where_nothing_moves_reuses_the_best_bridge_instead_of_running_it_again():
+    freeze, today = states()
+
+    def one_end(state, requested):
+        ((family, choice),) = requested.items() if requested else ((None, None),)
+        moved = choice == "interval_high"
+        return state.evidence, {
+            family: [fit(choice, moved=moved)]
+        } if family == "win_probability" else {}
+
+    s = bridge_sensitivity(freeze, today, plan(), bs.TODAY, OPTIONS, one_end)
+    runs = s.families["win_probability"]
+    assert runs.unchanged == (BORROW_LEAST,) and runs.bridges[BORROW_LEAST] is s.best
+    assert runs.bridges[BORROW_MOST] is not s.best
+
+
+def test_the_forecast_triples_are_per_family_and_per_lane():
+    _, _, s = run(size=MOVES)
+    total = s.forecast_total()["win_probability"]
     assert len({total.best, total.borrow_least, total.borrow_most}) > 1
-    assert set(s.forecast_by_lane()) == {"segment=SMB", "segment=Mid-Market"}
-    removals = [r for r, _ in s.items().values()]
-    assert any(len({r.best, r.borrow_least, r.borrow_most}) > 1 for r in removals)
-    assert s.forecast_total().best == s.bridges["best"].total.forecast_cents
+    assert total.best == s.best.total.forecast_cents
+    lanes = s.forecast_by_lane()["win_probability"]
+    assert set(lanes) == {"segment=SMB", "segment=Mid-Market"}
+    assert lanes["segment=SMB"].best == next(
+        x.forecast_cents for x in s.best.by_lane if x.lane == "segment=SMB"
+    )
 
 
-def test_an_item_without_dollars_in_one_run_is_none_there_not_zero():
-    _, _, s = run(unmoved)
-    (removal, _) = next(iter(s.items().values()))
-    gone = dataclasses.replace(
-        s.bridges["best"].items[0],
-        removal_dollars=dataclasses.replace(
-            s.bridges["best"].items[0].removal_dollars, cents=None, reason="x"
-        ),
+def test_an_item_takes_its_values_from_its_own_family_and_an_unpooled_one_is_not_varied():
+    _, _, s = run(size=MOVES)
+    items = s.items()
+    win = items[("win_rate", "segment=SMB;source=Paid")]
+    assert win.family == "win_probability" and win.not_varied == ""
+    assert win.removal.best == next(
+        i.removal_dollars.cents for i in s.best.items if i.metric == "win_rate"
     )
-    s2 = dataclasses.replace(
-        s,
-        bridges={
-            **s.bridges,
-            "best": dataclasses.replace(
-                s.bridges["best"], items=(gone, *s.bridges["best"].items[1:])
-            ),
-        },
-    )
-    got = s2.items()[(gone.metric, gone.plan_lane)][0]
-    assert got.best is None and got.borrow_least == removal.borrow_least
+    deal = items[("average_deal", "segment=SMB;source=Paid")]
+    assert deal.family == "deal_size" and deal.removal is None
+    assert "no fitted strength moves" in deal.not_varied
+    for metric in ("provisional_ramp_days", "provisional_planned_heads"):
+        unpooled = s._item(metric, "role=AE")
+        assert unpooled.family is None and unpooled.removal is None
+        assert "not pooled" in unpooled.not_varied
+
+
+def test_the_witnesses_say_what_each_estimate_reports_it_did():
+    _, _, s = run(size=MOVES)
+    low = s.families["win_probability"].witnesses[BORROW_LEAST]
+    assert [w.state for w in low] == ["freeze", "today"]
+    for w in low:
+        assert dict(w.requested) == {"win_probability": "interval_low"}
+        observed = dict(w.observed)
+        assert observed["win_probability"] == ("interval_low",)
+        assert observed["deal_size"] == ("best",)
+    assert s.best_witnesses is None
+
+
+def test_runs_that_differ_in_which_lanes_they_could_forecast_are_flagged_with_what_differs():
+    _, _, s = run(size=MOVES)
+    b = s.best
+    status = [
+        dataclasses.replace(x, unavailable=(("segment=SMB;source=Paid", "no future"),))
+        if x.run == "D" and x.lane == "segment=SMB"
+        else x
+        for x in b.run_status
+    ]
+    other = dataclasses.replace(b, run_status=tuple(status))
+    assert _coverage_differs([b, b, b], None) == ""
+    said = _coverage_differs([b, other, b], "segment=SMB")
+    assert "D/segment=SMB" in said and "no future" in said
+    assert _coverage_differs([b, other], "segment=Mid-Market") == ""
 
 
 def test_the_module_does_not_import_duckdb():
-    from pathlib import Path
-
     import engine.harness.planning.sensitivity as m
 
     assert "duckdb" not in Path(m.__file__).read_text()
 
 
-def test_a_bridge_already_run_is_taken_as_the_best_run_not_run_again():
-    freeze, today = states()
-    ordinary = gap_bridge(freeze, today, plan(), bs.TODAY, OPTIONS)
-    s = bridge_sensitivity(
-        freeze, today, plan(), bs.TODAY, OPTIONS, unmoved, best=ordinary
-    )
-    assert s.bridges["best"] is ordinary
+def test_no_run_status_is_lost_on_the_alternates():
+    _, _, s = run(size=MOVES)
+    runs = s.families["win_probability"].bridges
+    assert all(isinstance(x, RunStatus) for b in runs.values() for x in b.run_status)
+    assert all(b.run_status for b in runs.values())
