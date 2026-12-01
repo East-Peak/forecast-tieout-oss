@@ -42,7 +42,7 @@ from engine.harness.planning.bridge import (
     gap_bridge,
 )
 from engine.harness.planning.clock import add_months, check_clocks
-from engine.harness.planning.estimate import won_amounts
+from engine.harness.planning.estimate import estimate, won_amounts
 from engine.harness.planning.forecast import ForecastOptions
 from engine.harness.planning.incidence import CREATION, observe, recording_lag_days
 from engine.harness.planning.inputs import THIN_ADMISSIONS, _ended, _offer_ratio
@@ -59,7 +59,11 @@ from engine.harness.planning.roster import (
     survival_median,
     tenured_rate,
 )
-from engine.harness.planning.sensitivity import CHOICES, BridgeSensitivity
+from engine.harness.planning.sensitivity import (
+    CHOICES,
+    BridgeSensitivity,
+    bridge_sensitivity,
+)
 from engine.harness.planning.tieout import TARGET_METRIC, _cell_cents, tie_out
 from engine.harness.planning.workload import (
     DEFAULT_CARRY_RAMP,
@@ -72,6 +76,7 @@ from engine.harness.scripts.backtest_dev import (
     HELD_OUT_SEEDS,
     VARIANTS,
     _estimate_options,
+    _hierarchy,
     generate_company,
 )
 
@@ -2851,6 +2856,31 @@ def _nondeal_inputs(b: GapBridge, mid, plan, fc) -> dict:
     return {item_id(i): readers[i.metric](i) for i in b.items if i.metric in readers}
 
 
+def _sensitivity(freeze, mid, plan, b: GapBridge) -> tuple[BridgeSensitivity, dict]:
+    """The bridge at best (`b` itself), borrow least and borrow most, and the strength choice each
+    evidence estimate was actually made with (read from the options handed to the estimate)."""
+    used: dict[str, list[str]] = {name: [] for name in CHOICES}
+    by_choice = {choice: name for name, choice in CHOICES.items()}
+
+    def reestimate(state, choice: str):
+        options = _estimate_options()
+        options = replace(options, pool=replace(options.pool, strength_choice=choice))
+        evidence = estimate(
+            state.snapshot, state.deals, state.roster, _hierarchy(state.snapshot.lanes),
+            state.as_of, state.known_at, options,
+        )  # fmt: skip
+        used[by_choice[options.pool.strength_choice]].append(
+            options.pool.strength_choice
+        )
+        return evidence
+
+    runs = bridge_sensitivity(
+        freeze, mid, plan, rc.MID_YEAR, ForecastOptions(), reestimate, best=b
+    )
+    used["best"] = [_estimate_options().pool.strength_choice] * 2
+    return runs, used
+
+
 def build(root: Path, variant: str, seed: int) -> dict:
     """The screen document for the generated company at `root`."""
     freeze, mid, plan = (
@@ -2887,6 +2917,7 @@ def build(root: Path, variant: str, seed: int) -> dict:
         inputs.get(item_id(item)) if item and item.metric == "win_rate" else None,
         _sources(b, mid, plan, book, fc),
         explore,
+        _sensitivity(freeze, mid, plan, b),
     )
 
 

@@ -1165,6 +1165,21 @@ def seed_one_document():
     return screen_data.build(root, "demand_limited", 1)
 
 
+def test_seed_one_carries_the_three_way_sensitivity_with_its_checks_passing(
+    seed_one_document,
+):
+    doc = seed_one_document
+    sens = doc["sensitivity"]
+    assert (
+        sens["forecast_cents"]["Total"]["best"]
+        == doc["grid"]["Total"]["forecast_cents"]
+    )
+    assert sens["runs"]["borrow_least"]["estimated_with"] == ["interval_low"] * 2
+    assert sens["runs"]["best"]["estimated_with"] == ["best"] * 2
+    named = [c for c in doc["checks"] if c["name"].startswith("sensitivity_")]
+    assert len(named) >= 5 and all(c["status"] == "ok" for c in named)
+
+
 def test_seed_one_demand_limited_reconciles_and_reproduces_the_known_figures(
     seed_one_document,
 ):
