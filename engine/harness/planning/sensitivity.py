@@ -38,6 +38,11 @@ CHOICES = {  # the run's name, and the strength choice that produced it
     BORROW_MOST: "interval_high",
 }
 ALTERNATES = (BORROW_LEAST, BORROW_MOST)
+END = {BORROW_LEAST: 0, BORROW_MOST: 1}  # the index of the interval end each run takes
+NOT_RUN = "feeds no plan assumption"
+FEEDING = frozenset(
+    kind for kind, _ in MAPPING.values()
+)  # the assumption kinds a plan metric reads
 
 
 @dataclass(frozen=True)
@@ -49,6 +54,9 @@ class Triple:
     borrow_least: int | None
     borrow_most: int | None
     coverage_differs: str = ""
+    unchanged: tuple[
+        str, ...
+    ] = ()  # the ends where no strength of the family moved: equal to best by reuse
 
 
 @dataclass(frozen=True)
@@ -59,6 +67,9 @@ class Witness:
     state: str  # freeze | today
     requested: tuple[tuple[str, str], ...]
     observed: tuple[tuple[str, tuple[str, ...]], ...]
+    reused: bool = (
+        False  # the best state was kept: nothing of this family could move in it
+    )
 
 
 @dataclass(frozen=True)
@@ -69,6 +80,9 @@ class ItemSensitivity:
     removal: Triple | None
     add_back: Triple | None
     not_varied: str = ""
+    bound_counts: dict = field(
+        default_factory=dict
+    )  # end -> (moved strengths at the search bound, moved), over the family
 
 
 @dataclass(frozen=True, eq=False)
@@ -81,9 +95,10 @@ class FamilyRuns:
         str, ...
     ] = ()  # runs whose bridge is the best one: no strength moved
     witnesses: dict[str, tuple[Witness, ...]] = field(default_factory=dict)
+    not_run: str = ""  # why the family was not run at all
 
 
-def _witness(state: str, requested: dict, fits: dict) -> Witness:
+def _witness(state: str, requested: dict, fits: dict, reused: bool = False) -> Witness:
     return Witness(
         state,
         tuple(sorted(requested.items())),
@@ -92,6 +107,7 @@ def _witness(state: str, requested: dict, fits: dict) -> Witness:
             for family, made in sorted(fits.items())
             if made
         ),
+        reused,
     )
 
 
@@ -104,6 +120,21 @@ def _moved(fits: dict, family: str) -> int:
     return sum(
         f.choice != "best" and f.strength != f.plateau[1] for f in _fitted(fits, family)
     )
+
+
+def _at_bound(fits: dict, family: str, end: int) -> int:
+    """Moved strengths whose chosen end of the interval is the search bound (an open end), not an estimate."""
+    return sum(
+        f.interval_open[end]
+        for f in _fitted(fits, family)
+        if f.choice != "best" and f.strength != f.plateau[1]
+    )
+
+
+def _can_move(fits: dict, family: str, end: int) -> bool:
+    """Whether any fitted strength of the family could move to that end: if none of the best fits has an
+    interval end other than its best, no strength moves, nor does any below it (their parents stay put)."""
+    return any(f.interval[end] != f.plateau[1] for f in _fitted(fits, family))
 
 
 def _signature(b: GapBridge, lane: str | None) -> dict:
@@ -143,12 +174,15 @@ class BridgeSensitivity:
     )
 
     def varied(self) -> dict[str, FamilyRuns]:
-        return {k: f for k, f in self.families.items() if not f.skipped}
+        return {
+            k: f for k, f in self.families.items() if not f.skipped and not f.not_run
+        }
 
     def _triple(self, family: str, read, lane: str | None) -> Triple:
         runs = self.families[family].bridges
         b = [self.best, runs[BORROW_LEAST], runs[BORROW_MOST]]
-        return Triple(*(read(x) for x in b), _coverage_differs(b, lane))
+        unchanged = tuple(self.families[family].unchanged)
+        return Triple(*(read(x) for x in b), _coverage_differs(b, lane), unchanged)
 
     def forecast_total(self) -> dict[str, Triple]:
         return {
@@ -202,10 +236,19 @@ class BridgeSensitivity:
 
             return of
 
+        counts = self.families[family].counts
+        bound = {
+            name: (
+                sum(c.get(f"at_bound_{name}", 0) for c in counts.values()),
+                sum(c.get(f"moved_{name}", 0) for c in counts.values()),
+            )
+            for name in ALTERNATES
+        }
         return ItemSensitivity(
             family,
             self._triple(family, read("removal"), None),
             self._triple(family, read("add_back"), None),
+            bound_counts=bound,
         )
 
 
@@ -235,21 +278,37 @@ def bridge_sensitivity(
     states = (("freeze", freeze), ("today", today))
     families: dict[str, FamilyRuns] = {}
     for family in FAMILIES:
-        counts = {}
+        if family not in FEEDING:
+            families[family] = FamilyRuns(family, "", {}, not_run=NOT_RUN)
+            continue
+        counts: dict = {label: {} for label, _ in states}
         bridges, witnesses, unchanged = {}, {}, []
+        known = best_fits is not None
+        if known:  # the best estimates already say what is fitted
+            for label, _ in states:
+                fitted = _fitted(best_fits[label], family)
+                counts[label]["fitted"] = len(fitted)
+                counts[label]["open_high"] = sum(f.interval_open[1] for f in fitted)
         for name in ALTERNATES:
             requested = {family: CHOICES[name]}
-            made = [(label, *reestimate(state, requested)) for label, state in states]
+            end, made = END[name], []
+            for label, state in states:
+                if known and not _can_move(best_fits[label], family, end):
+                    made.append((label, state.evidence, best_fits[label], True))
+                else:
+                    evidence, fits = reestimate(state, requested)
+                    made.append((label, evidence, fits, False))
             witnesses[name] = tuple(
-                _witness(label, requested, f) for label, _, f in made
+                _witness(label, requested, f, reused) for label, _, f, reused in made
             )
-            for label, _, fits in made:
-                row = counts.setdefault(label, {})
+            for label, _, fits, reused in made:
+                row = counts[label]
                 row["fitted"] = len(_fitted(fits, family))
                 row["open_high"] = sum(
                     f.interval_open[1] for f in _fitted(fits, family)
                 )
-                row[f"moved_{name}"] = _moved(fits, family)
+                row[f"moved_{name}"] = 0 if reused else _moved(fits, family)
+                row[f"at_bound_{name}"] = 0 if reused else _at_bound(fits, family, end)
             if not any(counts[label]["fitted"] for label, _ in states):
                 break
             if not any(counts[label][f"moved_{name}"] for label, _ in states):
@@ -258,10 +317,10 @@ def bridge_sensitivity(
                 continue
             f, t = (
                 replace(s, evidence=e)
-                for (_, s), (_, e, _) in zip(states, made, strict=True)
+                for (_, s), (_, e, _, _) in zip(states, made, strict=True)
             )
             bridges[name] = gap_bridge(f, t, plan_lines, as_of, options)
-        if not any(counts[label]["fitted"] for label, _ in states):
+        if not any(counts[label].get("fitted") for label, _ in states):
             families[family] = FamilyRuns(
                 family, "no fitted strength: every strength is given or a fallback",
                 counts, witnesses=witnesses,

@@ -29,14 +29,14 @@ def states():
     return bs.state(bs.FREEZE), bs.state(bs.TODAY)
 
 
-def fit(choice, moved=True, bound=False):
+def fit(choice, moved=True, bound=False, interval=(2.0, 400.0)):
     """A fitted strength: the best is the plateau's top (10); a moved one sits at an interval end."""
     strength = (
         10.0
         if choice == "best" or not moved
         else {"interval_low": 2.0, "interval_high": 400.0}[choice]
     )
-    return StrengthFit(strength, "empirical_bayes", False, (8.0, 10.0), (2.0, 400.0), (False, bound), choice)  # fmt: skip
+    return StrengthFit(strength, "empirical_bayes", False, (8.0, 10.0), interval, (False, bound), choice)  # fmt: skip
 
 
 def fits_of(requested, fitted=("win_probability", "deal_size"), still=("deal_size",)):
@@ -197,3 +197,83 @@ def test_no_run_status_is_lost_on_the_alternates():
     runs = s.families["win_probability"].bridges
     assert all(isinstance(x, RunStatus) for b in runs.values() for x in b.run_status)
     assert all(b.run_status for b in runs.values())
+
+
+# ---- cost: families that feed no item are not run; a state with nothing to move is not re-estimated ----
+
+
+def best_fits(**by_family):
+    """The fits the two best estimates would report: a fitted strength at its best (10) with a given interval."""
+    out = {family: [fit("best", interval=iv)] for family, iv in by_family.items()}
+    return {"freeze": out, "today": out}
+
+
+def counted(log):
+    def run(state, requested):
+        log.append((state.as_of, tuple(requested.items())))
+        evidence, _ = reestimate(size=MOVES)(state, requested)
+        ((family, choice),) = requested.items()
+        return evidence, {family: [fit(choice)]}
+
+    return run
+
+
+def test_families_that_feed_no_plan_assumption_are_listed_not_run_and_never_estimated():
+    seen = []
+    freeze, today = states()
+    s = bridge_sensitivity(freeze, today, plan(), bs.TODAY, OPTIONS, counted(seen))
+    for family in ("reopen", "run_rate"):
+        assert s.families[family].not_run == "feeds no plan assumption"
+        assert s.families[family].bridges == {} and family not in s.forecast_total()
+    assert not any(c and c[0][0] in ("reopen", "run_rate") for _, c in seen)
+
+
+def test_an_end_that_nothing_can_move_is_not_estimated_and_reuses_the_best_bridge_and_states():
+    seen = []
+    freeze, today = states()
+    known = best_fits(
+        win_probability=(2.0, 400.0), deal_size=(2.0, 10.0)
+    )  # deal_size: high end is the best
+    s = bridge_sensitivity(
+        freeze, today, plan(), bs.TODAY, OPTIONS, counted(seen), best_fits=known
+    )
+    deal = s.families["deal_size"]
+    assert deal.unchanged == (BORROW_MOST,) and deal.bridges[BORROW_MOST] is s.best
+    assert not any(c == (("deal_size", "interval_high"),) for _, c in seen)
+    reused = deal.witnesses[BORROW_MOST]
+    assert [w.reused for w in reused] == [True, True]
+    assert all(c == ("best",) for w in reused for _, c in w.observed)
+    assert not any(
+        c and c[0][0] == "offers_per_mql" for _, c in seen
+    )  # nothing fitted: no estimate at all
+    assert s.families["offers_per_mql"].skipped.startswith("no fitted strength")
+    assert sorted(
+        a for a, c in seen if c == (("win_probability", "interval_high"),)
+    ) == sorted([bs.FREEZE, bs.TODAY])
+
+
+def test_a_triple_names_its_unchanged_ends_and_an_item_counts_moved_strengths_at_the_bound():
+    freeze, today = states()
+    known = best_fits(win_probability=(2.0, 400.0), deal_size=(2.0, 10.0))
+
+    def open_high(state, requested):
+        evidence, _ = reestimate(size=MOVES)(state, requested)
+        ((family, choice),) = requested.items()
+        return evidence, {family: [fit(choice, bound=True), fit(choice, bound=False)]}
+
+    s = bridge_sensitivity(
+        freeze, today, plan(), bs.TODAY, OPTIONS, open_high, best_fits=known
+    )
+    total = s.forecast_total()["deal_size"]
+    assert (
+        total.unchanged == (BORROW_MOST,)
+        and s.forecast_total()["win_probability"].unchanged == ()
+    )
+    win = s._item("win_rate", "segment=SMB;source=Paid")
+    assert win.removal.unchanged == ()
+    assert win.bound_counts == {
+        "borrow_least": (0, 4),
+        "borrow_most": (2, 4),
+    }  # (at the bound, moved), both states
+    deal = s._item("average_deal", "segment=SMB;source=Paid")
+    assert deal.removal.unchanged == (BORROW_MOST,)
