@@ -83,7 +83,6 @@ from engine.harness.scripts.backtest_dev import (
 SCHEMA_VERSION = 3
 FISCAL_YEAR_START_MONTH = 2
 ROUNDING_TOLERANCE_CENTS = 100
-COMPOSITION_TOLERANCE_CENTS = 12
 RATE_TOLERANCE = 1e-9
 CENTS_TOLERANCE = 1e-6
 MONTHS_IN_YEAR = 12
@@ -1653,8 +1652,8 @@ def _composition_checks(doc: dict) -> list[dict]:
     return [
         _check(f"forecast_composition_sums_to_forecast:{s}",
                c["closed_to_date_cents"] + c["from_open_deals_cents"] + c["from_future_pipeline_cents"] + c["part_month_actual_cents"],
-               doc["grid"][s]["forecast_cents"], COMPOSITION_TOLERANCE_CENTS,
-               basis="the second D run's open and new bookings with the closed months against the bridge's D; each month rounds the two parts apart")
+               doc["grid"][s]["forecast_cents"],
+               basis="the second D run's open and new bookings, allocated by lane and month as the bridge books them, with the closed months against the bridge's D")
         for s, c in comp.items()
     ]  # fmt: skip
 
@@ -1672,7 +1671,7 @@ def _open_expectation_checks(doc: dict) -> list[dict]:
     checks = []
     for s, c in comp.items():
         live = _rows_of(deals["open"], s)
-        slack = len(live) + COMPOSITION_TOLERANCE_CENTS
+        slack = len(live)  # each deal's expectation rounds to a cent on its own
         checks += [
             _check(f"open_deal_expectation_rows_equal_currently_open:{s}",
                    _row_sum(live, "expected_cents_current_spell_fiscal_year"), c["from_open_deals_current_spell_cents"], slack),
@@ -1682,10 +1681,10 @@ def _open_expectation_checks(doc: dict) -> list[dict]:
                    _row_sum(live, "expected_cents_fiscal_year"), c["from_open_deals_cents"], slack),
             _check(f"open_deals_split_sums_to_from_open_deals:{s}",
                    c["from_open_deals_current_spell_cents"] + c["from_open_deals_after_reopen_cents"],
-                   c["from_open_deals_cents"], COMPOSITION_TOLERANCE_CENTS),
+                   c["from_open_deals_cents"]),
             _check(f"future_pipeline_split_sums_to_from_future_pipeline:{s}",
                    c["from_future_pipeline_not_yet_created_cents"] + c["from_lost_deals_reopening_cents"],
-                   c["from_future_pipeline_cents"], COMPOSITION_TOLERANCE_CENTS),
+                   c["from_future_pipeline_cents"]),
         ]  # fmt: skip
     keys = (
         "win_probability_fiscal_year",
@@ -2230,8 +2229,31 @@ def _monthly(b: GapBridge, fc, tie) -> dict:
     return out
 
 
+def _cell_split(fc, rows: list[int], p: int) -> dict[str, int]:
+    """One forecast month's cents of a set of model lanes, allocated lane by lane the way the bridge books
+    them (each lane-month rounded to cents once, `_cell_cents`): the open part is rounded, the new part is the
+    rest of the lane-month's cents, and each is divided between its two sources the same way, so every
+    split sums exactly to its whole and the whole to the bridge's cents."""
+    split = dict.fromkeys(
+        ("open", "current_spell", "after_reopen", "new", "not_yet_created", "lost_reopening"), 0
+    )  # fmt: skip
+    for i in rows:
+        whole = round(float(fc.bookings[i, p]) * 100)
+        opened = round(float(fc.bookings_open[i, p]) * 100)
+        reopened = round(float(fc.bookings_reopen_of_open[i, p]) * 100)
+        lost = round(float(fc.bookings_reopen_of_lost[i, p]) * 100)
+        split["open"] += opened
+        split["after_reopen"] += reopened
+        split["current_spell"] += opened - reopened
+        split["new"] += whole - opened
+        split["lost_reopening"] += lost
+        split["not_yet_created"] += whole - opened - lost
+    return split
+
+
 def _composition(b: GapBridge, fc) -> dict:
-    """Per segment: the forecast's bookings this year from open deals and from deals not yet created, from the run's two sources."""
+    """Per segment: the forecast's bookings this year from open deals and from deals not yet created, from the run's two sources.
+    Cents are allocated per lane and month as the bridge books them, so the parts sum to the bridge's cents exactly."""
     months = _fiscal_months(b)
     ahead = [i for i, m in enumerate(fc.months) if m in months]
     open_month = [
@@ -2242,41 +2264,16 @@ def _composition(b: GapBridge, fc) -> dict:
     out = {}
     for x in b.by_lane:
         rows = _segment_rows(fc.lanes, x.lane)
+        parts = Counter()
+        for p in ahead:
+            parts.update(_cell_split(fc, rows, p))
         out[_name(x.lane)] = {
-            "open_cents": sum(
-                round(float(fc.bookings_open[rows, p].sum()) * 100) for p in ahead
-            ),
-            "current_spell_cents": sum(
-                round(
-                    float(
-                        fc.bookings_open[rows, p].sum()
-                        - fc.bookings_reopen_of_open[rows, p].sum()
-                    )
-                    * 100
-                )
-                for p in ahead
-            ),
-            "after_reopen_cents": sum(
-                round(float(fc.bookings_reopen_of_open[rows, p].sum()) * 100)
-                for p in ahead
-            ),
-            "not_yet_created_cents": sum(
-                round(
-                    float(
-                        np.nansum(fc.bookings_new[rows, p])
-                        - fc.bookings_reopen_of_lost[rows, p].sum()
-                    )
-                    * 100
-                )
-                for p in ahead
-            ),
-            "lost_reopening_cents": sum(
-                round(float(fc.bookings_reopen_of_lost[rows, p].sum()) * 100)
-                for p in ahead
-            ),
-            "new_cents": sum(
-                round(float(np.nansum(fc.bookings_new[rows, p])) * 100) for p in ahead
-            ),
+            "open_cents": parts["open"],
+            "current_spell_cents": parts["current_spell"],
+            "after_reopen_cents": parts["after_reopen"],
+            "not_yet_created_cents": parts["not_yet_created"],
+            "lost_reopening_cents": parts["lost_reopening"],
+            "new_cents": parts["new"],
             "part_month_actual_cents": int(
                 fc.actual_bookings_cents[np.ix_(rows, open_month)].sum()
             )

@@ -727,7 +727,7 @@ def test_forecast_composition_names_closed_open_deals_and_future_pipeline():
         check(small_doc(), "forecast_composition_sums_to_forecast:Total")[
             "tolerance_cents"
         ]
-        == 12
+        == 0
     )
 
 
@@ -745,7 +745,7 @@ def test_open_deal_expectation_checks_say_which_are_independent_and_catch_a_brea
         check(doc, "open_deal_expectation_rows_equal_currently_open:Alpha")[
             "tolerance_cents"
         ]
-        == 2 + 12
+        == 2
     )
     split = check(doc, "open_deals_split_sums_to_from_open_deals:Total")
     assert split["ok"] and split["kind"] == "document_consistency"
@@ -2659,3 +2659,55 @@ def test_ramp_checks_reconcile_the_person_month_rows_and_the_per_person_view_to_
         check(broken, f"evidence_bin_person_months_equal_estimator@{RAMP_ID}")["status"]
         == "failed"
     )
+
+
+def test_the_composition_allocates_cents_by_lane_and_month_so_its_parts_sum_to_the_bridges_cents():
+    """Ten lanes of $0.004 a month for six months: each lane-month is 0 cents, so the whole is 0 cents; rounding
+    the segment-month aggregate (0.04 dollars = 4 cents a month) would book 24 cents the bridge never counted."""
+    from engine.harness.planning.tieout import _cell_cents
+
+    lanes = tuple(f"{ALPHA};source=S{i}" for i in range(10))
+    months = tuple(f"2025-{m:02d}" for m in range(8, 14 - 1))[:5] + ("2026-01",)
+    cell = lambda v: np.full((10, 6), v)
+    fc = SimpleNamespace(
+        lanes=lanes, months=months, actual_months=(), unavailable={},
+        actual_bookings_cents=np.zeros((10, 0), dtype=np.int64),
+        bookings_open=cell(0.004), bookings_new=cell(0.0),
+        bookings_reopen_of_open=cell(0.0), bookings_reopen_of_lost=cell(0.0),
+        bookings=cell(0.004),
+    )  # fmt: skip
+    got = screen_data._composition(small_bridge(), fc)[ALPHA.split("=")[1]]
+    rows = list(range(10))
+    bridge_cents = sum(_cell_cents(fc, rows, m) for m in months)
+    assert bridge_cents == 0
+    assert got["open_cents"] + got["new_cents"] == bridge_cents
+    assert got["current_spell_cents"] + got["after_reopen_cents"] == got["open_cents"]
+    assert (
+        got["not_yet_created_cents"] + got["lost_reopening_cents"] == got["new_cents"]
+    )
+
+
+def test_the_composition_parts_sum_exactly_when_the_cells_carry_real_cents():
+    from engine.harness.planning.tieout import _cell_cents
+
+    rng = np.random.default_rng(6)
+    lanes = tuple(f"{ALPHA};source=S{i}" for i in range(7))
+    months = tuple(f"2025-{m:02d}" for m in range(8, 13)) + ("2026-01",)
+    open_ = rng.random((7, 6)) * 50
+    reopen_open = open_ * rng.random((7, 6)) * 0.3
+    new = rng.random((7, 6)) * 80
+    reopen_lost = new * rng.random((7, 6)) * 0.2
+    fc = SimpleNamespace(
+        lanes=lanes, months=months, actual_months=(), unavailable={},
+        actual_bookings_cents=np.zeros((7, 0), dtype=np.int64),
+        bookings_open=open_, bookings_new=new, bookings_reopen_of_open=reopen_open,
+        bookings_reopen_of_lost=reopen_lost, bookings=open_ + new,
+    )  # fmt: skip
+    got = screen_data._composition(small_bridge(), fc)["Alpha"]
+    assert got["open_cents"] + got["new_cents"] == sum(
+        _cell_cents(fc, list(range(7)), m) for m in months
+    )
+    assert got["after_reopen_cents"] == sum(
+        round(float(reopen_open[i, p]) * 100) for i in range(7) for p in range(6)
+    )
+    assert got["current_spell_cents"] + got["after_reopen_cents"] == got["open_cents"]
