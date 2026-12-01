@@ -98,3 +98,20 @@ def test_rates_measured_on_created_opportunities_are_grossed_up_to_offers():
         [3.0] * 4, rel=0.01
     )  # whole months
     assert any(f.code == "offers_grossed_up" and f.scope == "Partner" for f in fc.flags)
+
+
+def test_the_gross_up_reads_each_lane_by_its_role_so_a_thin_lane_can_borrow_from_its_peers(
+    monkeypatch,
+):
+    from engine.harness.planning import engine
+
+    seen = []
+    real = engine._offer_ratio
+    monkeypatch.setattr(
+        engine,
+        "_offer_ratio",
+        lambda *a, **k: (seen.append(a[3:] or k)) or real(*a, **k),
+    )
+    run(evidence())
+    assert seen and seen[0] == ({0: "mql", 1: "run_rate"},)
+

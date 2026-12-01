@@ -43,9 +43,6 @@ class Prepared:
     mql_level: dict[
         int, tuple[np.ndarray | None, str]
     ]  # lane -> (monthly MQLs by period, how or why not)
-    offer_ratio: dict[int, tuple[float | None, str]] = field(
-        default_factory=dict
-    )  # lane -> (offers per admission, how or why not)
     capacity_reasons: list[int] = field(default_factory=list)
     other_reasons: list[int] = field(default_factory=list)
     flags: list[Flag] = field(default_factory=list)
@@ -85,13 +82,22 @@ def _screen(snapshot, ended, window, other):
     return out
 
 
-THIN_ADMISSIONS = 20.0  # fewer admissions than this in the window: pool to the team
+THIN_ADMISSIONS = 20.0  # fewer admissions than this in the window: pool beyond the lane
 
 
-def _offer_ratio(snapshot, ended, window):
+# Roles whose lanes run one process in every team, so an admission share measured in one team
+# carries to another: outbound BDR offers are admitted at about 70% in every segment. Marketing
+# lanes (about 31% in Enterprise, 19% in SMB) and run-rate lanes (a different channel each) differ
+# by team, so they never pool across teams: pooling them put a run-rate lane in Mid-Market at 0.66x
+# of its true offers where its own team's ratio gave 0.85x.
+POOLED_ROLES = {"bdr": "BDR"}
+
+
+def _offer_ratio(snapshot, ended, window, roles=None):
     """Offers per admission over the trailing window: arrivals (the offers) over admissions, so a
-    rate measured on created opportunities can be raised to offers. Thin lanes use their team's
-    ratio; masked or empty evidence gives None."""
+    rate measured on created opportunities can be raised to offers. A thin lane pools first with
+    the lanes of its own role in other teams (`roles`: lane index -> role), whose admission share
+    is the one that applies to it, and only then with its team. Masked or empty evidence gives None."""
     idx = ended[-window:]
     out = {}
     if not idx:
@@ -100,21 +106,41 @@ def _offer_ratio(snapshot, ended, window):
             for i in range(len(snapshot.lanes))
         }
     arr, adm = snapshot.arrivals, snapshot.admissions
+    team_of = snapshot.lane_team
+    clear = [
+        not (arr.missing[j, idx].any() or adm.missing[j, idx].any())
+        for j in range(len(snapshot.lanes))
+    ]
     for i in range(len(snapshot.lanes)):
-        team = [
-            j for j, t in enumerate(snapshot.lane_team) if t == snapshot.lane_team[i]
-        ]
-        for group, how in (([i], "the lane"), (team, "its team")):
-            if arr.missing[group][:, idx].any() or adm.missing[group][:, idx].any():
+        team = [j for j, t in enumerate(team_of) if t == team_of[i]]
+        peers = []
+        if roles is not None and roles.get(i) in POOLED_ROLES:
+            peers = [
+                j
+                for j in range(len(snapshot.lanes))
+                if team_of[j] != team_of[i] and roles.get(j) == roles[i] and clear[j]
+            ]
+        label = POOLED_ROLES.get(roles.get(i)) if roles else None
+        groups = [([i], "the lane's")]
+        if peers:
+            groups.append(
+                (
+                    [i, *peers],
+                    f"other teams' {label} lanes together with the lane:",
+                )
+            )
+        groups.append((team, "its team's"))
+        for k, (group, how) in enumerate(groups):
+            if not all(clear[j] for j in group):
                 continue
             a, d = (
                 float(arr.values[group][:, idx].sum()),
                 float(adm.values[group][:, idx].sum()),
             )
-            if d >= THIN_ADMISSIONS or (how == "its team" and d > 0):
+            if d >= THIN_ADMISSIONS or (k == len(groups) - 1 and d > 0):
                 out[i] = (
                     max(a / d, 1.0),
-                    f"{how}'s arrivals over admissions, trailing {len(idx)} months",
+                    f"{how} arrivals over admissions, trailing {len(idx)} months",
                 )
                 break
         else:
@@ -237,7 +263,7 @@ def prepare(snapshot, deals, roster, as_of, known_at, periods, options) -> Prepa
         _queue0(snapshot, wait, flags, as_of, step_days), hist,
         _screen(snapshot, ended, options.recent_months, other),
         _seasonal_levels(snapshot, ended, options, periods),
-        _offer_ratio(snapshot, ended, options.recent_months), capacity, other, flags,
+        capacity, other, flags,
         step_days, wait,
         lost_book(deals, T, known_at, snapshot.lanes, REOPEN_INTERVALS * INCIDENCE_INTERVAL_DAYS),
     )  # fmt: skip

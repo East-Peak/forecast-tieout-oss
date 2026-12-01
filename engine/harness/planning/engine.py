@@ -39,7 +39,7 @@ from .assumptions import (
     WinProbability,
 )
 from .demand import demand_path, draw_shocks
-from .inputs import Prepared
+from .inputs import Prepared, _ended, _offer_ratio
 from .pipeline import creation_curves, pipeline_curves
 from .priors import (
     ATTRITION_PRIOR_MONTHLY,
@@ -315,7 +315,7 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
 
     def _offers_from_created(i, lane):
         """Opportunities created were what survived admission: scale to offers so capacity is not applied twice."""
-        ratio, how = prep.offer_ratio.get(i, (None, "not computed"))
+        ratio, how = offer_ratio.get(i, (None, "not computed"))
         if ratio is None:
             flags.append(
                 (
@@ -526,6 +526,12 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
         )
 
     role_of = {lane: _role(res, lane) for lane in snap.lanes}
+    offer_ratio = _offer_ratio(
+        snap,
+        _ended(snap, prep.as_of),
+        prep.options.recent_months,
+        {i: role_of[lane] for i, lane in enumerate(snap.lanes)},
+    )  # a thin lane borrows from its role's lanes in other teams before its team
 
     # ---- per lane: monthly demand, and why a lane cannot have a future ----------------------------
     demand = {}  # lane -> arrivals per period (before screening)
