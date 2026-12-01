@@ -291,3 +291,75 @@ def test_a_segment_with_one_sourcer_keeps_its_own_rate_in_every_replicate():
     got = [s.get("bdr_output", lanes[0]).payload for s in sets]
     assert all(hasattr(g, "rate") for g in got)  # none left to a sibling lane's rate
     assert np.mean([g.rate for g in got]) == pytest.approx(point, rel=0.25)
+
+
+# ---- replicates hold the point's count-pool strengths ------------------------------------------------
+
+
+def size_args():
+    snap, deals = size_world()
+    h = Hierarchy.by_dimensions(SIZE_LANES, ("source", "segment"))
+    opt = dataclasses.replace(EstimateOptions(), size_months=36, kinds=("deal_size",))
+    return snap, deals, h, opt
+
+
+def test_replicates_hold_the_share_strength_of_the_point_and_the_point_is_unchanged(
+    monkeypatch,
+):
+    from engine.harness.planning import estimate as module
+
+    snap, deals, h, opt = size_args()
+    args = (snap, deals, snap.roster, h, "2026-01-31", "2026-01-31T00:00:00Z", opt)
+    before = repr(estimate(*args))
+    seen = []
+    real = module.pool_beta_binomial
+
+    def spy(*a, **kw):
+        out = real(*a, **kw)
+        seen.append({e.prior_source for e in out.estimates.values()})
+        return out
+
+    monkeypatch.setattr(module, "pool_beta_binomial", spy)
+    assert repr(estimate(*args)) == before
+    assert all("frozen" not in s for s in seen)
+    seen.clear()
+    estimate_draws(*args, np.random.default_rng(1), 3)
+    point, replicates = seen[0], seen[1:]
+    assert "frozen" not in point and len(replicates) == 3
+    assert all("frozen" in s for s in replicates)
+
+
+def test_a_point_frame_records_the_strength_the_point_used_whatever_the_options():
+    from engine.harness.planning.estimate import _point_frame
+
+    snap, deals, h, opt = size_args()
+    when = ("2026-01-31", "2026-01-31T00:00:00Z")
+    forced = dataclasses.replace(opt, pool=PoolOptions(strength=60.0))
+    got = _point_frame(snap, deals, h, *when, forced).strengths["deal_size/share"]
+    assert got and set(got.values()) == {60.0}
+    fell_back = _point_frame(snap, deals, h, *when, opt).strengths["deal_size/share"]
+    assert set(fell_back.values()) == {
+        PoolOptions().fallback_strength
+    }  # too few siblings to fit
+
+
+def test_the_strengths_of_one_pool_cannot_be_applied_to_another():
+    from engine.harness.planning.estimate import PointFrame, _context
+    from engine.harness.planning.pooling import Counts, pool_gamma_poisson
+
+    snap, _, h, opt = size_args()
+    frame = PointFrame(strengths={"run_rate": {"segment=SMB": 3.0, "*": 9.0}})
+    ctx = _context(snap, h, "2026-01-31", "2026-01-31T00:00:00Z", opt, None, frame)
+    data = {
+        "segment=Enterprise": Counts(2.0, 10.0),
+        "segment=SMB": Counts(3.0, 10.0),
+        "segment=Mid": Counts(4.0, 10.0),
+    }
+    hier = Hierarchy({k: "*" for k in data} | {"*": None})
+    same = ctx.count_pool(pool_gamma_poisson, "run_rate", data, hier, PoolOptions())
+    other = ctx.count_pool(
+        pool_gamma_poisson, "offers_per_mql", data, hier, PoolOptions()
+    )
+    assert same.estimates["segment=SMB"].prior_source == "frozen"
+    assert same.estimates["segment=Mid"].prior_source != "frozen"  # not at the point
+    assert all(e.prior_source != "frozen" for e in other.estimates.values())

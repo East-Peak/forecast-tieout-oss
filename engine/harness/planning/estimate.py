@@ -67,6 +67,7 @@ from .pooling import (
     Hierarchy,
     LargeDealRule,
     Moments,
+    PooledSet,
     PoolOptions,
     large_thresholds,
     pool_beta_binomial,
@@ -190,24 +191,38 @@ def _blocks(idx: list[int], rng: np.random.Generator, length: int) -> list[int]:
 
 
 @dataclass(frozen=True)
-class SizeFrame:
-    """What a replicate of the deal-size estimate holds at the point estimate's value: each
-    segment's large-deal cut (whether a segment has a large-deal component is a structural fact of
-    the evidence, not something a resample may switch on) and the shrinkage of each pooled mean
-    (see `pool_normal_mean`)."""
+class PointFrame:
+    """What a replicate holds at the point estimate's values, so that its spread measures resampling
+    noise and not the instability of quantities the data cannot pin down:
 
-    cuts: dict[str, float | None]
-    shrinkage: dict[str, dict[str, tuple[float, float | None]]]
+    - `cuts`: each segment's large-deal cut (whether a segment has a large-deal component is a
+      structural fact of the evidence, not something a resample may switch on);
+    - `shrinkage`: the shrinkage of each pooled deal-size mean (see `pool_normal_mean`);
+    - `strengths`: the prior strength of every count pool (beta-binomial and gamma-Poisson), by pool
+      key then node. Refitting a strength from three or so siblings is nearly unidentified and, on
+      resampled counts, biased upward in the rare-event share and the thin-segment rates. A node the
+      point did not pool (no exposure there, or no parent value) is fitted in the replicate.
+
+    The ranges drawn from replicates are therefore conditional on these."""
+
+    cuts: dict[str, float | None] | None = None
+    shrinkage: dict[str, dict[str, tuple[float, float | None]]] = field(
+        default_factory=dict
+    )
+    strengths: dict[str, dict[str, float]] = field(default_factory=dict)
 
 
 class _Ctx:
     def __init__(
-        self, snapshot, as_of, known_at, hierarchy, options, rng=None, size_frame=None
+        self, snapshot, as_of, known_at, hierarchy, options, rng=None, frame=None
     ):
         self.snap, self.opt, self.h = snapshot, options, hierarchy
         self.fit_log: dict[str, list] | None = None  # family -> the fits its pools made
-        self.size_frame = size_frame  # a replicate's: what the point estimate fixed
-        self.size_made: SizeFrame | None = None  # what deal size fixed here
+        self.frame = frame  # a replicate's: what the point estimate fixed
+        self.size_made: PointFrame | None = None  # what deal size fixed here
+        self.strengths_made: dict[
+            str, dict[str, float]
+        ] = {}  # count pools' strengths here
         self.T, self.K = check_clocks(as_of, known_at)
         self.as_of, self.known = str(self.T), iso_instant(self.K)
         self.ended = [
@@ -278,6 +293,19 @@ class _Ctx:
         return dataclasses.replace(
             self.opt.pool, strength_choice=choice, fit_log=log, **over
         )
+
+    def count_pool(self, pool_fn, key: str, data, hierarchy, options) -> PooledSet:
+        """A count pool (`pool_beta_binomial` or `pool_gamma_poisson`) under `key`, which no other pool
+        shares: a replicate takes the strengths the point fitted under that key, and a point records them."""
+        frame = self.frame
+        held = frame.strengths.get(key) if frame else None
+        pooled = pool_fn(data, hierarchy, options, held)
+        self.strengths_made[key] = {
+            node: e.prior_strength
+            for node, e in pooled.estimates.items()
+            if e.prior_strength is not None
+        }
+        return pooled
 
     def unestimated(self, kind, lane, reason, status="unavailable") -> Assumption:
         return self.make(
@@ -515,10 +543,10 @@ def _deal_size(ctx: _Ctx, deals: DealObservations | None, upto) -> list[Assumpti
             ctx.unestimated("deal_size", lane, "no won deals in the window")
             for lane in lanes
         ]
-    frame = ctx.size_frame
+    frame = ctx.frame
     cuts = (
         frame.cuts
-        if frame
+        if frame and frame.cuts is not None
         else large_thresholds(values, ctx.segment, ctx.opt.large_deals)
     )
     fixed = (lambda name: frame.shrinkage.get(name)) if frame else (lambda name: None)
@@ -527,7 +555,9 @@ def _deal_size(ctx: _Ctx, deals: DealObservations | None, upto) -> list[Assumpti
     big = {k: v.large for k, v in parts.items() if v.large.n}
     pool = ctx.pool("deal_size")
     mean = pool_normal_mean(ordinary, ctx.h, pool, fixed("ordinary"))
-    share = pool_beta_binomial(
+    share = ctx.count_pool(
+        pool_beta_binomial,
+        "deal_size/share",
         {
             k: Counts(float(v.large.n), float(v.ordinary.n + v.large.n))
             for k, v in parts.items()
@@ -543,7 +573,7 @@ def _deal_size(ctx: _Ctx, deals: DealObservations | None, upto) -> list[Assumpti
         if ratios
         else None
     )
-    ctx.size_made = SizeFrame(
+    ctx.size_made = PointFrame(
         cuts,
         {
             "ordinary": mean.shrinkage,
@@ -656,7 +686,11 @@ def _reopen(ctx: _Ctx, deals: DealObservations | None) -> list[Assumption]:
             for lane, c in counts.items()
             if c.at_risk[k] > 0
         }
-        pooled.append(pool_beta_binomial(data, ctx.h, pool) if data else None)
+        pooled.append(
+            ctx.count_pool(pool_beta_binomial, f"reopen/{k}", data, ctx.h, pool)
+            if data
+            else None
+        )
     out = []
     for lane in lanes:
         own = counts[lane]
@@ -726,7 +760,15 @@ def _mql(ctx: _Ctx) -> list[Assumption]:
             continue
         data[lane] = Counts(arrivals, mqls)
     pooled = (
-        pool_gamma_poisson(data, ctx.h, ctx.pool("offers_per_mql")) if data else None
+        ctx.count_pool(
+            pool_gamma_poisson,
+            "offers_per_mql",
+            data,
+            ctx.h,
+            ctx.pool("offers_per_mql"),
+        )
+        if data
+        else None
     )
     note = (
         "a trailing flow ratio (arrivals over MQLs of the same months, newest months left out): assumes "
@@ -914,7 +956,9 @@ def _rates(ctx: _Ctx) -> list[Assumption]:
             else:
                 agg[seg] = Counts(count, months)
         pooled = (
-            pool_gamma_poisson(
+            ctx.count_pool(
+                pool_gamma_poisson,
+                f"rates/{kind}",
                 agg,
                 Hierarchy({k: "*" for k in agg} | {"*": None}),
                 ctx.pool(kind, jeffreys_root=False),
@@ -979,7 +1023,13 @@ def _rates(ctx: _Ctx) -> list[Assumption]:
                 data[lane] = Counts(
                     float(s.opportunities_created.values[i, idx].sum()), float(len(idx))
                 )
-        pooled = pool_gamma_poisson(data, ctx.h, ctx.pool("run_rate")) if data else None
+        pooled = (
+            ctx.count_pool(
+                pool_gamma_poisson, "run_rate", data, ctx.h, ctx.pool("run_rate")
+            )
+            if data
+            else None
+        )
         for lane in lanes:
             pe = _pooled(pooled, lane) if pooled else None
             if pe is None or lane in problems:
@@ -1187,13 +1237,13 @@ def _stretch(ctx: _Ctx, deals) -> list[Assumption]:
 
 
 def _context(
-    snapshot: Snapshot, hierarchy, as_of, known_at, options, rng=None, size_frame=None
+    snapshot: Snapshot, hierarchy, as_of, known_at, options, rng=None, frame=None
 ) -> _Ctx:
     h = hierarchy or Hierarchy({lane: "*" for lane in snapshot.lanes} | {"*": None})
     missing = [lane for lane in snapshot.lanes if lane not in h.parent]
     if missing:
         raise ValueError(f"lanes not in the hierarchy: {missing}")
-    return _Ctx(snapshot, as_of, known_at, h, options, rng, size_frame)
+    return _Ctx(snapshot, as_of, known_at, h, options, rng, frame)
 
 
 def _size_upto(ctx: _Ctx, deals):
@@ -1210,15 +1260,23 @@ def _size_upto(ctx: _Ctx, deals):
     return min(ctx.T, ctx.K.astype("datetime64[D]") - lag * DAY)
 
 
-def _point_size_frame(
+def _point_frame(
     snapshot: Snapshot, deals, hierarchy, as_of, known_at, options
-) -> SizeFrame | None:
-    """What the point estimate of deal size fixes for its replicates (None: no won deals)."""
-    if deals is None:
-        return None
+) -> PointFrame:
+    """What the point estimate fixes for its replicates: the deal-size cuts and shrinkage and the
+    strength of every count pool, each as the point actually used it (a forced or interval-end
+    strength, or a fallback, included)."""
     ctx = _context(snapshot, hierarchy, as_of, known_at, options)
-    _deal_size(ctx, deals, _size_upto(ctx, deals))
-    return ctx.size_made
+    if deals is not None:
+        _deal_size(ctx, deals, _size_upto(ctx, deals))
+    if ctx.want("reopen"):
+        _reopen(ctx, deals)
+    if ctx.want("mql_conversion", "offers_per_mql", "mql_lag"):
+        _mql(ctx)
+    if ctx.want("bdr_output", "ae_self_sourcing", "run_rate"):
+        _rates(ctx)
+    sized = ctx.size_made or PointFrame()
+    return PointFrame(sized.cuts, sized.shrinkage, ctx.strengths_made)
 
 
 def _assemble(
@@ -1229,10 +1287,10 @@ def _assemble(
     known_at,
     options,
     rng=None,
-    size_frame=None,
+    frame=None,
     fit_log: dict[str, list] | None = None,
 ) -> AssumptionSet:
-    ctx = _context(snapshot, hierarchy, as_of, known_at, options, rng, size_frame)
+    ctx = _context(snapshot, hierarchy, as_of, known_at, options, rng, frame)
     ctx.fit_log = fit_log
     upto = _size_upto(ctx, deals)
     parts: list[list[Assumption]] = []
@@ -1408,12 +1466,18 @@ def estimate_draws(
     n: int,
 ) -> list[AssumptionSet]:
     """`n` replicate evidence sets from a clustered bootstrap, each refitted end to end (pooling
-    included, but with the deal-size shrinkage weights and large-deal thresholds held at the point
-    estimate's values, so the ranges are conditional on them). Deals are resampled whole within lane, persons whole, months in blocks."""
+    included). Deals are resampled whole within lane, persons whole, months in blocks.
+
+    A replicate holds three things at the point estimate's values (see `PointFrame`): the large-deal
+    cuts, the shrinkage of the deal-size means, and the prior strength of every count pool (the
+    large-deal share, reopening, offers per MQL, the BDR and AE rates, the run rate), each as the
+    point used it. The ranges are therefore conditional on the point's pooling strengths and cuts:
+    they carry the resampling noise of the counts, not the uncertainty about how much to pool. Pools
+    that do not go through `_pool_counts` (win probability, timing) still refit in every replicate."""
     if roster is not None and roster is not snapshot.roster:
         snapshot = dataclasses.replace(snapshot, roster=roster)
     inner = dataclasses.replace(options, ramp=dataclasses.replace(options.ramp, boot=0))
-    frame = _point_size_frame(snapshot, deals, hierarchy, as_of, known_at, inner)
+    frame = _point_frame(snapshot, deals, hierarchy, as_of, known_at, inner)
     T = check_clocks(as_of, known_at)[0]
     since = str(add_months(T, -max(inner.attrition_months, inner.recent_months)))
     out = []
