@@ -1126,7 +1126,10 @@ DEAL = "average_deal|segment=Beta;source.group=M"
 def test_the_sensitivity_block_has_families_with_counts_and_a_triple_per_family_and_lane():
     sens = sens_doc()["sensitivity"]
     assert "not a confidence interval" in sens["note"]
-    assert "one family at a time" in sens["note"] and "refitted around" in sens["note"]
+    assert (
+        "one pooling family at a time" in sens["note"]
+        and "refitted around" in sens["note"]
+    )
     by_name = {f["family"]: f for f in sens["families"]}
     assert list(by_name) == list(FAMILIES)
     assert by_name["win_probability"]["skipped"] is None
