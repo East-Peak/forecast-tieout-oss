@@ -401,20 +401,25 @@ export const SOFT_FROM = 1;
 
 const SENSITIVITY_ROWS = [
   { key: "best", label: "As modeled" },
-  { key: "borrow_least", label: "Leaning least on the wider company", bound: "borrow_least_at_bound", edge: "the low end of its search range, so a thin lane leans wholly on its own history" },
-  { key: "borrow_most", label: "Leaning most on the wider company", bound: "borrow_most_at_bound", edge: "the high end of its search range, so a thin lane leans wholly on its parent" },
+  { key: "borrow_least", label: "Leaning least on the wider company" },
+  { key: "borrow_most", label: "Leaning most on the wider company" },
 ];
 
-function sensitivityRow(entry, spec, figures) {
+function sensitivityRow(entry, spec) {
   const end = entry[spec.key];
-  const hint = (() => {
-    const b = figures[spec.bound];
-    return b && b.at_bound > 0 ? `${b.at_bound} of ${b.moved} fitted strengths that moved sat on ${spec.edge}.` : null;
-  })();
-  const base = { key: spec.key, label: spec.label, hint };
+  const base = { key: spec.key, label: spec.label };
   if (end && end.status === "unchanged") return { ...base, kind: "unchanged", text: "no change", reason: end.reason };
   if (typeof end === "number") return { ...base, kind: "value", cents: end, text: fmtSignedThousands(end) };
   return { ...base, kind: "na", text: NA, reason: end?.reason ?? "not available" };
+}
+
+/** Where fitted strengths sat on the edge of the search range, one clause per end that had any. */
+function boundNote(entry) {
+  const clause = (b, end, edge) => (b && b.at_bound > 0 ? ` At the ${end} end, ${b.at_bound} of ${b.moved} fitted strengths that moved sat on ${edge}.` : "");
+  return (
+    clause(entry.borrow_least_at_bound, "least", "the search bound, leaning wholly on their own history") +
+    clause(entry.borrow_most_at_bound, "most", "the search bound, leaning wholly on the parent")
+  );
 }
 
 /**
@@ -428,12 +433,16 @@ export function firmness(doc, itemId, shownCents) {
   if (entry.not_varied) return { kind: "not_varied", reason: entry.not_varied };
   const figures = entry.add_back_cents;
   if (!figures || figures.best !== shownCents) return null;
-  const rows = SENSITIVITY_ROWS.map((spec) => sensitivityRow(figures, spec, entry));
+  const rows = SENSITIVITY_ROWS.map((spec) => sensitivityRow(figures, spec));
   const known = [shownCents, ...rows.filter((r) => r.kind === "value").map((r) => r.cents)];
   const spreadCents = Math.max(...known) - Math.min(...known);
   const ratio = spreadCents === 0 ? 0 : shownCents === 0 ? Infinity : spreadCents / Math.abs(shownCents);
   return {
     kind: "varied",
+    sentence: "Added to the forecast, by how much the estimate leans on the wider company.",
+    how:
+      "As planned, three model runs, not a confidence interval: thin segments borrow from the wider company's history, and the second and third rows lean on it as little and as much as the data allows. The dollars need not move in one direction, and the three need not bracket anything." +
+      boundNote(entry),
     rows,
     spread: { cents: spreadCents, text: fmtThousands(spreadCents) },
     ratio,

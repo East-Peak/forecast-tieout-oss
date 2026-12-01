@@ -143,7 +143,7 @@ function renderItem(v, it, d, extra = "") {
   const count = it.count ? ` <span class="lane">${esc(it.count)}</span>` : "";
   const evNote = it.evidence.note ? ` title="${esc(it.evidence.note)}"` : "";
   const unlike = it.notLikeForLike ? `<span class="nl" title="${esc(it.notLikeForLike.reason)}">${esc(it.notLikeForLike.text)}</span>` : "";
-  const body = `<span><span class="${it.hasDrawer ? "opens" : ""}" style="font-weight:${live ? 600 : 500}">${esc(it.name)}</span> <span class="lane">${esc(it.lane)}</span>${unlike}</span>
+  const body = `<span><span class="${it.hasDrawer ? "opens" : ""}" style="font-weight:${live ? 600 : 500}">${esc(it.name)}</span>${it.soft ? `<i class="soft" role="img" aria-label="soft" title="This input's dollars move a lot with how much the model leans on the wider company."></i>` : ""} <span class="lane">${esc(it.lane)}</span>${unlike}</span>
     <span class="r plan">${esc(it.plan.text)}</span>
     <span class="r"><b style="font-weight:600"${evNote}>${it.evidence.kind === "na" ? show(it.evidence) : esc(it.evidence.text)}</b>${count}</span>
     <span class="rangecell">${bar}${rangeText}</span>`;
@@ -343,6 +343,19 @@ function renderToggle(t) {
   </div>`;
 }
 
+function renderFirmness(f) {
+  if (!f) return "";
+  if (f.kind === "not_varied") return `<div class="small firm">${esc(f.reason.charAt(0).toUpperCase() + f.reason.slice(1))}.</div>`;
+  const rows = f.rows
+    .map((r) => {
+      const value = r.kind === "value" ? esc(r.text) : `<span class="na"${r.reason ? ` title="${esc(r.reason)}"` : ""}>${esc(r.text)}</span>`;
+      return `<div class="frow"><span>${esc(r.label)}</span><b>${value}</b></div>`;
+    })
+    .join("");
+  const cover = f.coverage ? `<div class="small">${esc(f.coverage)}</div>` : "";
+  return `<div class="firm"><div class="small">${esc(f.sentence)} <span class="hint" title="${esc(f.how)}">How to read this</span></div>${rows}${cover}</div>`;
+}
+
 function lanesHtml(lanes) {
   return lanes
     .map((l) => `<dd>${esc(l.name)}: ${l.reason ? `<span class="na" title="${esc(l.reason)}">${esc(l.text)}</span>` : `${esc(l.text)}, weight ${esc(l.weight)}`}</dd>`)
@@ -455,7 +468,7 @@ function renderInputDrawer(d) {
     : "";
   return `${head(d.title, d.subtitle)}<div class="rates">${d.boxes.map((b, i) => boxHtml(b, i, d)).join("")}</div>
     <div class="small">${esc(d.window)} <button type="button" class="link" data-action="how" aria-expanded="${state.how}">How this is counted</button></div>${how}
-    ${d.toggle ? renderToggle(d.toggle) : ""}${renderInputBody(d)}`;
+    ${d.toggle ? renderToggle(d.toggle) : ""}${renderFirmness(d.firmness)}${renderInputBody(d)}`;
 }
 
 function renderItemDrawer(d) {
@@ -480,7 +493,7 @@ function renderItemDrawer(d) {
       ? `<span><i class="sw won"></i>won</span><span><i class="sw lost"></i>lost</span><span><i class="sw open"></i>unresolved</span>`
       : `<span><i class="sw won"></i>won</span>`;
     body = `<div class="small">${esc(e.window)} <button type="button" class="link" data-action="how" aria-expanded="${state.how}">How this is counted</button></div>${how}
-      ${d.toggle ? renderToggle(d.toggle) : ""}
+      ${d.toggle ? renderToggle(d.toggle) : ""}${renderFirmness(d.firmness)}
       <div class="chart">
         <div class="key"><h3>By quarter created</h3>${key}</div>
         <div class="quarters" ${cols}>${e.quarters
@@ -497,7 +510,7 @@ function renderItemDrawer(d) {
         .join("")}</div>
       ${renderTable(e.table)}`;
   } else {
-    body = `${d.toggle ? renderToggle(d.toggle) : ""}<div class="small">${esc(d.noRows)}.</div>`;
+    body = `${d.toggle ? renderToggle(d.toggle) : ""}${renderFirmness(d.firmness)}<div class="small">${esc(d.noRows)}.</div>`;
   }
   return `${head(d.title, d.subtitle)}<div class="rates${d.hasEvidence ? "" : " two"}">${boxes}</div>${body}`;
 }

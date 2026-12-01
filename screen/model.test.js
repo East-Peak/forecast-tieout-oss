@@ -1517,16 +1517,25 @@ test("firmness: nothing when the sensitivity entry is for a different figure tha
   assert.equal(firmness(d, FOCUS, addBackOf(FOCUS)), null);
 });
 
-test("firmness: row hints say how many fitted strengths sat on the search bound; coverage differences pass through", () => {
+test("firmness: the longer reading says how many fitted strengths sat on the search bound; coverage differences pass through", () => {
   const f = firmness(doc, FOCUS, addBackOf(FOCUS));
   const s = SENS()[FOCUS];
-  assert.equal(f.rows[0].hint, null);
-  assert.match(f.rows[1].hint, new RegExp(`${s.borrow_least_at_bound.at_bound} of ${s.borrow_least_at_bound.moved}`));
-  assert.match(f.rows[2].hint, new RegExp(`${s.borrow_most_at_bound.at_bound} of ${s.borrow_most_at_bound.moved}`));
+  assert.match(f.how, new RegExp(`least end, ${s.borrow_least_at_bound.at_bound} of ${s.borrow_least_at_bound.moved}`));
+  assert.match(f.how, new RegExp(`most end, ${s.borrow_most_at_bound.at_bound} of ${s.borrow_most_at_bound.moved}`));
+  const none = firmness(doc, "mql_to_opportunity|source=Paid", addBackOf("mql_to_opportunity|source=Paid"));
+  assert.doesNotMatch(none.how, /most end/);
   assert.equal(f.coverage, null);
   const d = clone();
   d.sensitivity.items[FOCUS].add_back_cents.coverage_differs = "the high run forecast one lane fewer";
   assert.equal(firmness(d, FOCUS, addBackOf(FOCUS)).coverage, "the high run forecast one lane fewer");
+});
+
+test("firmness: one short sentence on the block; the longer reading sits in a separate hover text", () => {
+  const f = firmness(doc, FOCUS, addBackOf(FOCUS));
+  assert.equal(f.sentence.split(/[.!?]/).filter(Boolean).length, 1);
+  assert.ok(f.sentence.length < 110);
+  assert.match(f.how, /not a confidence interval/i);
+  assert.match(f.how, /need not/i);
 });
 
 test("the drawer carries the firmness of the add-back it shows; an item with no what-if carries none", () => {

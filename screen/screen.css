@@ -349,3 +349,11 @@ button.cell:hover .chev, button.cell:focus-visible .chev, button.cell[aria-expan
 .drawer > .link { align-self: flex-start; }
 .rates .big.wide { font-size: 19px; padding: 5px 0; }
 .deal.h > div { white-space: normal; overflow: visible; }
+
+/* how firm an input's dollars are: a ring on the soft ones in the bridge, three rows in the drawer */
+.soft { display: inline-block; width: 6px; height: 6px; margin-left: 6px; border: 1.5px solid var(--amber); border-radius: 50%; vertical-align: 1px; cursor: help; }
+.firm { display: flex; flex-direction: column; }
+.firm > .small:first-child { padding-bottom: 4px; }
+.frow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: baseline; border-top: 1px solid var(--line2); padding: 7px 0; }
+.frow b { font: 600 15px var(--display); text-align: right; }
+.frow .na { font: italic 400 12px Inter, system-ui, sans-serif; }
