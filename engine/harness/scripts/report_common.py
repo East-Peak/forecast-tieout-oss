@@ -64,8 +64,9 @@ def _folders_through(root: Path, when: date) -> list[Path]:
     )
 
 
-def build_state(root: Path, when: date) -> State:
-    """The snapshot, deals, roster and evidence as of `when`, from the extracts known by then."""
+def build_state(root: Path, when: date, fit_log: dict | None = None) -> State:
+    """The snapshot, deals, roster and evidence as of `when`, from the extracts known by then.
+    `fit_log`, when given, receives the strength fits the evidence estimate made, by pooling family."""
     store, catalog = load(_folders_through(root, when)), load_catalog(CATALOG_PATH)
     snap = build_snapshot(store, catalog, when, mode="contemporaneous")
     deals = build_deal_observations(
@@ -74,8 +75,9 @@ def build_state(root: Path, when: date) -> State:
     roster = build_roster_observations(store, catalog, when, mode="contemporaneous")
     known = f"{when}T23:59:59Z"
     evidence = estimate(
-        snap, deals, roster, _hierarchy(snap.lanes), when, known, _estimate_options()
-    )
+        snap, deals, roster, _hierarchy(snap.lanes), when, known, _estimate_options(),
+        fit_log=fit_log,
+    )  # fmt: skip
     return State(snap, deals, roster, evidence, when, known)
 
 

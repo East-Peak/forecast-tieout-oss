@@ -42,12 +42,12 @@ from engine.harness.planning.bridge import (
     gap_bridge,
 )
 from engine.harness.planning.clock import add_months, check_clocks
-from engine.harness.planning.estimate import estimate, won_amounts
+from engine.harness.planning.estimate import FAMILIES, estimate, won_amounts
 from engine.harness.planning.forecast import ForecastOptions
 from engine.harness.planning.incidence import CREATION, observe, recording_lag_days
 from engine.harness.planning.inputs import THIN_ADMISSIONS, _ended, _offer_ratio
 from engine.harness.planning.pipeline import open_book
-from engine.harness.planning.plan_assumptions import MONTH_DAYS, _median_day
+from engine.harness.planning.plan_assumptions import MAPPING, MONTH_DAYS, _median_day
 from engine.harness.planning.roster import (
     DAYS_PER_MONTH,
     MaskedSourcing,
@@ -60,6 +60,7 @@ from engine.harness.planning.roster import (
     tenured_rate,
 )
 from engine.harness.planning.sensitivity import (
+    ALTERNATES,
     CHOICES,
     BridgeSensitivity,
     bridge_sensitivity,
@@ -333,10 +334,15 @@ def bridge_blocks(b: GapBridge) -> dict:
 
 
 SENSITIVITY_NOTE = (
-    "each figure from three complete bridge runs: every fitted prior strength at its best (the bridge itself), "
-    "at the low end of its own 95% profile interval (borrow_least: a thin lane leans less on its parent) and at "
-    "the high end (borrow_most). These are three values, not a confidence interval and not a bound: an item's "
-    "dollars need not move in one direction with the strength"
+    "each figure from complete bridge runs in which one pooling family at a time has every fitted prior strength "
+    "moved to an end of its own 95% profile interval (borrow_least: the low end, a thin lane leans less on its "
+    "parent; borrow_most: the high end) and everything else stays at its best. Within a family the choice is "
+    "applied top down, so a lane beneath an already-moved parent is refitted around that parent's moved value and "
+    "its endpoint is that of the interval fitted given the moved parent, not the endpoint its best run recorded. "
+    "An item's three values come from the family that feeds its own estimate; an item whose own estimate has no "
+    "fitted strength to move is not_varied. These are three values, not a confidence interval and not a bound: an "
+    "item's dollars need not move in one direction with the strength. A triple whose runs could forecast "
+    "different lanes says what differs in coverage_differs"
 )
 
 
@@ -345,29 +351,80 @@ def _triple_cell(value: int | None):
 
 
 def _triple(t) -> dict:
-    return {name: _triple_cell(getattr(t, name)) for name in CHOICES}
-
-
-def sensitivity_block(supplied: tuple[BridgeSensitivity, dict] | None) -> dict:
-    """The three-way figures: `supplied` is the three runs and, for each, the strength choice each of its
-    evidence estimates was made with."""
-    if supplied is None:
-        return unavailable("the sensitivity runs were not supplied")
-    runs, estimated_with = supplied
-    forecast = {"Total": runs.forecast_total()} | {
-        _name(lane): t for lane, t in runs.forecast_by_lane().items()
+    return {
+        "best": _triple_cell(t.best),
+        "borrow_least": _triple_cell(t.borrow_least),
+        "borrow_most": _triple_cell(t.borrow_most),
+        "coverage_differs": t.coverage_differs or None,
     }
+
+
+def _witness_block(w) -> dict:
+    return {
+        "state": w.state,
+        "requested": dict(w.requested),
+        "observed": {family: list(choices) for family, choices in w.observed},
+    }
+
+
+def _lane_status(b: GapBridge) -> dict:
+    """Per top lane: whether the runs are comparable, and the status of runs C and D (lanes with no future, fallback fills)."""
+    return {
+        _name(x.lane): {
+            "comparable": x.comparable,
+            "not_comparable": x.not_comparable or None,
+            "run_status": [
+                _status_entry(s) for s in b.run_status if s.lane == x.lane and s.run in ("C", "D")
+            ],
+        }
+        for x in b.by_lane
+    }  # fmt: skip
+
+
+def _family_block(f) -> dict:
+    return {
+        "family": f.family,
+        "skipped": f.skipped or None,
+        "feeds_items": [m for m, (kind, _) in MAPPING.items() if kind == f.family],
+        "counts": f.counts,
+        "runs": {
+            name: {
+                "strength_choice": CHOICES[name],
+                "unchanged": name in f.unchanged,
+                "witnesses": [_witness_block(w) for w in f.witnesses.get(name, ())],
+                "lane_status": _lane_status(f.bridges[name]) if name in f.bridges else None,
+            }
+            for name in ALTERNATES
+        },
+    }  # fmt: skip
+
+
+def sensitivity_block(runs: BridgeSensitivity | None) -> dict:
+    """The family-by-family figures, the families (with counts of fitted and moved strengths), what each
+    run's estimates reported, and each run's lane status."""
+    if runs is None:
+        return unavailable("the sensitivity runs were not supplied")
+    items = {}
+    for (metric, lane), got in runs.items().items():
+        entry = {"family": got.family, "not_varied": got.not_varied or None}
+        if not got.not_varied:
+            entry |= {
+                "removal_cents": _triple(got.removal),
+                "add_back_cents": _triple(got.add_back),
+            }
+        items[f"{metric}|{lane or '*'}"] = entry
     return {
         "note": SENSITIVITY_NOTE,
-        "runs": {
-            name: {"strength_choice": choice, "estimated_with": list(estimated_with[name])}
-            for name, choice in CHOICES.items()
+        "families": [_family_block(f) for f in runs.families.values()],
+        "best_witnesses": None if runs.best_witnesses is None else [_witness_block(w) for w in runs.best_witnesses],
+        "best_lane_status": _lane_status(runs.best),
+        "forecast_cents": {
+            family: {"Total": _triple(total)} | {
+                _name(lane): _triple(t) for lane, t in runs.forecast_by_lane()[family].items()
+            }
+            for family, total in runs.forecast_total().items()
         },
-        "forecast_cents": {k: _triple(t) for k, t in forecast.items()},
-        "items": {
-            f"{metric}|{lane or '*'}": {"removal_cents": _triple(r), "add_back_cents": _triple(a)}
-            for (metric, lane), (r, a) in runs.items().items()
-        },
+        "items": items,
     }  # fmt: skip
 
 
@@ -1352,41 +1409,68 @@ def _independent_checks(doc: dict) -> list[dict]:
     return checks
 
 
+def _expected_witnesses(family: str, choice: str, found: list[dict]) -> int:
+    """How many things are wrong with one run's witnesses: not exactly one for the freeze state and one for
+    today, a request other than this family at this choice, or a strength choice outside the family."""
+    wrong = sorted(w["state"] for w in found) != ["freeze", "today"]
+    for w in found:
+        wrong += w["requested"] != {family: choice}
+        for name, choices in w["observed"].items():
+            allowed = {choice, "best"} if name == family else {"best"}
+            wrong += not set(choices) <= allowed
+    return int(wrong)
+
+
 def _sensitivity_checks(doc: dict) -> list[dict]:
-    """The best run of the sensitivity against the bridge block's own figures, to the cent, and that each
-    alternate's evidence was estimated with the choice it states; skipped (absent) without the runs."""
+    """Document consistency of the sensitivity block: each family's best values against the bridge block's
+    figures, to the cent; that every family, lane and item is present; and that each alternate's estimates
+    (the fits they report) were made with the stated choice for their family alone. Absent without the runs."""
     sens = doc["sensitivity"]
     if not _usable(sens):
         return []
-    basis = "the sensitivity block's best run against the bridge block's figures, read by separate code from the same bridge"
-    checks = [
-        _check(f"sensitivity_best_equals_bridge_forecast:{s}", forecast["best"], doc["bridge"][s]["runs"]["D"], basis=basis)
-        for s, forecast in sens["forecast_cents"].items()
-        if s in doc["bridge"] and isinstance(forecast["best"], int)
-    ]  # fmt: skip
-    for entry in doc["bridge"]["Total"]["assumptions"]["items"]:
+    checks, bridge, grid = [], doc["bridge"], doc["grid"]
+    for family, lanes in sens["forecast_cents"].items():
+        checks += [
+            _check(f"sensitivity_best_equals_bridge_forecast:{family}:{s}", t["best"], bridge[s]["runs"]["D"])
+            for s, t in lanes.items()
+            if s in bridge and isinstance(t["best"], int)
+        ]  # fmt: skip
+    listed = bridge["Total"]["assumptions"]
+    entries = [*listed["items"], *listed["items_without_dollars"]]
+    for entry in listed["items"]:
         found = sens["items"].get(entry["item_id"])
+        if not found or "removal_cents" not in found:
+            continue
         for measure, field in (
             ("removal", "removal_cents"),
             ("add_back", "add_back_cents"),
         ):
-            if (
-                found
-                and isinstance(entry[field], int)
-                and isinstance(found[field]["best"], int)
-            ):
+            if isinstance(entry[field], int) and isinstance(found[field]["best"], int):
                 checks.append(_check(f"sensitivity_best_equals_bridge_{measure}@{entry['item_id']}",
-                                     found[field]["best"], entry[field], basis=basis))  # fmt: skip
-    for name, choice in CHOICES.items():
-        if name == "best":
+                                     found[field]["best"], entry[field]))  # fmt: skip
+    for f in sens["families"]:
+        if f["skipped"]:
             continue
-        run = sens["runs"][name]
-        wrong = sum(w != choice for w in run["estimated_with"]) + (
-            run["strength_choice"] != choice
+        for name, run in f["runs"].items():
+            wrong = _expected_witnesses(f["family"], CHOICES[name], run["witnesses"])
+            wrong += run["strength_choice"] != CHOICES[name]
+            checks.append(_check(f"sensitivity_{f['family']}_{name}_made_with_stated_choice", wrong, 0, unit="count"))  # fmt: skip
+    if sens["best_witnesses"] is not None:
+        bad = sorted(w["state"] for w in sens["best_witnesses"]) != ["freeze", "today"]
+        bad += sum(
+            c != ["best"]
+            for w in sens["best_witnesses"]
+            for c in w["observed"].values()
         )
-        checks.append(_check(f"sensitivity_{name}_made_with_stated_choice", wrong, 0, unit="count",
-                             compared=len(run["estimated_with"]),
-                             reason="no evidence estimate was recorded for the run"))  # fmt: skip
+        checks.append(
+            _check("sensitivity_best_made_with_best", int(bad), 0, unit="count")
+        )
+    lanes = {"Total", *(s for s in grid if s != "Total")}
+    checks += [
+        _check("sensitivity_every_family_present", len({f["family"] for f in sens["families"]} ^ set(FAMILIES)), 0, unit="count"),
+        _check("sensitivity_every_lane_present", sum(len(lanes - set(t)) for t in sens["forecast_cents"].values()), 0, unit="count"),
+        _check("sensitivity_every_item_present", len({e["item_id"] for e in entries} - set(sens["items"])), 0, unit="count"),
+    ]  # fmt: skip
     return checks
 
 
@@ -1816,7 +1900,7 @@ def assemble(
     evidence: dict | None,
     sources: dict,
     explore: dict | None = None,
-    sensitivity: tuple[BridgeSensitivity, dict] | None = None,
+    sensitivity: BridgeSensitivity | None = None,
 ) -> dict:
     """The document from the computed bridge, the open book by lane, the focus item's cohort, the separate
     sources and the exploration inputs (monthly rows, composition, deals and every item's cohort)."""
@@ -2853,36 +2937,30 @@ def _nondeal_inputs(b: GapBridge, mid, plan, fc) -> dict:
     return {item_id(i): readers[i.metric](i) for i in b.items if i.metric in readers}
 
 
-def _sensitivity(freeze, mid, plan, b: GapBridge) -> tuple[BridgeSensitivity, dict]:
-    """The bridge at best (`b` itself), borrow least and borrow most, and the strength choice each
-    evidence estimate was actually made with (read from the options handed to the estimate)."""
-    used: dict[str, list[str]] = {name: [] for name in CHOICES}
-    by_choice = {choice: name for name, choice in CHOICES.items()}
+def _sensitivity(freeze, mid, plan, b: GapBridge, best_fits: dict) -> BridgeSensitivity:
+    """The bridge at best (`b` itself) and, family by family, at borrow least and borrow most; each estimate
+    reports the fits it made, which are kept as its witness."""
 
-    def reestimate(state, choice: str):
-        options = _estimate_options()
-        options = replace(options, pool=replace(options.pool, strength_choice=choice))
+    def reestimate(state, requested: dict):
+        fits: dict = {}
         evidence = estimate(
             state.snapshot, state.deals, state.roster, _hierarchy(state.snapshot.lanes),
-            state.as_of, state.known_at, options,
+            state.as_of, state.known_at,
+            replace(_estimate_options(), strength_choices=requested), fit_log=fits,
         )  # fmt: skip
-        used[by_choice[options.pool.strength_choice]].append(
-            options.pool.strength_choice
-        )
-        return evidence
+        return evidence, fits
 
-    runs = bridge_sensitivity(
-        freeze, mid, plan, rc.MID_YEAR, ForecastOptions(), reestimate, best=b
-    )
-    used["best"] = [_estimate_options().pool.strength_choice] * 2
-    return runs, used
+    return bridge_sensitivity(
+        freeze, mid, plan, rc.MID_YEAR, ForecastOptions(), reestimate, best=b, best_fits=best_fits
+    )  # fmt: skip
 
 
 def build(root: Path, variant: str, seed: int) -> dict:
     """The screen document for the generated company at `root`."""
+    fits: dict[str, dict] = {"freeze": {}, "today": {}}
     freeze, mid, plan = (
-        rc.build_state(root, rc.PLAN_DATE),
-        rc.build_state(root, rc.MID_YEAR),
+        rc.build_state(root, rc.PLAN_DATE, fits["freeze"]),
+        rc.build_state(root, rc.MID_YEAR, fits["today"]),
         rc.read_plan(root),
     )
     b = gap_bridge(freeze, mid, plan, rc.MID_YEAR, ForecastOptions())
@@ -2914,7 +2992,7 @@ def build(root: Path, variant: str, seed: int) -> dict:
         inputs.get(item_id(item)) if item and item.metric == "win_rate" else None,
         _sources(b, mid, plan, book, fc),
         explore,
-        _sensitivity(freeze, mid, plan, b),
+        _sensitivity(freeze, mid, plan, b, fits),
     )
 
 

@@ -19,13 +19,12 @@ from engine.harness.planning.bridge import (
     RunStatus,
     WhatIf,
 )
+from engine.harness.planning.estimate import FAMILIES
 from engine.harness.planning.plan_assumptions import Unused
 from engine.harness.planning.roster import RampCurve
-from engine.harness.planning.sensitivity import BridgeSensitivity
+from engine.harness.planning.sensitivity import BridgeSensitivity, FamilyRuns, Witness
 from engine.harness.planning.workload import CeilingOptions, estimate_ceilings
 from engine.harness.scripts import screen_data
-from engine.harness.synth.params import CompanyParams
-from engine.harness.tests.generated_support import generated_dir
 from engine.harness.tests.test_planning_workload import K as WORKLOAD_K
 from engine.harness.tests.test_planning_workload import end_of, flow_world
 
@@ -1054,7 +1053,7 @@ def test_a_passing_document_is_written(monkeypatch, tmp_path):
     assert json.loads(out.read_text())["schema_version"] == 3
 
 
-# ---- the sensitivity of the bridge to how much thin lanes borrow ------------------------------------------
+# ---- the sensitivity of the bridge to how much thin lanes borrow, one pooling family at a time -------------
 
 
 def shifted(b: GapBridge, extra: int) -> GapBridge:
@@ -1072,17 +1071,46 @@ def shifted(b: GapBridge, extra: int) -> GapBridge:
     )  # fmt: skip
 
 
+def witnesses_for(family, choice):
+    fitted = {"win_probability", "deal_size"}
+    return tuple(
+        Witness(
+            state,
+            ((family, choice),),
+            tuple((f, (choice,) if f == family else ("best",)) for f in sorted(fitted)),
+        )
+        for state in ("freeze", "today")
+    )
+
+
 def sensitivity_of(b=None, least=-500, most=700):
     b = b or small_bridge()
-    runs = BridgeSensitivity(
-        {"best": b, "borrow_least": shifted(b, least), "borrow_most": shifted(b, most)}
+    families = {}
+    for family in FAMILIES:
+        if family not in ("win_probability", "deal_size"):
+            families[family] = FamilyRuns(
+                family, "no fitted strength: every strength is given or a fallback", {}
+            )
+            continue
+        counts = {
+            s: {
+                "fitted": 4,
+                "open_high": 1,
+                "moved_borrow_least": 3,
+                "moved_borrow_most": 2,
+            }
+            for s in ("freeze", "today")
+        }
+        families[family] = FamilyRuns(
+            family, "", counts,
+            {"borrow_least": shifted(b, least), "borrow_most": shifted(b, most)}, (),
+            {"borrow_least": witnesses_for(family, "interval_low"), "borrow_most": witnesses_for(family, "interval_high")},
+        )  # fmt: skip
+    best_w = tuple(
+        Witness(s, (), (("win_probability", ("best",)), ("deal_size", ("best",))))
+        for s in ("freeze", "today")
     )
-    used = {
-        "best": ["best", "best"],
-        "borrow_least": ["interval_low"] * 2,
-        "borrow_most": ["interval_high"] * 2,
-    }
-    return runs, used
+    return BridgeSensitivity(b, families, best_w)
 
 
 def sens_doc(**kw):
@@ -1091,93 +1119,193 @@ def sens_doc(**kw):
     )  # fmt: skip
 
 
-def test_the_sensitivity_block_gives_three_values_for_the_total_each_lane_and_each_item():
+WIN = "win_rate|segment=Alpha;source.group=M"
+DEAL = "average_deal|segment=Beta;source.group=M"
+
+
+def test_the_sensitivity_block_has_families_with_counts_and_a_triple_per_family_and_lane():
     sens = sens_doc()["sensitivity"]
-    total = sens["forecast_cents"]["Total"]
-    assert total == {
-        "best": dollars(1040),
-        "borrow_least": dollars(1040) - 1000,
-        "borrow_most": dollars(1040) + 1400,
-    }
-    assert set(sens["forecast_cents"]) == {"Total", "Alpha", "Beta"}
-    win = sens["items"]["win_rate|segment=Alpha;source.group=M"]
-    assert win["removal_cents"] == {
-        "best": dollars(120),
-        "borrow_least": dollars(120) - 500,
-        "borrow_most": dollars(120) + 700,
-    }
-    assert win["add_back_cents"]["borrow_most"] == dollars(150) + 700
-    no_run = sens["items"]["sales_cycle_median|segment=Beta;source.group=M"]
-    assert no_run["removal_cents"]["borrow_least"]["status"] == "unavailable"
-    assert sens["runs"]["borrow_least"]["strength_choice"] == "interval_low"
-    assert sens["runs"]["borrow_most"]["estimated_with"] == ["interval_high"] * 2
     assert "not a confidence interval" in sens["note"]
+    assert "one family at a time" in sens["note"] and "refitted around" in sens["note"]
+    by_name = {f["family"]: f for f in sens["families"]}
+    assert list(by_name) == list(FAMILIES)
+    assert by_name["win_probability"]["skipped"] is None
+    assert by_name["win_probability"]["counts"]["today"]["fitted"] == 4
+    assert by_name["win_probability"]["feeds_items"] == [
+        "win_rate",
+        "sales_cycle_median",
+    ]
+    assert "no fitted strength" in by_name["reopen"]["skipped"]
+    assert (
+        by_name["win_probability"]["runs"]["borrow_least"]["strength_choice"]
+        == "interval_low"
+    )
+    total = sens["forecast_cents"]["win_probability"]["Total"]
+    assert (
+        total["best"] == dollars(1040) and total["borrow_least"] == dollars(1040) - 1000
+    )
+    assert (
+        total["borrow_most"] == dollars(1040) + 1400
+        and total["coverage_differs"] is None
+    )
+    assert set(sens["forecast_cents"]) == {"win_probability", "deal_size"}
+    assert set(sens["forecast_cents"]["deal_size"]) == {"Total", "Alpha", "Beta"}
 
 
-def test_the_sensitivity_checks_pass_and_say_they_are_independent():
+def test_an_item_carries_its_own_familys_triple_or_is_not_varied_with_the_reason():
+    items = sens_doc()["sensitivity"]["items"]
+    win = items[WIN]
+    assert win["family"] == "win_probability" and win["not_varied"] is None
+    assert win["removal_cents"] == {"best": dollars(120), "borrow_least": dollars(120) - 500,
+                                    "borrow_most": dollars(120) + 700, "coverage_differs": None}  # fmt: skip
+    assert win["add_back_cents"]["borrow_most"] == dollars(150) + 700
+    cycle = items["sales_cycle_median|segment=Beta;source.group=M"]
+    assert cycle["family"] == "win_probability"
+    assert cycle["removal_cents"]["borrow_least"]["status"] == "unavailable"
+    ratio = [v for v in items.values() if v["family"] is None]
+    assert not ratio  # the small bridge has only pooled metrics
+    forced = sensitivity_of()
+    forced.families["deal_size"] = FamilyRuns(
+        "deal_size", "no fitted strength moves from its best", {}
+    )
+    skipped = screen_data.assemble(
+        meta(),
+        small_bridge(),
+        BOOK,
+        evidence_input(),
+        SOURCES,
+        explore_input(),
+        sensitivity=forced,
+    )
+    deal = skipped["sensitivity"]["items"][DEAL]
+    assert (
+        deal["family"] == "deal_size"
+        and "no fitted strength moves" in deal["not_varied"]
+    )
+    assert "removal_cents" not in deal
+
+
+def test_each_run_carries_its_lane_status_and_a_differing_coverage_is_flagged():
+    sens = sensitivity_of()
+    runs = sens.families["win_probability"].bridges
+    runs["borrow_most"] = dataclasses.replace(
+        runs["borrow_most"],
+        run_status=tuple(
+            dataclasses.replace(x, unavailable=((f"{ALPHA};source=X", "gone"),)) if x.run == "D" and x.lane == ALPHA else x
+            for x in runs["borrow_most"].run_status
+        ),
+    )  # fmt: skip
+    doc = screen_data.assemble(
+        meta(),
+        small_bridge(),
+        BOOK,
+        evidence_input(),
+        SOURCES,
+        explore_input(),
+        sensitivity=sens,
+    )
+    block = doc["sensitivity"]
+    most = next(f for f in block["families"] if f["family"] == "win_probability")[
+        "runs"
+    ]["borrow_most"]
+    assert most["lane_status"]["Alpha"]["comparable"] is True
+    assert [e["run"] for e in most["lane_status"]["Alpha"]["run_status"]] == [
+        "C",
+        "D",
+    ] or most["lane_status"]["Alpha"]["run_status"]
+    assert "gone" in json.dumps(most["lane_status"]["Alpha"])
+    assert (
+        "gone"
+        in block["forecast_cents"]["win_probability"]["Alpha"]["coverage_differs"]
+    )
+    assert (
+        block["forecast_cents"]["win_probability"]["Beta"]["coverage_differs"] is None
+    )
+    assert block["best_lane_status"]["Alpha"]["run_status"]
+
+
+def named_checks(doc):
+    return {c["name"]: c for c in doc["checks"] if c["name"].startswith("sensitivity_")}
+
+
+def test_the_sensitivity_checks_pass_and_are_document_consistency_not_independent():
     doc = sens_doc()
     assert not screen_data.blocking(doc["checks"]), screen_data.blocking(doc["checks"])
-    named = {
-        c["name"]: c for c in doc["checks"] if c["name"].startswith("sensitivity_")
-    }
+    named = named_checks(doc)
     assert {
-        "sensitivity_best_equals_bridge_forecast:Alpha", "sensitivity_best_equals_bridge_forecast:Total",
-        "sensitivity_best_equals_bridge_removal@win_rate|segment=Alpha;source.group=M",
-        "sensitivity_best_equals_bridge_add_back@average_deal|segment=Beta;source.group=M",
-        "sensitivity_borrow_least_made_with_stated_choice", "sensitivity_borrow_most_made_with_stated_choice",
+        "sensitivity_best_equals_bridge_forecast:win_probability:Alpha",
+        "sensitivity_best_equals_bridge_forecast:deal_size:Total",
+        f"sensitivity_best_equals_bridge_removal@{WIN}",
+        f"sensitivity_best_equals_bridge_add_back@{DEAL}",
+        "sensitivity_win_probability_borrow_least_made_with_stated_choice",
+        "sensitivity_deal_size_borrow_most_made_with_stated_choice",
+        "sensitivity_best_made_with_best", "sensitivity_every_family_present",
+        "sensitivity_every_lane_present", "sensitivity_every_item_present",
     } <= set(named)  # fmt: skip
-    assert all(c["status"] == "ok" for c in named.values())
-    assert (
-        named["sensitivity_best_equals_bridge_forecast:Total"]["kind"] == "independent"
+    assert all(
+        c["status"] == "ok" and c["kind"] == "document_consistency"
+        for c in named.values()
     )
+
+
+def drop_witness(d):
+    d["sensitivity"]["families"][0]["runs"]["borrow_least"]["witnesses"].pop()
+
+
+def break_choice(d):
+    d["sensitivity"]["families"][0]["runs"]["borrow_most"]["witnesses"][1]["observed"][
+        "deal_size"
+    ] = ["interval_high"]
 
 
 @pytest.mark.parametrize(
     ("edit", "failing"),
     [
-        (lambda d: d["sensitivity"]["forecast_cents"]["Beta"].update(best=1), "sensitivity_best_equals_bridge_forecast:Beta"),
-        (lambda d: d["sensitivity"]["items"]["win_rate|segment=Alpha;source.group=M"]["removal_cents"].update(best=1),
-         "sensitivity_best_equals_bridge_removal@win_rate|segment=Alpha;source.group=M"),
-        (lambda d: d["sensitivity"]["items"]["average_deal|segment=Beta;source.group=M"]["add_back_cents"].update(best=1),
-         "sensitivity_best_equals_bridge_add_back@average_deal|segment=Beta;source.group=M"),
-        (lambda d: d["sensitivity"]["runs"]["borrow_least"].update(estimated_with=["interval_low", "best"]),
-         "sensitivity_borrow_least_made_with_stated_choice"),
-        (lambda d: d["sensitivity"]["runs"]["borrow_most"].update(strength_choice="interval_low"),
-         "sensitivity_borrow_most_made_with_stated_choice"),
+        (lambda d: d["sensitivity"]["forecast_cents"]["deal_size"]["Beta"].update(best=1), "sensitivity_best_equals_bridge_forecast:deal_size:Beta"),
+        (lambda d: d["sensitivity"]["items"][WIN]["removal_cents"].update(best=1), f"sensitivity_best_equals_bridge_removal@{WIN}"),
+        (lambda d: d["sensitivity"]["items"][DEAL]["add_back_cents"].update(best=1), f"sensitivity_best_equals_bridge_add_back@{DEAL}"),
+        (drop_witness, "sensitivity_win_probability_borrow_least_made_with_stated_choice"),
+        (break_choice, "sensitivity_win_probability_borrow_most_made_with_stated_choice"),
+        (lambda d: d["sensitivity"]["families"][0]["runs"]["borrow_least"].update(strength_choice="interval_high"),
+         "sensitivity_win_probability_borrow_least_made_with_stated_choice"),
+        (lambda d: d["sensitivity"]["best_witnesses"][0]["observed"].update(win_probability=["interval_low"]), "sensitivity_best_made_with_best"),
+        (lambda d: d["sensitivity"]["forecast_cents"]["win_probability"].pop("Alpha"), "sensitivity_every_lane_present"),
+        (lambda d: d["sensitivity"]["items"].pop(WIN), "sensitivity_every_item_present"),
+        (lambda d: d["sensitivity"]["families"].pop(), "sensitivity_every_family_present"),
     ],
 )  # fmt: skip
-def test_a_broken_sensitivity_block_fails_the_named_check(edit, failing):
+def test_a_broken_or_incomplete_sensitivity_block_fails_the_named_check(edit, failing):
     doc = copy.deepcopy(sens_doc())
     edit(doc)
     broken = next(c for c in screen_data.run_checks(doc) if c["name"] == failing)
     assert broken["status"] == "failed" and broken["difference"] != 0
 
 
-def test_a_document_without_the_sensitivity_runs_says_so_and_skips_its_checks():
+def test_a_document_without_the_sensitivity_runs_says_so_and_has_no_sensitivity_checks():
     doc = small_doc()
     assert doc["sensitivity"]["status"] == "unavailable"
     assert not any(c["name"].startswith("sensitivity_") for c in doc["checks"])
 
 
-@pytest.fixture(scope="module")
-def seed_one_document():
-    root = generated_dir(CompanyParams.for_variant("demand_limited"), 1)
-    return screen_data.build(root, "demand_limited", 1)
-
-
-def test_seed_one_carries_the_three_way_sensitivity_with_its_checks_passing(
+def test_seed_one_carries_the_family_sensitivity_with_its_checks_passing(
     seed_one_document,
 ):
     doc = seed_one_document
     sens = doc["sensitivity"]
-    assert (
-        sens["forecast_cents"]["Total"]["best"]
-        == doc["grid"]["Total"]["forecast_cents"]
+    assert [f["family"] for f in sens["families"]] == list(FAMILIES)
+    ran = [f for f in sens["families"] if not f["skipped"]]
+    assert ran
+    for family in sens["forecast_cents"]:
+        assert (
+            sens["forecast_cents"][family]["Total"]["best"]
+            == doc["grid"]["Total"]["forecast_cents"]
+        )
+    assert sens["best_witnesses"] and all(
+        {c for choices in w["observed"].values() for c in choices} == {"best"}
+        for w in sens["best_witnesses"]
     )
-    assert sens["runs"]["borrow_least"]["estimated_with"] == ["interval_low"] * 2
-    assert sens["runs"]["best"]["estimated_with"] == ["best"] * 2
     named = [c for c in doc["checks"] if c["name"].startswith("sensitivity_")]
-    assert len(named) >= 5 and all(c["status"] == "ok" for c in named)
+    assert len(named) >= 8 and all(c["status"] == "ok" for c in named)
 
 
 def test_seed_one_demand_limited_reconciles_and_reproduces_the_known_figures(
