@@ -122,6 +122,9 @@ class PoolOptions:
         True  # False: the root is the raw ratio (so totals reproduce exactly)
     )
     strength_choice: str = "best"  # best | interval_low | interval_high: which end of a FITTED strength's 95% interval is used
+    fit_log: list | None = field(
+        default=None, repr=False, compare=False
+    )  # every `StrengthFit` made with these options is appended here (a record, never read by a fit)
 
     def __post_init__(self):
         if self.strength_choice not in STRENGTH_CHOICES:
@@ -135,7 +138,8 @@ class PoolOptions:
         shown = [
             f"{f.name}={getattr(self, f.name)!r}"
             for f in fields(self)
-            if f.name != "strength_choice" or self.strength_choice != "best"
+            if f.name not in ("fit_log", "strength_choice")
+            or (f.name == "strength_choice" and self.strength_choice != "best")
         ]
         return f"PoolOptions({', '.join(shown)})"
 
@@ -429,15 +433,24 @@ def _weights(strengths: tuple[float, float] | None, exposure: float):
 def _strength_fit(
     loglik, siblings: int, fallback: float, options: PoolOptions
 ) -> StrengthFit:
+    """The strength at a node. A fitted one is the best, or an end of its own 95% interval when the options
+    say so; the interval is fitted around the parent value the caller passes, which in a pooled hierarchy
+    is the parent's already-chosen value, so a descendant's endpoint is that of the interval fitted given the
+    moved parent, not the endpoint its best run recorded."""
     if options.strength is not None:
-        return StrengthFit(options.strength, "given")
-    if siblings < options.min_siblings:
-        return StrengthFit(fallback, "fallback")
-    fit = _fit_grid(loglik, *options.strength_bounds)
-    if options.strength_choice == "best":
-        return fit
-    end = 0 if options.strength_choice == "interval_low" else 1
-    return replace(fit, strength=fit.interval[end], choice=options.strength_choice)
+        fit = StrengthFit(options.strength, "given")
+    elif siblings < options.min_siblings:
+        fit = StrengthFit(fallback, "fallback")
+    else:
+        fit = _fit_grid(loglik, *options.strength_bounds)
+        if options.strength_choice != "best":
+            end = 0 if options.strength_choice == "interval_low" else 1
+            fit = replace(
+                fit, strength=fit.interval[end], choice=options.strength_choice
+            )
+    if options.fit_log is not None:
+        options.fit_log.append(fit)
+    return fit
 
 
 def _strength(
@@ -902,7 +915,12 @@ def _interval_strengths(
                     f"{cause} strength for days {j * days}-{(j + 1) * days - 1} borrowed from days {src * days}-{(src + 1) * days - 1}: too few siblings or events to fit"
                 )
             else:
-                out[c, j] = fallback_fit()
+                fit = fallback_fit()
+                if not isinstance(fit, StrengthFit):
+                    fit = StrengthFit(float(fit), "fallback")
+                out[c, j] = fit.strength
+                if fits is not None and fit.interval is not None:
+                    fits[c, j] = fit
                 notes.append(
                     f"{cause} strength for days {j * days}-{(j + 1) * days - 1} is the win-probability fit: no interval had siblings and events to fit"
                 )
@@ -991,12 +1009,13 @@ def _combine(child: Sample, up: Sample, strength: np.ndarray, min_at_risk: int):
     ).aggregate()
 
 
-def _win_probability_strength(siblings, mu: float, options: PoolOptions) -> float:
-    """The strength of one fit on the siblings' eventual win probabilities (the last fallback)."""
+def _win_probability_strength(siblings, mu: float, options: PoolOptions) -> StrengthFit:
+    """One fit on the siblings' eventual win probabilities (the last fallback): the whole `StrengthFit`,
+    so a node that rests on it reports its choice and interval."""
     counts = [Counts(e.p_win * e.effective_n, e.effective_n) for e in siblings]
-    return _strength(
+    return _strength_fit(
         _Beta.loglik(counts, mu), len(counts), options.fallback_strength, options
-    )[0]
+    )
 
 
 def pool_incidence(
@@ -1096,6 +1115,6 @@ def pool_incidence(
         )
         out[node] = PooledIncidence(
             node, shown(fit, node), own[node].wins, s.total, p, m / (units(node) + m), m, source, pooled, units(node), notes, *diagnostics,
-            "best" if not fits else options.strength_choice,
+            next((f.choice for f in fits.values() if f.choice != "best"), "best"),
         )  # fmt: skip
     return PooledIncidenceSet(h, out)

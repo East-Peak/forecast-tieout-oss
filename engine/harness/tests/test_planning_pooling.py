@@ -813,6 +813,54 @@ def test_the_incidence_strengths_are_taken_at_the_interval_ends_and_recorded():
     assert low.strength_interval == best.strength_interval
 
 
+def test_the_win_probability_fallback_carries_its_fit_into_every_node_that_uses_it():
+    """Three siblings of ten deals, none resolved: no interval has events to fit, so every strength is the
+    win-probability fit, and that fit's choice and interval are the node's."""
+    samples = {f"l{i}": Sample(np.full(10, 365), np.zeros(10)) for i in range(3)}
+    h = Hierarchy({k: "*" for k in samples} | {"*": None})
+    best = pool_incidence(samples, h, 365, 5).estimates["l0"]
+    assert best.strength_interval is not None and best.prior_choice == "best"
+    for choice, end in (("interval_low", 0), ("interval_high", 1)):
+        alt = pool_incidence(
+            samples, h, 365, 5, PoolOptions(strength_choice=choice)
+        ).estimates["l0"]
+        assert alt.prior_choice == choice
+        assert alt.prior_strength == pytest.approx(best.strength_interval[end])
+        assert alt.strength_interval == best.strength_interval
+        assert alt.strength_at_bound == best.strength_at_bound
+
+
+def test_a_descendant_is_refitted_around_its_already_moved_parent():
+    """The choice is applied top down: a child's interval is the one fitted given the moved parent's value,
+    which is not the interval its best run recorded."""
+    from engine.harness.planning import pooling
+
+    rng = np.random.default_rng(4)
+    parent = {"*": None, "a": "*", "b": "*", "c": "*"}
+    data = {}
+    for g in "abc":
+        for i in range(5):
+            parent[f"{g}{i}"] = g
+            data[f"{g}{i}"] = Counts(
+                float(rng.binomial(200, 0.2 + 0.25 * "abc".index(g))), 200.0
+            )
+    h = Hierarchy(parent)
+    best = pool_beta_binomial(data, h).estimates
+    low = pool_beta_binomial(
+        data, h, PoolOptions(strength_choice="interval_low")
+    ).estimates
+    assert low["a"].parent_value == best["a"].parent_value  # the root is not pooled
+    assert low["a"].value != best["a"].value  # the middle level moved
+    sibs = [Counts(*(data[f"a{i}"].count, data[f"a{i}"].exposure)) for i in range(5)]
+    refit = pooling._fit_grid(pooling._Beta.loglik(sibs, low["a"].value), 0.5, 1e5)
+    assert low["a0"].prior_strength == refit.interval[0]
+    assert (
+        low["a0"].strength_interval == refit.interval
+    )  # fitted given the moved parent
+    assert refit.interval != best["a0"].strength_interval
+    assert low["a0"].prior_strength != best["a0"].strength_interval[0]
+
+
 def test_the_normal_mean_has_no_profile_interval_so_the_choice_leaves_it_at_best():
     parent = {f"l{i}": "*" for i in range(6)} | {"*": None}
     rng = np.random.default_rng(5)
