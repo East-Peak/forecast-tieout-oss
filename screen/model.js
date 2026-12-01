@@ -387,6 +387,58 @@ function itemView(doc, item) {
     hasDrawer: !!evidenceOf(doc, item) || !!scenarioOf(doc, item),
     live: false,
     notLikeForLike: notLikeOf(evidenceOf(doc, item)),
+    soft: firmness(doc, item.item_id, item.add_back_cents)?.grade === "soft",
+  };
+}
+
+// ---- how firm an item's dollars are ---------------------------------------------------------------
+
+// Spread over the size of the as-modeled figure. In this document the ratios fall in three groups, with gaps
+// between 0.22 and 0.28 and between 0.73 and 1.10; the cuts sit in those gaps (the second is "the alternates
+// move the figure by more than its whole size").
+export const FIRM_BELOW = 0.25;
+export const SOFT_FROM = 1;
+
+const SENSITIVITY_ROWS = [
+  { key: "best", label: "As modeled" },
+  { key: "borrow_least", label: "Leaning least on the wider company", bound: "borrow_least_at_bound", edge: "the low end of its search range, so a thin lane leans wholly on its own history" },
+  { key: "borrow_most", label: "Leaning most on the wider company", bound: "borrow_most_at_bound", edge: "the high end of its search range, so a thin lane leans wholly on its parent" },
+];
+
+function sensitivityRow(entry, spec, figures) {
+  const end = entry[spec.key];
+  const hint = (() => {
+    const b = figures[spec.bound];
+    return b && b.at_bound > 0 ? `${b.at_bound} of ${b.moved} fitted strengths that moved sat on ${spec.edge}.` : null;
+  })();
+  const base = { key: spec.key, label: spec.label, hint };
+  if (end && end.status === "unchanged") return { ...base, kind: "unchanged", text: "no change", reason: end.reason };
+  if (typeof end === "number") return { ...base, kind: "value", cents: end, text: fmtSignedThousands(end) };
+  return { ...base, kind: "na", text: NA, reason: end?.reason ?? "not available" };
+}
+
+/**
+ * How firm the add-back dollars shown for an item are: as modeled, and with the model leaning least and most on the
+ * wider company. Null when the document has no entry for the item, or the entry is for other dollars than `shownCents`
+ * (a segment's own copy of a company-wide input has its own figure). Not a confidence interval.
+ */
+export function firmness(doc, itemId, shownCents) {
+  const entry = doc.sensitivity?.items?.[itemId];
+  if (!entry) return null;
+  if (entry.not_varied) return { kind: "not_varied", reason: entry.not_varied };
+  const figures = entry.add_back_cents;
+  if (!figures || figures.best !== shownCents) return null;
+  const rows = SENSITIVITY_ROWS.map((spec) => sensitivityRow(figures, spec, entry));
+  const known = [shownCents, ...rows.filter((r) => r.kind === "value").map((r) => r.cents)];
+  const spreadCents = Math.max(...known) - Math.min(...known);
+  const ratio = spreadCents === 0 ? 0 : shownCents === 0 ? Infinity : spreadCents / Math.abs(shownCents);
+  return {
+    kind: "varied",
+    rows,
+    spread: { cents: spreadCents, text: fmtThousands(spreadCents) },
+    ratio,
+    grade: ratio < FIRM_BELOW ? "firm" : ratio < SOFT_FROM ? "moderate" : "soft",
+    coverage: figures.coverage_differs ?? null,
   };
 }
 
@@ -1456,6 +1508,7 @@ export function itemDrawer(doc, itemId, { active = null } = {}) {
     noRows: ev ? null : "no deal rows behind this input",
     ...(ev ?? { boxes: [], quarters: [], sources: [], table: null, hasLost: false, window: "", estimator: null, estimatorLanes: [], definitions: {}, notLikeForLike: null }),
     toggle,
+    firmness: sc ? firmness(doc, itemId, sc.add_back_cents) : null,
   };
 }
 
