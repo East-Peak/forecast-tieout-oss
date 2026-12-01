@@ -5,6 +5,8 @@ Money is integer cents. A cell the engine cannot supply is `{"status": "unavaila
 zero. The file is written only when every reconciliation check holds; seeds 101 to 120 are refused.
 Schema 2 adds the rows behind every number: the monthly series, the forecast's composition, the deals,
 and evidence and a what-if for every item the engine can trace.
+Schema 3 adds `sensitivity`: the bridge's forecast and every item's dollars three ways, with each fitted
+prior strength at its best and at either end of its own 95% interval (not a confidence interval).
 """
 
 import argparse
@@ -57,6 +59,7 @@ from engine.harness.planning.roster import (
     survival_median,
     tenured_rate,
 )
+from engine.harness.planning.sensitivity import CHOICES, BridgeSensitivity
 from engine.harness.planning.tieout import TARGET_METRIC, _cell_cents, tie_out
 from engine.harness.planning.workload import (
     DEFAULT_CARRY_RAMP,
@@ -72,7 +75,7 @@ from engine.harness.scripts.backtest_dev import (
     generate_company,
 )
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 FISCAL_YEAR_START_MONTH = 2
 ROUNDING_TOLERANCE_CENTS = 100
 COMPOSITION_TOLERANCE_CENTS = 12
@@ -323,6 +326,45 @@ def bridge_blocks(b: GapBridge) -> dict:
             "assumptions": _assumptions(b, lane),
         }
     return out
+
+
+SENSITIVITY_NOTE = (
+    "each figure from three complete bridge runs: every fitted prior strength at its best (the bridge itself), "
+    "at the low end of its own 95% profile interval (borrow_least: a thin lane leans less on its parent) and at "
+    "the high end (borrow_most). These are three values, not a confidence interval and not a bound: an item's "
+    "dollars need not move in one direction with the strength"
+)
+
+
+def _triple_cell(value: int | None):
+    return unavailable("this run gave no figure") if value is None else value
+
+
+def _triple(t) -> dict:
+    return {name: _triple_cell(getattr(t, name)) for name in CHOICES}
+
+
+def sensitivity_block(supplied: tuple[BridgeSensitivity, dict] | None) -> dict:
+    """The three-way figures: `supplied` is the three runs and, for each, the strength choice each of its
+    evidence estimates was made with."""
+    if supplied is None:
+        return unavailable("the sensitivity runs were not supplied")
+    runs, estimated_with = supplied
+    forecast = {"Total": runs.forecast_total()} | {
+        _name(lane): t for lane, t in runs.forecast_by_lane().items()
+    }
+    return {
+        "note": SENSITIVITY_NOTE,
+        "runs": {
+            name: {"strength_choice": choice, "estimated_with": list(estimated_with[name])}
+            for name, choice in CHOICES.items()
+        },
+        "forecast_cents": {k: _triple(t) for k, t in forecast.items()},
+        "items": {
+            f"{metric}|{lane or '*'}": {"removal_cents": _triple(r), "add_back_cents": _triple(a)}
+            for (metric, lane), (r, a) in runs.items().items()
+        },
+    }  # fmt: skip
 
 
 def unused_blocks(b: GapBridge) -> list[dict]:
@@ -1306,6 +1348,44 @@ def _independent_checks(doc: dict) -> list[dict]:
     return checks
 
 
+def _sensitivity_checks(doc: dict) -> list[dict]:
+    """The best run of the sensitivity against the bridge block's own figures, to the cent, and that each
+    alternate's evidence was estimated with the choice it states; skipped (absent) without the runs."""
+    sens = doc["sensitivity"]
+    if not _usable(sens):
+        return []
+    basis = "the sensitivity block's best run against the bridge block's figures, read by separate code from the same bridge"
+    checks = [
+        _check(f"sensitivity_best_equals_bridge_forecast:{s}", forecast["best"], doc["bridge"][s]["runs"]["D"], basis=basis)
+        for s, forecast in sens["forecast_cents"].items()
+        if s in doc["bridge"] and isinstance(forecast["best"], int)
+    ]  # fmt: skip
+    for entry in doc["bridge"]["Total"]["assumptions"]["items"]:
+        found = sens["items"].get(entry["item_id"])
+        for measure, field in (
+            ("removal", "removal_cents"),
+            ("add_back", "add_back_cents"),
+        ):
+            if (
+                found
+                and isinstance(entry[field], int)
+                and isinstance(found[field]["best"], int)
+            ):
+                checks.append(_check(f"sensitivity_best_equals_bridge_{measure}@{entry['item_id']}",
+                                     found[field]["best"], entry[field], basis=basis))  # fmt: skip
+    for name, choice in CHOICES.items():
+        if name == "best":
+            continue
+        run = sens["runs"][name]
+        wrong = sum(w != choice for w in run["estimated_with"]) + (
+            run["strength_choice"] != choice
+        )
+        checks.append(_check(f"sensitivity_{name}_made_with_stated_choice", wrong, 0, unit="count",
+                             compared=len(run["estimated_with"]),
+                             reason="no evidence estimate was recorded for the run"))  # fmt: skip
+    return checks
+
+
 def _scenario_item_checks(doc: dict) -> list[dict]:
     """The same identities as the focus what-if, once for each item's what-if (segments taken together)."""
     grid, checks = doc["grid"], []
@@ -1691,6 +1771,7 @@ def run_checks(doc: dict) -> list[dict]:
         + _deal_checks(doc)
         + _open_expectation_checks(doc)
         + _independent_checks(doc)
+        + _sensitivity_checks(doc)
     )
 
 
@@ -1731,6 +1812,7 @@ def assemble(
     evidence: dict | None,
     sources: dict,
     explore: dict | None = None,
+    sensitivity: tuple[BridgeSensitivity, dict] | None = None,
 ) -> dict:
     """The document from the computed bridge, the open book by lane, the focus item's cohort, the separate
     sources and the exploration inputs (monthly rows, composition, deals and every item's cohort)."""
@@ -1769,6 +1851,7 @@ def assemble(
         "evidence_by_item": evidence_by_item(b, supplied),
         "scenario_by_item": scenario_by_item(b),
         "reconciliation_sources": sources,
+        "sensitivity": sensitivity_block(sensitivity),
     }
     _link_items(doc)
     doc["checks"] = run_checks(doc)

@@ -21,6 +21,7 @@ from engine.harness.planning.bridge import (
 )
 from engine.harness.planning.plan_assumptions import Unused
 from engine.harness.planning.roster import RampCurve
+from engine.harness.planning.sensitivity import BridgeSensitivity
 from engine.harness.planning.workload import CeilingOptions, estimate_ceilings
 from engine.harness.scripts import screen_data
 from engine.harness.synth.params import CompanyParams
@@ -231,7 +232,7 @@ def test_a_month_is_closed_once_its_last_day_has_passed():
 
 def test_the_document_is_versioned_and_labeled_synthetic():
     doc = small_doc()
-    assert doc["schema_version"] == 2
+    assert doc["schema_version"] == 3
     assert doc["meta"]["synthetic"] is True
     assert doc["meta"]["as_of"] == "2025-07-31" and doc["meta"]["fiscal_year"] == 2025
     assert (
@@ -1050,7 +1051,112 @@ def test_a_passing_document_is_written(monkeypatch, tmp_path):
         )
         == 0
     )
-    assert json.loads(out.read_text())["schema_version"] == 2
+    assert json.loads(out.read_text())["schema_version"] == 3
+
+
+# ---- the sensitivity of the bridge to how much thin lanes borrow ------------------------------------------
+
+
+def shifted(b: GapBridge, extra: int) -> GapBridge:
+    """The bridge with every lane's forecast and every item's dollars moved by `extra` cents."""
+    move = lambda w: (
+        w if w.cents is None else dataclasses.replace(w, cents=w.cents + extra)
+    )
+    return dataclasses.replace(
+        b,
+        by_lane=tuple(dataclasses.replace(x, forecast_cents=x.forecast_cents + extra) for x in b.by_lane),
+        items=tuple(
+            dataclasses.replace(i, removal_dollars=move(i.removal_dollars), add_back_dollars=move(i.add_back_dollars))
+            for i in b.items
+        ),
+    )  # fmt: skip
+
+
+def sensitivity_of(b=None, least=-500, most=700):
+    b = b or small_bridge()
+    runs = BridgeSensitivity(
+        {"best": b, "borrow_least": shifted(b, least), "borrow_most": shifted(b, most)}
+    )
+    used = {
+        "best": ["best", "best"],
+        "borrow_least": ["interval_low"] * 2,
+        "borrow_most": ["interval_high"] * 2,
+    }
+    return runs, used
+
+
+def sens_doc(**kw):
+    return screen_data.assemble(
+        meta(), small_bridge(), BOOK, evidence_input(), SOURCES, explore_input(), sensitivity=sensitivity_of(**kw)
+    )  # fmt: skip
+
+
+def test_the_sensitivity_block_gives_three_values_for_the_total_each_lane_and_each_item():
+    sens = sens_doc()["sensitivity"]
+    total = sens["forecast_cents"]["Total"]
+    assert total == {
+        "best": dollars(1040),
+        "borrow_least": dollars(1040) - 1000,
+        "borrow_most": dollars(1040) + 1400,
+    }
+    assert set(sens["forecast_cents"]) == {"Total", "Alpha", "Beta"}
+    win = sens["items"]["win_rate|segment=Alpha;source.group=M"]
+    assert win["removal_cents"] == {
+        "best": dollars(120),
+        "borrow_least": dollars(120) - 500,
+        "borrow_most": dollars(120) + 700,
+    }
+    assert win["add_back_cents"]["borrow_most"] == dollars(150) + 700
+    no_run = sens["items"]["sales_cycle_median|segment=Beta;source.group=M"]
+    assert no_run["removal_cents"]["borrow_least"]["status"] == "unavailable"
+    assert sens["runs"]["borrow_least"]["strength_choice"] == "interval_low"
+    assert sens["runs"]["borrow_most"]["estimated_with"] == ["interval_high"] * 2
+    assert "not a confidence interval" in sens["note"]
+
+
+def test_the_sensitivity_checks_pass_and_say_they_are_independent():
+    doc = sens_doc()
+    assert not screen_data.blocking(doc["checks"]), screen_data.blocking(doc["checks"])
+    named = {
+        c["name"]: c for c in doc["checks"] if c["name"].startswith("sensitivity_")
+    }
+    assert {
+        "sensitivity_best_equals_bridge_forecast:Alpha", "sensitivity_best_equals_bridge_forecast:Total",
+        "sensitivity_best_equals_bridge_removal@win_rate|segment=Alpha;source.group=M",
+        "sensitivity_best_equals_bridge_add_back@average_deal|segment=Beta;source.group=M",
+        "sensitivity_borrow_least_made_with_stated_choice", "sensitivity_borrow_most_made_with_stated_choice",
+    } <= set(named)  # fmt: skip
+    assert all(c["status"] == "ok" for c in named.values())
+    assert (
+        named["sensitivity_best_equals_bridge_forecast:Total"]["kind"] == "independent"
+    )
+
+
+@pytest.mark.parametrize(
+    ("edit", "failing"),
+    [
+        (lambda d: d["sensitivity"]["forecast_cents"]["Beta"].update(best=1), "sensitivity_best_equals_bridge_forecast:Beta"),
+        (lambda d: d["sensitivity"]["items"]["win_rate|segment=Alpha;source.group=M"]["removal_cents"].update(best=1),
+         "sensitivity_best_equals_bridge_removal@win_rate|segment=Alpha;source.group=M"),
+        (lambda d: d["sensitivity"]["items"]["average_deal|segment=Beta;source.group=M"]["add_back_cents"].update(best=1),
+         "sensitivity_best_equals_bridge_add_back@average_deal|segment=Beta;source.group=M"),
+        (lambda d: d["sensitivity"]["runs"]["borrow_least"].update(estimated_with=["interval_low", "best"]),
+         "sensitivity_borrow_least_made_with_stated_choice"),
+        (lambda d: d["sensitivity"]["runs"]["borrow_most"].update(strength_choice="interval_low"),
+         "sensitivity_borrow_most_made_with_stated_choice"),
+    ],
+)  # fmt: skip
+def test_a_broken_sensitivity_block_fails_the_named_check(edit, failing):
+    doc = copy.deepcopy(sens_doc())
+    edit(doc)
+    broken = next(c for c in screen_data.run_checks(doc) if c["name"] == failing)
+    assert broken["status"] == "failed" and broken["difference"] != 0
+
+
+def test_a_document_without_the_sensitivity_runs_says_so_and_skips_its_checks():
+    doc = small_doc()
+    assert doc["sensitivity"]["status"] == "unavailable"
+    assert not any(c["name"].startswith("sensitivity_") for c in doc["checks"])
 
 
 @pytest.fixture(scope="module")
