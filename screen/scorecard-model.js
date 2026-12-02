@@ -121,11 +121,12 @@ function cellView(c, meta, ctx) {
   return {
     variant: c.variant,
     label: c.label,
+    heading: DATE_NAMES[c.label] ?? c.label,
     n: c.n,
     lean: {
       text: leanText(lean),
-      tone: c.label === "mid" && Math.abs(lean) > meta.bias_limit ? "bad" : "",
-      title: `Average error as a share of the average outcome. The aim at mid-year is within ${fmtPct(meta.bias_limit)}.`,
+      tone: Math.abs(lean) > meta.bias_limit ? "bad" : "",
+      title: `Average error as a share of the average outcome. The aim is within ${fmtPct(meta.bias_limit)}.`,
     },
     miss: { text: fmtPct(c.point.typical_miss) },
     range: {

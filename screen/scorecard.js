@@ -59,6 +59,7 @@ function strip(marks, axis) {
 function cellHtml(c, axis) {
   if (!c) return `<div class="scell"></div>`;
   return `<div class="scell">
+    <div class="cellhead">${esc(c.heading)}</div>
     <div class="figs">
       ${figure("Lean", c.lean.text, { tone: c.lean.tone, title: c.lean.title })}
       ${figure("Typical miss", c.miss.text, { title: "On average, how far the forecast is from the year’s bookings, as a share of those bookings, whichever way it misses." })}

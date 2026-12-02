@@ -114,7 +114,7 @@ test("a cell has three figures: lean, typical miss, range", () => {
   assert.equal(c.range.width, "mean width 20.0% of the year");
 });
 
-test("only a bad signal is marked: lean past the limit at mid-year, coverage outside the band", () => {
+test("only a bad signal is marked: lean past the limit at either date, coverage outside the band", () => {
   const rows = buildScorecard(
     doc({
       cells: [
@@ -125,7 +125,8 @@ test("only a bad signal is marked: lean past the limit at mid-year, coverage out
       ],
     }),
   ).rows;
-  assert.equal(rows[0].cells[0].lean.tone, "", "the lean limit is a mid-year test");
+  assert.equal(rows[0].cells[0].lean.tone, "bad", "the lean limit applies at the plan date too");
+  assert.equal(rows[1].cells[0].lean.tone, "", "within the limit is not marked");
   assert.equal(rows[0].cells[1].lean.tone, "bad");
   assert.equal(rows[0].cells[1].range.tone, "bad", "20 of 20 is above the band");
   assert.equal(rows[1].cells[1].range.tone, "", "15 of 20 is inside the band");
@@ -195,4 +196,15 @@ test("the committed synthetic fixture builds a full page model", () => {
 test("a document with no mid-year cells states the plan-date miss instead", () => {
   const v = buildScorecard(doc({ meta: { ...meta, dates: ["plan"] }, cells: doc().cells.filter((c) => c.label === "plan") }));
   assert.match(v.headline, /^At the plan date the forecast lands within 5\.0%/);
+});
+
+test("each cell carries its own date heading, for the stacked layout", () => {
+  const v = buildScorecard(doc());
+  assert.deepEqual(v.rows[0].cells.map((c) => c.heading), ["At the plan date", "At mid-year"]);
+});
+
+test("the lean tooltip does not call the limit a mid-year one", () => {
+  const c = buildScorecard(doc()).rows[0].cells[0];
+  assert.match(c.lean.title, /within 3\.0%/);
+  assert.doesNotMatch(c.lean.title, /mid-year/);
 });

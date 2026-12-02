@@ -404,7 +404,10 @@ button.cell:hover .chev, button.cell:focus-visible .chev, button.cell[aria-expan
 .trow.group { background: transparent; color: var(--text2); font-weight: 500; padding-bottom: 3px; }
 .trow b { font: 600 15px var(--display); }
 .trow .r { text-align: right; }
+/* the date shows in each cell only where the column headings are gone */
+.cellhead { display: none; font: 600 12px Inter, system-ui, sans-serif; margin-bottom: 8px; }
 @media (max-width: 900px) {
+  .cellhead { display: block; }
   .srow { grid-template-columns: minmax(0, 1fr); gap: 14px 0; }
   .srow.shead { display: none; }
   .figs { gap: 0 20px; }
