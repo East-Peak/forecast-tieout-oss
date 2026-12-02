@@ -359,3 +359,54 @@ button.cell:hover .chev, button.cell:focus-visible .chev, button.cell[aria-expan
 .frow .na { font: italic 400 12px Inter, system-ui, sans-serif; }
 .fhead { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .fhead .hint { flex: none; white-space: nowrap; }
+
+/* the accuracy scorecard: same panel, figures and quiet labels as the plan screen */
+.bar .barlink { color: #cfeedd; text-decoration: underline dotted; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.bar .barlink:hover { color: #fff; }
+.subline { margin: 8px 0 0; color: var(--text2); font-size: 12px; }
+.scsheet { overflow: visible; margin-top: 18px; }
+.srow { display: grid; grid-template-columns: 170px repeat(2, minmax(0, 1fr)); gap: 0 32px; padding: 18px 20px; border-top: 1px solid var(--line2); }
+.srow.shead { border-top: 0; padding-bottom: 6px; }
+.colname { font: 500 11px Inter, system-ui, sans-serif; color: var(--text2); }
+.rname { font-weight: 600; }
+.figs { display: grid; grid-template-columns: repeat(3, minmax(0, auto)); justify-content: start; gap: 0 28px; }
+.figs .figure .value { font-size: 20px; white-space: nowrap; }
+.hint { cursor: help; }
+.sublabel { margin: 16px 0 6px; }
+.cmp { display: flex; flex-direction: column; gap: 5px; }
+.cmprow { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 10px; align-items: center; font-size: 12px; color: var(--text2); }
+.cmprow .own { color: var(--text); font-weight: 600; }
+.cname { white-space: nowrap; }
+.cval { position: absolute; top: -3px; line-height: 14px; white-space: nowrap; }
+.track { display: block; height: 8px; position: relative; border-left: 1px solid var(--text3); }
+.track i { position: absolute; left: 0; top: 0; bottom: 0; display: block; }
+.track .mine { background: var(--brand); }
+.track .theirs { background: #b9c0c8; }
+.strip { position: relative; margin: 0 16px; border-bottom: 1px solid var(--line); }
+.strip .gl { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line2); }
+.strip .gl.zero { background: var(--text3); }
+.mrow { position: absolute; left: 0; right: 0; height: 8px; }
+.mrow:hover { background: var(--wash); }
+.mrow .rng { position: absolute; top: 3px; height: 2px; background: #b9c0c8; display: block; }
+.mrow .rng.off { background: var(--red); }
+.mrow .dotm { position: absolute; top: 1px; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: var(--brand); display: block; }
+.ticks { position: relative; height: 16px; margin: 0 16px; font-size: 11px; color: var(--text3); }
+.ticks .tl { position: absolute; top: 3px; transform: translateX(-50%); white-space: nowrap; }
+.ticks .tl.zero { color: var(--text); font-weight: 500; }
+.sect { border-top: 1px solid var(--line2); padding: 18px 20px 16px; }
+.sect h2 { margin: 0 0 4px; font: 600 13px Inter, system-ui, sans-serif; }
+.sect .note { margin: 0 0 8px; max-width: 90ch; }
+.sect .plainlist { margin: 8px 0 0; }
+.stable { max-width: 520px; }
+.trow { display: grid; grid-template-columns: 170px repeat(2, minmax(0, 1fr)); gap: 12px; border-top: 1px solid var(--line2); padding: 7px 0; align-items: baseline; }
+.trow.thead { border-top: 0; font: 500 11px Inter, system-ui, sans-serif; color: var(--text2); padding-bottom: 4px; }
+.trow.group > div { grid-column: 1 / -1; }
+.trow.group { background: transparent; color: var(--text2); font-weight: 500; padding-bottom: 3px; }
+.trow b { font: 600 15px var(--display); }
+.trow .r { text-align: right; }
+@media (max-width: 900px) {
+  .srow { grid-template-columns: minmax(0, 1fr); gap: 14px 0; }
+  .srow.shead { display: none; }
+  .figs { gap: 0 20px; }
+  .trow { grid-template-columns: 110px repeat(2, minmax(0, 1fr)); }
+}

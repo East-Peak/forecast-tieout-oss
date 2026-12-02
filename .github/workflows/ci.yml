@@ -88,6 +88,13 @@ jobs:
       - name: Tests
         run: python -m pytest engine/harness/tests -n auto
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Screen tests
+        run: node --test screen/*.test.js
+
       - name: Generator determinism
         run: python -m engine.harness.synth --verify --variant capacity_constrained --seed 1
 

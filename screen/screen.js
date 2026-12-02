@@ -204,7 +204,8 @@ function renderFooter(v) {
   const checks = `<button type="button" class="link" data-action="checks" aria-expanded="${state.checks}" title="${c.independent} of them compare two separately computed sources">${esc(c.text)}</button>
     ${state.checks ? `<ul class="plainlist">${c.items.map(row).join("")}</ul>` : ""}`;
   const firm = v.firmnessLine ? `<span>${esc(v.firmnessLine)}</span>` : "";
-  return `<footer class="foot">${unused}${checks}${firm}</footer>`;
+  const accuracy = `<a class="link" href="scorecard.html">How accurate is the forecast</a>`;
+  return `<footer class="foot">${unused}${checks}${firm}${accuracy}</footer>`;
 }
 
 function renderPage() {
