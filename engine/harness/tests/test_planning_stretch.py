@@ -1,5 +1,7 @@
 """Load-dependent duration: cycle stretch under load, from stage sojourn times."""
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -165,3 +167,17 @@ def test_unavailable_without_a_stock_or_deals():
         and got.slope is None
         and "deal observations" in got.reason
     )
+
+
+@pytest.mark.parametrize("name", ["open_end", "open_start", "admissions", "reopened"])
+def test_a_lower_bound_workload_stock_shows_no_stretch_whichever_part_is_bounded(name):
+    """The ceiling refuses a stock that is only a lower bound; the stretch reads the same stock."""
+    load = load_path(np.random.default_rng(3))
+    snap = snapshot_with_load(load)
+    kept = getattr(snap, name)
+    snap = replace(snap, **{name: Measure(kept.axes, kept.values, None, "lower_bound")})
+    got = estimate_load_stretch(
+        snap, simulate(load, 0.05, 10.0, 7), AS_OF, K, LoadOptions()
+    )
+    assert got.status == "unavailable" and got.slope is None
+    assert "lower_bound" in got.reason and "stretch" in got.reason
