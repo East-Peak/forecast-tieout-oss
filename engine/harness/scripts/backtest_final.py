@@ -3,7 +3,7 @@
 Run once, after the development backtest is accepted. The configuration is fixed here and in the
 design's dated note, before the run: both company variants, both as-of dates, every held-out seed,
 20 bootstrap replicates per forecast, weekly admission steps, and the hiring benchmark on the
-capacity-constrained company for seeds 101 to 103. The only argument is where to work.
+capacity-constrained company for seeds 101 to 103. The only arguments are where to work and, optionally, where to write the JSON.
 
     python -m engine.harness.scripts.backtest_final --workdir <folder>
 """
@@ -22,8 +22,10 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--workdir", type=Path, required=True)
     ap.add_argument("--workers", type=int, default=6)
+    ap.add_argument("--json", type=Path, help="also write the scored rows as JSON")
     args = ap.parse_args(argv)
     backtest_dev.HELD_OUT_SEEDS = ()  # this run is what they were held out for
+    extra = ["--json", str(args.json)] if args.json else []
     return backtest_dev.main(
         [
             *("--seeds", *SEEDS),
@@ -33,6 +35,7 @@ def main(argv=None) -> int:
             *("--hire-seeds", *HIRE_SEEDS),
             *("--workers", str(args.workers)),
             *("--workdir", str(args.workdir)),
+            *extra,
         ]
     )
 

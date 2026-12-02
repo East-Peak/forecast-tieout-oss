@@ -22,6 +22,7 @@ standard errors in dollars.
 import argparse
 import json
 import multiprocessing
+import subprocess
 import sys
 import tempfile
 import time
@@ -53,6 +54,7 @@ from engine.harness.planning.forecast import (
 from engine.harness.planning.pipeline import open_book
 from engine.harness.planning.pooling import Hierarchy
 from engine.harness.planning.simulate import simulate
+from engine.harness.synth import cli as synth_cli
 from engine.harness.synth.cli import HELD_OUT_SEEDS, generate
 from engine.harness.synth.counterfactual import expected_effects, slip_hire
 from engine.harness.synth.params import VARIANTS, CompanyParams
@@ -375,6 +377,68 @@ def coverage_ok(k: int, n: int) -> bool:
     return COVERAGE_BAND[0] <= k / n <= COVERAGE_BAND[1]
 
 
+def uses_held_out_seeds(seeds) -> bool:
+    """Whether any seed is in the generator's reserved set (read from the generator, so the final run's
+    lifting of this script's own guard does not change the answer)."""
+    return any(s in synth_cli.HELD_OUT_SEEDS for s in seeds)
+
+
+def row_to_json(row: Row) -> dict:
+    """One scored company and date as a JSON-ready row. Dollars stay as floats; a segment carries only
+    the fields the scoring step holds for it."""
+    f = row.f
+    segments = {}
+    for name in sorted({*row.by_segment, *f.by_segment, *f.by_segment_mean}):
+        seg = {
+            key: value
+            for key, value in (
+                ("point", f.by_segment.get(name)),
+                ("mean", f.by_segment_mean.get(name)),
+                ("outcome", row.by_segment.get(name)),
+            )
+            if value is not None
+        }
+        segments[name] = seg
+    return {
+        "variant": f.variant, "seed": f.seed, "label": f.label, "as_of": f.as_of.isoformat(),
+        "outcome": row.outcome, "point": f.point, "mean": f.mean, "q10": f.q10, "q90": f.q90,
+        "segments": segments,
+    }  # fmt: skip
+
+
+def backtest_document(
+    rows, *, draws, seeds, dates, variants, held_out, commit=None
+) -> dict:
+    """The run's rows and what the run was, for the scorecard."""
+    meta = {
+        "draws": draws,
+        "seeds": list(seeds),
+        "dates": list(dates),
+        "variants": list(variants),
+        "bias_limit": BIAS_LIMIT,
+        "coverage_band": list(COVERAGE_BAND),
+        "held_out": held_out,
+    }
+    if commit:
+        meta["commit"] = commit
+    ordered = sorted(rows, key=lambda r: (r.f.variant, r.f.label, r.f.seed))
+    return {"meta": meta, "rows": [row_to_json(r) for r in ordered]}
+
+
+def git_commit() -> str | None:
+    try:
+        out = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=Path(__file__).resolve().parent,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return out.stdout.strip() or None
+
+
 def hire_verdict(forecast_effect: float, mean: float, se: float) -> tuple[str, str]:
     if abs(mean) > 3 * se:
         ratio = forecast_effect / mean
@@ -574,6 +638,7 @@ def main(argv=None) -> int:
     )
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--workdir", type=Path)
+    ap.add_argument("--json", type=Path, help="also write the scored rows as JSON")
     args = ap.parse_args(argv)
     bad = [s for s in [*args.seeds, *args.hire_seeds] if s in HELD_OUT_SEEDS]
     if bad:
@@ -655,6 +720,17 @@ def main(argv=None) -> int:
                         eff[team],
                     )  # the generator's effect is in cents
             hire_table(variant, rows, table)
+    if args.json:
+        document = backtest_document(
+            [r for rows in scored.values() for r in rows],
+            draws=args.draws,
+            seeds=args.seeds,
+            dates=list(dates),
+            variants=args.variants,
+            held_out=uses_held_out_seeds(args.seeds),
+            commit=git_commit(),
+        )
+        args.json.write_text(json.dumps(document, indent=1))
     return 0
 
 
