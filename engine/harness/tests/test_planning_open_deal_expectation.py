@@ -25,13 +25,16 @@ REL = 1e-6
 # losses 2642.293104850664, unidentified 2.4198335122988857, unidentified_dollars 445762.68171004433; with the
 # smallest-within-tolerance rule (replaced) bookings_open was 3031454.0097612715 and unidentified 2.238898772878384.
 # Now: the largest grid strength within 1e-6 of the best, over the whole grid.
+# Then the offers gross-up of a thin BDR lane pooled with other teams' BDR lanes (Enterprise outbound's
+# ratio is its peers', not its team's): bookings_new 22391029.486845545, bookings 25449931.793082945,
+# wins_new 827.6033869450255, losses 2642.0927753734272.
 PINNED_TOTALS = {
     "bookings_open": 3058902.3062374005,
-    "bookings_new": 22391029.486845545,
-    "bookings": 25449931.793082945,
+    "bookings_new": 22204507.63567467,
+    "bookings": 25263409.94191207,
     "wins_open": 71.48561929928715,
-    "wins_new": 827.6033869450255,
-    "losses": 2642.0927753734272,
+    "wins_new": 826.5596861252222,
+    "losses": 2632.14761582796,
     "unidentified": 2.565188083849223,
     "unidentified_dollars": 492124.1439127155,
 }
