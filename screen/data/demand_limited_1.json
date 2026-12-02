@@ -7,7 +7,7 @@
   "freeze_date": "2025-01-24",
   "plan_version": "FY25-v1",
   "fiscal_year": 2025,
-  "commit": "871403610399ed992b5f64496d84ed5d89c50fed",
+  "commit": "206a763ead2b6902ff1737ba776a79b16c3d2ad2",
   "synthetic": true,
   "focus_segment": "Enterprise"
  },
@@ -730,13 +730,13 @@
  "grid": {
   "Enterprise": {
    "target_cents": 547555400,
-   "plan_implied_cents": 356764954,
-   "forecast_cents": 237242275,
+   "plan_implied_cents": 338931420,
+   "forecast_cents": 236585984,
    "forecast_range": {
     "status": "unavailable",
     "reason": "the forecast is an expectation run; the engine's simulation quantiles are not part of the bridge"
    },
-   "gap_cents": 310313125,
+   "gap_cents": 310969416,
    "closed_to_date_cents": 112260000,
    "open_deal_count": 15,
    "open_amount_cents": 350110000,
@@ -778,13 +778,13 @@
   },
   "Total": {
    "target_cents": 1357436600,
-   "plan_implied_cents": 1349601030,
-   "forecast_cents": 1220612438,
+   "plan_implied_cents": 1331767496,
+   "forecast_cents": 1219956147,
    "forecast_range": {
     "status": "unavailable",
     "reason": "the forecast is an expectation run; the engine's simulation quantiles are not part of the bridge"
    },
-   "gap_cents": 136824162,
+   "gap_cents": 137480453,
    "closed_to_date_cents": 582440000,
    "open_deal_count": 151,
    "open_amount_cents": 749860000,
@@ -797,16 +797,16 @@
   "Enterprise": {
    "runs": {
     "A": 547555400,
-    "B": 356764954,
-    "C0": 236470100,
-    "C": 282971260,
-    "D": 237242275
+    "B": 338931420,
+    "C0": 235972547,
+    "C": 282625081,
+    "D": 236585984
    },
    "parts": {
-    "plan_never_tied": 190790446,
-    "state_against_phasing": 120294854,
-    "evidence_refresh_of_unstated_inputs": -46501160,
-    "assumptions_not_holding": 45728985
+    "plan_never_tied": 208623980,
+    "state_against_phasing": 102958873,
+    "evidence_refresh_of_unstated_inputs": -46652534,
+    "assumptions_not_holding": 46039097
    },
    "comparable": true,
    "not_comparable": null,
@@ -814,9 +814,9 @@
    "run_status": [
     {
      "run": "B",
-     "supported_cents": 307426681,
-     "total_cents": 356764954,
-     "filled_cents": 59424941,
+     "supported_cents": 307269058,
+     "total_cents": 338931420,
+     "filled_cents": 41591407,
      "unavailable_model_lanes": [],
      "fallback_filled_model_lanes": [
       "segment=Enterprise;source=BDR Outbound"
@@ -830,8 +830,8 @@
     {
      "run": "C0",
      "supported_cents": 235054167,
-     "total_cents": 236470100,
-     "filled_cents": 28768181,
+     "total_cents": 235972547,
+     "filled_cents": 28270628,
      "unavailable_model_lanes": [],
      "fallback_filled_model_lanes": [
       "segment=Enterprise;source=BDR Outbound"
@@ -844,8 +844,8 @@
     },
     {
      "run": "C",
-     "supported_cents": 282971260,
-     "total_cents": 282971260,
+     "supported_cents": 282625081,
+     "total_cents": 282625081,
      "filled_cents": 0,
      "unavailable_model_lanes": [],
      "fallback_filled_model_lanes": [],
@@ -857,8 +857,8 @@
     },
     {
      "run": "D",
-     "supported_cents": 237242275,
-     "total_cents": 237242275,
+     "supported_cents": 236585984,
+     "total_cents": 236585984,
      "filled_cents": 0,
      "unavailable_model_lanes": [],
      "fallback_filled_model_lanes": [
@@ -938,8 +938,8 @@
       "evidence_exposure": 49.0,
       "owner": "Sales Operations (fictional)",
       "funnel_link": "cycle",
-      "removal_cents": -19654815,
-      "add_back_cents": -9550791,
+      "removal_cents": -18208167,
+      "add_back_cents": -9021223,
       "evidence_id": "sales_cycle_median|segment=Enterprise;source.group=Sales",
       "scenario_id": "sales_cycle_median|segment=Enterprise;source.group=Sales"
      },
@@ -955,8 +955,8 @@
       "evidence_exposure": 49.0,
       "owner": "Sales Operations (fictional)",
       "funnel_link": "win rate",
-      "removal_cents": 17531956,
-      "add_back_cents": 19408734,
+      "removal_cents": 17496930,
+      "add_back_cents": 19334855,
       "evidence_id": "win_rate|segment=Enterprise;source.group=Sales",
       "scenario_id": "win_rate|segment=Enterprise;source.group=Sales"
      },
@@ -1023,8 +1023,8 @@
       "evidence_exposure": 6.0,
       "owner": "Sales Operations (fictional)",
       "funnel_link": "deal size",
-      "removal_cents": 3740861,
-      "add_back_cents": 10683034,
+      "removal_cents": 3501347,
+      "add_back_cents": 9209369,
       "evidence_id": "average_deal|segment=Enterprise;source.group=Sales",
       "scenario_id": "average_deal|segment=Enterprise;source.group=Sales"
      },
@@ -1108,8 +1108,8 @@
       "evidence_exposure": 8.37782340862423,
       "owner": "Sales Operations (fictional)",
       "funnel_link": "demand",
-      "removal_cents": -315529,
-      "add_back_cents": -452558,
+      "removal_cents": -204135,
+      "add_back_cents": -292787,
       "evidence_id": "provisional_bdr_opps_per_ramped_month|segment=Enterprise",
       "scenario_id": "provisional_bdr_opps_per_ramped_month|segment=Enterprise"
      },
@@ -1149,8 +1149,8 @@
      }
     ],
     "items_without_dollars": [],
-    "removal_remainder_cents": 30537054,
-    "add_back_remainder_cents": -23474561
+    "removal_remainder_cents": 29563664,
+    "add_back_remainder_cents": -22306244
    }
   },
   "Mid-Market": {
@@ -1920,16 +1920,16 @@
   "Total": {
    "runs": {
     "A": 1357436600,
-    "B": 1349601030,
-    "C0": 1212590376,
-    "C": 1262473610,
-    "D": 1220612438
+    "B": 1331767496,
+    "C0": 1212092823,
+    "C": 1262127431,
+    "D": 1219956147
    },
    "parts": {
-    "plan_never_tied": 7835570,
-    "state_against_phasing": 137010654,
-    "evidence_refresh_of_unstated_inputs": -49883234,
-    "assumptions_not_holding": 41861172
+    "plan_never_tied": 25669104,
+    "state_against_phasing": 119674673,
+    "evidence_refresh_of_unstated_inputs": -50034608,
+    "assumptions_not_holding": 42171284
    },
    "comparable": true,
    "not_comparable": null,
@@ -1937,9 +1937,9 @@
    "run_status": [
     {
      "run": "B",
-     "supported_cents": 307426681,
-     "total_cents": 356764954,
-     "filled_cents": 59424941,
+     "supported_cents": 307269058,
+     "total_cents": 338931420,
+     "filled_cents": 41591407,
      "unavailable_model_lanes": [],
      "fallback_filled_model_lanes": [
       "segment=Enterprise;source=BDR Outbound"
@@ -1953,8 +1953,8 @@
     {
      "run": "C0",
      "supported_cents": 235054167,
-     "total_cents": 236470100,
-     "filled_cents": 28768181,
+     "total_cents": 235972547,
+     "filled_cents": 28270628,
      "unavailable_model_lanes": [],
      "fallback_filled_model_lanes": [
       "segment=Enterprise;source=BDR Outbound"
@@ -1967,8 +1967,8 @@
     },
     {
      "run": "C",
-     "supported_cents": 282971260,
-     "total_cents": 282971260,
+     "supported_cents": 282625081,
+     "total_cents": 282625081,
      "filled_cents": 0,
      "unavailable_model_lanes": [],
      "fallback_filled_model_lanes": [],
@@ -1980,8 +1980,8 @@
     },
     {
      "run": "D",
-     "supported_cents": 237242275,
-     "total_cents": 237242275,
+     "supported_cents": 236585984,
+     "total_cents": 236585984,
      "filled_cents": 0,
      "unavailable_model_lanes": [],
      "fallback_filled_model_lanes": [
@@ -2210,8 +2210,8 @@
       "evidence_exposure": 49.0,
       "owner": "Sales Operations (fictional)",
       "funnel_link": "cycle",
-      "removal_cents": -19654815,
-      "add_back_cents": -9550791,
+      "removal_cents": -18208167,
+      "add_back_cents": -9021223,
       "evidence_id": "sales_cycle_median|segment=Enterprise;source.group=Sales",
       "scenario_id": "sales_cycle_median|segment=Enterprise;source.group=Sales"
      },
@@ -2227,8 +2227,8 @@
       "evidence_exposure": 49.0,
       "owner": "Sales Operations (fictional)",
       "funnel_link": "win rate",
-      "removal_cents": 17531956,
-      "add_back_cents": 19408734,
+      "removal_cents": 17496930,
+      "add_back_cents": 19334855,
       "evidence_id": "win_rate|segment=Enterprise;source.group=Sales",
       "scenario_id": "win_rate|segment=Enterprise;source.group=Sales"
      },
@@ -2380,8 +2380,8 @@
       "evidence_exposure": 6.0,
       "owner": "Sales Operations (fictional)",
       "funnel_link": "deal size",
-      "removal_cents": 3740861,
-      "add_back_cents": 10683034,
+      "removal_cents": 3501347,
+      "add_back_cents": 9209369,
       "evidence_id": "average_deal|segment=Enterprise;source.group=Sales",
       "scenario_id": "average_deal|segment=Enterprise;source.group=Sales"
      },
@@ -2692,23 +2692,6 @@
       "scenario_id": "provisional_ae_self_sourced_per_ramped_month|segment=SMB"
      },
      {
-      "item_id": "provisional_bdr_opps_per_ramped_month|segment=Enterprise",
-      "metric": "provisional_bdr_opps_per_ramped_month",
-      "plan_lane": "segment=Enterprise",
-      "unit": "count",
-      "plan_value": 1.0,
-      "evidence_value": 1.3217799520367248,
-      "evidence_note": null,
-      "evidence_count": 9.0,
-      "evidence_exposure": 8.37782340862423,
-      "owner": "Sales Operations (fictional)",
-      "funnel_link": "demand",
-      "removal_cents": -315529,
-      "add_back_cents": -452558,
-      "evidence_id": "provisional_bdr_opps_per_ramped_month|segment=Enterprise",
-      "scenario_id": "provisional_bdr_opps_per_ramped_month|segment=Enterprise"
-     },
-     {
       "item_id": "sales_cycle_median|segment=SMB;source.group=Marketing",
       "metric": "sales_cycle_median",
       "plan_lane": "segment=SMB;source.group=Marketing",
@@ -2724,6 +2707,23 @@
       "add_back_cents": 268224,
       "evidence_id": "sales_cycle_median|segment=SMB;source.group=Marketing",
       "scenario_id": "sales_cycle_median|segment=SMB;source.group=Marketing"
+     },
+     {
+      "item_id": "provisional_bdr_opps_per_ramped_month|segment=Enterprise",
+      "metric": "provisional_bdr_opps_per_ramped_month",
+      "plan_lane": "segment=Enterprise",
+      "unit": "count",
+      "plan_value": 1.0,
+      "evidence_value": 1.3217799520367248,
+      "evidence_note": null,
+      "evidence_count": 9.0,
+      "evidence_exposure": 8.37782340862423,
+      "owner": "Sales Operations (fictional)",
+      "funnel_link": "demand",
+      "removal_cents": -204135,
+      "add_back_cents": -292787,
+      "evidence_id": "provisional_bdr_opps_per_ramped_month|segment=Enterprise",
+      "scenario_id": "provisional_bdr_opps_per_ramped_month|segment=Enterprise"
      },
      {
       "item_id": "sales_cycle_median|segment=SMB;source.group=Partner",
@@ -2846,8 +2846,8 @@
      }
     ],
     "items_without_dollars": [],
-    "removal_remainder_cents": 39009305,
-    "add_back_remainder_cents": -31745545
+    "removal_remainder_cents": 38035915,
+    "add_back_remainder_cents": -30577228
    }
   }
  },
@@ -3413,22 +3413,22 @@
   },
   "add_back_cents": 44684204,
   "forecast_cents": {
-   "Enterprise": 281926479,
+   "Enterprise": 281270188,
    "Mid-Market": 641289289,
    "SMB": 342080874,
-   "Total": 1265296642
+   "Total": 1264640351
   },
   "gap_cents": {
-   "Enterprise": 265628921,
+   "Enterprise": 266285212,
    "Mid-Market": -128083689,
    "SMB": -45405274,
-   "Total": 92139958
+   "Total": 92796249
   },
   "reset_forecast_cents": {
-   "Enterprise": 237242275,
+   "Enterprise": 236585984,
    "Mid-Market": 641289289,
    "SMB": 342080874,
-   "Total": 1220612438
+   "Total": 1219956147
   }
  },
  "monthly": {
@@ -3437,7 +3437,7 @@
     "month": "2025-02",
     "closed": true,
     "target_cents": 37700536,
-    "plan_implied_cents": 36886013,
+    "plan_implied_cents": 36871514,
     "actual_closed_cents": 54130000,
     "forecast_cents": 54130000
    },
@@ -3445,7 +3445,7 @@
     "month": "2025-03",
     "closed": true,
     "target_cents": 26928954,
-    "plan_implied_cents": 12790526,
+    "plan_implied_cents": 12647402,
     "actual_closed_cents": 24000000,
     "forecast_cents": 24000000
    },
@@ -3453,7 +3453,7 @@
     "month": "2025-04",
     "closed": true,
     "target_cents": 39495799,
-    "plan_implied_cents": 8159356,
+    "plan_implied_cents": 8007891,
     "actual_closed_cents": 10980000,
     "forecast_cents": 10980000
    },
@@ -3461,7 +3461,7 @@
     "month": "2025-05",
     "closed": true,
     "target_cents": 16157372,
-    "plan_implied_cents": 10673434,
+    "plan_implied_cents": 10509761,
     "actual_closed_cents": 19210000,
     "forecast_cents": 19210000
    },
@@ -3469,7 +3469,7 @@
     "month": "2025-06",
     "closed": true,
     "target_cents": 35905272,
-    "plan_implied_cents": 18158396,
+    "plan_implied_cents": 17469837,
     "actual_closed_cents": 3940000,
     "forecast_cents": 3940000
    },
@@ -3477,7 +3477,7 @@
     "month": "2025-07",
     "closed": true,
     "target_cents": 55653172,
-    "plan_implied_cents": 25532742,
+    "plan_implied_cents": 24432238,
     "actual_closed_cents": 0,
     "forecast_cents": 0
    },
@@ -3485,67 +3485,67 @@
     "month": "2025-08",
     "closed": false,
     "target_cents": 46676854,
-    "plan_implied_cents": 23316868,
+    "plan_implied_cents": 22116191,
     "actual_closed_cents": {
      "status": "unavailable",
      "reason": "the month is not closed at the as-of date"
     },
-    "forecast_cents": 22454823
+    "forecast_cents": 22454005
    },
    {
     "month": "2025-09",
     "closed": false,
     "target_cents": 53857908,
-    "plan_implied_cents": 35019183,
+    "plan_implied_cents": 33005107,
     "actual_closed_cents": {
      "status": "unavailable",
      "reason": "the month is not closed at the as-of date"
     },
-    "forecast_cents": 29006430
+    "forecast_cents": 28997227
    },
    {
     "month": "2025-10",
     "closed": false,
     "target_cents": 50267381,
-    "plan_implied_cents": 45024072,
+    "plan_implied_cents": 41890630,
     "actual_closed_cents": {
      "status": "unavailable",
      "reason": "the month is not closed at the as-of date"
     },
-    "forecast_cents": 25892942
+    "forecast_cents": 25873192
    },
    {
     "month": "2025-11",
     "closed": false,
     "target_cents": 44881590,
-    "plan_implied_cents": 47651314,
+    "plan_implied_cents": 44685615,
     "actual_closed_cents": {
      "status": "unavailable",
      "reason": "the month is not closed at the as-of date"
     },
-    "forecast_cents": 14614617
+    "forecast_cents": 14516918
    },
    {
     "month": "2025-12",
     "closed": false,
     "target_cents": 87967917,
-    "plan_implied_cents": 45671353,
+    "plan_implied_cents": 42746743,
     "actual_closed_cents": {
      "status": "unavailable",
      "reason": "the month is not closed at the as-of date"
     },
-    "forecast_cents": 17174453
+    "forecast_cents": 17001338
    },
    {
     "month": "2026-01",
     "closed": false,
     "target_cents": 52062645,
-    "plan_implied_cents": 47881697,
+    "plan_implied_cents": 44548491,
     "actual_closed_cents": {
      "status": "unavailable",
      "reason": "the month is not closed at the as-of date"
     },
-    "forecast_cents": 15839010
+    "forecast_cents": 15483304
    }
   ],
   "Mid-Market": [
@@ -3785,7 +3785,7 @@
     "month": "2025-02",
     "closed": true,
     "target_cents": 93462848,
-    "plan_implied_cents": 116224672,
+    "plan_implied_cents": 116210173,
     "actual_closed_cents": 103510000,
     "forecast_cents": 103510000
    },
@@ -3793,7 +3793,7 @@
     "month": "2025-03",
     "closed": true,
     "target_cents": 66759177,
-    "plan_implied_cents": 106482265,
+    "plan_implied_cents": 106339141,
     "actual_closed_cents": 138280000,
     "forecast_cents": 138280000
    },
@@ -3801,7 +3801,7 @@
     "month": "2025-04",
     "closed": true,
     "target_cents": 97913459,
-    "plan_implied_cents": 94642432,
+    "plan_implied_cents": 94490967,
     "actual_closed_cents": 68670000,
     "forecast_cents": 68670000
    },
@@ -3809,7 +3809,7 @@
     "month": "2025-05",
     "closed": true,
     "target_cents": 40055506,
-    "plan_implied_cents": 93644814,
+    "plan_implied_cents": 93481141,
     "actual_closed_cents": 122430000,
     "forecast_cents": 122430000
    },
@@ -3817,7 +3817,7 @@
     "month": "2025-06",
     "closed": true,
     "target_cents": 89012236,
-    "plan_implied_cents": 96655274,
+    "plan_implied_cents": 95966715,
     "actual_closed_cents": 88320000,
     "forecast_cents": 88320000
    },
@@ -3825,7 +3825,7 @@
     "month": "2025-07",
     "closed": true,
     "target_cents": 137968966,
-    "plan_implied_cents": 103866262,
+    "plan_implied_cents": 102765758,
     "actual_closed_cents": 61230000,
     "forecast_cents": 61230000
    },
@@ -3833,67 +3833,67 @@
     "month": "2025-08",
     "closed": false,
     "target_cents": 115715907,
-    "plan_implied_cents": 95697627,
+    "plan_implied_cents": 94496950,
     "actual_closed_cents": {
      "status": "unavailable",
      "reason": "the month is not closed at the as-of date"
     },
-    "forecast_cents": 111771726
+    "forecast_cents": 111770908
    },
    {
     "month": "2025-09",
     "closed": false,
     "target_cents": 133518354,
-    "plan_implied_cents": 101938731,
+    "plan_implied_cents": 99924655,
     "actual_closed_cents": {
      "status": "unavailable",
      "reason": "the month is not closed at the as-of date"
     },
-    "forecast_cents": 104797715
+    "forecast_cents": 104788512
    },
    {
     "month": "2025-10",
     "closed": false,
     "target_cents": 124617131,
-    "plan_implied_cents": 125128745,
+    "plan_implied_cents": 121995303,
     "actual_closed_cents": {
      "status": "unavailable",
      "reason": "the month is not closed at the as-of date"
     },
-    "forecast_cents": 107743653
+    "forecast_cents": 107723903
    },
    {
     "month": "2025-11",
     "closed": false,
     "target_cents": 111265295,
-    "plan_implied_cents": 136879573,
+    "plan_implied_cents": 133913874,
     "actual_closed_cents": {
      "status": "unavailable",
      "reason": "the month is not closed at the as-of date"
     },
-    "forecast_cents": 100851855
+    "forecast_cents": 100754156
    },
    {
     "month": "2025-12",
     "closed": false,
     "target_cents": 218079978,
-    "plan_implied_cents": 141699321,
+    "plan_implied_cents": 138774711,
     "actual_closed_cents": {
      "status": "unavailable",
      "reason": "the month is not closed at the as-of date"
     },
-    "forecast_cents": 109628524
+    "forecast_cents": 109455409
    },
    {
     "month": "2026-01",
     "closed": false,
     "target_cents": 129067743,
-    "plan_implied_cents": 136741314,
+    "plan_implied_cents": 133408108,
     "actual_closed_cents": {
      "status": "unavailable",
      "reason": "the month is not closed at the as-of date"
     },
-    "forecast_cents": 103378965
+    "forecast_cents": 103023259
    }
   ]
  },
@@ -3905,8 +3905,8 @@
    "from_open_deals_after_reopen_cents": 185029,
    "from_open_deals_currently_open_cents": 105826497,
    "from_reopen_expectation_cents": 185029,
-   "from_future_pipeline_cents": 18970749,
-   "from_future_pipeline_not_yet_created_cents": 18667238,
+   "from_future_pipeline_cents": 18314458,
+   "from_future_pipeline_not_yet_created_cents": 18010947,
    "from_lost_deals_reopening_cents": 303511,
    "part_month_actual_cents": 0,
    "model_lanes_without_future_production": []
@@ -3944,8 +3944,8 @@
    "from_open_deals_after_reopen_cents": 2216756,
    "from_open_deals_currently_open_cents": 281719047,
    "from_reopen_expectation_cents": 2216756,
-   "from_future_pipeline_cents": 354236635,
-   "from_future_pipeline_not_yet_created_cents": 351078378,
+   "from_future_pipeline_cents": 353580344,
+   "from_future_pipeline_not_yet_created_cents": 350422087,
    "from_lost_deals_reopening_cents": 3158257,
    "part_month_actual_cents": 0,
    "model_lanes_without_future_production": [],
@@ -49887,193 +49887,6 @@
     ]
    }
   },
-  "provisional_bdr_opps_per_ramped_month|segment=Enterprise": {
-   "metric": "provisional_bdr_opps_per_ramped_month",
-   "plan_lane": "segment=Enterprise",
-   "unit": "count",
-   "plan_value": 1.0,
-   "evidence_value": 1.3217799520367248,
-   "evidence_note": null,
-   "plan_basis": "opportunities sourced per ramped BDR person-month in the segment, as the plan states it, ramped under the plan's own ramp",
-   "modeled_basis": "opportunities sourced by BDRs of the segment in person-months lying wholly past tenure month 12 (tenure month 13 on), over those person-months, in the newest 12 closed months, then pooled toward the other segments by gamma-Poisson (the aggregate rate)",
-   "comparable": false,
-   "comparable_reason": "the plan's rate is per ramped person-month under its own ramp curve; the model's counts only months wholly past tenure month 12 and pools the segment toward the others",
-   "raw": {
-    "formula": "opportunities sourced in whole-tenured person-months over those person-months, the segment's newest 12 closed months",
-    "numerator": 9,
-    "denominator": 8.37782340862423,
-    "value": 1.074264705882353
-   },
-   "estimation_window": {
-    "months": [
-     "2024-08",
-     "2025-07"
-    ],
-    "segment": "Enterprise",
-    "known_at": "2025-07-31T23:59:59Z"
-   },
-   "rows_kind": "person_month",
-   "rows": [
-    {
-     "month": "2024-08",
-     "segment": "Enterprise",
-     "employed_heads": 1,
-     "person_months": 1.0184804928131417,
-     "tenured_person_months": 1.0184804928131417,
-     "opportunities_sourced": 0,
-     "opportunities_sourced_by_tenured": 0
-    },
-    {
-     "month": "2024-09",
-     "segment": "Enterprise",
-     "employed_heads": 1,
-     "person_months": 0.9856262833675564,
-     "tenured_person_months": 0.9856262833675564,
-     "opportunities_sourced": 0,
-     "opportunities_sourced_by_tenured": 0
-    },
-    {
-     "month": "2024-10",
-     "segment": "Enterprise",
-     "employed_heads": 1,
-     "person_months": 1.0184804928131417,
-     "tenured_person_months": 1.0184804928131417,
-     "opportunities_sourced": 2,
-     "opportunities_sourced_by_tenured": 2
-    },
-    {
-     "month": "2024-11",
-     "segment": "Enterprise",
-     "employed_heads": 1,
-     "person_months": 0.9856262833675564,
-     "tenured_person_months": 0.9856262833675564,
-     "opportunities_sourced": 1,
-     "opportunities_sourced_by_tenured": 1
-    },
-    {
-     "month": "2024-12",
-     "segment": "Enterprise",
-     "employed_heads": 1,
-     "person_months": 1.0184804928131417,
-     "tenured_person_months": 1.0184804928131417,
-     "opportunities_sourced": 2,
-     "opportunities_sourced_by_tenured": 2
-    },
-    {
-     "month": "2025-01",
-     "segment": "Enterprise",
-     "employed_heads": 1,
-     "person_months": 1.0184804928131417,
-     "tenured_person_months": 1.0184804928131417,
-     "opportunities_sourced": 0,
-     "opportunities_sourced_by_tenured": 0
-    },
-    {
-     "month": "2025-02",
-     "segment": "Enterprise",
-     "employed_heads": 1,
-     "person_months": 0.919917864476386,
-     "tenured_person_months": 0.919917864476386,
-     "opportunities_sourced": 0,
-     "opportunities_sourced_by_tenured": 0
-    },
-    {
-     "month": "2025-03",
-     "segment": "Enterprise",
-     "employed_heads": 1,
-     "person_months": 1.0184804928131417,
-     "tenured_person_months": 1.0184804928131417,
-     "opportunities_sourced": 0,
-     "opportunities_sourced_by_tenured": 0
-    },
-    {
-     "month": "2025-04",
-     "segment": "Enterprise",
-     "employed_heads": 1,
-     "person_months": 0.3942505133470226,
-     "tenured_person_months": 0.3942505133470226,
-     "opportunities_sourced": 4,
-     "opportunities_sourced_by_tenured": 4
-    },
-    {
-     "month": "2025-05",
-     "segment": "Enterprise",
-     "employed_heads": 0,
-     "person_months": 0.0,
-     "tenured_person_months": 0.0,
-     "opportunities_sourced": 0,
-     "opportunities_sourced_by_tenured": 0
-    },
-    {
-     "month": "2025-06",
-     "segment": "Enterprise",
-     "employed_heads": 0,
-     "person_months": 0.0,
-     "tenured_person_months": 0.0,
-     "opportunities_sourced": 0,
-     "opportunities_sourced_by_tenured": 0
-    },
-    {
-     "month": "2025-07",
-     "segment": "Enterprise",
-     "employed_heads": 1,
-     "person_months": 0.3613963039014374,
-     "tenured_person_months": 0.0,
-     "opportunities_sourced": 0,
-     "opportunities_sourced_by_tenured": 0
-    }
-   ],
-   "people": [
-    {
-     "person_id": "P-013",
-     "start_date": "2022-05-02",
-     "person_months": 8.37782340862423,
-     "tenured_person_months": 8.37782340862423,
-     "opportunities_sourced": 9,
-     "opportunities_sourced_by_tenured": 9
-    },
-    {
-     "person_id": "P-013-B",
-     "start_date": "2025-07-21",
-     "person_months": 0.3613963039014374,
-     "tenured_person_months": 0.0,
-     "opportunities_sourced": 0,
-     "opportunities_sourced_by_tenured": 0
-    }
-   ],
-   "estimator": {
-    "lane": "segment=Enterprise;source=BDR Outbound",
-    "count": 9.0,
-    "exposure": 8.37782340862423,
-    "aggregate_rate": 1.3217799520367248,
-    "lane_share": 1.0,
-    "lane_rate": 1.3217799520367248,
-    "low95": 0.5655142172672403,
-    "high95": 2.0780456868062096,
-    "parent": "*",
-    "weight_on_parent": 0.0563201110211634,
-    "months_with_two_roles_excluded_all_history": 0
-   },
-   "pooling_support": {
-    "method": "gamma-Poisson on tenured person-months, each segment shrunk toward the pooled rate of every segment of the role",
-    "parent": "*",
-    "weight_on_parent": 0.0563201110211634,
-    "own_rate": 1.074264705882353,
-    "implied_parent_rate": 5.469057998483695,
-    "other_segments": [
-     {
-      "segment": "Mid-Market",
-      "opportunities_sourced_by_tenured": 41,
-      "tenured_person_months": 17.018480492813143
-     },
-     {
-      "segment": "SMB",
-      "opportunities_sourced_by_tenured": 187,
-      "tenured_person_months": 17.93839835728953
-     }
-    ]
-   }
-  },
   "sales_cycle_median|segment=SMB;source.group=Marketing": {
    "metric": "sales_cycle_median",
    "plan_lane": "segment=SMB;source.group=Marketing",
@@ -52259,6 +52072,193 @@
      "cycle_days": 22
     }
    ]
+  },
+  "provisional_bdr_opps_per_ramped_month|segment=Enterprise": {
+   "metric": "provisional_bdr_opps_per_ramped_month",
+   "plan_lane": "segment=Enterprise",
+   "unit": "count",
+   "plan_value": 1.0,
+   "evidence_value": 1.3217799520367248,
+   "evidence_note": null,
+   "plan_basis": "opportunities sourced per ramped BDR person-month in the segment, as the plan states it, ramped under the plan's own ramp",
+   "modeled_basis": "opportunities sourced by BDRs of the segment in person-months lying wholly past tenure month 12 (tenure month 13 on), over those person-months, in the newest 12 closed months, then pooled toward the other segments by gamma-Poisson (the aggregate rate)",
+   "comparable": false,
+   "comparable_reason": "the plan's rate is per ramped person-month under its own ramp curve; the model's counts only months wholly past tenure month 12 and pools the segment toward the others",
+   "raw": {
+    "formula": "opportunities sourced in whole-tenured person-months over those person-months, the segment's newest 12 closed months",
+    "numerator": 9,
+    "denominator": 8.37782340862423,
+    "value": 1.074264705882353
+   },
+   "estimation_window": {
+    "months": [
+     "2024-08",
+     "2025-07"
+    ],
+    "segment": "Enterprise",
+    "known_at": "2025-07-31T23:59:59Z"
+   },
+   "rows_kind": "person_month",
+   "rows": [
+    {
+     "month": "2024-08",
+     "segment": "Enterprise",
+     "employed_heads": 1,
+     "person_months": 1.0184804928131417,
+     "tenured_person_months": 1.0184804928131417,
+     "opportunities_sourced": 0,
+     "opportunities_sourced_by_tenured": 0
+    },
+    {
+     "month": "2024-09",
+     "segment": "Enterprise",
+     "employed_heads": 1,
+     "person_months": 0.9856262833675564,
+     "tenured_person_months": 0.9856262833675564,
+     "opportunities_sourced": 0,
+     "opportunities_sourced_by_tenured": 0
+    },
+    {
+     "month": "2024-10",
+     "segment": "Enterprise",
+     "employed_heads": 1,
+     "person_months": 1.0184804928131417,
+     "tenured_person_months": 1.0184804928131417,
+     "opportunities_sourced": 2,
+     "opportunities_sourced_by_tenured": 2
+    },
+    {
+     "month": "2024-11",
+     "segment": "Enterprise",
+     "employed_heads": 1,
+     "person_months": 0.9856262833675564,
+     "tenured_person_months": 0.9856262833675564,
+     "opportunities_sourced": 1,
+     "opportunities_sourced_by_tenured": 1
+    },
+    {
+     "month": "2024-12",
+     "segment": "Enterprise",
+     "employed_heads": 1,
+     "person_months": 1.0184804928131417,
+     "tenured_person_months": 1.0184804928131417,
+     "opportunities_sourced": 2,
+     "opportunities_sourced_by_tenured": 2
+    },
+    {
+     "month": "2025-01",
+     "segment": "Enterprise",
+     "employed_heads": 1,
+     "person_months": 1.0184804928131417,
+     "tenured_person_months": 1.0184804928131417,
+     "opportunities_sourced": 0,
+     "opportunities_sourced_by_tenured": 0
+    },
+    {
+     "month": "2025-02",
+     "segment": "Enterprise",
+     "employed_heads": 1,
+     "person_months": 0.919917864476386,
+     "tenured_person_months": 0.919917864476386,
+     "opportunities_sourced": 0,
+     "opportunities_sourced_by_tenured": 0
+    },
+    {
+     "month": "2025-03",
+     "segment": "Enterprise",
+     "employed_heads": 1,
+     "person_months": 1.0184804928131417,
+     "tenured_person_months": 1.0184804928131417,
+     "opportunities_sourced": 0,
+     "opportunities_sourced_by_tenured": 0
+    },
+    {
+     "month": "2025-04",
+     "segment": "Enterprise",
+     "employed_heads": 1,
+     "person_months": 0.3942505133470226,
+     "tenured_person_months": 0.3942505133470226,
+     "opportunities_sourced": 4,
+     "opportunities_sourced_by_tenured": 4
+    },
+    {
+     "month": "2025-05",
+     "segment": "Enterprise",
+     "employed_heads": 0,
+     "person_months": 0.0,
+     "tenured_person_months": 0.0,
+     "opportunities_sourced": 0,
+     "opportunities_sourced_by_tenured": 0
+    },
+    {
+     "month": "2025-06",
+     "segment": "Enterprise",
+     "employed_heads": 0,
+     "person_months": 0.0,
+     "tenured_person_months": 0.0,
+     "opportunities_sourced": 0,
+     "opportunities_sourced_by_tenured": 0
+    },
+    {
+     "month": "2025-07",
+     "segment": "Enterprise",
+     "employed_heads": 1,
+     "person_months": 0.3613963039014374,
+     "tenured_person_months": 0.0,
+     "opportunities_sourced": 0,
+     "opportunities_sourced_by_tenured": 0
+    }
+   ],
+   "people": [
+    {
+     "person_id": "P-013",
+     "start_date": "2022-05-02",
+     "person_months": 8.37782340862423,
+     "tenured_person_months": 8.37782340862423,
+     "opportunities_sourced": 9,
+     "opportunities_sourced_by_tenured": 9
+    },
+    {
+     "person_id": "P-013-B",
+     "start_date": "2025-07-21",
+     "person_months": 0.3613963039014374,
+     "tenured_person_months": 0.0,
+     "opportunities_sourced": 0,
+     "opportunities_sourced_by_tenured": 0
+    }
+   ],
+   "estimator": {
+    "lane": "segment=Enterprise;source=BDR Outbound",
+    "count": 9.0,
+    "exposure": 8.37782340862423,
+    "aggregate_rate": 1.3217799520367248,
+    "lane_share": 1.0,
+    "lane_rate": 1.3217799520367248,
+    "low95": 0.5655142172672403,
+    "high95": 2.0780456868062096,
+    "parent": "*",
+    "weight_on_parent": 0.0563201110211634,
+    "months_with_two_roles_excluded_all_history": 0
+   },
+   "pooling_support": {
+    "method": "gamma-Poisson on tenured person-months, each segment shrunk toward the pooled rate of every segment of the role",
+    "parent": "*",
+    "weight_on_parent": 0.0563201110211634,
+    "own_rate": 1.074264705882353,
+    "implied_parent_rate": 5.469057998483695,
+    "other_segments": [
+     {
+      "segment": "Mid-Market",
+      "opportunities_sourced_by_tenured": 41,
+      "tenured_person_months": 17.018480492813143
+     },
+     {
+      "segment": "SMB",
+      "opportunities_sourced_by_tenured": 187,
+      "tenured_person_months": 17.93839835728953
+     }
+    ]
+   }
   },
   "sales_cycle_median|segment=SMB;source.group=Partner": {
    "metric": "sales_cycle_median",
@@ -55970,22 +55970,22 @@
    },
    "add_back_cents": 44684204,
    "forecast_cents": {
-    "Enterprise": 281926479,
+    "Enterprise": 281270188,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1265296642
+    "Total": 1264640351
    },
    "gap_cents": {
-    "Enterprise": 265628921,
+    "Enterprise": 266285212,
     "Mid-Market": -128083689,
     "SMB": -45405274,
-    "Total": 92139958
+    "Total": 92796249
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "mql_to_opportunity|source=Paid": {
@@ -56006,22 +56006,22 @@
    },
    "add_back_cents": -26223533,
    "forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 624568487,
     "SMB": 332578143,
-    "Total": 1194388905
+    "Total": 1193732614
    },
    "gap_cents": {
-    "Enterprise": 310313125,
+    "Enterprise": 310969416,
     "Mid-Market": -111362887,
     "SMB": -35902543,
-    "Total": 163047695
+    "Total": 163703986
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "mql_to_opportunity|source=Events": {
@@ -56042,22 +56042,22 @@
    },
    "add_back_cents": -14082373,
    "forecast_cents": {
-    "Enterprise": 235076739,
+    "Enterprise": 234420448,
     "Mid-Market": 631925645,
     "SMB": 339527681,
-    "Total": 1206530065
+    "Total": 1205873774
    },
    "gap_cents": {
-    "Enterprise": 312478661,
+    "Enterprise": 313134952,
     "Mid-Market": -118720045,
     "SMB": -42852081,
-    "Total": 150906535
+    "Total": 151562826
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "win_rate|segment=SMB;source.group=Marketing": {
@@ -56078,22 +56078,22 @@
    },
    "add_back_cents": 30784587,
    "forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 372865461,
-    "Total": 1251397025
+    "Total": 1250740734
    },
    "gap_cents": {
-    "Enterprise": 310313125,
+    "Enterprise": 310969416,
     "Mid-Market": -128083689,
     "SMB": -76189861,
-    "Total": 106039575
+    "Total": 106695866
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "sales_cycle_median|segment=Enterprise;source.group=Marketing": {
@@ -56114,22 +56114,22 @@
    },
    "add_back_cents": -10315161,
    "forecast_cents": {
-    "Enterprise": 226927114,
+    "Enterprise": 226270823,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1210297277
+    "Total": 1209640986
    },
    "gap_cents": {
-    "Enterprise": 320628286,
+    "Enterprise": 321284577,
     "Mid-Market": -128083689,
     "SMB": -45405274,
-    "Total": 147139323
+    "Total": 147795614
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "sales_cycle_median|segment=Enterprise;source.group=Sales": {
@@ -56148,24 +56148,24 @@
     "plan_value": 265.0,
     "evidence_value": 152.24489795918367
    },
-   "add_back_cents": -9550791,
+   "add_back_cents": -9021223,
    "forecast_cents": {
-    "Enterprise": 227691484,
+    "Enterprise": 227564761,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1211061647
+    "Total": 1210934924
    },
    "gap_cents": {
-    "Enterprise": 319863916,
+    "Enterprise": 319990639,
     "Mid-Market": -128083689,
     "SMB": -45405274,
-    "Total": 146374953
+    "Total": 146501676
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "win_rate|segment=Enterprise;source.group=Sales": {
@@ -56184,24 +56184,24 @@
     "plan_value": 0.13,
     "evidence_value": 0.09279045074640373
    },
-   "add_back_cents": 19408734,
+   "add_back_cents": 19334855,
    "forecast_cents": {
-    "Enterprise": 256651009,
+    "Enterprise": 255920839,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1240021172
+    "Total": 1239291002
    },
    "gap_cents": {
-    "Enterprise": 290904391,
+    "Enterprise": 291634561,
     "Mid-Market": -128083689,
     "SMB": -45405274,
-    "Total": 117415428
+    "Total": 118145598
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "average_deal|segment=Enterprise;source.group=Marketing": {
@@ -56222,22 +56222,22 @@
    },
    "add_back_cents": 16096447,
    "forecast_cents": {
-    "Enterprise": 253338722,
+    "Enterprise": 252682431,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1236708885
+    "Total": 1236052594
    },
    "gap_cents": {
-    "Enterprise": 294216678,
+    "Enterprise": 294872969,
     "Mid-Market": -128083689,
     "SMB": -45405274,
-    "Total": 120727715
+    "Total": 121384006
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "win_rate|segment=SMB;source.group=Sales": {
@@ -56258,22 +56258,22 @@
    },
    "add_back_cents": -12142245,
    "forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 329938629,
-    "Total": 1208470193
+    "Total": 1207813902
    },
    "gap_cents": {
-    "Enterprise": 310313125,
+    "Enterprise": 310969416,
     "Mid-Market": -128083689,
     "SMB": -33263029,
-    "Total": 148966407
+    "Total": 149622698
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "mql_to_opportunity|source=Inbound": {
@@ -56294,22 +56294,22 @@
    },
    "add_back_cents": -10982396,
    "forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 634286008,
     "SMB": 338101759,
-    "Total": 1209630042
+    "Total": 1208973751
    },
    "gap_cents": {
-    "Enterprise": 310313125,
+    "Enterprise": 310969416,
     "Mid-Market": -121080408,
     "SMB": -41426159,
-    "Total": 147806558
+    "Total": 148462849
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "win_rate|segment=Mid-Market;source.group=Partner": {
@@ -56330,22 +56330,22 @@
    },
    "add_back_cents": 10127858,
    "forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 651417147,
     "SMB": 342080874,
-    "Total": 1230740296
+    "Total": 1230084005
    },
    "gap_cents": {
-    "Enterprise": 310313125,
+    "Enterprise": 310969416,
     "Mid-Market": -138211547,
     "SMB": -45405274,
-    "Total": 126696304
+    "Total": 127352595
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "win_rate|segment=Mid-Market;source.group=Marketing": {
@@ -56366,22 +56366,22 @@
    },
    "add_back_cents": 11377040,
    "forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 652666329,
     "SMB": 342080874,
-    "Total": 1231989478
+    "Total": 1231333187
    },
    "gap_cents": {
-    "Enterprise": 310313125,
+    "Enterprise": 310969416,
     "Mid-Market": -139460729,
     "SMB": -45405274,
-    "Total": 125447122
+    "Total": 126103413
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "sales_cycle_median|segment=Enterprise;source.group=Partner": {
@@ -56402,22 +56402,22 @@
    },
    "add_back_cents": -4703920,
    "forecast_cents": {
-    "Enterprise": 232538355,
+    "Enterprise": 231882064,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1215908518
+    "Total": 1215252227
    },
    "gap_cents": {
-    "Enterprise": 315017045,
+    "Enterprise": 315673336,
     "Mid-Market": -128083689,
     "SMB": -45405274,
-    "Total": 141528082
+    "Total": 142184373
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "sales_cycle_median|segment=Mid-Market;source.group=Sales": {
@@ -56438,22 +56438,22 @@
    },
    "add_back_cents": 4106161,
    "forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 645395450,
     "SMB": 342080874,
-    "Total": 1224718599
+    "Total": 1224062308
    },
    "gap_cents": {
-    "Enterprise": 310313125,
+    "Enterprise": 310969416,
     "Mid-Market": -132189850,
     "SMB": -45405274,
-    "Total": 132718001
+    "Total": 133374292
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "average_deal|segment=Enterprise;source.group=Partner": {
@@ -56474,22 +56474,22 @@
    },
    "add_back_cents": 4867824,
    "forecast_cents": {
-    "Enterprise": 242110099,
+    "Enterprise": 241453808,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1225480262
+    "Total": 1224823971
    },
    "gap_cents": {
-    "Enterprise": 305445301,
+    "Enterprise": 306101592,
     "Mid-Market": -128083689,
     "SMB": -45405274,
-    "Total": 131956338
+    "Total": 132612629
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "average_deal|segment=Enterprise;source.group=Sales": {
@@ -56508,24 +56508,24 @@
     "plan_value": 58000000.0,
     "evidence_value": 17999517.24036193
    },
-   "add_back_cents": 10683034,
+   "add_back_cents": 9209369,
    "forecast_cents": {
-    "Enterprise": 247925309,
+    "Enterprise": 245795353,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1231295472
+    "Total": 1229165516
    },
    "gap_cents": {
-    "Enterprise": 299630091,
+    "Enterprise": 301760047,
     "Mid-Market": -128083689,
     "SMB": -45405274,
-    "Total": 126141128
+    "Total": 128271084
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "win_rate|segment=Mid-Market;source.group=Sales": {
@@ -56546,22 +56546,22 @@
    },
    "add_back_cents": -2497674,
    "forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 638791615,
     "SMB": 342080874,
-    "Total": 1218114764
+    "Total": 1217458473
    },
    "gap_cents": {
-    "Enterprise": 310313125,
+    "Enterprise": 310969416,
     "Mid-Market": -125586015,
     "SMB": -45405274,
-    "Total": 139321836
+    "Total": 139978127
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "mql_to_opportunity|source=ABM": {
@@ -56582,22 +56582,22 @@
    },
    "add_back_cents": -4881474,
    "forecast_cents": {
-    "Enterprise": 235211737,
+    "Enterprise": 234555446,
     "Mid-Market": 638438353,
     "SMB": 342080874,
-    "Total": 1215730964
+    "Total": 1215074673
    },
    "gap_cents": {
-    "Enterprise": 312343663,
+    "Enterprise": 312999954,
     "Mid-Market": -125232753,
     "SMB": -45405274,
-    "Total": 141705636
+    "Total": 142361927
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "win_rate|segment=SMB;source.group=Partner": {
@@ -56618,22 +56618,22 @@
    },
    "add_back_cents": 3100632,
    "forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 345181506,
-    "Total": 1223713070
+    "Total": 1223056779
    },
    "gap_cents": {
-    "Enterprise": 310313125,
+    "Enterprise": 310969416,
     "Mid-Market": -128083689,
     "SMB": -48505906,
-    "Total": 133723530
+    "Total": 134379821
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "win_rate|segment=Enterprise;source.group=Partner": {
@@ -56654,22 +56654,22 @@
    },
    "add_back_cents": 3574065,
    "forecast_cents": {
-    "Enterprise": 240816340,
+    "Enterprise": 240160049,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1224186503
+    "Total": 1223530212
    },
    "gap_cents": {
-    "Enterprise": 306739060,
+    "Enterprise": 307395351,
     "Mid-Market": -128083689,
     "SMB": -45405274,
-    "Total": 133250097
+    "Total": 133906388
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "provisional_bdr_opps_per_ramped_month|segment=Mid-Market": {
@@ -56690,22 +56690,22 @@
    },
    "add_back_cents": 2210441,
    "forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 643499730,
     "SMB": 342080874,
-    "Total": 1222822879
+    "Total": 1222166588
    },
    "gap_cents": {
-    "Enterprise": 310313125,
+    "Enterprise": 310969416,
     "Mid-Market": -130294130,
     "SMB": -45405274,
-    "Total": 134613721
+    "Total": 135270012
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "provisional_ae_self_sourced_per_ramped_month|segment=Mid-Market": {
@@ -56726,22 +56726,22 @@
    },
    "add_back_cents": 2442500,
    "forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 643731789,
     "SMB": 342080874,
-    "Total": 1223054938
+    "Total": 1222398647
    },
    "gap_cents": {
-    "Enterprise": 310313125,
+    "Enterprise": 310969416,
     "Mid-Market": -130526189,
     "SMB": -45405274,
-    "Total": 134381662
+    "Total": 135037953
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "average_deal|segment=Mid-Market;source.group=Marketing": {
@@ -56762,22 +56762,22 @@
    },
    "add_back_cents": -2113879,
    "forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 639175410,
     "SMB": 342080874,
-    "Total": 1218498559
+    "Total": 1217842268
    },
    "gap_cents": {
-    "Enterprise": 310313125,
+    "Enterprise": 310969416,
     "Mid-Market": -125969810,
     "SMB": -45405274,
-    "Total": 138938041
+    "Total": 139594332
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "provisional_ae_self_sourced_per_ramped_month|segment=Enterprise": {
@@ -56798,22 +56798,22 @@
    },
    "add_back_cents": -999448,
    "forecast_cents": {
-    "Enterprise": 236242827,
+    "Enterprise": 235586536,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1219612990
+    "Total": 1218956699
    },
    "gap_cents": {
-    "Enterprise": 311312573,
+    "Enterprise": 311968864,
     "Mid-Market": -128083689,
     "SMB": -45405274,
-    "Total": 137823610
+    "Total": 138479901
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "sales_cycle_median|segment=Mid-Market;source.group=Marketing": {
@@ -56834,22 +56834,22 @@
    },
    "add_back_cents": 3929197,
    "forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 645218486,
     "SMB": 342080874,
-    "Total": 1224541635
+    "Total": 1223885344
    },
    "gap_cents": {
-    "Enterprise": 310313125,
+    "Enterprise": 310969416,
     "Mid-Market": -132012886,
     "SMB": -45405274,
-    "Total": 132894965
+    "Total": 133551256
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "average_deal|segment=Mid-Market;source.group=Sales": {
@@ -56870,22 +56870,22 @@
    },
    "add_back_cents": 1891531,
    "forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 643180820,
     "SMB": 342080874,
-    "Total": 1222503969
+    "Total": 1221847678
    },
    "gap_cents": {
-    "Enterprise": 310313125,
+    "Enterprise": 310969416,
     "Mid-Market": -129975220,
     "SMB": -45405274,
-    "Total": 134932631
+    "Total": 135588922
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "provisional_bdr_opps_per_ramped_month|segment=SMB": {
@@ -56906,22 +56906,22 @@
    },
    "add_back_cents": -2135441,
    "forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 339945433,
-    "Total": 1218476997
+    "Total": 1217820706
    },
    "gap_cents": {
-    "Enterprise": 310313125,
+    "Enterprise": 310969416,
     "Mid-Market": -128083689,
     "SMB": -43269833,
-    "Total": 138959603
+    "Total": 139615894
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "provisional_ramp_days|role=AE": {
@@ -56997,22 +56997,22 @@
    },
    "add_back_cents": 3312453,
    "forecast_cents": {
-    "Enterprise": 237349465,
+    "Enterprise": 236693174,
     "Mid-Market": 644191303,
     "SMB": 342384123,
-    "Total": 1223924891
+    "Total": 1223268600
    },
    "gap_cents": {
-    "Enterprise": 310205935,
+    "Enterprise": 310862226,
     "Mid-Market": -130985703,
     "SMB": -45708523,
-    "Total": 133511709
+    "Total": 134168000
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "average_deal|segment=Mid-Market;source.group=Partner": {
@@ -57033,22 +57033,22 @@
    },
    "add_back_cents": 870756,
    "forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 642160045,
     "SMB": 342080874,
-    "Total": 1221483194
+    "Total": 1220826903
    },
    "gap_cents": {
-    "Enterprise": 310313125,
+    "Enterprise": 310969416,
     "Mid-Market": -128954445,
     "SMB": -45405274,
-    "Total": 135953406
+    "Total": 136609697
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "average_deal|segment=SMB;source.group=Marketing": {
@@ -57069,22 +57069,22 @@
    },
    "add_back_cents": 1080948,
    "forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 343161822,
-    "Total": 1221693386
+    "Total": 1221037095
    },
    "gap_cents": {
-    "Enterprise": 310313125,
+    "Enterprise": 310969416,
     "Mid-Market": -128083689,
     "SMB": -46486222,
-    "Total": 135743214
+    "Total": 136399505
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "sales_cycle_median|segment=SMB;source.group=Sales": {
@@ -57105,22 +57105,22 @@
    },
    "add_back_cents": -1442932,
    "forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 340637942,
-    "Total": 1219169506
+    "Total": 1218513215
    },
    "gap_cents": {
-    "Enterprise": 310313125,
+    "Enterprise": 310969416,
     "Mid-Market": -128083689,
     "SMB": -43962342,
-    "Total": 138267094
+    "Total": 138923385
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "average_deal|segment=SMB;source.group=Sales": {
@@ -57141,22 +57141,22 @@
    },
    "add_back_cents": 1308877,
    "forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 343389751,
-    "Total": 1221921315
+    "Total": 1221265024
    },
    "gap_cents": {
-    "Enterprise": 310313125,
+    "Enterprise": 310969416,
     "Mid-Market": -128083689,
     "SMB": -46714151,
-    "Total": 135515285
+    "Total": 136171576
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "provisional_hire_slip_days|role=AE": {
@@ -57177,22 +57177,22 @@
    },
    "add_back_cents": 270306,
    "forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641443077,
     "SMB": 342197392,
-    "Total": 1220882744
+    "Total": 1220226453
    },
    "gap_cents": {
-    "Enterprise": 310313125,
+    "Enterprise": 310969416,
     "Mid-Market": -128237477,
     "SMB": -45521792,
-    "Total": 136553856
+    "Total": 137210147
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "provisional_ae_self_sourced_per_ramped_month|segment=SMB": {
@@ -57213,58 +57213,22 @@
    },
    "add_back_cents": -586727,
    "forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 341494147,
-    "Total": 1220025711
+    "Total": 1219369420
    },
    "gap_cents": {
-    "Enterprise": 310313125,
+    "Enterprise": 310969416,
     "Mid-Market": -128083689,
     "SMB": -44818547,
-    "Total": 137410889
+    "Total": 138067180
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
-   }
-  },
-  "provisional_bdr_opps_per_ramped_month|segment=Enterprise": {
-   "kind": "scalar",
-   "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
-   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
-   "baseline": "the evidence forecast (run D)",
-   "changed": null,
-   "additive": false,
-   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
-   "holds_everything_else_at_evidence": true,
-   "item": {
-    "metric": "provisional_bdr_opps_per_ramped_month",
-    "plan_lane": "segment=Enterprise",
-    "unit": "count",
-    "plan_value": 1.0,
-    "evidence_value": 1.3217799520367248
-   },
-   "add_back_cents": -452558,
-   "forecast_cents": {
-    "Enterprise": 236789717,
-    "Mid-Market": 641289289,
-    "SMB": 342080874,
-    "Total": 1220159880
-   },
-   "gap_cents": {
-    "Enterprise": 310765683,
-    "Mid-Market": -128083689,
-    "SMB": -45405274,
-    "Total": 137276720
-   },
-   "reset_forecast_cents": {
-    "Enterprise": 237242275,
-    "Mid-Market": 641289289,
-    "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "sales_cycle_median|segment=SMB;source.group=Marketing": {
@@ -57285,22 +57249,58 @@
    },
    "add_back_cents": 268224,
    "forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342349098,
-    "Total": 1220880662
+    "Total": 1220224371
    },
    "gap_cents": {
-    "Enterprise": 310313125,
+    "Enterprise": 310969416,
     "Mid-Market": -128083689,
     "SMB": -45673498,
-    "Total": 136555938
+    "Total": 137212229
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
+   }
+  },
+  "provisional_bdr_opps_per_ramped_month|segment=Enterprise": {
+   "kind": "scalar",
+   "label": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "conditional": "conditional what-if: this assumption set to the plan's value, everything else held at the evidence",
+   "baseline": "the evidence forecast (run D)",
+   "changed": null,
+   "additive": false,
+   "additive_reason": "each what-if is computed alone on the evidence forecast; two cannot be summed",
+   "holds_everything_else_at_evidence": true,
+   "item": {
+    "metric": "provisional_bdr_opps_per_ramped_month",
+    "plan_lane": "segment=Enterprise",
+    "unit": "count",
+    "plan_value": 1.0,
+    "evidence_value": 1.3217799520367248
+   },
+   "add_back_cents": -292787,
+   "forecast_cents": {
+    "Enterprise": 236293197,
+    "Mid-Market": 641289289,
+    "SMB": 342080874,
+    "Total": 1219663360
+   },
+   "gap_cents": {
+    "Enterprise": 311262203,
+    "Mid-Market": -128083689,
+    "SMB": -45405274,
+    "Total": 137773240
+   },
+   "reset_forecast_cents": {
+    "Enterprise": 236585984,
+    "Mid-Market": 641289289,
+    "SMB": 342080874,
+    "Total": 1219956147
    }
   },
   "sales_cycle_median|segment=SMB;source.group=Partner": {
@@ -57321,22 +57321,22 @@
    },
    "add_back_cents": 98468,
    "forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342179342,
-    "Total": 1220710906
+    "Total": 1220054615
    },
    "gap_cents": {
-    "Enterprise": 310313125,
+    "Enterprise": 310969416,
     "Mid-Market": -128083689,
     "SMB": -45503742,
-    "Total": 136725694
+    "Total": 137381985
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "average_deal|segment=SMB;source.group=Partner": {
@@ -57357,22 +57357,22 @@
    },
    "add_back_cents": 95398,
    "forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342176272,
-    "Total": 1220707836
+    "Total": 1220051545
    },
    "gap_cents": {
-    "Enterprise": 310313125,
+    "Enterprise": 310969416,
     "Mid-Market": -128083689,
     "SMB": -45500672,
-    "Total": 136728764
+    "Total": 137385055
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "sales_cycle_median|segment=Mid-Market;source.group=Partner": {
@@ -57393,22 +57393,22 @@
    },
    "add_back_cents": 127584,
    "forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641416873,
     "SMB": 342080874,
-    "Total": 1220740022
+    "Total": 1220083731
    },
    "gap_cents": {
-    "Enterprise": 310313125,
+    "Enterprise": 310969416,
     "Mid-Market": -128211273,
     "SMB": -45405274,
-    "Total": 136696578
+    "Total": 137352869
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "provisional_carrying_capacity_per_ae|segment=Enterprise": {
@@ -57429,22 +57429,22 @@
    },
    "add_back_cents": 0,
    "forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    },
    "gap_cents": {
-    "Enterprise": 310313125,
+    "Enterprise": 310969416,
     "Mid-Market": -128083689,
     "SMB": -45405274,
-    "Total": 136824162
+    "Total": 137480453
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "provisional_carrying_capacity_per_ae|segment=Mid-Market": {
@@ -57465,22 +57465,22 @@
    },
    "add_back_cents": 0,
    "forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    },
    "gap_cents": {
-    "Enterprise": 310313125,
+    "Enterprise": 310969416,
     "Mid-Market": -128083689,
     "SMB": -45405274,
-    "Total": 136824162
+    "Total": 137480453
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "provisional_carrying_capacity_per_ae|segment=SMB": {
@@ -57501,22 +57501,22 @@
    },
    "add_back_cents": 0,
    "forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    },
    "gap_cents": {
-    "Enterprise": 310313125,
+    "Enterprise": 310969416,
     "Mid-Market": -128083689,
     "SMB": -45405274,
-    "Total": 136824162
+    "Total": 137480453
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   },
   "provisional_planned_heads|role=AE;segment=Enterprise": {
@@ -57542,31 +57542,31 @@
    },
    "add_back_cents": 0,
    "forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    },
    "gap_cents": {
-    "Enterprise": 310313125,
+    "Enterprise": 310969416,
     "Mid-Market": -128083689,
     "SMB": -45405274,
-    "Total": 136824162
+    "Total": 137480453
    },
    "reset_forecast_cents": {
-    "Enterprise": 237242275,
+    "Enterprise": 236585984,
     "Mid-Market": 641289289,
     "SMB": 342080874,
-    "Total": 1220612438
+    "Total": 1219956147
    }
   }
  },
  "reconciliation_sources": {
   "forecast_run_cents": {
-   "Enterprise": 237242275,
+   "Enterprise": 236585984,
    "Mid-Market": 641289289,
    "SMB": 342080874,
-   "Total": 1220612438
+   "Total": 1219956147
   },
   "plan_target_cents": {
    "Enterprise": 547555400,
@@ -57687,8 +57687,8 @@
         "run_status": [
          {
           "run": "C",
-          "supported_cents": 249111302,
-          "total_cents": 249111302,
+          "supported_cents": 249104411,
+          "total_cents": 249104411,
           "filled_cents": 0,
           "unavailable_model_lanes": [],
           "fallback_filled_model_lanes": [],
@@ -57700,8 +57700,8 @@
          },
          {
           "run": "D",
-          "supported_cents": 239654500,
-          "total_cents": 239654500,
+          "supported_cents": 239457346,
+          "total_cents": 239457346,
           "filled_cents": 0,
           "unavailable_model_lanes": [],
           "fallback_filled_model_lanes": [
@@ -57860,8 +57860,8 @@
         "run_status": [
          {
           "run": "C",
-          "supported_cents": 270514597,
-          "total_cents": 270514597,
+          "supported_cents": 268868695,
+          "total_cents": 268868695,
           "filled_cents": 0,
           "unavailable_model_lanes": [],
           "fallback_filled_model_lanes": [],
@@ -57873,8 +57873,8 @@
          },
          {
           "run": "D",
-          "supported_cents": 244273057,
-          "total_cents": 244273057,
+          "supported_cents": 243068241,
+          "total_cents": 243068241,
           "filled_cents": 0,
           "unavailable_model_lanes": [],
           "fallback_filled_model_lanes": [
@@ -58059,8 +58059,8 @@
         "run_status": [
          {
           "run": "C",
-          "supported_cents": 282971260,
-          "total_cents": 282971260,
+          "supported_cents": 282625081,
+          "total_cents": 282625081,
           "filled_cents": 0,
           "unavailable_model_lanes": [],
           "fallback_filled_model_lanes": [],
@@ -58072,8 +58072,8 @@
          },
          {
           "run": "D",
-          "supported_cents": 246342034,
-          "total_cents": 246342034,
+          "supported_cents": 245749512,
+          "total_cents": 245749512,
           "filled_cents": 0,
           "unavailable_model_lanes": [],
           "fallback_filled_model_lanes": [
@@ -58230,8 +58230,8 @@
         "run_status": [
          {
           "run": "C",
-          "supported_cents": 282971260,
-          "total_cents": 282971260,
+          "supported_cents": 282625081,
+          "total_cents": 282625081,
           "filled_cents": 0,
           "unavailable_model_lanes": [],
           "fallback_filled_model_lanes": [],
@@ -58243,8 +58243,8 @@
          },
          {
           "run": "D",
-          "supported_cents": 235295931,
-          "total_cents": 235295931,
+          "supported_cents": 234723113,
+          "total_cents": 234723113,
           "filled_cents": 0,
           "unavailable_model_lanes": [],
           "fallback_filled_model_lanes": [
@@ -58452,8 +58452,8 @@
         "run_status": [
          {
           "run": "C",
-          "supported_cents": 282971260,
-          "total_cents": 282971260,
+          "supported_cents": 282625081,
+          "total_cents": 282625081,
           "filled_cents": 0,
           "unavailable_model_lanes": [],
           "fallback_filled_model_lanes": [],
@@ -58465,8 +58465,8 @@
          },
          {
           "run": "D",
-          "supported_cents": 237268663,
-          "total_cents": 237268663,
+          "supported_cents": 236612372,
+          "total_cents": 236612372,
           "filled_cents": 0,
           "unavailable_model_lanes": [],
           "fallback_filled_model_lanes": [
@@ -58623,8 +58623,8 @@
         "run_status": [
          {
           "run": "C",
-          "supported_cents": 282971260,
-          "total_cents": 282971260,
+          "supported_cents": 282625081,
+          "total_cents": 282625081,
           "filled_cents": 0,
           "unavailable_model_lanes": [],
           "fallback_filled_model_lanes": [],
@@ -58636,8 +58636,8 @@
          },
          {
           "run": "D",
-          "supported_cents": 237242275,
-          "total_cents": 237242275,
+          "supported_cents": 236585984,
+          "total_cents": 236585984,
           "filled_cents": 0,
           "unavailable_model_lanes": [],
           "fallback_filled_model_lanes": [
@@ -58822,8 +58822,8 @@
         "run_status": [
          {
           "run": "C",
-          "supported_cents": 282971260,
-          "total_cents": 282971260,
+          "supported_cents": 282625081,
+          "total_cents": 282625081,
           "filled_cents": 0,
           "unavailable_model_lanes": [],
           "fallback_filled_model_lanes": [],
@@ -58835,8 +58835,8 @@
          },
          {
           "run": "D",
-          "supported_cents": 237242275,
-          "total_cents": 237242275,
+          "supported_cents": 236585984,
+          "total_cents": 236585984,
           "filled_cents": 0,
           "unavailable_model_lanes": [],
           "fallback_filled_model_lanes": [
@@ -58993,8 +58993,8 @@
         "run_status": [
          {
           "run": "C",
-          "supported_cents": 282971260,
-          "total_cents": 282971260,
+          "supported_cents": 282625081,
+          "total_cents": 282625081,
           "filled_cents": 0,
           "unavailable_model_lanes": [],
           "fallback_filled_model_lanes": [],
@@ -59006,8 +59006,8 @@
          },
          {
           "run": "D",
-          "supported_cents": 237537744,
-          "total_cents": 237537744,
+          "supported_cents": 236777141,
+          "total_cents": 236777141,
           "filled_cents": 0,
           "unavailable_model_lanes": [],
           "fallback_filled_model_lanes": [
@@ -59192,8 +59192,8 @@
         "run_status": [
          {
           "run": "C",
-          "supported_cents": 282971260,
-          "total_cents": 282971260,
+          "supported_cents": 282625081,
+          "total_cents": 282625081,
           "filled_cents": 0,
           "unavailable_model_lanes": [],
           "fallback_filled_model_lanes": [],
@@ -59205,8 +59205,8 @@
          },
          {
           "run": "D",
-          "supported_cents": 236511935,
-          "total_cents": 236511935,
+          "supported_cents": 235855644,
+          "total_cents": 235855644,
           "filled_cents": 0,
           "unavailable_model_lanes": [],
           "fallback_filled_model_lanes": [
@@ -59363,8 +59363,8 @@
         "run_status": [
          {
           "run": "C",
-          "supported_cents": 282971260,
-          "total_cents": 282971260,
+          "supported_cents": 282625081,
+          "total_cents": 282625081,
           "filled_cents": 0,
           "unavailable_model_lanes": [],
           "fallback_filled_model_lanes": [],
@@ -59376,8 +59376,8 @@
          },
          {
           "run": "D",
-          "supported_cents": 237242275,
-          "total_cents": 237242275,
+          "supported_cents": 236585984,
+          "total_cents": 236585984,
           "filled_cents": 0,
           "unavailable_model_lanes": [],
           "fallback_filled_model_lanes": [
@@ -59551,8 +59551,8 @@
     "run_status": [
      {
       "run": "C",
-      "supported_cents": 282971260,
-      "total_cents": 282971260,
+      "supported_cents": 282625081,
+      "total_cents": 282625081,
       "filled_cents": 0,
       "unavailable_model_lanes": [],
       "fallback_filled_model_lanes": [],
@@ -59564,8 +59564,8 @@
      },
      {
       "run": "D",
-      "supported_cents": 237242275,
-      "total_cents": 237242275,
+      "supported_cents": 236585984,
+      "total_cents": 236585984,
       "filled_cents": 0,
       "unavailable_model_lanes": [],
       "fallback_filled_model_lanes": [
@@ -59652,15 +59652,15 @@
   "forecast_cents": {
    "win_probability": {
     "Total": {
-     "best": 1220612438,
-     "borrow_least": 1217154731,
-     "borrow_most": 1227204247,
+     "best": 1219956147,
+     "borrow_least": 1216957577,
+     "borrow_most": 1225999431,
      "coverage_differs": null
     },
     "Enterprise": {
-     "best": 237242275,
-     "borrow_least": 239654500,
-     "borrow_most": 244273057,
+     "best": 236585984,
+     "borrow_least": 239457346,
+     "borrow_most": 243068241,
      "coverage_differs": null
     },
     "Mid-Market": {
@@ -59678,15 +59678,15 @@
    },
    "deal_size": {
     "Total": {
-     "best": 1220612438,
-     "borrow_least": 1229549758,
-     "borrow_most": 1286652694,
+     "best": 1219956147,
+     "borrow_least": 1228957236,
+     "borrow_most": 1286079876,
      "coverage_differs": null
     },
     "Enterprise": {
-     "best": 237242275,
-     "borrow_least": 246342034,
-     "borrow_most": 235295931,
+     "best": 236585984,
+     "borrow_least": 245749512,
+     "borrow_most": 234723113,
      "coverage_differs": null
     },
     "Mid-Market": {
@@ -59704,8 +59704,8 @@
    },
    "offers_per_mql": {
     "Total": {
-     "best": 1220612438,
-     "borrow_least": 1220724198,
+     "best": 1219956147,
+     "borrow_least": 1220067907,
      "borrow_most": {
       "status": "unchanged",
       "reason": "no strength of the family moved at this end: the run is the best run"
@@ -59713,8 +59713,8 @@
      "coverage_differs": null
     },
     "Enterprise": {
-     "best": 237242275,
-     "borrow_least": 237268663,
+     "best": 236585984,
+     "borrow_least": 236612372,
      "borrow_most": {
       "status": "unchanged",
       "reason": "no strength of the family moved at this end: the run is the best run"
@@ -59742,21 +59742,21 @@
    },
    "bdr_output": {
     "Total": {
-     "best": 1220612438,
+     "best": 1219956147,
      "borrow_least": {
       "status": "unchanged",
       "reason": "no strength of the family moved at this end: the run is the best run"
      },
-     "borrow_most": 1221112910,
+     "borrow_most": 1220352307,
      "coverage_differs": null
     },
     "Enterprise": {
-     "best": 237242275,
+     "best": 236585984,
      "borrow_least": {
       "status": "unchanged",
       "reason": "no strength of the family moved at this end: the run is the best run"
      },
-     "borrow_most": 237537744,
+     "borrow_most": 236777141,
      "coverage_differs": null
     },
     "Mid-Market": {
@@ -59780,8 +59780,8 @@
    },
    "ae_self_sourcing": {
     "Total": {
-     "best": 1220612438,
-     "borrow_least": 1220055279,
+     "best": 1219956147,
+     "borrow_least": 1219398988,
      "borrow_most": {
       "status": "unchanged",
       "reason": "no strength of the family moved at this end: the run is the best run"
@@ -59789,8 +59789,8 @@
      "coverage_differs": null
     },
     "Enterprise": {
-     "best": 237242275,
-     "borrow_least": 236511935,
+     "best": 236585984,
+     "borrow_least": 235855644,
      "borrow_most": {
       "status": "unchanged",
       "reason": "no strength of the family moved at this end: the run is the best run"
@@ -59954,15 +59954,15 @@
     "family": "win_probability",
     "not_varied": null,
     "removal_cents": {
-     "best": -19654815,
-     "borrow_least": -42400925,
-     "borrow_most": -24612796,
+     "best": -18208167,
+     "borrow_least": -41416037,
+     "borrow_most": -22989181,
      "coverage_differs": null
     },
     "add_back_cents": {
-     "best": -9550791,
-     "borrow_least": -24716040,
-     "borrow_most": -17019559,
+     "best": -9021223,
+     "borrow_least": -24520254,
+     "borrow_most": -16421259,
      "coverage_differs": null
     },
     "borrow_least_at_bound": {
@@ -59978,15 +59978,15 @@
     "family": "win_probability",
     "not_varied": null,
     "removal_cents": {
-     "best": 17531956,
-     "borrow_least": 48573192,
-     "borrow_most": 4378223,
+     "best": 17496930,
+     "borrow_least": 48569657,
+     "borrow_most": 4221533,
      "coverage_differs": null
     },
     "add_back_cents": {
-     "best": 19408734,
-     "borrow_least": 53357248,
-     "borrow_most": 4421386,
+     "best": 19334855,
+     "borrow_least": 53150477,
+     "borrow_most": 4294619,
      "coverage_differs": null
     },
     "borrow_least_at_bound": {
@@ -60200,15 +60200,15 @@
     "family": "deal_size",
     "not_varied": null,
     "removal_cents": {
-     "best": 3740861,
-     "borrow_least": 3706168,
-     "borrow_most": 3955673,
+     "best": 3501347,
+     "borrow_least": 3456292,
+     "borrow_most": 3702594,
      "coverage_differs": null
     },
     "add_back_cents": {
-     "best": 10683034,
-     "borrow_least": 10727525,
-     "borrow_most": 11294360,
+     "best": 9209369,
+     "borrow_least": 9190091,
+     "borrow_most": 9737222,
      "coverage_differs": null
     },
     "borrow_least_at_bound": {
@@ -60648,36 +60648,6 @@
      "moved": 0
     }
    },
-   "provisional_bdr_opps_per_ramped_month|segment=Enterprise": {
-    "family": "bdr_output",
-    "not_varied": null,
-    "removal_cents": {
-     "best": -315529,
-     "borrow_least": {
-      "status": "unchanged",
-      "reason": "no strength of the family moved at this end: the run is the best run"
-     },
-     "borrow_most": -521533,
-     "coverage_differs": null
-    },
-    "add_back_cents": {
-     "best": -452558,
-     "borrow_least": {
-      "status": "unchanged",
-      "reason": "no strength of the family moved at this end: the run is the best run"
-     },
-     "borrow_most": -748027,
-     "coverage_differs": null
-    },
-    "borrow_least_at_bound": {
-     "at_bound": 0,
-     "moved": 0
-    },
-    "borrow_most_at_bound": {
-     "at_bound": 0,
-     "moved": 6
-    }
-   },
    "sales_cycle_median|segment=SMB;source.group=Marketing": {
     "family": "win_probability",
     "not_varied": null,
@@ -60700,6 +60670,36 @@
     "borrow_most_at_bound": {
      "at_bound": 1808,
      "moved": 2177
+    }
+   },
+   "provisional_bdr_opps_per_ramped_month|segment=Enterprise": {
+    "family": "bdr_output",
+    "not_varied": null,
+    "removal_cents": {
+     "best": -204135,
+     "borrow_least": {
+      "status": "unchanged",
+      "reason": "no strength of the family moved at this end: the run is the best run"
+     },
+     "borrow_most": -337412,
+     "coverage_differs": null
+    },
+    "add_back_cents": {
+     "best": -292787,
+     "borrow_least": {
+      "status": "unchanged",
+      "reason": "no strength of the family moved at this end: the run is the best run"
+     },
+     "borrow_most": -483944,
+     "coverage_differs": null
+    },
+    "borrow_least_at_bound": {
+     "at_bound": 0,
+     "moved": 0
+    },
+    "borrow_most_at_bound": {
+     "at_bound": 0,
+     "moved": 6
     }
    },
    "sales_cycle_median|segment=SMB;source.group=Partner": {
@@ -63230,66 +63230,6 @@
    "tolerance": 0
   },
   {
-   "name": "scenario_less_base_equals_add_back@provisional_bdr_opps_per_ramped_month|segment=Enterprise",
-   "ok": true,
-   "status": "ok",
-   "kind": "document_consistency",
-   "basis": null,
-   "difference_cents": 0,
-   "tolerance_cents": 0,
-   "unit": "cents",
-   "difference": 0,
-   "tolerance": 0
-  },
-  {
-   "name": "scenario_segments_sum_to_total:forecast@provisional_bdr_opps_per_ramped_month|segment=Enterprise",
-   "ok": true,
-   "status": "ok",
-   "kind": "document_consistency",
-   "basis": null,
-   "difference_cents": 0,
-   "tolerance_cents": 0,
-   "unit": "cents",
-   "difference": 0,
-   "tolerance": 0
-  },
-  {
-   "name": "scenario_segments_sum_to_total:gap@provisional_bdr_opps_per_ramped_month|segment=Enterprise",
-   "ok": true,
-   "status": "ok",
-   "kind": "document_consistency",
-   "basis": null,
-   "difference_cents": 0,
-   "tolerance_cents": 0,
-   "unit": "cents",
-   "difference": 0,
-   "tolerance": 0
-  },
-  {
-   "name": "scenario_gap_equals_target_less_forecast@provisional_bdr_opps_per_ramped_month|segment=Enterprise",
-   "ok": true,
-   "status": "ok",
-   "kind": "document_consistency",
-   "basis": null,
-   "difference_cents": 0,
-   "tolerance_cents": 0,
-   "unit": "cents",
-   "difference": 0,
-   "tolerance": 0
-  },
-  {
-   "name": "scenario_base_equals_grid_forecast@provisional_bdr_opps_per_ramped_month|segment=Enterprise",
-   "ok": true,
-   "status": "ok",
-   "kind": "document_consistency",
-   "basis": null,
-   "difference_cents": 0,
-   "tolerance_cents": 0,
-   "unit": "cents",
-   "difference": 0,
-   "tolerance": 0
-  },
-  {
    "name": "scenario_less_base_equals_add_back@sales_cycle_median|segment=SMB;source.group=Marketing",
    "ok": true,
    "status": "ok",
@@ -63339,6 +63279,66 @@
   },
   {
    "name": "scenario_base_equals_grid_forecast@sales_cycle_median|segment=SMB;source.group=Marketing",
+   "ok": true,
+   "status": "ok",
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents",
+   "difference": 0,
+   "tolerance": 0
+  },
+  {
+   "name": "scenario_less_base_equals_add_back@provisional_bdr_opps_per_ramped_month|segment=Enterprise",
+   "ok": true,
+   "status": "ok",
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents",
+   "difference": 0,
+   "tolerance": 0
+  },
+  {
+   "name": "scenario_segments_sum_to_total:forecast@provisional_bdr_opps_per_ramped_month|segment=Enterprise",
+   "ok": true,
+   "status": "ok",
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents",
+   "difference": 0,
+   "tolerance": 0
+  },
+  {
+   "name": "scenario_segments_sum_to_total:gap@provisional_bdr_opps_per_ramped_month|segment=Enterprise",
+   "ok": true,
+   "status": "ok",
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents",
+   "difference": 0,
+   "tolerance": 0
+  },
+  {
+   "name": "scenario_gap_equals_target_less_forecast@provisional_bdr_opps_per_ramped_month|segment=Enterprise",
+   "ok": true,
+   "status": "ok",
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents",
+   "difference": 0,
+   "tolerance": 0
+  },
+  {
+   "name": "scenario_base_equals_grid_forecast@provisional_bdr_opps_per_ramped_month|segment=Enterprise",
    "ok": true,
    "status": "ok",
    "kind": "document_consistency",
@@ -68150,30 +68150,6 @@
    "tolerance": 0
   },
   {
-   "name": "sensitivity_best_equals_bridge_removal@provisional_bdr_opps_per_ramped_month|segment=Enterprise",
-   "ok": true,
-   "status": "ok",
-   "kind": "document_consistency",
-   "basis": null,
-   "difference_cents": 0,
-   "tolerance_cents": 0,
-   "unit": "cents",
-   "difference": 0,
-   "tolerance": 0
-  },
-  {
-   "name": "sensitivity_best_equals_bridge_add_back@provisional_bdr_opps_per_ramped_month|segment=Enterprise",
-   "ok": true,
-   "status": "ok",
-   "kind": "document_consistency",
-   "basis": null,
-   "difference_cents": 0,
-   "tolerance_cents": 0,
-   "unit": "cents",
-   "difference": 0,
-   "tolerance": 0
-  },
-  {
    "name": "sensitivity_best_equals_bridge_removal@sales_cycle_median|segment=SMB;source.group=Marketing",
    "ok": true,
    "status": "ok",
@@ -68187,6 +68163,30 @@
   },
   {
    "name": "sensitivity_best_equals_bridge_add_back@sales_cycle_median|segment=SMB;source.group=Marketing",
+   "ok": true,
+   "status": "ok",
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents",
+   "difference": 0,
+   "tolerance": 0
+  },
+  {
+   "name": "sensitivity_best_equals_bridge_removal@provisional_bdr_opps_per_ramped_month|segment=Enterprise",
+   "ok": true,
+   "status": "ok",
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "cents",
+   "difference": 0,
+   "tolerance": 0
+  },
+  {
+   "name": "sensitivity_best_equals_bridge_add_back@provisional_bdr_opps_per_ramped_month|segment=Enterprise",
    "ok": true,
    "status": "ok",
    "kind": "document_consistency",

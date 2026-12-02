@@ -1592,10 +1592,24 @@ function whySentence(parts) {
 
 function titleOf(doc) {
   const total = doc.grid.Total;
-  const ties = Math.abs(total.target_cents - total.plan_implied_cents) <= TIES_WITHIN * total.target_cents;
-  if (!ties) return "The plan does not tie in total.";
   const focus = doc.meta.focus_segment;
-  return focus ? `The plan ties in total. ${focus} doesn’t.` : "The plan ties in total.";
+  const short = (row) => row.target_cents - row.plan_implied_cents;
+  if (Math.abs(short(total)) <= TIES_WITHIN * total.target_cents)
+    return focus ? `The plan ties in total. ${focus} doesn’t.` : "The plan ties in total.";
+  const x = (row) => fmtMillions(Math.abs(short(row)));
+  const whole =
+    short(total) > 0
+      ? `The plan’s own inputs fall ${x(total)} short of target in total`
+      : `The plan’s own inputs run ${x(total)} above target in total`;
+  if (!focus) return `${whole}.`;
+  const seg = doc.grid[focus];
+  const under = short(seg) > 0;
+  // the same direction reads on from the first clause; the other one needs its own verb
+  const part =
+    under === short(total) > 0
+      ? `${x(seg)} ${under ? "short" : "above it"}`
+      : `${under ? "fall" : "run"} ${x(seg)} ${under ? "short of it" : "above it"}`;
+  return `${whole}, and ${part} in ${focus}.`;
 }
 
 /** The old figure, only when the what-if is on and the displayed text actually changes. */

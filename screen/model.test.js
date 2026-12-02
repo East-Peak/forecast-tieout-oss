@@ -511,8 +511,38 @@ test("header reads the plan, freeze and as-of dates from meta", () => {
 });
 
 test("the title names the focus segment when the plan ties in total", () => {
-  const t = buildView(doc).title;
-  assert.equal(t, "The plan ties in total. Enterprise doesn’t.");
+  const d = clone();
+  d.grid.Total.plan_implied_cents = d.grid.Total.target_cents;
+  assert.equal(buildView(d).title, "The plan ties in total. Enterprise doesn’t.");
+  delete d.meta.focus_segment;
+  assert.equal(buildView(d).title, "The plan ties in total.");
+});
+
+test("a plan that does not tie says by how much, in total and in the focus segment", () => {
+  const d = clone();
+  d.grid.Total.target_cents = 1_000_000_000;
+  d.grid.Total.plan_implied_cents = 974_000_000;
+  d.grid.Enterprise.target_cents = 500_000_000;
+  d.grid.Enterprise.plan_implied_cents = 291_000_000;
+  assert.equal(
+    buildView(d).title,
+    "The plan’s own inputs fall $0.26M short of target in total, and $2.09M short in Enterprise.",
+  );
+  d.grid.Enterprise.plan_implied_cents = 520_000_000;
+  assert.equal(
+    buildView(d).title,
+    "The plan’s own inputs fall $0.26M short of target in total, and run $0.20M above it in Enterprise.",
+  );
+  d.grid.Total.plan_implied_cents = 1_050_000_000;
+  delete d.meta.focus_segment;
+  assert.equal(buildView(d).title, "The plan’s own inputs run $0.50M above target in total.");
+});
+
+test("the demo company's title", () => {
+  assert.equal(
+    buildView(doc).title,
+    "The plan’s own inputs fall $0.26M short of target in total, and $2.09M short in Enterprise.",
+  );
 });
 
 test("the old figure is struck through only where the displayed value differs", () => {
