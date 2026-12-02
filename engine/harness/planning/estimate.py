@@ -178,15 +178,18 @@ class EstimateOptions:
 
 
 def _blocks(idx: list[int], rng: np.random.Generator, length: int) -> list[int]:
-    """A block bootstrap of month indices: runs of `length` consecutive entries, to the same size."""
+    """A circular block bootstrap of month indices: runs of `length` consecutive entries, to the same
+    size. A run may start anywhere and wrap past the end, so every position is drawn equally often;
+    starts limited to `0..n-length` would draw the window's edge months less, and bias anything that
+    differs at the edges (a share whose newest months are still arriving, a seasonal factor)."""
     n = len(idx)
     if n == 0:
         return []
     length = max(1, min(length, n))
     out: list[int] = []
     while len(out) < n:
-        start = int(rng.integers(0, n - length + 1))
-        out.extend(idx[start : start + length])
+        start = int(rng.integers(0, n))
+        out.extend(idx[(start + j) % n] for j in range(length))
     return out[:n]
 
 

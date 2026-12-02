@@ -1,6 +1,7 @@
 """The clustered bootstrap: whole deals and persons resampled, months in blocks, everything refitted."""
 
 import dataclasses
+import itertools
 
 import numpy as np
 import pytest
@@ -363,3 +364,55 @@ def test_the_strengths_of_one_pool_cannot_be_applied_to_another():
     assert same.estimates["segment=SMB"].prior_source == "frozen"
     assert same.estimates["segment=Mid"].prior_source != "frozen"  # not at the point
     assert all(e.prior_source != "frozen" for e in other.estimates.values())
+
+
+# ---- month blocks are circular -----------------------------------------------------------------------
+
+
+def block_counts(n, length, draws=3000, seed=1):
+    from engine.harness.planning.estimate import _blocks
+
+    rng = np.random.default_rng(seed)
+    idx = list(range(n))
+    return np.sum(
+        [np.bincount(_blocks(idx, rng, length), minlength=n) for _ in range(draws)],
+        axis=0,
+    )
+
+
+@pytest.mark.parametrize("n, length", [(12, 3), (12, 5), (7, 2)])
+def test_every_month_of_a_window_is_drawn_equally_often(n, length):
+    # a start restricted to 0..n-length draws the window's first and last months less often (for 12
+    # months in blocks of 3 the edge months at 0.4 of the middle ones), which biases anything that
+    # differs at the edges; 3000 draws put each count within 3 percent (5 sd) of its expected 3000
+    counts = block_counts(n, length)
+    assert counts.sum() == 3000 * n
+    assert counts == pytest.approx(3000, rel=0.06)
+
+
+def test_blocks_are_runs_of_consecutive_entries_modulo_the_window():
+    from engine.harness.planning.estimate import _blocks
+
+    idx = [10, 20, 30, 40, 50, 60, 70]
+    rng = np.random.default_rng(2)
+    wrapped = False
+    for _ in range(200):
+        got = _blocks(idx, rng, 3)
+        assert len(got) == len(idx) and set(got) <= set(idx)
+        for s in range(0, len(got), 3):  # each run of 3 (the last may be cut short)
+            run = [idx.index(g) for g in got[s : s + 3]]
+            assert all((b - a) % len(idx) == 1 for a, b in itertools.pairwise(run))
+            wrapped |= run != sorted(run)
+    assert wrapped  # a run crosses the end of the window
+
+
+def test_blocks_of_nothing_a_window_no_longer_than_the_block_or_a_single_month():
+    from engine.harness.planning.estimate import _blocks
+
+    rng = np.random.default_rng(3)
+    assert _blocks([], rng, 3) == []
+    assert _blocks([5], rng, 3) == [5]
+    got = _blocks([1, 2, 3], rng, 9)  # the block is the whole window, started anywhere
+    assert sorted(got) == [1, 2, 3] and got in ([1, 2, 3], [2, 3, 1], [3, 1, 2])
+    singles = _blocks([1, 2, 3, 4], rng, 1)  # length 1: independent months
+    assert len(singles) == 4 and set(singles) <= {1, 2, 3, 4}
