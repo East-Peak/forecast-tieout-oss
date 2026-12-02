@@ -91,7 +91,7 @@ from .roster import (
     to_day,
 )
 from .stretch import LoadOptions, estimate_load_stretch
-from .workload import CeilingOptions, estimate_ceilings
+from .workload import CeilingOptions, CeilingResult, estimate_ceilings
 
 DAY = np.timedelta64(1, "D")
 Z95 = 1.959964
@@ -204,7 +204,15 @@ class PointFrame:
     - `strengths`: the prior strength of every count pool (beta-binomial and gamma-Poisson), by pool
       key then node. Refitting a strength from three or so siblings is nearly unidentified and, on
       resampled counts, biased upward in the rare-event share and the thin-segment rates. A node the
-      point did not pool (no exposure there, or no parent value) is fitted in the replicate.
+      point did not pool (no exposure there, or no parent value) is fitted in the replicate;
+    - `roster`: the point's roster, before persons are resampled, from which the capacity fits (the
+      carrying ceiling and the load stretch) read heads and load. Heads built from resampled persons
+      carry bootstrap noise, load = stock / heads is then noisy in its regressor, and the stretch
+      slope is attenuated and the ceiling raised; the deals and months of those fits stay resampled;
+    - `ceilings`: the result of each team whose carrying ceiling the point did not estimate. The
+      replicate keeps it, reason included: a month drawn twice counts as two constrained months, so a
+      replicate could otherwise identify a ceiling the point's evidence could not and impose a cap
+      the point does not have. Where the point estimated a ceiling the replicate refits it.
 
     The ranges drawn from replicates are therefore conditional on these."""
 
@@ -213,6 +221,8 @@ class PointFrame:
         default_factory=dict
     )
     strengths: dict[str, dict[str, float]] = field(default_factory=dict)
+    roster: RosterObservations | None = None
+    ceilings: dict[str, CeilingResult] = field(default_factory=dict)
 
 
 class _Ctx:
@@ -250,6 +260,16 @@ class _Ctx:
                 _blocks(self.ended, rng, options.block_months), dtype=int
             )
             self.history_draw = _blocks(self.history, rng, options.block_months)
+
+    @property
+    def capacity_snap(self) -> Snapshot:
+        """The snapshot the capacity fits read: in a replicate, with the point's roster (see `PointFrame`)."""
+        roster = self.frame.roster if self.frame is not None else None
+        return (
+            self.snap
+            if roster is None
+            else dataclasses.replace(self.snap, roster=roster)
+        )
 
     def want(self, *kinds: str) -> bool:
         return self.opt.kinds is None or any(k in self.opt.kinds for k in kinds)
@@ -1066,9 +1086,11 @@ def _rates(ctx: _Ctx) -> list[Assumption]:
 
 def _capacity(ctx: _Ctx) -> list[Assumption]:
     out = []
+    point_made = ctx.frame.ceilings if ctx.frame is not None else {}
     for team, res in estimate_ceilings(
-        ctx.snap, ctx.T, ctx.K, ctx.opt.ceiling, ctx.ceiling_months
+        ctx.capacity_snap, ctx.T, ctx.K, ctx.opt.ceiling, ctx.ceiling_months
     ).items():
+        res = point_made.get(team, res)
         p = res.payload
         out.append(
             ctx.make(
@@ -1209,7 +1231,7 @@ def _people(ctx: _Ctx) -> list[Assumption]:
 
 
 def _stretch(ctx: _Ctx, deals) -> list[Assumption]:
-    fit = estimate_load_stretch(ctx.snap, deals, ctx.T, ctx.K, ctx.opt.load)
+    fit = estimate_load_stretch(ctx.capacity_snap, deals, ctx.T, ctx.K, ctx.opt.load)
     if fit.status != "identified":
         return [ctx.unestimated("load_stretch", "*", fit.reason, fit.status)]
     payload = LoadStretch(
@@ -1268,7 +1290,7 @@ def _point_frame(
 ) -> PointFrame:
     """What the point estimate fixes for its replicates: the deal-size cuts and shrinkage and the
     strength of every count pool, each as the point actually used it (a forced or interval-end
-    strength, or a fallback, included)."""
+    strength, or a fallback, included), its roster, and the teams whose ceiling it did not estimate."""
     ctx = _context(snapshot, hierarchy, as_of, known_at, options)
     if deals is not None:
         _deal_size(ctx, deals, _size_upto(ctx, deals))
@@ -1279,7 +1301,20 @@ def _point_frame(
     if ctx.want("bdr_output", "ae_self_sourcing", "run_rate"):
         _rates(ctx)
     sized = ctx.size_made or PointFrame()
-    return PointFrame(sized.cuts, sized.shrinkage, ctx.strengths_made)
+    unestimated = (
+        {
+            team: res
+            for team, res in estimate_ceilings(
+                snapshot, ctx.T, ctx.K, options.ceiling
+            ).items()
+            if res.payload.status != "estimated"
+        }
+        if ctx.want("carrying_ceiling")
+        else {}
+    )
+    return PointFrame(
+        sized.cuts, sized.shrinkage, ctx.strengths_made, snapshot.roster, unestimated
+    )
 
 
 def _assemble(
@@ -1471,12 +1506,15 @@ def estimate_draws(
     """`n` replicate evidence sets from a clustered bootstrap, each refitted end to end (pooling
     included). Deals are resampled whole within lane, persons whole, months in blocks.
 
-    A replicate holds three things at the point estimate's values (see `PointFrame`): the large-deal
-    cuts, the shrinkage of the deal-size means, and the prior strength of every count pool (the
+    A replicate holds five things at the point estimate's values (see `PointFrame`): the large-deal
+    cuts, the shrinkage of the deal-size means, the prior strength of every count pool (the
     large-deal share, reopening, offers per MQL, the BDR and AE rates, the run rate), each as the
-    point used it. The ranges are therefore conditional on the point's pooling strengths and cuts:
-    they carry the resampling noise of the counts, not the uncertainty about how much to pool. Pools
-    that do not go through `_pool_counts` (win probability, timing) still refit in every replicate."""
+    point used it, the roster the capacity fits read heads and load from (the stretch slope and the
+    carrying ceiling), and the carrying ceiling of each team the point could not estimate. The
+    ranges are therefore conditional on the point's pooling strengths, cuts, roster and identified
+    ceilings: they carry the resampling noise of the counts, deals and months, not the uncertainty
+    about how much to pool. Pools that do not go through `_pool_counts` (win probability, timing)
+    still refit in every replicate."""
     if roster is not None and roster is not snapshot.roster:
         snapshot = dataclasses.replace(snapshot, roster=roster)
     inner = dataclasses.replace(options, ramp=dataclasses.replace(options.ramp, boot=0))

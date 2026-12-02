@@ -20,6 +20,7 @@ from engine.harness.planning.estimate import (
 )
 from engine.harness.planning.incidence import IncidenceOptions
 from engine.harness.planning.pooling import Hierarchy, PoolOptions
+from engine.harness.planning.stretch import LoadOptions
 from engine.harness.tests.planning_support import (
     D,
     make_deals,
@@ -416,3 +417,135 @@ def test_blocks_of_nothing_a_window_no_longer_than_the_block_or_a_single_month()
     assert sorted(got) == [1, 2, 3] and got in ([1, 2, 3], [2, 3, 1], [3, 1, 2])
     singles = _blocks([1, 2, 3, 4], rng, 1)  # length 1: independent months
     assert len(singles) == 4 and set(singles) <= {1, 2, 3, 4}
+
+
+# ---- capacity fits in a replicate use the point's roster ---------------------------------------------
+
+CAPACITY_KINDS = ("carrying_ceiling", "load_stretch")
+
+
+def by_month(values):
+    return Measure(("lane", "month"), values)
+
+
+def capacity_world(pressed, seed=3, slope=0.08):
+    """The load-stretch fixture (a known slope, simulated stage durations) on a team whose heads come
+    from a roster that changes over time (two departures, four hires), with the snapshot's own head
+    counts masked so that heads are read from the roster, as for a real snapshot. Admissions flow every
+    month and demand expires for want of capacity in the months `pressed`."""
+    from engine.harness.planning.roster import people_at
+    from engine.harness.planning.workload import CeilingOptions, ramped_heads_by_month
+    from engine.harness.tests import test_planning_stretch as st
+
+    people = (
+        *((f"A{i}", "2020-01-01", None) for i in (0, 2, 4, 5)),
+        ("A1", "2020-01-01", "2023-06-15"),
+        ("A3", "2020-01-01", "2024-08-15"),
+        ("A6", "2023-03-01", None),
+        ("A7", "2023-09-01", None),
+        ("A8", "2024-05-01", None),
+        ("A9", "2024-11-01", None),
+    )
+    rows = [r for p in people for r in person_rows(p[0], "AE", "AE-X", p[1], p[2])]
+    n = len(st.MONTHS)
+    no_heads = Measure(
+        ("team", "month"),
+        np.zeros((1, n), dtype=np.int64),
+        np.ones((1, n), dtype=bool),
+    )
+    bare = make_snapshot(
+        st.MONTHS, rows, lanes=st.LANES, lane_team=("AE-X", "AE-X"),
+        ramped_heads=no_heads, heads=no_heads,
+    )  # fmt: skip
+    roster = people_at(bare.roster, st.AS_OF, st.K)
+    heads, _, _ = ramped_heads_by_month(bare, 0, "AE-X", roster, CeilingOptions())
+    load = st.load_path(np.random.default_rng(seed))
+    stock = np.zeros((len(st.LANES), n), dtype=np.int64)
+    stock[0] = np.round(load * heads + 1)
+    admitted = np.zeros_like(stock)
+    admitted[0] = 3
+    exits = np.zeros((len(st.LANES), n, 1), dtype=np.int64)
+    exits[0, list(pressed), 0] = 2
+    snap = dataclasses.replace(
+        bare, open_end=by_month(stock), open_start=by_month(stock),
+        exits=Measure(("lane", "month", "reason"), exits), admissions=by_month(admitted),
+    )  # fmt: skip
+    deals = st.simulate(load, slope, 10.0, seed + 1)
+    h = Hierarchy({lane: "*" for lane in st.LANES} | {"*": None})
+    opt = EstimateOptions(
+        incidence=IncidenceOptions(lag_quantile=None),
+        load=dataclasses.replace(LoadOptions(), knot=10.0, lag_quantile=None),
+        kinds=CAPACITY_KINDS,
+    )
+    return snap, deals, h, opt
+
+
+def capacity_args(pressed):
+    from engine.harness.tests.test_planning_stretch import AS_OF as when
+    from engine.harness.tests.test_planning_stretch import K as known
+
+    snap, deals, h, opt = capacity_world(pressed)
+    return snap, deals, snap.roster, h, when, known, opt
+
+
+LATE = range(
+    30, 42
+)  # twelve months of waiting demand, after the last departure's overhang
+
+
+def capacity_draws(pressed, n=30, seed=1):
+    args = capacity_args(pressed)
+    point = estimate(*args)
+    sets = estimate_draws(*args, np.random.default_rng(seed), n)
+    return point, sets
+
+
+def test_replicates_fit_the_stretch_on_the_points_heads_so_its_slope_is_not_attenuated():
+    # heads and load from resampled persons are noisy in the regressor, which flattens the slope
+    point, sets = capacity_draws(LATE)
+    slope = point.get("load_stretch", "*").payload.slope
+    got = [s.get("load_stretch", "*").payload.slope for s in sets]
+    assert np.mean(got) == pytest.approx(
+        slope, rel=0.12
+    )  # deals-only resampling: within sampling noise
+
+
+def test_the_capacity_fits_of_a_replicate_read_heads_from_the_points_roster(
+    monkeypatch,
+):
+    from engine.harness.planning import estimate as module
+
+    args = capacity_args(LATE)
+    snap = args[0]
+    seen = []
+    for name in ("estimate_load_stretch", "estimate_ceilings"):
+        real = getattr(module, name)
+
+        def spy(snapshot, *a, _real=real, **kw):
+            seen.append(snapshot.roster)
+            return _real(snapshot, *a, **kw)
+
+        monkeypatch.setattr(module, name, spy)
+    estimate_draws(*args, np.random.default_rng(1), 2)
+    assert len(seen) >= 4  # each replicate's two fits, and the frame's own
+    assert all(r is snap.roster for r in seen)
+
+
+def test_a_replicate_never_identifies_a_ceiling_where_the_point_could_not():
+    # a month drawn twice counts as two constrained months, so a point with too few can look identified
+    point, sets = capacity_draws((20, 28), n=40)
+    p = point.get("carrying_ceiling", "AE-X").payload
+    assert p.status == "unidentified"
+    got = [s.get("carrying_ceiling", "AE-X").payload for s in sets]
+    assert all(g.status == "unidentified" and g.ceiling is None for g in got)
+    assert all(g.reason == p.reason for g in got)
+
+
+def test_where_the_point_identified_a_ceiling_the_replicates_still_vary_around_it():
+    point, sets = capacity_draws(LATE)
+    p = point.get("carrying_ceiling", "AE-X").payload
+    got = [s.get("carrying_ceiling", "AE-X").payload for s in sets]
+    assert p.status == "estimated"
+    values = [g.ceiling for g in got if g.status == "estimated"]
+    assert len(set(values)) > 1  # the resampled months move it: it is not frozen
+    assert np.mean(values) == pytest.approx(p.ceiling, rel=0.1)
