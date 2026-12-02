@@ -13,7 +13,7 @@ The actual is read after the forecast is finished, from the full file, in its ow
 import argparse
 import sys
 import tempfile
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -186,10 +186,26 @@ def report(folder: Path, as_of: date, workdir: Path, draws: int, seed: int) -> N
         print(f"    [{f.code}] {f.scope}: {f.message}")
 
 
+def month_end(text: str) -> date:
+    """An as-of date that closes its month: the forecast, the actual and the baseline all start
+    with the next month, so a mid-month date would compare different periods."""
+    day = date.fromisoformat(text)
+    if (day + timedelta(days=1)).day != 1:
+        raise argparse.ArgumentTypeError(
+            f"{text} is not a month end: the forecast covers whole months after T's month,"
+            " so a mid-month as-of date would compare different periods"
+        )
+    return day
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("folder", type=Path, help="the dataset folder (CSV files)")
-    p.add_argument("--as-of", nargs="+", default=["2017-06-30", "2017-09-30"])
+    p.add_argument(
+        "--as-of", nargs="+", type=month_end,
+        default=[date(2017, 6, 30), date(2017, 9, 30)],
+        help="month-end dates",
+    )  # fmt: skip
     p.add_argument(
         "--draws", type=int, default=0, help="bootstrap replicates (0: point only)"
     )
@@ -202,8 +218,8 @@ def main(argv=None) -> int:
     args = p.parse_args(argv)
     with tempfile.TemporaryDirectory() as scratch:
         work = args.workdir or Path(scratch)
-        for text in args.as_of:
-            report(args.folder, date.fromisoformat(text), work, args.draws, args.seed)
+        for as_of in args.as_of:
+            report(args.folder, as_of, work, args.draws, args.seed)
     return 0
 
 

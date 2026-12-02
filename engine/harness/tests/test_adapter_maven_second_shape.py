@@ -3,6 +3,7 @@
 from datetime import date
 
 import numpy as np
+import pytest
 
 from engine.harness.adapters.maven_crm.convert import write_extract
 from engine.harness.scripts import second_shape as ss
@@ -62,3 +63,17 @@ def test_the_forecast_reads_the_extract_alone(tmp_path):
     snap, fc, dist = ss.forecast_from(extract, T, draws=0, seed=7)
     assert snap.lanes == ("segment=East;source=Unknown", "segment=West;source=Unknown")
     assert dist is None and fc.months[0] == "2017-07"
+
+
+def test_a_mid_month_as_of_is_refused_with_the_reason(tmp_path, capsys):
+    data = write_dataset(tmp_path / "data")
+    with pytest.raises(SystemExit) as stop:
+        ss.main([str(data), "--as-of", "2017-06-15"])
+    assert stop.value.code == 2
+    assert "month end" in capsys.readouterr().err
+
+
+def test_a_month_end_as_of_is_accepted(tmp_path):
+    data = write_dataset(tmp_path / "data")
+    args = ["--as-of", "2017-06-30", "--workdir", str(tmp_path / "w")]
+    assert ss.main([str(data), *args]) == 0
