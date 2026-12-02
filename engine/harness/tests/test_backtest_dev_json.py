@@ -2,8 +2,6 @@
 
 from datetime import date
 
-import pytest
-
 from engine.harness.scripts import backtest_dev as bt
 
 
