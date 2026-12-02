@@ -1,0 +1,137 @@
+# Governed catalog for the Maven CRM estate (see convert.py for the mapping and its assumptions).
+# Derived from the coarse generated catalog, cut down to what this estate records. Lead and demand
+# stay declared (the evidence engine asks for them) but are not extracted, so those answers come
+# back unavailable, never empty. Segment is the owning agent's regional office; every deal's
+# source is Unknown (no field records one). No campaigns or touches exist, so none are declared.
+catalog: maven_crm
+version: "1"
+
+entities:
+  opportunity:
+    view: opportunity
+    requires: [salesforce.Opportunity]
+    relationships:
+      # versioned: read at the row's own date (the dimension's attribute time), not as of T
+      self: {to: opportunity, cardinality: one_to_one, join: [opportunity_id, opportunity_id], versioned: true}
+      account: {to: account, cardinality: many_to_one, join: [account_id, account_id], versioned: true}
+      owner: {to: person, cardinality: many_to_one, join: [owner_id, user_id]}
+  lead:
+    view: lead
+    requires: [salesforce.Lead]
+  demand_episode:
+    view: demand_episode
+    requires: [salesforce.Lead, salesforce.LeadHistory]
+    relationships:
+      lead: {to: lead, cardinality: many_to_one, join: [lead_id, lead_id]}
+  account: {view: account, requires: [salesforce.Account]}
+  person: {view: person, requires: [people_system.people]}
+
+dimensions:
+  segment:
+    label: Sales office   # the owning agent's regional office when the deal was engaged
+    attribute_time: at_creation
+    members: [Central, East, West, Unknown]
+    unmapped: Unknown
+  source:
+    attribute_time: at_creation
+    members: [Marketing, Sales, Partner, Unknown]
+    unmapped: Unknown
+  sourcing_person:
+    label: Sourcing person
+    observed: true
+    members: [Unknown]
+    unmapped: Unknown
+  month: {kind: time, grain: month}
+
+attribution_policy:
+  dimension: source
+  entity: opportunity
+  rule: One opportunity, one source; the first step that resolves wins.
+  precedence: [lead_source, unknown]
+
+measures:
+  bookings_cents: {entity: opportunity, agg: sum, column: amount_cents, time: close_date, where: "type = 'New Business' and stage = 'Closed Won'"}
+  won_deals: {entity: opportunity, agg: count, time: close_date, where: "type = 'New Business' and stage = 'Closed Won'"}
+  opportunities_created: {entity: opportunity, agg: count, time: created_date, where: "type = 'New Business'"}
+  open_deals: {entity: opportunity, agg: count, where: "type = 'New Business' and is_open = true"}
+  leads_created: {entity: lead, agg: count, time: created_date}
+  mql_leads: {entity: lead, agg: count, time: mql_date, where: "mql_date is not null"}
+  episodes_offered: {entity: demand_episode, agg: count, time: offered_on}
+
+metrics:
+  - {id: bookings, version: "1", label: Bookings, unit: cents, population: New-business deals closed won, basis: period, kind: sum, measure: bookings_cents, aggregation: additive, dimensions: [segment, source, month], favorable: up, owner: Revenue Operations, definition: New-business amount closed won by effective close date.}
+  - {id: won_deals, version: "1", label: Won deals, unit: count, population: New-business deals closed won, basis: period, kind: sum, measure: won_deals, aggregation: additive, dimensions: [segment, source, month], favorable: up, owner: Revenue Operations, definition: Count of new-business deals closed won.}
+  - {id: opportunities_created, version: "1", label: Opportunities created, unit: count, population: New-business opportunities, basis: period, kind: sum, measure: opportunities_created, aggregation: additive, dimensions: [segment, source, sourcing_person, month], favorable: up, owner: Sales Operations, definition: Count of new-business opportunities by creation date.}
+  - {id: open_pipeline_deals, version: "1", label: Open pipeline (deals), unit: count, population: New-business deals open at T, basis: snapshot, kind: sum, measure: open_deals, aggregation: snapshot, dimensions: [segment, source], favorable: up, owner: Sales Operations, definition: Count of new-business deals open at T.}
+  - {id: leads_created, version: "1", label: Leads created, unit: count, population: Leads, basis: period, kind: sum, measure: leads_created, aggregation: additive, dimensions: [segment, source, month], favorable: up, owner: Marketing, definition: Count of leads by creation date.}
+  - id: mqls
+    version: "1"
+    label: MQLs
+    unit: count
+    population: Leads with a marketing-qualified date
+    basis: period
+    kind: sum
+    measure: mql_leads
+    aggregation: additive
+    dimensions: [segment, source, month]
+    applicability:
+      - {dimension: source, members: [Sales, Partner], reason: These sources have no marketing qualification}
+    favorable: up
+    owner: Marketing
+    definition: Count of leads by the date they became marketing qualified.
+  - {id: demand_offered, version: "1", label: Demand episodes offered, unit: count, population: Demand offered to sales, basis: cohort, kind: sum, measure: episodes_offered, aggregation: additive, dimensions: [segment, source, month], favorable: up, owner: Sales Operations, definition: Count of demand episodes by offered date.}
+
+# ==================================================================================================
+# GUESSES ABOUT THIS COMPANY: the three office names. Leads and demand have no office: Unknown.
+# ==================================================================================================
+mappings:
+  segment:
+    - entity: opportunity
+      inputs: {office: owner.segment}
+      versions:
+        - version: v1
+          adopted_on: 2016-01-01
+          rules:
+            - {when: "office = 'Central'", member: Central}
+            - {when: "office = 'East'", member: East}
+            - {when: "office = 'West'", member: West}
+    # leads and demand carry no office (none are extracted here): any tier says Unknown
+    - entity: lead
+      inputs: {tier: tier}
+      versions: [{version: v1, adopted_on: 2016-01-01, rules: [{when: "tier is not null", member: Unknown}]}]
+    - entity: demand_episode
+      inputs: {tier: lead.tier}
+      versions: [{version: v1, adopted_on: 2016-01-01, rules: [{when: "tier is not null", member: Unknown}]}]
+  source:
+    - entity: opportunity
+      inputs: {lead_source: lead_source}
+      normalize: true
+      versions:
+        - version: v1
+          adopted_on: 2016-01-01
+          rules: &lead_rules
+            - {step: lead_source, when: "lead_source in ('outbound', 'self-sourced', 'self sourced')", member: Sales}
+            - {step: lead_source, when: "lead_source in ('partner', 'partner referral')", member: Partner}
+            - {step: lead_source, when: "lead_source in ('web', 'web inbound', 'organic', 'inbound', 'content', 'event')", member: Marketing}
+    - entity: lead
+      inputs: {lead_source: lead_source}
+      normalize: true
+      versions: [{version: v1, adopted_on: 2016-01-01, rules: *lead_rules}]
+    - entity: demand_episode
+      inputs: {lead_source: lead.lead_source}
+      normalize: true
+      versions: [{version: v1, adopted_on: 2016-01-01, rules: *lead_rules}]
+  sourcing_person:
+    - entity: opportunity
+      inputs: {person: sourcing_user_id}
+      passthrough: person
+      versions: [{version: v1, adopted_on: 2016-01-01}]
+
+plan_grain: [segment, source, month]   # unused: there is no plan
+model_grain: [segment, source]
+roles:
+  win_probability: {owner: Sales Operations, funnel_link: opportunity to won, type: outcome}
+  deal_size: {owner: Sales Operations, funnel_link: won to bookings, type: outcome}
+  mql_conversion: {owner: Marketing, funnel_link: MQL to opportunity, type: outcome}
+  spend: {owner: Marketing, funnel_link: spend to MQL, type: control}
+  heads: {owner: Sales Leadership, funnel_link: capacity to admissions, type: control}
