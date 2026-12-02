@@ -29,6 +29,8 @@ in Enterprise, of which $2.09M was in the plan from the start.
 
 ## The screen
 
+A five-minute reading of the demo company is in [docs/walkthrough.md](docs/walkthrough.md).
+
 ![Target, what the plan's own inputs imply, closed to date, forecast and gap, by segment](docs/screenshots/tieout-screen.png)
 
 One page, `screen/`. For each segment: the target, what the plan's own inputs imply,
