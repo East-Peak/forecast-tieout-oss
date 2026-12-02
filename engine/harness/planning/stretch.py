@@ -29,7 +29,12 @@ from engine.harness.contract.snapshot import DELETED, DealObservations, Snapshot
 from .clock import check_clocks
 from .incidence import recording_lag_days
 from .roster import month_bounds, people_at, to_day
-from .workload import CeilingOptions, estimate_ceilings, ramped_heads_by_month
+from .workload import (
+    NEEDED,
+    CeilingOptions,
+    estimate_ceilings,
+    ramped_heads_by_month,
+)
 
 DAY = np.timedelta64(1, "D")
 Z95 = 1.959964
@@ -103,10 +108,13 @@ def estimate_load_stretch(
     T, K = check_clocks(as_of, known_at)
     today = to_day(T)
     stock = snapshot.by_team(snapshot.open_end)
-    if snapshot.open_end.bound == "lower_bound" or stock.missing.all():
-        return LoadFit(
-            "unavailable", "open_end is masked or a lower bound: no workload stock"
+    if any(getattr(snapshot, n).bound == "lower_bound" for n in NEEDED):
+        return LoadFit(  # the condition under which the ceiling is refused
+            "unavailable",
+            "the workload stock is a lower_bound, which cannot show a stretch",
         )
+    if stock.missing.all():
+        return LoadFit("unavailable", "open_end is masked: no workload stock")
     people = people_at(snapshot.roster, as_of, known_at)
     cutoff = T
     if options.lag_quantile is not None:
