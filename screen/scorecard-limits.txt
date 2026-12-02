@@ -1,6 +1,6 @@
 Every company here is synthetic, made by this project's own generator. The generator never imports the forecast model, but both come from one view of how a sales funnel works. So this shows the forecast can recover a known process; it does not show how it does on a real company.
-These are the companies the forecast was developed against. A further 20 of each kind were held back and scored once, on an earlier version of the forecast. They have not been scored on this version.
-Two known errors pull in opposite directions, which flatters the lean. In demand-limited companies at the plan date the forecast expects about 7% more leads than arrive, and it does not model most deals that are lost, reopened and then won, which are about 7% of bookings in these companies.
-The range is too wide at the plan date in demand-limited companies: all 20 outcomes fall inside a range built to hold 16.
-Lean and typical miss score the single forecast the screen shows. The middle of the range sits 2 to 4 points lower than that forecast at the plan date.
-At mid-year in capacity-constrained companies the forecast runs 3.2% high, past the 3% aim. Enterprise, where a year is a few dozen deals, runs 9% high there.
+These 40 companies were held back while the forecast was built and scored once, at this version. On the 40 it was built against it does better: a typical miss of 4.0% and 5.6% at mid-year, against 5.2% and 7.6% here.
+The forecast runs high. Its lean is past the 3% aim in three of the four cells, and Enterprise, where a year is a few dozen deals, runs 17% high at the plan date in demand-limited companies.
+The range cannot be relied on yet. Built to hold 16 of 20 outcomes, it holds all 20 at the plan date in demand-limited companies and only 10 at mid-year in capacity-constrained ones.
+Lean and typical miss score the single forecast the screen shows. The middle of the range sits up to 5 points lower than that forecast at the plan date.
+Two known errors pull in opposite directions. Measured on the companies the forecast was built against, it expects about 7% more leads than arrive, and it does not model most deals that are lost, reopened and then won, which are about 7% of bookings.

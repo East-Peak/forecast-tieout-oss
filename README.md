@@ -6,6 +6,8 @@ dollars, by segment, with the evidence behind every number.
 
 ![The Enterprise gap, split into four parts that add up exactly, with the evidence behind the win-rate assumption open beside it](docs/screenshots/tieout-bridge.png)
 
+Live demo: https://revenue-trajectory.vercel.app/ (the screen) and https://revenue-trajectory.vercel.app/scorecard (how accurate the forecast is).
+
 **Every company shown here is synthetic.** The data comes from this repo's own seeded
 generator. No real business is in the repo, and the numbers say nothing about any real one.
 
@@ -57,33 +59,55 @@ is on the scorecard, not yet on this page.
 
 ![The scorecard: lean, typical miss and range for 40 synthetic companies, against three simple baselines](docs/screenshots/tieout-scorecard.png)
 
-The forecast was scored on 40 generated companies, 20 where demand limits bookings and 20
-where sales capacity does, at the plan date and at mid-year. It sees only what the CRM
-held on each date; the generator's truth is read only by the scoring step.
+The forecast was scored on 40 generated companies that were held back while it was
+built: 20 where demand limits bookings and 20 where sales capacity does, at the plan date
+and at mid-year. They were scored once, at this version. The forecast sees only what the
+CRM held on each date; the generator's truth is read only by the scoring step.
 
 | | Lean | Typical miss | Run-rate miss | Outcomes inside the range (built to hold 16 of 20) |
 |---|---|---|---|---|
-| Demand-limited, plan date | 1.7% low | 8.0% | 10.1% | 20 |
-| Demand-limited, mid-year | 1.0% low | 4.0% | 6.8% | 17 |
-| Capacity-constrained, plan date | 0.5% high | 9.4% | 15.0% | 16 |
-| Capacity-constrained, mid-year | 3.2% high | 5.6% | 8.9% | 15 |
+| Demand-limited, plan date | 3.5% high | 9.6% | 14.1% | 20 |
+| Demand-limited, mid-year | 1.1% high | 5.2% | 9.5% | 16 |
+| Capacity-constrained, plan date | 3.1% high | 14.4% | 27.4% | 14 |
+| Capacity-constrained, mid-year | 3.3% high | 7.6% | 11.7% | 10 |
 
-It beats the trailing run rate in every cell, and the plan target (24 to 26% miss) and
-stage-weighted pipeline (20 to 77%; it counts no pipeline not yet created) by much more.
+It beats the trailing run rate in every cell, and the plan target (28 to 39% miss) and
+stage-weighted pipeline (20 to 76%; it counts no pipeline not yet created) by much more.
 
 What this does not show, stated on the scorecard page as well:
 
 - The companies are synthetic and made by this project. The generator never imports
   the forecast model (a test enforces it), but both come from one author's view of how a
-  sales funnel works. This shows the forecast recovers a known process. It does not show how it
-  does on a real company.
-- These are the companies the forecast was developed against. A further 20 of each kind
-  were held back and scored once, on an earlier version.
-- Two known errors offset each other and flatter the lean: the lead trend runs about 7%
-  high, and deals that are lost, reopened and then won (about 7% of bookings here) are
-  mostly not modeled.
-- The plan-date range is too wide in demand-limited companies, and the mid-year lean in
-  capacity-constrained companies is past the 3% aim.
+  sales funnel works. This shows the forecast recovers a known process. It does not show
+  how it does on a real company.
+- On the 40 companies it was built against the forecast does better (typical miss 4.0%
+  and 5.6% at mid-year), as expected.
+- It runs high: past the 3% aim in three of four cells, and 17% high for Enterprise at
+  the plan date in demand-limited companies.
+- The range cannot be relied on yet: it holds all 20 outcomes in one cell and 10 in
+  another.
+
+### One dataset it did not design
+
+The Maven Analytics "CRM Sales Opportunities" dataset (a fictitious company, public
+domain; not in this repo) has 8,800 opportunities over about 14 months, with no leads, no
+stage history, no roster dates and no plan. An adapter in
+[`engine/harness/adapters/maven_crm/`](engine/harness/adapters/maven_crm/README.md) maps
+it into the harness's format. Bookings from the forecast date to the end of 2017:
+
+| | From June 30 | From September 30 |
+|---|---|---|
+| Actual | $5.78M | $2.80M |
+| Forecast | $5.03M (13.1% low) | $3.05M (9.0% high) |
+| Forecast range | $3.93M to $8.13M | $2.50M to $3.60M |
+| Trailing run rate | 9.4% high | 10.2% high |
+
+The run rate wins at June and the two are level at September. The first September run
+was 64% low: the engine was slowing deal cycles for a workload inflated by about 1,500
+deals that never close in the file. That was an engine inconsistency and is fixed; the
+forecasts of the generated companies did not change. Still open from this dataset: the
+forecast expects wins from deals that have been open more than 90 days (in this file
+none ever win), and it assumes one sales team per segment.
 
 ## How it works
 
@@ -146,10 +170,11 @@ python -m engine.harness.scripts.screen_data --variant demand_limited --seed 1 \
 Not yet a one-command job, and this section says what is missing. The engine reads
 extracts in the format `engine/harness/contract/` defines: Salesforce-shaped records with
 field history, a roster, and the plan as stated lines (a metric, a lane, a month, a
-value). The only thing that writes that format today is the generator, and the only
-catalog is the one for generated companies in `engine/harness/adapters/generated/`. A
-real estate needs an export into the contract's files and a catalog of its own. That is
-the next piece of work, and it is where the accuracy claims above get tested properly.
+value). Two things write that format today: the generator, and the Maven adapter above,
+which shows what a mapping takes for a dataset with far less in it. A real estate needs
+an export into the contract's files and a catalog of its own. A dataset with no plan gets
+a forecast but no tie-out. That is the next piece of work, and it is where the accuracy
+claims above get tested properly.
 
 ## The earlier app
 
