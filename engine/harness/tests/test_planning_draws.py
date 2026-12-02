@@ -454,7 +454,9 @@ def capacity_world(pressed, seed=3, slope=0.08):
         np.ones((1, n), dtype=bool),
     )
     bare = make_snapshot(
-        st.MONTHS, rows, lanes=st.LANES, lane_team=("AE-X", "AE-X"),
+        st.MONTHS, rows, [p[0] for p in people],
+        np.ones((len(people), n), dtype=np.int64),  # persons, so that resampling rebuilds them
+        lanes=st.LANES, lane_team=("AE-X", "AE-X"),
         ramped_heads=no_heads, heads=no_heads,
     )  # fmt: skip
     roster = people_at(bare.roster, st.AS_OF, st.K)
@@ -510,7 +512,7 @@ def test_replicates_fit_the_stretch_on_the_points_heads_so_its_slope_is_not_atte
     )  # deals-only resampling: within sampling noise
 
 
-def test_the_capacity_fits_of_a_replicate_read_heads_from_the_points_roster(
+def test_the_capacity_fits_of_a_replicate_receive_the_points_snapshot(
     monkeypatch,
 ):
     from engine.harness.planning import estimate as module
@@ -522,13 +524,13 @@ def test_the_capacity_fits_of_a_replicate_read_heads_from_the_points_roster(
         real = getattr(module, name)
 
         def spy(snapshot, *a, _real=real, **kw):
-            seen.append(snapshot.roster)
+            seen.append(snapshot)
             return _real(snapshot, *a, **kw)
 
         monkeypatch.setattr(module, name, spy)
     estimate_draws(*args, np.random.default_rng(1), 2)
     assert len(seen) >= 4  # each replicate's two fits, and the frame's own
-    assert all(r is snap.roster for r in seen)
+    assert all(r is snap for r in seen)
 
 
 def test_a_replicate_never_identifies_a_ceiling_where_the_point_could_not():

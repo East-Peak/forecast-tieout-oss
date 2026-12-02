@@ -205,9 +205,9 @@ class PointFrame:
       key then node. Refitting a strength from three or so siblings is nearly unidentified and, on
       resampled counts, biased upward in the rare-event share and the thin-segment rates. A node the
       point did not pool (no exposure there, or no parent value) is fitted in the replicate;
-    - `roster`: the point's roster, before persons are resampled, from which the capacity fits (the
-      carrying ceiling and the load stretch) read heads and load. Heads built from resampled persons
-      carry bootstrap noise, load = stock / heads is then noisy in its regressor, and the stretch
+    - `snapshot`: the point's snapshot (roster and heads), before persons are resampled, which the
+      capacity fits (the carrying ceiling and the load stretch) read heads and load from. Heads
+      built from resampled persons carry bootstrap noise, load = stock / heads is then noisy in its regressor, and the stretch
       slope is attenuated and the ceiling raised; the deals and months of those fits stay resampled;
     - `ceilings`: the point's carrying-ceiling result for every team. Whether a team is capped is the
       point's answer in every replicate, and only the level varies: where the point did not estimate
@@ -225,7 +225,7 @@ class PointFrame:
         default_factory=dict
     )
     strengths: dict[str, dict[str, float]] = field(default_factory=dict)
-    roster: RosterObservations | None = None
+    snapshot: Snapshot | None = None
     ceilings: dict[str, CeilingResult] = field(default_factory=dict)  # by team
 
 
@@ -267,13 +267,9 @@ class _Ctx:
 
     @property
     def capacity_snap(self) -> Snapshot:
-        """The snapshot the capacity fits read: in a replicate, with the point's roster (see `PointFrame`)."""
-        roster = self.frame.roster if self.frame is not None else None
-        return (
-            self.snap
-            if roster is None
-            else dataclasses.replace(self.snap, roster=roster)
-        )
+        """The snapshot the capacity fits read: in a replicate, the point's (see `PointFrame`)."""
+        point = self.frame.snapshot if self.frame is not None else None
+        return self.snap if point is None else point
 
     def want(self, *kinds: str) -> bool:
         return self.opt.kinds is None or any(k in self.opt.kinds for k in kinds)
@@ -1298,7 +1294,7 @@ def _point_frame(
 ) -> PointFrame:
     """What the point estimate fixes for its replicates: the deal-size cuts and shrinkage and the
     strength of every count pool, each as the point actually used it (a forced or interval-end
-    strength, or a fallback, included), its roster, and its carrying ceiling for every team."""
+    strength, or a fallback, included), its snapshot, and its carrying ceiling for every team."""
     ctx = _context(snapshot, hierarchy, as_of, known_at, options)
     if deals is not None:
         _deal_size(ctx, deals, _size_upto(ctx, deals))
@@ -1315,7 +1311,7 @@ def _point_frame(
         else {}
     )
     return PointFrame(
-        sized.cuts, sized.shrinkage, ctx.strengths_made, snapshot.roster, ceilings
+        sized.cuts, sized.shrinkage, ctx.strengths_made, snapshot, ceilings
     )
 
 
@@ -1511,11 +1507,11 @@ def estimate_draws(
     A replicate holds five things at the point estimate's values (see `PointFrame`): the large-deal
     cuts, the shrinkage of the deal-size means, the prior strength of every count pool (the
     large-deal share, reopening, offers per MQL, the BDR and AE rates, the run rate), each as the
-    point used it, the roster the capacity fits read heads and load from (the stretch slope and the
-    carrying ceiling), and the carrying ceiling of every team, which a replicate keeps wherever its
+    point used it, the snapshot (roster and heads) the capacity fits read heads and load from (the stretch
+    slope and the carrying ceiling), and the carrying ceiling of every team, which a replicate keeps wherever its
     own refit is not estimated, so whether a team is capped is the point's answer and only the
     level varies. The ranges are therefore conditional on the point's pooling strengths, cuts,
-    roster and capped teams: they carry the resampling noise of the counts, deals and months, not the uncertainty
+    snapshot and capped teams: they carry the resampling noise of the counts, deals and months, not the uncertainty
     about how much to pool. Pools that do not go through `_pool_counts` (win probability, timing)
     still refit in every replicate."""
     if roster is not None and roster is not snapshot.roster:
