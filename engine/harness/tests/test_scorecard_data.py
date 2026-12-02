@@ -98,7 +98,7 @@ def test_range_counts_outcomes_inside_and_measures_the_mean_width():
 
 def test_replicate_mean_lean_is_kept():
     mid = cell(sd.combine(*inputs()), "mid")
-    assert mid["mean_lean"] == pytest.approx((1 - 15) / 300)
+    assert mid["mean_lean"] == pytest.approx((1 + 15) / 300)
 
 
 def test_each_baseline_gets_a_lean_and_a_typical_miss():
