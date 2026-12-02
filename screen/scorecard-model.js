@@ -92,10 +92,13 @@ function sentenceFor(label, cells) {
 }
 
 function subline(meta, cells, firstLabel) {
-  const kind = meta.held_out ? "Held-out companies" : "Development companies";
+  const seeds = joinSeeds(meta.seeds);
+  const who = meta.held_out
+    ? `Held-out companies, seeds ${seeds}, that the forecast was not developed against. Scored once at this version`
+    : `Development companies, seeds ${seeds}`;
   const counts = cells.filter((c) => c.label === firstLabel).map((c) => c.n);
   const each = counts.every((n) => n === counts[0]) ? `${counts[0]} of each kind` : `${counts.reduce((a, b) => a + b, 0)} in all`;
-  return `${kind}, seeds ${joinSeeds(meta.seeds)}: ${each}, ${meta.draws} draws per forecast.`;
+  return `${who}: ${each}, ${meta.draws} draws per forecast.`;
 }
 
 function cellView(c, meta, ctx) {

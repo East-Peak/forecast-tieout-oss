@@ -229,3 +229,34 @@ def test_main_refuses_with_a_clear_message_and_writes_nothing(tmp_path):
         sd.main(["--backtest", str(bt), "--baselines", str(bl), "--out", str(out)])
     assert "cover" in str(stop.value)
     assert not out.exists()
+
+
+def held_out_inputs():
+    """The same invented companies, renumbered to the held-out seeds, as the final runs write them."""
+    backtest, baselines = inputs()
+    renumber = {1: 101, 2: 102}
+    rows = [{**r, "seed": renumber[r["seed"]]} for r in backtest["rows"]]
+    meta = {**META, "seeds": [101, 102], "held_out": True}
+    companies = [{**c, "seed": renumber[c["seed"]]} for c in baselines["companies"]]
+    return {"meta": meta, "rows": rows}, {"companies": companies}
+
+
+def test_a_held_out_run_is_combined_and_says_so():
+    doc = sd.combine(*held_out_inputs())
+    assert doc["meta"]["held_out"] is True
+    assert doc["meta"]["seeds"] == [101, 102]
+    assert [c["seed"] for c in cell(doc, "plan")["companies"]] == [101, 102]
+
+
+def test_baselines_from_other_seeds_than_the_backtest_are_refused():
+    backtest, _ = held_out_inputs()
+    _, development = inputs()
+    with pytest.raises(ValueError, match="do not cover the same companies"):
+        sd.combine(backtest, development)
+
+
+def test_a_company_that_failed_in_the_baselines_run_is_named_not_a_crash():
+    backtest, baselines = held_out_inputs()
+    baselines["companies"][1] = {"variant": "v1", "seed": 102, "error": "Traceback"}
+    with pytest.raises(ValueError, match="failed.*102"):
+        sd.combine(backtest, baselines)

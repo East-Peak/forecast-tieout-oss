@@ -96,7 +96,21 @@ test("the line under the headline says which companies, how many and how many dr
   const v = buildScorecard(doc());
   assert.equal(v.subline, "Development companies, seeds 1 to 2: 2 of each kind, 20 draws per forecast.");
   const held = buildScorecard(doc({ meta: { ...meta, held_out: true, seeds: [101, 102] } }));
-  assert.match(held.subline, /^Held-out companies, seeds 101 to 102/);
+  assert.equal(
+    held.subline,
+    "Held-out companies, seeds 101 to 102, that the forecast was not developed against. Scored once at this version: 2 of each kind, 20 draws per forecast.",
+  );
+});
+
+test("a held-out run takes its company count and draws from the data", () => {
+  const seeds = [101, 102, 103];
+  const cells = ["demand_limited", "capacity_constrained"].flatMap((v) => [
+    cell(v, "plan", { n: 3 }),
+    cell(v, "mid", { n: 3 }),
+  ]);
+  const v = buildScorecard(doc({ cells, meta: { ...meta, held_out: true, seeds, draws: 5 } }));
+  assert.match(v.subline, /seeds 101 to 103, .*: 3 of each kind, 5 draws per forecast\.$/);
+  assert.match(v.headline, /across 6 synthetic companies\.$/);
 });
 
 test("the grid has the two kinds as rows and the two dates as columns", () => {

@@ -42,6 +42,10 @@ def _summary(forecasts, outcomes) -> dict:
 def _index_baselines(baselines: dict) -> dict:
     found = {}
     for company in baselines["companies"]:
+        if "error" in company:
+            raise ValueError(
+                f"the baselines run failed for {company['variant']} seed {company['seed']}"
+            )
         for c in company["cells"]:
             key = (company["variant"], company["seed"], c["label"])
             if key in found:
