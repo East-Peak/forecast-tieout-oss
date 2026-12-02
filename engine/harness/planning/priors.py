@@ -21,7 +21,10 @@ REQUISITION_DELAY_PRIOR_DAYS = 45
 # Log-scale standard deviation of the multiplicative shock a simulation draw applies to an input
 # that was filled by fallback, by where the value came from. The less of the evidence's own
 # structure survives, the wider: a sibling lane's value is close, a role average less, a prior most.
-FALLBACK_SIGMA = {"parent": 0.25, "role": 0.35, "prior": 0.5}
+# "creation": a per-person rate that could not be estimated, replaced by the lane's own trailing
+# opportunities created a month: the level is the lane's own but it ignores headcount, so it is as
+# wide as a sibling lane's value.
+FALLBACK_SIGMA = {"parent": 0.25, "role": 0.35, "prior": 0.5, "creation": 0.25}
 
 # Fallback order for any lane-level driver the evidence could not estimate.
 FALLBACK_ORDER = ("lane", "parent", "role", "prior")

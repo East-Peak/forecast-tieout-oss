@@ -222,6 +222,9 @@ def _role(res, lane: str) -> str:
     return "mql"
 
 
+_SOURCING_KIND = {"bdr": "bdr_output", "ae_self": "ae_self_sourcing"}
+
+
 def _demand_message(t: DemandTrend) -> str:
     if t.err_trend is None:
         how = "no rolling-origin check was possible on any series"
@@ -280,13 +283,15 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
     fills: list[Fill] = []
     team_of = dict(zip(snap.lanes, snap.lane_team, strict=True))
 
+    SOURCE_TEXT = {"creation": "lane's own opportunities created a month"}
+
     def fill(kind, lane, source, reason):
         fills.append(Fill(kind, lane, source, reason))
         flags.append(
             (
                 "fallback_input",
                 lane,
-                f"{kind} for {lane} was not estimated ({reason}); filled from the {source}"
+                f"{kind} for {lane} was not estimated ({reason}); filled from the {SOURCE_TEXT.get(source, source)}"
                 + (
                     " (priors.py)"
                     if source == "prior"
@@ -613,8 +618,38 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
                 demand[lane] = (
                     np.full(P, rr.per_month) * _offers_from_created(i, lane) * shares
                 )
+            elif (
+                role in ("bdr", "ae_self")
+                and not isinstance(
+                    own := _payload(res, _SOURCING_KIND[role], lane),
+                    BdrOutput | AeSelfSourcing,
+                )
+                and prep.created_level.get(i) is not None
+            ):
+                # no rate per person, but the lane's own created opportunities: that level, which does
+                # not move with headcount (the flag says so)
+                level = prep.created_level[i]
+                fill(
+                    _SOURCING_KIND[role],
+                    lane,
+                    "creation",
+                    _why(_SOURCING_KIND[role], lane, own),
+                )
+                lane_fill[lane].append("creation")
+                flags.append(
+                    (
+                        "creation_run_rate",
+                        lane,
+                        f"{lane} follows its own trailing {level:.1f} opportunities created a month, not a rate per person: its output will not respond to hiring in this forecast",
+                    )
+                )
+                demand[lane] = (
+                    np.full(P, level)
+                    * (_offers_from_created(i, lane) if role == "bdr" else 1.0)
+                    * shares
+                )
             else:
-                kind = "bdr_output" if role == "bdr" else "ae_self_sourcing"
+                kind = _SOURCING_KIND[role]
                 rate, src, why = resolved(
                     kind, lane, lambda q: isinstance(q, BdrOutput | AeSelfSourcing)
                 )

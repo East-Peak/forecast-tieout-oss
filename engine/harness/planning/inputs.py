@@ -43,6 +43,9 @@ class Prepared:
     mql_level: dict[
         int, tuple[np.ndarray | None, str]
     ]  # lane -> (monthly MQLs by period, how or why not)
+    created_level: dict[int, float | None] = field(
+        default_factory=dict
+    )  # lane -> opportunities created a month over the window, None without history
     capacity_reasons: list[int] = field(default_factory=list)
     other_reasons: list[int] = field(default_factory=list)
     flags: list[Flag] = field(default_factory=list)
@@ -145,6 +148,20 @@ def _offer_ratio(snapshot, ended, window, roles=None):
                 break
         else:
             out[i] = (None, "arrivals or admissions are masked or empty in the window")
+    return out
+
+
+def _created_level(snapshot, ended, window):
+    """Opportunities created a month over the trailing window, for a lane that has created any.
+    The level of last resort for a per-person rate the evidence could not estimate: it is the lane's
+    own history, but it does not move with headcount. A masked window or none created gives None."""
+    idx = ended[-window:]
+    out = {}
+    for i in range(len(snapshot.lanes)):
+        opp = snapshot.opportunities_created
+        total = float(opp.values[i, idx].sum()) if idx else 0.0
+        masked = not idx or opp.missing[i, idx].any()
+        out[i] = None if masked or total <= 0 else total / len(idx)
     return out
 
 
@@ -263,7 +280,7 @@ def prepare(snapshot, deals, roster, as_of, known_at, periods, options) -> Prepa
         _queue0(snapshot, wait, flags, as_of, step_days), hist,
         _screen(snapshot, ended, options.recent_months, other),
         _seasonal_levels(snapshot, ended, options, periods),
-        capacity, other, flags,
+        _created_level(snapshot, ended, options.recent_months), capacity, other, flags,
         step_days, wait,
         lost_book(deals, T, known_at, snapshot.lanes, REOPEN_INTERVALS * INCIDENCE_INTERVAL_DAYS),
     )  # fmt: skip

@@ -115,3 +115,54 @@ def test_the_gross_up_reads_each_lane_by_its_role_so_a_thin_lane_can_borrow_from
     run(evidence())
     assert seen and seen[0] == ({0: "mql", 1: "run_rate"},)
 
+
+def partner_as_bdr_without_a_rate():
+    """Evidence in which Partner is a BDR lane whose per-person rate could not be estimated."""
+    import dataclasses
+
+    from engine.harness.planning.assumptions import AssumptionSet
+
+    ev = evidence()
+    old = next(a for a in ev.assumptions if a.key == ("run_rate", "Partner"))
+    bdr = dataclasses.replace(
+        old,
+        kind="bdr_output",
+        payload=Unestimated("unavailable", "no tenured BDR months"),
+    )
+    kept = tuple(a for a in ev.assumptions if a.key != old.key)
+    return AssumptionSet("evidence", (*kept, bdr))
+
+
+def bdr_world(opps):
+    from engine.harness.contract.snapshot import Measure
+
+    n = len(world()[0].months)
+    adm = Measure(("lane", "month"), np.array([[60] * n, [2] * n]))
+    created = Measure(("lane", "month"), np.array([[0] * n, [opps] * n]))
+    return world(admissions=adm, opportunities_created=created)[:3]
+
+
+def test_an_unestimated_bdr_rate_follows_the_lanes_own_created_opportunities_and_says_it_ignores_hiring():
+    """Partner created 2 opportunities a month and offers were 3 for every 2 admitted: 3 offers a month."""
+    snap, deals, roster = bdr_world(2)
+    opts = ForecastOptions(mql_schedule={"Paid": [0.0] * 6})
+    fc = forecast(snap, deals, roster, partner_as_bdr_without_a_rate(), AS_OF, 6, opts)
+    assert fc.arrivals[1][1:5].tolist() == pytest.approx([3.0] * 4, rel=0.01)
+    assert "Partner" not in fc.unavailable
+    fill = next(f for f in fc.fills if f.kind == "bdr_output" and f.lane == "Partner")
+    assert fill.source == "creation" and "no tenured BDR months" in fill.reason
+    note = next(
+        f for f in fc.flags if f.code == "creation_run_rate" and f.scope == "Partner"
+    )
+    assert "will not respond to hiring" in note.message and "2.0" in note.message
+    assert not any(
+        f.code == "fallback_input" and f.scope == "Partner" and "parent" in f.message
+        for f in fc.flags
+    )
+
+
+def test_an_unestimated_bdr_rate_with_no_created_opportunities_keeps_the_team_fallback():
+    snap, deals, roster = bdr_world(0)
+    fc = forecast(snap, deals, roster, partner_as_bdr_without_a_rate(), AS_OF, 6)
+    assert "Partner" in fc.unavailable  # no sibling carries a BDR rate to borrow
+    assert not any(f.code == "creation_run_rate" for f in fc.flags)
