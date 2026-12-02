@@ -1,0 +1,1300 @@
+{
+ "meta": {
+  "draws": 60,
+  "seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19,
+   20
+  ],
+  "dates": [
+   "plan",
+   "mid"
+  ],
+  "variants": [
+   "demand_limited",
+   "capacity_constrained"
+  ],
+  "bias_limit": 0.03,
+  "coverage_band": [
+   0.65,
+   0.95
+  ],
+  "held_out": false,
+  "commit": "45f2af5315219ae16e4b729d6f78ed5f3a776411",
+  "limits": [
+   "Every company here is synthetic, made by this project's own generator. The generator and the forecast share no code, but they share a view of how a sales funnel works. So this shows the forecast can recover a known process; it does not show how it does on a real company.",
+   "These are the companies the forecast was developed against. A further 20 of each kind were held back and scored once, on an earlier version of the forecast. They have not been scored on this version.",
+   "Two known errors pull in opposite directions, which flatters the lean. In demand-limited companies at the plan date the forecast expects about 7% more leads than arrive, and it does not model most deals that are lost, reopened and then won, which are about 7% of bookings in these companies.",
+   "The range is too wide at the plan date in demand-limited companies: all 20 outcomes fall inside a range built to hold 16.",
+   "Lean and typical miss score the single forecast the screen shows. The middle of the range sits 2 to 4 points lower than that forecast at the plan date.",
+   "At mid-year in capacity-constrained companies the forecast runs 3.2% high, past the 3% aim. Enterprise, where a year is a few dozen deals, runs 9% high there."
+  ]
+ },
+ "cells": [
+  {
+   "variant": "demand_limited",
+   "label": "plan",
+   "as_of": "2025-01-24",
+   "n": 20,
+   "point": {
+    "lean": -0.01684527160129095,
+    "typical_miss": 0.07979393527071608
+   },
+   "mean_lean": -0.03564294339278808,
+   "range": {
+    "inside": 20,
+    "n": 20,
+    "mean_width": 0.4496072188880535
+   },
+   "baselines": {
+    "target": {
+     "lean": 0.21938292660278083,
+     "typical_miss": 0.24042902570805488
+    },
+    "run_rate": {
+     "lean": 0.0378606657398119,
+     "typical_miss": 0.10112888333159412
+    },
+    "weighted_pipeline": {
+     "lean": -0.7680923340265762,
+     "typical_miss": 0.767782117268274
+    }
+   },
+   "companies": [
+    {
+     "seed": 1,
+     "outcome": 12260900.0,
+     "point": 11855318.239927197,
+     "error": -0.033079281298501996,
+     "range_low": -0.3066349001796534,
+     "range_high": 0.16169627334614556,
+     "baseline_errors": {
+      "target": 0.10712639365788808,
+      "run_rate": -0.06121899697412098,
+      "weighted_pipeline": -0.7659469196923544
+     }
+    },
+    {
+     "seed": 2,
+     "outcome": 11557100.0,
+     "point": 11134808.624238402,
+     "error": -0.03653956232632739,
+     "range_low": -0.2199920756794833,
+     "range_high": 0.22238622015130066,
+     "baseline_errors": {
+      "target": 0.10359311592008376,
+      "run_rate": -0.029150911560858694,
+      "weighted_pipeline": -0.7886970122654322
+     }
+    },
+    {
+     "seed": 3,
+     "outcome": 10991100.0,
+     "point": 12489347.41415414,
+     "error": 0.136314601282323,
+     "range_low": -0.18784985290666648,
+     "range_high": 0.20102491057977476,
+     "baseline_errors": {
+      "target": 0.1806998389606136,
+      "run_rate": 0.024938359217912674,
+      "weighted_pipeline": -0.6831660278773677
+     }
+    },
+    {
+     "seed": 4,
+     "outcome": 14209800.0,
+     "point": 11817413.761555437,
+     "error": -0.1683617108224298,
+     "range_low": -0.3311214750656135,
+     "range_high": 0.022809072755196724,
+     "baseline_errors": {
+      "target": -0.11610972708975496,
+      "run_rate": -0.19699080915987557,
+      "weighted_pipeline": -0.7685137104975828
+     }
+    },
+    {
+     "seed": 5,
+     "outcome": 10680200.0,
+     "point": 10503751.320851315,
+     "error": -0.016521102521365256,
+     "range_low": -0.22593989015289279,
+     "range_high": 0.19915136365646205,
+     "baseline_errors": {
+      "target": 0.22460272279545326,
+      "run_rate": 0.05263010055991461,
+      "weighted_pipeline": -0.7725699528875317
+     }
+    },
+    {
+     "seed": 6,
+     "outcome": 11527700.0,
+     "point": 11408812.39316972,
+     "error": -0.010313211380438446,
+     "range_low": -0.26485567199180726,
+     "range_high": 0.21104028005417577,
+     "baseline_errors": {
+      "target": 0.4239722581260789,
+      "run_rate": 0.12493385497540706,
+      "weighted_pipeline": -0.7704636763415725
+     }
+    },
+    {
+     "seed": 7,
+     "outcome": 10104300.0,
+     "point": 11801952.24408023,
+     "error": 0.16801285037857452,
+     "range_low": -0.09345766999022528,
+     "range_high": 0.33689760728881524,
+     "baseline_errors": {
+      "target": 0.48752194610215455,
+      "run_rate": 0.2677770850034144,
+      "weighted_pipeline": -0.7668649855519865
+     }
+    },
+    {
+     "seed": 8,
+     "outcome": 10319900.0,
+     "point": 10847951.961281246,
+     "error": 0.05116832152261607,
+     "range_low": -0.17554925104689734,
+     "range_high": 0.23501544939671762,
+     "baseline_errors": {
+      "target": 0.28908032054574173,
+      "run_rate": 0.15019525382997898,
+      "weighted_pipeline": -0.7677140327079511
+     }
+    },
+    {
+     "seed": 9,
+     "outcome": 11538500.0,
+     "point": 9777762.114403939,
+     "error": -0.15259677476240943,
+     "range_low": -0.33877788263451525,
+     "range_high": 0.06971515488281214,
+     "baseline_errors": {
+      "target": 0.03362707457641808,
+      "run_rate": -0.04945183516054946,
+      "weighted_pipeline": -0.8105150150666369
+     }
+    },
+    {
+     "seed": 10,
+     "outcome": 12676100.0,
+     "point": 11994095.400861904,
+     "error": -0.05380239972373963,
+     "range_low": -0.25141573592749933,
+     "range_high": 0.10016534403410497,
+     "baseline_errors": {
+      "target": 0.2923437019272489,
+      "run_rate": 0.08956224706337122,
+      "weighted_pipeline": -0.7667995557443603
+     }
+    },
+    {
+     "seed": 11,
+     "outcome": 12777100.0,
+     "point": 11009459.046704886,
+     "error": -0.1383444563551286,
+     "range_low": -0.31259935733193345,
+     "range_high": 0.05636364997916628,
+     "baseline_errors": {
+      "target": 0.10718402454391059,
+      "run_rate": -0.07245775645490761,
+      "weighted_pipeline": -0.7656478520526909
+     }
+    },
+    {
+     "seed": 12,
+     "outcome": 10696500.0,
+     "point": 12606860.11643834,
+     "error": 0.17859674813615112,
+     "range_low": -0.09460200609839788,
+     "range_high": 0.29871211905871403,
+     "baseline_errors": {
+      "target": 0.3751568269994858,
+      "run_rate": 0.18449025382134343,
+      "weighted_pipeline": -0.660122521793355
+     }
+    },
+    {
+     "seed": 13,
+     "outcome": 10406900.0,
+     "point": 11639324.46923883,
+     "error": 0.11842378318604298,
+     "range_low": -0.16885621474155535,
+     "range_high": 0.38517984525815857,
+     "baseline_errors": {
+      "target": 0.4614582632676397,
+      "run_rate": 0.18849032853203163,
+      "weighted_pipeline": -0.800832782673024
+     }
+    },
+    {
+     "seed": 14,
+     "outcome": 10689800.0,
+     "point": 11113843.392315155,
+     "error": 0.03966803797219358,
+     "range_low": -0.19990331661807612,
+     "range_high": 0.25900025373760627,
+     "baseline_errors": {
+      "target": 0.3629789144792232,
+      "run_rate": 0.11040431065127505,
+      "weighted_pipeline": -0.7404041592258703
+     }
+    },
+    {
+     "seed": 15,
+     "outcome": 11773600.0,
+     "point": 11545452.359211333,
+     "error": -0.019377899774806934,
+     "range_low": -0.27737257474706833,
+     "range_high": 0.27659921342639515,
+     "baseline_errors": {
+      "target": 0.34868952571855677,
+      "run_rate": 0.11322789970782089,
+      "weighted_pipeline": -0.8218709380501825
+     }
+    },
+    {
+     "seed": 16,
+     "outcome": 11948100.0,
+     "point": 10494701.221285332,
+     "error": -0.12164266943820926,
+     "range_low": -0.3253186327574698,
+     "range_high": 0.20274452458463404,
+     "baseline_errors": {
+      "target": 0.011742536470233761,
+      "run_rate": -0.10649391953532361,
+      "weighted_pipeline": -0.7930559330857637
+     }
+    },
+    {
+     "seed": 17,
+     "outcome": 10556500.0,
+     "point": 10359708.018316278,
+     "error": -0.018641782947352036,
+     "range_low": -0.2825717375425755,
+     "range_high": 0.1689523319331573,
+     "baseline_errors": {
+      "target": 0.231961350826505,
+      "run_rate": 0.002690285606024724,
+      "weighted_pipeline": -0.8171013178462596
+     }
+    },
+    {
+     "seed": 18,
+     "outcome": 11763500.0,
+     "point": 11089583.289034689,
+     "error": -0.05728879253328611,
+     "range_low": -0.26076681467754836,
+     "range_high": 0.20009865355732379,
+     "baseline_errors": {
+      "target": 0.07539762825689633,
+      "run_rate": -0.044816593700854335,
+      "weighted_pipeline": -0.7145511974819323
+     }
+    },
+    {
+     "seed": 19,
+     "outcome": 11819100.0,
+     "point": 11479869.83615265,
+     "error": -0.028701860873277116,
+     "range_low": -0.28257085770382284,
+     "range_high": 0.3444309812583712,
+     "baseline_errors": {
+      "target": 0.22196106302510343,
+      "run_rate": 0.04252438848981733,
+      "weighted_pipeline": -0.7838619334756589
+     }
+    },
+    {
+     "seed": 20,
+     "outcome": 11081200.0,
+     "point": 10543951.75194522,
+     "error": -0.04848285817914847,
+     "range_low": -0.25076254478393634,
+     "range_high": 0.18924266624439923,
+     "baseline_errors": {
+      "target": 0.35337328087210773,
+      "run_rate": 0.1101324766270801,
+      "weighted_pipeline": -0.7969428210479661
+     }
+    }
+   ],
+   "segments": {
+    "Enterprise": {
+     "n": 20,
+     "lean_dollars": -72816.85306385893,
+     "lean": -0.029183415418285882,
+     "outcome_mean": 2495145.0
+    },
+    "Mid-Market": {
+     "n": 20,
+     "lean_dollars": 35722.26339956154,
+     "lean": 0.006377905030148786,
+     "outcome_mean": 5600940.0
+    },
+    "SMB": {
+     "n": 20,
+     "lean_dollars": -156102.06157739062,
+     "lean": -0.04628249488627899,
+     "outcome_mean": 3372810.0
+    }
+   }
+  },
+  {
+   "variant": "demand_limited",
+   "label": "mid",
+   "as_of": "2025-07-31",
+   "n": 20,
+   "point": {
+    "lean": -0.009605754741760161,
+    "typical_miss": 0.04014752522144384
+   },
+   "mean_lean": -0.012315950581223593,
+   "range": {
+    "inside": 17,
+    "n": 20,
+    "mean_width": 0.16685587309296687
+   },
+   "baselines": {
+    "target": {
+     "lean": 0.21938292660278083,
+     "typical_miss": 0.24042902570805488
+    },
+    "run_rate": {
+     "lean": 0.053510604116612806,
+     "typical_miss": 0.06785668435853454
+    },
+    "weighted_pipeline": {
+     "lean": -0.2709060866264914,
+     "typical_miss": 0.27125805322843
+    }
+   },
+   "companies": [
+    {
+     "seed": 1,
+     "outcome": 12260900.0,
+     "point": 12199561.464609386,
+     "error": -0.0050027759292232705,
+     "range_low": -0.08132038982113368,
+     "range_high": 0.08520288745111289,
+     "baseline_errors": {
+      "target": 0.10712639365788808,
+      "run_rate": 0.05476351654446248,
+      "weighted_pipeline": -0.2783671094981347
+     }
+    },
+    {
+     "seed": 2,
+     "outcome": 11557100.0,
+     "point": 10316803.679890623,
+     "error": -0.10731899179806151,
+     "range_low": -0.18367330658960965,
+     "range_high": -0.0338491242621079,
+     "baseline_errors": {
+      "target": 0.10359311592008376,
+      "run_rate": -0.0006229936575784582,
+      "weighted_pipeline": -0.35796774206976445
+     }
+    },
+    {
+     "seed": 3,
+     "outcome": 10991100.0,
+     "point": 10807618.837620432,
+     "error": -0.016693612320838536,
+     "range_low": -0.09907118302248022,
+     "range_high": 0.08247873209914595,
+     "baseline_errors": {
+      "target": 0.1806998389606136,
+      "run_rate": -0.0029614870213172475,
+      "weighted_pipeline": -0.26496865713912837
+     }
+    },
+    {
+     "seed": 4,
+     "outcome": 14209800.0,
+     "point": 13367736.088763958,
+     "error": -0.05925937812186253,
+     "range_low": -0.14960359215043753,
+     "range_high": 0.0016364307343726694,
+     "baseline_errors": {
+      "target": -0.11610972708975496,
+      "run_rate": -0.07763656068347197,
+      "weighted_pipeline": -0.28342637274341065
+     }
+    },
+    {
+     "seed": 5,
+     "outcome": 10680200.0,
+     "point": 9762274.980543066,
+     "error": -0.08594642604604166,
+     "range_low": -0.17999290035263274,
+     "range_high": -0.005371905953394417,
+     "baseline_errors": {
+      "target": 0.22460272279545326,
+      "run_rate": 0.00036516170109173986,
+      "weighted_pipeline": -0.33278694487672983
+     }
+    },
+    {
+     "seed": 6,
+     "outcome": 11527700.0,
+     "point": 11555248.92238686,
+     "error": 0.0023898021623446545,
+     "range_low": -0.09813837913151974,
+     "range_high": 0.0729143476809925,
+     "baseline_errors": {
+      "target": 0.4239722581260789,
+      "run_rate": 0.07537496638531536,
+      "weighted_pipeline": -0.274225479518453
+     }
+    },
+    {
+     "seed": 7,
+     "outcome": 10104300.0,
+     "point": 10467814.993920099,
+     "error": 0.03597626692795137,
+     "range_low": -0.055968635548740674,
+     "range_high": 0.10064821956549357,
+     "baseline_errors": {
+      "target": 0.48752194610215455,
+      "run_rate": 0.09389566818087348,
+      "weighted_pipeline": -0.29891695503892246
+     }
+    },
+    {
+     "seed": 8,
+     "outcome": 10319900.0,
+     "point": 10543939.853309058,
+     "error": 0.02170949847470011,
+     "range_low": -0.05461786629079489,
+     "range_high": 0.07540497055643841,
+     "baseline_errors": {
+      "target": 0.28908032054574173,
+      "run_rate": 0.18709968119846124,
+      "weighted_pipeline": -0.2622207026096013
+     }
+    },
+    {
+     "seed": 9,
+     "outcome": 11538500.0,
+     "point": 11984006.25055125,
+     "error": 0.03861041301306494,
+     "range_low": -0.06260786904796471,
+     "range_high": 0.14371912684086263,
+     "baseline_errors": {
+      "target": 0.03362707457641808,
+      "run_rate": 0.07669541101529662,
+      "weighted_pipeline": -0.22659902615176888
+     }
+    },
+    {
+     "seed": 10,
+     "outcome": 12676100.0,
+     "point": 13368162.892983204,
+     "error": 0.054595884616183504,
+     "range_low": -0.024738311608191857,
+     "range_high": 0.14268973136277363,
+     "baseline_errors": {
+      "target": 0.2923437019272489,
+      "run_rate": 0.07305874835320011,
+      "weighted_pipeline": -0.2127162863403701
+     }
+    },
+    {
+     "seed": 11,
+     "outcome": 12777100.0,
+     "point": 12003350.728914846,
+     "error": -0.06055750296116914,
+     "range_low": -0.14395618422882556,
+     "range_high": 0.01943035168410016,
+     "baseline_errors": {
+      "target": 0.10718402454391059,
+      "run_rate": -0.006155543902763538,
+      "weighted_pipeline": -0.29870132290509427
+     }
+    },
+    {
+     "seed": 12,
+     "outcome": 10696500.0,
+     "point": 10449725.798721898,
+     "error": -0.023070555908764705,
+     "range_low": -0.10888181569299767,
+     "range_high": 0.02874932974113644,
+     "baseline_errors": {
+      "target": 0.3751568269994858,
+      "run_rate": 0.03603047725891647,
+      "weighted_pipeline": -0.3009908711109485
+     }
+    },
+    {
+     "seed": 13,
+     "outcome": 10406900.0,
+     "point": 11130035.087920953,
+     "error": 0.06948611862523447,
+     "range_low": 0.0012367999797270998,
+     "range_high": 0.1660990398177014,
+     "baseline_errors": {
+      "target": 0.4614582632676397,
+      "run_rate": 0.21793713786045796,
+      "weighted_pipeline": -0.2240614107031612
+     }
+    },
+    {
+     "seed": 14,
+     "outcome": 10689800.0,
+     "point": 10685729.056911545,
+     "error": -0.00038082500032321704,
+     "range_low": -0.09704457391003256,
+     "range_high": 0.052394145711929616,
+     "baseline_errors": {
+      "target": 0.3629789144792232,
+      "run_rate": 0.11993208479110928,
+      "weighted_pipeline": -0.2913535564957339
+     }
+    },
+    {
+     "seed": 15,
+     "outcome": 11773600.0,
+     "point": 11686857.706739744,
+     "error": -0.007367525078162654,
+     "range_low": -0.09451692463756754,
+     "range_high": 0.07182937201383055,
+     "baseline_errors": {
+      "target": 0.34868952571855677,
+      "run_rate": 0.08266800298973975,
+      "weighted_pipeline": -0.28619320472647314
+     }
+    },
+    {
+     "seed": 16,
+     "outcome": 11948100.0,
+     "point": 11333011.197093133,
+     "error": -0.05148005146482429,
+     "range_low": -0.1373821219087411,
+     "range_high": 0.059822937354809376,
+     "baseline_errors": {
+      "target": 0.011742536470233761,
+      "run_rate": -0.02344724265782844,
+      "weighted_pipeline": -0.27227299756486323
+     }
+    },
+    {
+     "seed": 17,
+     "outcome": 10556500.0,
+     "point": 10015446.10818993,
+     "error": -0.05125315131057365,
+     "range_low": -0.12957597647673935,
+     "range_high": 0.025302502046316143,
+     "baseline_errors": {
+      "target": 0.231961350826505,
+      "run_rate": 0.0034007483540946337,
+      "weighted_pipeline": -0.2907105762075932
+     }
+    },
+    {
+     "seed": 18,
+     "outcome": 11763500.0,
+     "point": 11532371.080664236,
+     "error": -0.01964797206067615,
+     "range_low": -0.1051091346461523,
+     "range_high": 0.03366978727240257,
+     "baseline_errors": {
+      "target": 0.07539762825689633,
+      "run_rate": 0.12678624559017299,
+      "weighted_pipeline": -0.2280521520724464
+     }
+    },
+    {
+     "seed": 19,
+     "outcome": 11819100.0,
+     "point": 12505104.273898013,
+     "error": 0.05804200606628364,
+     "range_low": -0.02759178513022116,
+     "range_high": 0.17642422775941202,
+     "baseline_errors": {
+      "target": 0.22196106302510343,
+      "run_rate": 0.021067593979236996,
+      "weighted_pipeline": -0.2138794223206309
+     }
+    },
+    {
+     "seed": 20,
+     "outcome": 11081200.0,
+     "point": 11459753.14578778,
+     "error": 0.03416174654259279,
+     "range_low": -0.059413297709263305,
+     "range_high": 0.1459549044576903,
+     "baseline_errors": {
+      "target": 0.35337328087210773,
+      "run_rate": 0.07723441504530196,
+      "weighted_pipeline": -0.2267502744753718
+     }
+    }
+   ],
+   "segments": {
+    "Enterprise": {
+     "n": 20,
+     "lean_dollars": 111603.23628168498,
+     "lean": 0.04472815659277716,
+     "outcome_mean": 2495145.0
+    },
+    "Mid-Market": {
+     "n": 20,
+     "lean_dollars": -105250.16758889375,
+     "lean": -0.01879151849312682,
+     "outcome_mean": 5600940.0
+    },
+    "SMB": {
+     "n": 20,
+     "lean_dollars": -116520.46122179084,
+     "lean": -0.03454699826607216,
+     "outcome_mean": 3372810.0
+    }
+   }
+  },
+  {
+   "variant": "capacity_constrained",
+   "label": "plan",
+   "as_of": "2025-01-24",
+   "n": 20,
+   "point": {
+    "lean": 0.004572005848320706,
+    "typical_miss": 0.09427904772588623
+   },
+   "mean_lean": -0.03270286788237554,
+   "range": {
+    "inside": 16,
+    "n": 20,
+    "mean_width": 0.3719106781085836
+   },
+   "baselines": {
+    "target": {
+     "lean": 0.21025793044859964,
+     "typical_miss": 0.2585904993797182
+    },
+    "run_rate": {
+     "lean": 0.03122517252829209,
+     "typical_miss": 0.14978237854854093
+    },
+    "weighted_pipeline": {
+     "lean": -0.6785081935824013,
+     "typical_miss": 0.6779460978525165
+    }
+   },
+   "companies": [
+    {
+     "seed": 1,
+     "outcome": 9177000.0,
+     "point": 9970971.756391896,
+     "error": 0.08651757179817979,
+     "range_low": -0.07375913656521209,
+     "range_high": 0.24841170912860144,
+     "baseline_errors": {
+      "target": 0.13639773346409503,
+      "run_rate": 0.006352838618284842,
+      "weighted_pipeline": -0.6425604991044642
+     }
+    },
+    {
+     "seed": 2,
+     "outcome": 8963500.0,
+     "point": 7883928.338885317,
+     "error": -0.12044086139506703,
+     "range_low": -0.3075663648750896,
+     "range_high": -0.007881131786113296,
+     "baseline_errors": {
+      "target": 0.13320734088246777,
+      "run_rate": 0.036035030958888825,
+      "weighted_pipeline": -0.7321954194398964
+     }
+    },
+    {
+     "seed": 3,
+     "outcome": 7876100.0,
+     "point": 8788357.870164102,
+     "error": 0.1158260903447267,
+     "range_low": -0.14074092068150965,
+     "range_high": 0.2044889999529278,
+     "baseline_errors": {
+      "target": 0.28012442706415613,
+      "run_rate": 0.2062949937151636,
+      "weighted_pipeline": -0.5967504639526857
+     }
+    },
+    {
+     "seed": 4,
+     "outcome": 9021300.0,
+     "point": 9234862.72820333,
+     "error": 0.02367316553083593,
+     "range_low": -0.22210962060682846,
+     "range_high": 0.3704830077438982,
+     "baseline_errors": {
+      "target": 0.1792446764878676,
+      "run_rate": 0.01803509472027313,
+      "weighted_pipeline": -0.6753166470394909
+     }
+    },
+    {
+     "seed": 5,
+     "outcome": 9521400.0,
+     "point": 8679460.122372145,
+     "error": -0.08842605894383758,
+     "range_low": -0.2812908383266572,
+     "range_high": -0.001617388329852586,
+     "baseline_errors": {
+      "target": 0.05464343478900162,
+      "run_rate": -0.10314659608881047,
+      "weighted_pipeline": -0.6882588670840207
+     }
+    },
+    {
+     "seed": 6,
+     "outcome": 8117300.0,
+     "point": 8211021.701680331,
+     "error": 0.011545920648532217,
+     "range_low": -0.22155282094145062,
+     "range_high": 0.12255138118379577,
+     "baseline_errors": {
+      "target": 0.5324984908775086,
+      "run_rate": 0.2235102805119929,
+      "weighted_pipeline": -0.7464080312719321
+     }
+    },
+    {
+     "seed": 7,
+     "outcome": 7074000.0,
+     "point": 8748033.298878893,
+     "error": 0.23664592859469794,
+     "range_low": -0.03561431123250382,
+     "range_high": 0.36365822982659857,
+     "baseline_errors": {
+      "target": 0.6370039581566299,
+      "run_rate": 0.3788945433983602,
+      "weighted_pipeline": -0.6706196478667749
+     }
+    },
+    {
+     "seed": 8,
+     "outcome": 8641800.0,
+     "point": 8202490.226510575,
+     "error": -0.05083544788000474,
+     "range_low": -0.30798610638088714,
+     "range_high": -0.01187559247833347,
+     "baseline_errors": {
+      "target": -0.22575620819736628,
+      "run_rate": -0.35404661065981624,
+      "weighted_pipeline": -0.6417477086244981
+     }
+    },
+    {
+     "seed": 9,
+     "outcome": 9221100.0,
+     "point": 7302818.603606687,
+     "error": -0.20803173118102103,
+     "range_low": -0.3756462398914219,
+     "range_high": -0.10422698887296018,
+     "baseline_errors": {
+      "target": 0.08989719230894362,
+      "run_rate": -0.0070273611608159545,
+      "weighted_pipeline": -0.7869033143888965
+     }
+    },
+    {
+     "seed": 10,
+     "outcome": 9114400.0,
+     "point": 9581910.805493174,
+     "error": 0.05129364582344138,
+     "range_low": -0.22366099393884636,
+     "range_high": 0.27678489205366813,
+     "baseline_errors": {
+      "target": 0.4994977178969543,
+      "run_rate": 0.22907706486439042,
+      "weighted_pipeline": -0.7382731103421555
+     }
+    },
+    {
+     "seed": 11,
+     "outcome": 8324000.0,
+     "point": 8679682.92905008,
+     "error": 0.04272980887194624,
+     "range_low": -0.1393726579285714,
+     "range_high": 0.20178693163145783,
+     "baseline_errors": {
+      "target": -0.0829966362325805,
+      "run_rate": -0.1456271023546372,
+      "weighted_pipeline": -0.6649034717157868
+     }
+    },
+    {
+     "seed": 12,
+     "outcome": 7844400.0,
+     "point": 8684771.703810897,
+     "error": 0.10713014428265982,
+     "range_low": -0.16860069133131195,
+     "range_high": 0.20337720056889017,
+     "baseline_errors": {
+      "target": 0.48573759624700424,
+      "run_rate": 0.2408214777420835,
+      "weighted_pipeline": -0.6118570942228291
+     }
+    },
+    {
+     "seed": 13,
+     "outcome": 9458700.0,
+     "point": 7777351.725045064,
+     "error": -0.17775680325572601,
+     "range_low": -0.3161963254561812,
+     "range_high": 0.0004561960603688336,
+     "baseline_errors": {
+      "target": 0.18521837038916553,
+      "run_rate": -0.08169198727097804,
+      "weighted_pipeline": -0.7405389067899406
+     }
+    },
+    {
+     "seed": 14,
+     "outcome": 7088900.0,
+     "point": 8475987.218322143,
+     "error": 0.195670304041832,
+     "range_low": -0.1715427036226334,
+     "range_high": 0.3762520524201495,
+     "baseline_errors": {
+      "target": 0.5318796992481203,
+      "run_rate": 0.24779584984976513,
+      "weighted_pipeline": -0.6540536562214455
+     }
+    },
+    {
+     "seed": 15,
+     "outcome": 9479000.0,
+     "point": 10191770.22847437,
+     "error": 0.07519466488810732,
+     "range_low": -0.20544043890057945,
+     "range_high": 0.26828319508050225,
+     "baseline_errors": {
+      "target": -0.038928684460386116,
+      "run_rate": -0.20561240637198017,
+      "weighted_pipeline": -0.5243563966468784
+     }
+    },
+    {
+     "seed": 16,
+     "outcome": 8393800.0,
+     "point": 8772712.180102866,
+     "error": 0.045141911899600436,
+     "range_low": -0.18529641354523427,
+     "range_high": 0.1266778208041954,
+     "baseline_errors": {
+      "target": 0.020214801401034096,
+      "run_rate": -0.10841335271271653,
+      "weighted_pipeline": -0.6853310827658177
+     }
+    },
+    {
+     "seed": 17,
+     "outcome": 7734600.0,
+     "point": 7533328.464012772,
+     "error": -0.02602222946076438,
+     "range_low": -0.20664842828869645,
+     "range_high": 0.11860622391749157,
+     "baseline_errors": {
+      "target": 0.39664494608641687,
+      "run_rate": 0.11561037416285264,
+      "weighted_pipeline": -0.7043663871657264
+     }
+    },
+    {
+     "seed": 18,
+     "outcome": 9880500.0,
+     "point": 8845995.388652101,
+     "error": -0.10470164580212528,
+     "range_low": -0.2826732405283295,
+     "range_high": 0.014690710647465537,
+     "baseline_errors": {
+      "target": -0.005329689793026669,
+      "run_rate": -0.07741511057132736,
+      "weighted_pipeline": -0.64178005151067
+     }
+    },
+    {
+     "seed": 19,
+     "outcome": 8571600.0,
+     "point": 9166886.324440159,
+     "error": 0.06944868221104099,
+     "range_low": -0.14327192904697877,
+     "range_high": 0.28395519593682633,
+     "baseline_errors": {
+      "target": 0.35297459050818986,
+      "run_rate": 0.18903121937561249,
+      "weighted_pipeline": -0.6957944567236473
+     }
+    },
+    {
+     "seed": 20,
+     "outcome": 9062500.0,
+     "point": 8622530.689923825,
+     "error": -0.04854833766357796,
+     "range_low": -0.32665539561520907,
+     "range_high": 0.047725338977961294,
+     "baseline_errors": {
+      "target": 0.30361379310344827,
+      "run_rate": 0.021208275862068967,
+      "weighted_pipeline": -0.716906744172771
+     }
+    }
+   ],
+   "segments": {
+    "Enterprise": {
+     "n": 20,
+     "lean_dollars": -9992.338852083742,
+     "lean": -0.004045825293682354,
+     "outcome_mean": 2469790.0
+    },
+    "Mid-Market": {
+     "n": 20,
+     "lean_dollars": 122804.29661904811,
+     "lean": 0.04001488991208701,
+     "outcome_mean": 3068965.0
+    },
+    "SMB": {
+     "n": 20,
+     "lean_dollars": -73363.34256592838,
+     "lean": -0.02374571702128096,
+     "outcome_mean": 3089540.0
+    }
+   }
+  },
+  {
+   "variant": "capacity_constrained",
+   "label": "mid",
+   "as_of": "2025-07-31",
+   "n": 20,
+   "point": {
+    "lean": 0.03163008417321595,
+    "typical_miss": 0.05565052817485133
+   },
+   "mean_lean": 0.015888401454452895,
+   "range": {
+    "inside": 15,
+    "n": 20,
+    "mean_width": 0.18119803957474945
+   },
+   "baselines": {
+    "target": {
+     "lean": 0.21025793044859964,
+     "typical_miss": 0.2585904993797182
+    },
+    "run_rate": {
+     "lean": 0.06477641295296463,
+     "typical_miss": 0.08877195723605155
+    },
+    "weighted_pipeline": {
+     "lean": -0.19753113793736993,
+     "typical_miss": 0.19819890972388335
+    }
+   },
+   "companies": [
+    {
+     "seed": 1,
+     "outcome": 9177000.0,
+     "point": 9526081.187766023,
+     "error": 0.03803870412618753,
+     "range_low": -0.054703475180657136,
+     "range_high": 0.1114987604818553,
+     "baseline_errors": {
+      "target": 0.13639773346409503,
+      "run_rate": 0.09027459954233409,
+      "weighted_pipeline": -0.17655222336400958
+     }
+    },
+    {
+     "seed": 2,
+     "outcome": 8963500.0,
+     "point": 8815605.140219647,
+     "error": -0.016499677556797297,
+     "range_low": -0.11042568799600917,
+     "range_high": 0.04600026623123884,
+     "baseline_errors": {
+      "target": 0.13320734088246777,
+      "run_rate": 0.07009538684665588,
+      "weighted_pipeline": -0.2518993739426278
+     }
+    },
+    {
+     "seed": 3,
+     "outcome": 7876100.0,
+     "point": 8499429.647407668,
+     "error": 0.0791419163555145,
+     "range_low": -0.029939617205636006,
+     "range_high": 0.16394800134033458,
+     "baseline_errors": {
+      "target": 0.28012442706415613,
+      "run_rate": 0.18220312083391527,
+      "weighted_pipeline": -0.12637587419056676
+     }
+    },
+    {
+     "seed": 4,
+     "outcome": 9021300.0,
+     "point": 9382331.64737077,
+     "error": 0.04001991368990839,
+     "range_low": -0.10626049074890631,
+     "range_high": 0.12186400634494444,
+     "baseline_errors": {
+      "target": 0.1792446764878676,
+      "run_rate": 0.007643022624233758,
+      "weighted_pipeline": -0.1964635812548528
+     }
+    },
+    {
+     "seed": 5,
+     "outcome": 9521400.0,
+     "point": 8783749.524494503,
+     "error": -0.07747290057192191,
+     "range_low": -0.1416596214338518,
+     "range_high": -0.0054684342725429096,
+     "baseline_errors": {
+      "target": 0.05464343478900162,
+      "run_rate": -0.08845337870481232,
+      "weighted_pipeline": -0.2767789080613014
+     }
+    },
+    {
+     "seed": 6,
+     "outcome": 8117300.0,
+     "point": 9720688.779381266,
+     "error": 0.19752735261494164,
+     "range_low": 0.05801569940788494,
+     "range_high": 0.2374833190897122,
+     "baseline_errors": {
+      "target": 0.5324984908775086,
+      "run_rate": 0.1835955305335518,
+      "weighted_pipeline": -0.11054605840638147
+     }
+    },
+    {
+     "seed": 7,
+     "outcome": 7074000.0,
+     "point": 7828481.672622688,
+     "error": 0.10665559409424485,
+     "range_low": 0.007422962636746501,
+     "range_high": 0.17431146174880124,
+     "baseline_errors": {
+      "target": 0.6370039581566299,
+      "run_rate": 0.26764913768730564,
+      "weighted_pipeline": -0.22065727432685514
+     }
+    },
+    {
+     "seed": 8,
+     "outcome": 8641800.0,
+     "point": 9160538.61186564,
+     "error": 0.06002668562864678,
+     "range_low": 0.005426297677730984,
+     "range_high": 0.133483392522635,
+     "baseline_errors": {
+      "target": -0.22575620819736628,
+      "run_rate": 0.07504802240274017,
+      "weighted_pipeline": -0.16750160708996845
+     }
+    },
+    {
+     "seed": 9,
+     "outcome": 9221100.0,
+     "point": 9468931.522260118,
+     "error": 0.026876568116614968,
+     "range_low": -0.08418955722437822,
+     "range_high": 0.12109547878999648,
+     "baseline_errors": {
+      "target": 0.08989719230894362,
+      "run_rate": -0.02200930474672219,
+      "weighted_pipeline": -0.21382265861299096
+     }
+    },
+    {
+     "seed": 10,
+     "outcome": 9114400.0,
+     "point": 9726065.940184655,
+     "error": 0.06710984158964438,
+     "range_low": -0.04217003793141575,
+     "range_high": 0.19376588395344319,
+     "baseline_errors": {
+      "target": 0.4994977178969543,
+      "run_rate": 0.03575660493285351,
+      "weighted_pipeline": -0.1722259610375196
+     }
+    },
+    {
+     "seed": 11,
+     "outcome": 8324000.0,
+     "point": 8567621.205404283,
+     "error": 0.029267324051451642,
+     "range_low": -0.05733806626194789,
+     "range_high": 0.12491539933216113,
+     "baseline_errors": {
+      "target": -0.0829966362325805,
+      "run_rate": -0.10353195579048534,
+      "weighted_pipeline": -0.18201535670796176
+     }
+    },
+    {
+     "seed": 12,
+     "outcome": 7844400.0,
+     "point": 7557201.601347523,
+     "error": -0.036611901312079594,
+     "range_low": -0.15400869756137808,
+     "range_high": 0.03491286786600065,
+     "baseline_errors": {
+      "target": 0.48573759624700424,
+      "run_rate": 0.010695528019988782,
+      "weighted_pipeline": -0.2718153849423931
+     }
+    },
+    {
+     "seed": 13,
+     "outcome": 9458700.0,
+     "point": 9376383.990619227,
+     "error": -0.008702676835164739,
+     "range_low": -0.08493298772896228,
+     "range_high": 0.05064476103030942,
+     "baseline_errors": {
+      "target": 0.18521837038916553,
+      "run_rate": 0.07527461490479664,
+      "weighted_pipeline": -0.21370050157707818
+     }
+    },
+    {
+     "seed": 14,
+     "outcome": 7088900.0,
+     "point": 7282286.651422364,
+     "error": 0.02728020587430542,
+     "range_low": -0.1306662088282222,
+     "range_high": 0.08514303197104356,
+     "baseline_errors": {
+      "target": 0.5318796992481203,
+      "run_rate": 0.07432041642567959,
+      "weighted_pipeline": -0.250374107537765
+     }
+    },
+    {
+     "seed": 15,
+     "outcome": 9479000.0,
+     "point": 9552371.144582633,
+     "error": 0.007740388710057277,
+     "range_low": -0.08988258824003474,
+     "range_high": 0.08090021845695133,
+     "baseline_errors": {
+      "target": -0.038928684460386116,
+      "run_rate": 0.060190948412279774,
+      "weighted_pipeline": -0.23595152751768467
+     }
+    },
+    {
+     "seed": 16,
+     "outcome": 8393800.0,
+     "point": 8729719.415167172,
+     "error": 0.0400199450984264,
+     "range_low": -0.0817818159067998,
+     "range_high": 0.13674879941113127,
+     "baseline_errors": {
+      "target": 0.020214801401034096,
+      "run_rate": 0.02038409302103934,
+      "weighted_pipeline": -0.19113275242812594
+     }
+    },
+    {
+     "seed": 17,
+     "outcome": 7734600.0,
+     "point": 7348606.505071659,
+     "error": -0.049904777871944424,
+     "range_low": -0.12999163351058407,
+     "range_high": 0.010515829937727874,
+     "baseline_errors": {
+      "target": 0.39664494608641687,
+      "run_rate": 0.047242262043286014,
+      "weighted_pipeline": -0.23307472941548374
+     }
+    },
+    {
+     "seed": 18,
+     "outcome": 9880500.0,
+     "point": 10720023.654553521,
+     "error": 0.08496772982678219,
+     "range_low": 0.000153775890169982,
+     "range_high": 0.16516380097168348,
+     "baseline_errors": {
+      "target": -0.005329689793026669,
+      "run_rate": 0.15776023480593088,
+      "weighted_pipeline": -0.07875608736793314
+     }
+    },
+    {
+     "seed": 19,
+     "outcome": 8571600.0,
+     "point": 9263643.59652752,
+     "error": 0.08073680485878022,
+     "range_low": -0.029830027017250852,
+     "range_high": 0.20418050018176473,
+     "baseline_errors": {
+      "target": 0.35297459050818986,
+      "run_rate": 0.13191236175276494,
+      "weighted_pipeline": -0.1633631335719112
+     }
+    },
+    {
+     "seed": 20,
+     "outcome": 9062500.0,
+     "point": 8714412.504157886,
+     "error": -0.03840965471361259,
+     "range_low": -0.13000580293997044,
+     "range_high": 0.04608586600232474,
+     "baseline_errors": {
+      "target": 0.30361379310344827,
+      "run_rate": 0.07139862068965518,
+      "weighted_pipeline": -0.23097109312425604
+     }
+    }
+   ],
+   "segments": {
+    "Enterprise": {
+     "n": 20,
+     "lean_dollars": 229348.1312820402,
+     "lean": 0.09286138954406659,
+     "outcome_mean": 2469790.0
+    },
+    "Mid-Market": {
+     "n": 20,
+     "lean_dollars": -44116.02258282108,
+     "lean": -0.014374886185675327,
+     "outcome_mean": 3068965.0
+    },
+    "SMB": {
+     "n": 20,
+     "lean_dollars": 87681.5884221193,
+     "lean": 0.028380143458935404,
+     "outcome_mean": 3089540.0
+    }
+   }
+  }
+ ]
+}
