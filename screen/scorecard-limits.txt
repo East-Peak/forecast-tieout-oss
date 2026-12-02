@@ -1,4 +1,4 @@
-Every company here is synthetic, made by this project's own generator. The generator and the forecast share no code, but they share a view of how a sales funnel works. So this shows the forecast can recover a known process; it does not show how it does on a real company.
+Every company here is synthetic, made by this project's own generator. The generator never imports the forecast model, but both come from one view of how a sales funnel works. So this shows the forecast can recover a known process; it does not show how it does on a real company.
 These are the companies the forecast was developed against. A further 20 of each kind were held back and scored once, on an earlier version of the forecast. They have not been scored on this version.
 Two known errors pull in opposite directions, which flatters the lean. In demand-limited companies at the plan date the forecast expects about 7% more leads than arrive, and it does not model most deals that are lost, reopened and then won, which are about 7% of bookings in these companies.
 The range is too wide at the plan date in demand-limited companies: all 20 outcomes fall inside a range built to hold 16.
