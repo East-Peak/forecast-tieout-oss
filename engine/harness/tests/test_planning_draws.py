@@ -546,6 +546,22 @@ def test_where_the_point_identified_a_ceiling_the_replicates_still_vary_around_i
     p = point.get("carrying_ceiling", "AE-X").payload
     got = [s.get("carrying_ceiling", "AE-X").payload for s in sets]
     assert p.status == "estimated"
-    values = [g.ceiling for g in got if g.status == "estimated"]
+    assert all(g.status == "estimated" for g in got)
+    values = [g.ceiling for g in got]
     assert len(set(values)) > 1  # the resampled months move it: it is not frozen
     assert np.mean(values) == pytest.approx(p.ceiling, rel=0.1)
+
+
+def test_a_team_the_point_capped_is_capped_in_every_replicate():
+    # three constrained months is the least that identifies a ceiling: a resample often holds fewer,
+    # and a team with no ceiling is treated as uncapped, so those replicates must keep the point's
+    point, sets = capacity_draws((34, 36, 38), n=40)
+    p = point.get("carrying_ceiling", "AE-X").payload
+    assert p.status == "estimated" and p.constrained_months == 3
+    got = [s.get("carrying_ceiling", "AE-X").payload for s in sets]
+    assert all(g.status == "estimated" and g.ceiling is not None for g in got)
+    values = [g.ceiling for g in got]
+    assert any(
+        v == p.ceiling for v in values
+    )  # a replicate that could not refit holds the point's
+    assert any(v != p.ceiling for v in values)  # one that could refits to its own

@@ -209,10 +209,14 @@ class PointFrame:
       carrying ceiling and the load stretch) read heads and load. Heads built from resampled persons
       carry bootstrap noise, load = stock / heads is then noisy in its regressor, and the stretch
       slope is attenuated and the ceiling raised; the deals and months of those fits stay resampled;
-    - `ceilings`: the result of each team whose carrying ceiling the point did not estimate. The
-      replicate keeps it, reason included: a month drawn twice counts as two constrained months, so a
-      replicate could otherwise identify a ceiling the point's evidence could not and impose a cap
-      the point does not have. Where the point estimated a ceiling the replicate refits it.
+    - `ceilings`: the point's carrying-ceiling result for every team. Whether a team is capped is the
+      point's answer in every replicate, and only the level varies: where the point did not estimate
+      a ceiling the replicate keeps the point's result, reason included (a month drawn twice counts
+      as two constrained months, so a replicate could otherwise identify a ceiling the point's
+      evidence could not); where the point did, the replicate refits it from its resampled months
+      and, if that refit is not estimated (too few constrained months among the months drawn),
+      keeps the point's. An unidentified ceiling is read as no cap, so losing it would forecast
+      those replicates with unlimited capacity.
 
     The ranges drawn from replicates are therefore conditional on these."""
 
@@ -222,7 +226,7 @@ class PointFrame:
     )
     strengths: dict[str, dict[str, float]] = field(default_factory=dict)
     roster: RosterObservations | None = None
-    ceilings: dict[str, CeilingResult] = field(default_factory=dict)
+    ceilings: dict[str, CeilingResult] = field(default_factory=dict)  # by team
 
 
 class _Ctx:
@@ -1090,7 +1094,11 @@ def _capacity(ctx: _Ctx) -> list[Assumption]:
     for team, res in estimate_ceilings(
         ctx.capacity_snap, ctx.T, ctx.K, ctx.opt.ceiling, ctx.ceiling_months
     ).items():
-        res = point_made.get(team, res)
+        held = point_made.get(team)
+        if held is not None and (
+            held.payload.status != "estimated" or res.payload.status != "estimated"
+        ):
+            res = held  # whether a team is capped is the point's answer; only the level varies
         p = res.payload
         out.append(
             ctx.make(
@@ -1290,7 +1298,7 @@ def _point_frame(
 ) -> PointFrame:
     """What the point estimate fixes for its replicates: the deal-size cuts and shrinkage and the
     strength of every count pool, each as the point actually used it (a forced or interval-end
-    strength, or a fallback, included), its roster, and the teams whose ceiling it did not estimate."""
+    strength, or a fallback, included), its roster, and its carrying ceiling for every team."""
     ctx = _context(snapshot, hierarchy, as_of, known_at, options)
     if deals is not None:
         _deal_size(ctx, deals, _size_upto(ctx, deals))
@@ -1301,19 +1309,13 @@ def _point_frame(
     if ctx.want("bdr_output", "ae_self_sourcing", "run_rate"):
         _rates(ctx)
     sized = ctx.size_made or PointFrame()
-    unestimated = (
-        {
-            team: res
-            for team, res in estimate_ceilings(
-                snapshot, ctx.T, ctx.K, options.ceiling
-            ).items()
-            if res.payload.status != "estimated"
-        }
+    ceilings = (
+        estimate_ceilings(snapshot, ctx.T, ctx.K, options.ceiling)
         if ctx.want("carrying_ceiling")
         else {}
     )
     return PointFrame(
-        sized.cuts, sized.shrinkage, ctx.strengths_made, snapshot.roster, unestimated
+        sized.cuts, sized.shrinkage, ctx.strengths_made, snapshot.roster, ceilings
     )
 
 
@@ -1510,9 +1512,10 @@ def estimate_draws(
     cuts, the shrinkage of the deal-size means, the prior strength of every count pool (the
     large-deal share, reopening, offers per MQL, the BDR and AE rates, the run rate), each as the
     point used it, the roster the capacity fits read heads and load from (the stretch slope and the
-    carrying ceiling), and the carrying ceiling of each team the point could not estimate. The
-    ranges are therefore conditional on the point's pooling strengths, cuts, roster and identified
-    ceilings: they carry the resampling noise of the counts, deals and months, not the uncertainty
+    carrying ceiling), and the carrying ceiling of every team, which a replicate keeps wherever its
+    own refit is not estimated, so whether a team is capped is the point's answer and only the
+    level varies. The ranges are therefore conditional on the point's pooling strengths, cuts,
+    roster and capped teams: they carry the resampling noise of the counts, deals and months, not the uncertainty
     about how much to pool. Pools that do not go through `_pool_counts` (win probability, timing)
     still refit in every replicate."""
     if roster is not None and roster is not snapshot.roster:
