@@ -7,3 +7,4 @@ Test the view model: `node --test screen/*.test.js` (Node 22 or later; no depend
 Layout: `model.js` (document to view model, pure), `screen.js` (rendering and events), `screen.css`, `index.html`.
 Accuracy scorecard: `scorecard.html` (view model in `scorecard-model.js`, tested by `scorecard-model.test.js` against `scorecard.fixture.json`, invented numbers) reads `data/scorecard.json`, which is not committed until a backtest has been run.
 Regenerate it: run `backtest_dev` (or `backtest_final`) with `--json bt.json` and `backtest_baselines` with `--json baselines.json`, then `PYTHONPATH=. python -m engine.harness.scripts.scorecard_data --backtest bt.json --baselines baselines.json --out screen/data/scorecard.json [--limits limits.txt]`.
+Deployed as a static folder: the Vercel project's root directory is `screen/` (`vercel.json`, `.vercelignore`); there is no build step.

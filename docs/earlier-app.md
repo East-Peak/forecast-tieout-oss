@@ -2,6 +2,8 @@
 
 Reconcile the revenue plan against pipeline reality.
 
+This app was the public demo until 2026-12-02; the git tag `five-screen-app` marks the last commit at which it was deployed. It still builds and is still tested here.
+
 ![The Plan screen for Sapling Industries: the planning worksheet](screenshots/plan-sapling.png)
 
 ## What it is

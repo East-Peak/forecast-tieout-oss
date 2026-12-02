@@ -1,0 +1,5 @@
+*.test.js
+*.fixture.json
+README.md
+package.json
+scorecard-limits.txt
