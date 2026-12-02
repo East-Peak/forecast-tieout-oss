@@ -89,10 +89,9 @@ THIN_ADMISSIONS = 20.0  # fewer admissions than this in the window: pool beyond 
 
 
 # Roles whose lanes run one process in every team, so an admission share measured in one team
-# carries to another: outbound BDR offers are admitted at about 70% in every segment. Marketing
-# lanes (about 31% in Enterprise, 19% in SMB) and run-rate lanes (a different channel each) differ
-# by team, so they never pool across teams: pooling them put a run-rate lane in Mid-Market at 0.66x
-# of its true offers where its own team's ratio gave 0.85x.
+# carries to another: outbound BDR offers are worked the same way whatever the segment. Marketing
+# lanes (admission depends on the segment's lead quality) and run-rate lanes (a different channel
+# each) differ by team, so they never pool across teams.
 POOLED_ROLES = {"bdr": "BDR"}
 
 
