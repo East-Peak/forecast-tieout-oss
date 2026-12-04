@@ -573,8 +573,6 @@ test("the win rate's count reads as won of created deals", () => {
 
 // ---- the cell drawers -------------------------------------------------------------------------
 
-const lastClosedMonth = (m) => m.filter((x) => x.closed).length;
-
 test("every grid cell has a drawer view for every row, the gap cell has none", () => {
   for (const name of SEGMENTS) {
     for (const cell of ["target", "plan", "closed", "forecast"]) {
@@ -582,28 +580,8 @@ test("every grid cell has a drawer view for every row, the gap cell has none", (
       assert.ok(d, `${name} ${cell}`);
       assert.equal(d.cell, cell);
       assert.equal(d.segment, name);
-      assert.equal(d.chart.months.length, cell === "closed" ? lastClosedMonth(doc.monthly[name]) : 12);
     }
     assert.equal(cellDrawer(doc, name, "gap"), null);
-  }
-});
-
-const barSum = (chart, role) =>
-  sum(chart.months.flatMap((m) => m.bars.filter((b) => b.role === role && b.cents !== null).map((b) => b.cents)));
-
-test("target and plan charts: the monthly series sum to the grid figures; closed months are marked", () => {
-  for (const name of SEGMENTS) {
-    const d = cellDrawer(doc, name, "target");
-    assert.equal(tickSum(d.chart), doc.grid[name].target_cents, name);
-    assert.equal(barSum(d.chart, "plan"), doc.grid[name].plan_implied_cents, name);
-    assert.deepEqual(
-      d.chart.months.map((m) => m.closed),
-      doc.monthly[name].map((m) => m.closed),
-    );
-    assert.equal(d.chart.months[0].label, "Feb");
-    assert.equal(d.chart.months[11].label, "J");
-    assert.equal(d.totals[0].text, fmtMillions(doc.grid[name].target_cents));
-    assert.equal(d.totals[1].text, fmtMillions(doc.grid[name].plan_implied_cents));
   }
 });
 
@@ -616,26 +594,6 @@ test("plan implied lists the plan's stated inputs for the segment", () => {
     if (name === "Enterprise") assert.equal(wr.plan, "28%");
   }
   assert.equal(cellDrawer(doc, "Enterprise", "target").inputs, null);
-});
-
-test("a target the plan does not state is a not-available bar, never zero", () => {
-  const d = clone();
-  d.monthly.SMB[2].target_cents = { status: "unavailable", reason: "no target stated" };
-  const m = cellDrawer(d, "SMB", "target").chart.months[2];
-  const bar = m.tick;
-  assert.equal(bar.kind, "na");
-  assert.equal(bar.cents, null);
-  assert.equal(bar.reason, "no target stated");
-  assert.match(m.title, /plan not available/);
-});
-
-test("closed to date: actual by month with the target tick, summing to the grid", () => {
-  for (const name of SEGMENTS) {
-    const d = cellDrawer(doc, name, "closed");
-    assert.equal(barSum(d.chart, "actual"), doc.grid[name].closed_to_date_cents, name);
-    assert.ok(d.chart.months.every((m) => m.closed && m.tick !== null));
-    assert.equal(d.totals[0].text, fmtMillions(doc.grid[name].closed_to_date_cents));
-  }
 });
 
 test("closed to date: won deals sum to the closed figure and the total line matches the grid", () => {
@@ -728,16 +686,6 @@ test("the open-deal line carries the document's own definition", () => {
   const c = cellDrawer(doc, "Enterprise", "forecast").composition;
   assert.equal(c.parts[1].hint, doc.forecast_composition.Total.definitions.from_open_deals_cents);
   assert.equal(c.parts[2].hint, doc.forecast_composition.Total.definitions.from_lost_deals_reopening_cents);
-});
-
-test("forecast chart: actual for closed months, forecast for the rest, against target", () => {
-  for (const name of SEGMENTS) {
-    const d = cellDrawer(doc, name, "forecast");
-    const roles = d.chart.months.map((m) => m.bars[0].role);
-    assert.deepEqual(roles, doc.monthly[name].map((m) => (m.closed ? "actual" : "forecast")));
-    assert.equal(sum(d.chart.months.map((m) => m.bars[0].cents)), doc.grid[name].forecast_cents, name);
-    assert.ok(d.chart.months.every((m) => m.tick !== null));
-  }
 });
 
 test("forecast: open deals sum to the listed amount, sortable, filterable by stage", () => {
@@ -872,46 +820,6 @@ test("the plan and modeled boxes of a cycle carry their own basis on hover", () 
 // ---- the month charts --------------------------------------------------------------------------
 
 const tickSum = (chart) => sum(chart.months.map((m) => m.tick.cents ?? 0));
-
-test("every month chart reads the same way: filled bar is the cell's own quantity, tick is the target", () => {
-  for (const name of SEGMENTS) {
-    const t = cellDrawer(doc, name, "target").chart;
-    assert.equal(barSum(t, "plan"), doc.grid[name].plan_implied_cents);
-    assert.equal(tickSum(t), doc.grid[name].target_cents);
-    assert.ok(t.months.every((m) => m.bars.length === 1 && m.bars[0].role === "plan"));
-    assert.equal(cellDrawer(doc, name, "plan").chart.months.length, 12);
-  }
-});
-
-test("each chart has a one-line key naming its tick and its bars", () => {
-  const key = (cell) => cellDrawer(doc, "Total", cell).key.map((k) => `${k.shape}:${k.text}`);
-  assert.deepEqual(key("target"), ["tick:plan", "bar:implied plan"]);
-  assert.deepEqual(key("closed"), ["tick:plan", "bar:bookings"]);
-  assert.deepEqual(key("forecast"), ["tick:plan", "bar:bookings", "bar:forecast"]);
-});
-
-test("the chart names its top value, and the longest bar or tick reaches it", () => {
-  for (const name of SEGMENTS) {
-    for (const cell of ["target", "closed", "forecast"]) {
-      const c = cellDrawer(doc, name, cell).chart;
-      assert.match(c.scale.text, /^\$\d+(\.\d)?M$|^\$\d+K$/);
-      const tops = c.months.flatMap((m) => [...m.bars, m.tick].map((b) => b.pct));
-      assert.ok(Math.abs(Math.max(...tops) - 100) < 1e-9);
-    }
-  }
-  const total = cellDrawer(doc, "Total", "target").chart;
-  const max = Math.max(...doc.monthly.Total.flatMap((m) => [m.target_cents, m.plan_implied_cents]));
-  assert.equal(total.scale.cents, max);
-});
-
-test("month labels: three letters for the first and every third, initials otherwise, the fiscal year start marked", () => {
-  const c = cellDrawer(doc, "Total", "target").chart;
-  assert.deepEqual(c.months.map((m) => m.label), ["Feb", "M", "A", "May", "J", "J", "Aug", "S", "O", "Nov", "D", "J"]);
-  assert.deepEqual(c.months.map((m) => m.fyStart), [true, ...Array(11).fill(false)]);
-  assert.equal(c.months[0].fyTag, "FY25");
-  const closed = cellDrawer(doc, "Total", "closed").chart;
-  assert.equal(closed.months[0].label, "Feb");
-});
 
 // ---- plan inputs, humanized, clickable ------------------------------------------------------------
 
@@ -1703,116 +1611,3 @@ test("the evidence boxes carry a verdict tone for the running-at figures: behind
 
 // ---- the cumulative view of the monthly chart (the burn-up) -------------------------------------
 
-const lastClosed = (d) => d.cumulative.months.filter((m) => m.closed).at(-1);
-
-test("the burn-up ends where the figures above the chart end: closed to date, target, and the forecast", () => {
-  for (const name of SEGMENTS) {
-    for (const cell of ["closed", "forecast"]) {
-      const d = cellDrawer(doc, name, cell);
-      const c = d.cumulative;
-      const g = doc.grid[name];
-      assert.equal(c.end.closed, g.closed_to_date_cents, `${name} ${cell} closed`);
-      assert.equal(c.end.target, g.target_cents, `${name} ${cell} target`);
-      assert.equal(c.end.forecast, g.forecast_cents, `${name} ${cell} forecast`);
-      assert.equal(lastClosed(d).closedTo, g.closed_to_date_cents);
-      assert.equal(c.months.at(-1).targetTo, g.target_cents);
-      assert.equal(c.months.at(-1).forecastTo, g.forecast_cents);
-    }
-    const shown = (d, label) => d.totals.find((t) => t.label === label)?.cents;
-    const closed = cellDrawer(doc, name, "closed");
-    assert.equal(lastClosed(closed).closedTo, shown(closed, "Bookings to date"));
-    assert.equal(lastClosed(closed).targetTo, shown(closed, "Plan to date"), name);
-    const fc = cellDrawer(doc, name, "forecast");
-    assert.equal(fc.cumulative.end.forecast, shown(fc, "Forecast"));
-    assert.equal(fc.cumulative.end.target, shown(fc, "Plan"));
-  }
-});
-
-test("the burn-up spans the whole fiscal year; closed is solid to the as-of month, the forecast continues from there", () => {
-  const d = cellDrawer(doc, "Enterprise", "forecast");
-  const months = d.cumulative.months;
-  assert.equal(months.length, 12);
-  assert.deepEqual(months.map((m) => m.month), doc.monthly.Enterprise.map((m) => m.month));
-  const closed = months.filter((m) => m.closed);
-  assert.ok(closed.length > 0 && closed.length < 12);
-  assert.ok(closed.every((m) => typeof m.closedTo === "number"));
-  assert.ok(months.filter((m) => !m.closed).every((m) => m.closedTo === null), "no closed line past the as-of month");
-  closed.reduce((prev, m) => {
-    assert.ok(m.closedTo >= prev, "a running total never falls");
-    return m.closedTo;
-  }, 0);
-  const asOf = closed.at(-1);
-  assert.equal(asOf.forecastTo, asOf.closedTo, "the dashed line starts where the solid one stops");
-  assert.ok(months.filter((m) => m.month < asOf.month).every((m) => m.forecastTo === null));
-  months.filter((m) => !m.closed).reduce((prev, m) => {
-    assert.ok(m.forecastTo >= prev);
-    return m.forecastTo;
-  }, asOf.forecastTo);
-  assert.equal(d.cumulative.hasForecast, true);
-  assert.equal(d.cumulative.asOf, asOf.month);
-});
-
-test("each month's running totals add its own figure to the one before", () => {
-  const rows = doc.monthly.SMB;
-  const d = cellDrawer(doc, "SMB", "closed");
-  let t = 0;
-  let c = 0;
-  d.cumulative.months.forEach((m, i) => {
-    t += rows[i].target_cents;
-    assert.equal(m.targetTo, t);
-    if (rows[i].closed) {
-      c += rows[i].actual_closed_cents;
-      assert.equal(m.closedTo, c);
-      assert.equal(m.monthClosed, rows[i].actual_closed_cents);
-    }
-    assert.equal(m.monthTarget, rows[i].target_cents);
-  });
-});
-
-test("with no forecast in the months, the closed line stops at the as-of month and nothing is added", () => {
-  const bare = structuredClone(doc);
-  bare.monthly.Enterprise = bare.monthly.Enterprise.map(({ forecast_cents, ...rest }) => rest);
-  const c = cellDrawer(bare, "Enterprise", "closed").cumulative;
-  assert.equal(c.hasForecast, false);
-  assert.ok(c.months.every((m) => m.forecastTo === null));
-  assert.equal(c.end.forecast, null);
-  assert.equal(c.end.closed, doc.grid.Enterprise.closed_to_date_cents);
-});
-
-test("a month with no target ends the target line there instead of guessing", () => {
-  const gap = structuredClone(doc);
-  gap.monthly.SMB[3].target_cents = { status: "unavailable", reason: "no target stated" };
-  const c = cellDrawer(gap, "SMB", "closed").cumulative;
-  assert.ok(typeof c.months[2].targetTo === "number");
-  assert.ok(c.months.slice(3).every((m) => m.targetTo === null));
-  assert.equal(c.end.target, null);
-  assert.match(c.months[3].title, /plan not available/);
-});
-
-test("the scale is the tallest running total, labelled like the monthly chart's", () => {
-  const c = cellDrawer(doc, "Enterprise", "forecast").cumulative;
-  const top = Math.max(...c.months.flatMap((m) => [m.closedTo, m.forecastTo, m.targetTo].filter((v) => v !== null)));
-  assert.equal(c.scale.cents, top);
-  assert.equal(c.scale.text, `$${(top / 1e8).toFixed(1)}M`);
-  for (const m of c.months) for (const v of Object.values(m.pct)) assert.ok(v === null || (v >= 0 && v <= 100));
-  assert.ok(c.months.some((m) => m.pct.target === 100 || m.pct.closed === 100 || m.pct.forecast === 100));
-});
-
-test("hover names the month, its own closed and target, and the running totals", () => {
-  const c = cellDrawer(doc, "Enterprise", "forecast").cumulative;
-  const may = c.months.find((m) => m.month === "2025-05");
-  assert.match(may.title, /^May 2025: /);
-  assert.ok(may.title.includes(`Bookings ${fmtMillions(19210000)}`));
-  assert.ok(may.title.includes(`plan ${fmtMillions(16157372)}`));
-  assert.ok(may.title.includes(`bookings so far ${fmtMillions(may.closedTo)}`));
-  assert.ok(may.title.includes(`plan so far ${fmtMillions(may.targetTo)}`));
-  const aug = c.months.find((m) => m.month === "2025-08");
-  assert.ok(aug.title.includes(`Forecast ${fmtMillions(22454005)}`));
-  assert.ok(aug.title.includes(`forecast so far ${fmtMillions(aug.forecastTo)}`));
-  assert.ok(!aug.title.includes("bookings so far"));
-});
-
-test("only the cells whose chart shows closed money have a burn-up", () => {
-  assert.equal(cellDrawer(doc, "SMB", "target").cumulative, null);
-  assert.equal(cellDrawer(doc, "SMB", "plan").cumulative, null);
-});

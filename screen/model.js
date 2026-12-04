@@ -875,114 +875,7 @@ function evidenceTable(item, ev) {
 
 // ---- the cell drawers -------------------------------------------------------------------------
 
-const ROLE_NAME = { target: "plan", plan: "implied plan", actual: "bookings", forecast: "forecast" };
-
-function barOf(role, v, fmt = fmtMillions) {
-  const c = cellView(v, fmt);
-  return c.kind === "na"
-    ? { role, kind: "na", cents: null, text: NA, reason: c.reason, pct: 0 }
-    : { role, kind: "value", cents: c.cents, text: c.text, pct: 0 };
-}
-
-const KEYS = {
-  target: [["tick", "plan", "target"], ["bar", "implied plan", "plan"]],
-  plan: [["tick", "plan", "target"], ["bar", "implied plan", "plan"]],
-  closed: [["tick", "plan", "target"], ["bar", "bookings", "actual"]],
-  forecast: [["tick", "plan", "target"], ["bar", "bookings", "actual"], ["bar", "forecast", "forecast"]],
-};
-
 const monthLabel = (index, month) => (index % 3 === 0 ? MONTHS[month - 1] : MONTHS[month - 1][0]);
-
-/** Twelve months (or the closed ones): a filled bar for the cell's own quantity, a tick for the target, scaled to the tallest. */
-function monthChart(doc, name, mode) {
-  const all = doc.monthly[name];
-  const src = all.filter((m) => mode !== "closed" || m.closed);
-  const months = src.map((m, i) => {
-    const [y, mo] = m.month.split("-").map(Number);
-    const bars =
-      mode === "target"
-        ? [barOf("plan", m.plan_implied_cents)]
-        : mode === "closed"
-          ? [barOf("actual", m.actual_closed_cents)]
-          : [m.closed ? barOf("actual", m.actual_closed_cents) : barOf("forecast", m.forecast_cents)];
-    const tick = barOf("target", m.target_cents);
-    const parts = [...bars, tick].map((b) => `${ROLE_NAME[b.role]} ${b.text}`);
-    const fyStart = m.month === all[0].month;
-    return {
-      month: m.month,
-      label: monthLabel(i, mo),
-      fyStart,
-      fyTag: fyStart ? `FY${String(doc.meta.fiscal_year).slice(-2)}` : null,
-      closed: m.closed,
-      bars,
-      tick,
-      title: `${MONTHS[mo - 1]} ${y}: ${parts.join(", ")}`,
-    };
-  });
-  const scale = Math.max(1, ...months.flatMap((m) => [...m.bars, m.tick].map((b) => b.cents ?? 0)));
-  for (const m of months) for (const b of [...m.bars, m.tick]) b.pct = ((b.cents ?? 0) / scale) * 100;
-  const text = scale >= 1e7 ? `$${(scale / 1e8).toFixed(1)}M` : fmtThousands(scale);
-  return { months, mode, scale: { cents: scale, text } };
-}
-
-const numeric = (v) => (typeof v === "number" ? v : null);
-
-/** A running total over the months; once a month has no figure the total has none after it (nothing is carried over a gap). */
-function running(values, start = 0) {
-  let total = start;
-  let live = true;
-  return values.map((v) => {
-    live = live && v !== null;
-    total = live ? total + v : null;
-    return total;
-  });
-}
-
-/**
- * The burn-up behind the monthly chart: closed money so far (solid, to the as-of month), the target so far across the
- * whole fiscal year, and, where the months carry a forecast for the rest of the year, the forecast so far from the
- * as-of month on. A line with no figure for a month has none there.
- */
-function cumulativeView(doc, name) {
-  const rows = doc.monthly[name];
-  const closedTo = running(rows.map((m) => (m.closed ? numeric(m.actual_closed_cents) : null)));
-  const targetTo = running(rows.map((m) => numeric(m.target_cents)));
-  const last = closedTo.reduce((at, v, i) => (v !== null ? i : at), -1);
-  const hasForecast = rows.some((m, i) => i > last && numeric(m.forecast_cents) !== null);
-  const ahead = hasForecast ? running(rows.slice(last + 1).map((m) => numeric(m.forecast_cents)), last < 0 ? 0 : closedTo[last]) : [];
-  const forecastTo = rows.map((_, i) => (!hasForecast || i < last ? null : i === last ? closedTo[last] : ahead[i - last - 1]));
-  const known = [...closedTo, ...targetTo, ...forecastTo].filter((v) => v !== null);
-  const scale = Math.max(1, ...known);
-  const pct = (v) => (v === null ? null : (v / scale) * 100);
-  const so = (label, v) => (v === null ? `${label} so far not available` : `${label} so far ${fmtMillions(v)}`);
-  const months = rows.map((m, i) => {
-    const [y, mo] = m.month.split("-").map(Number);
-    const own = m.closed ? numeric(m.actual_closed_cents) : numeric(m.forecast_cents);
-    const target = numeric(m.target_cents);
-    const first = `${m.closed ? "Bookings" : "Forecast"} ${own === null ? NA : fmtMillions(own)}, plan ${target === null ? NA : fmtMillions(target)}`;
-    const total = [m.closed ? so("bookings", closedTo[i]) : forecastTo[i] !== null ? so("forecast", forecastTo[i]) : null, so("plan", targetTo[i])].filter(Boolean);
-    return {
-      month: m.month,
-      label: monthLabel(i, mo),
-      fyTag: i === 0 ? `FY${String(doc.meta.fiscal_year).slice(-2)}` : null,
-      closed: m.closed,
-      monthClosed: m.closed ? numeric(m.actual_closed_cents) : null,
-      monthTarget: target,
-      closedTo: closedTo[i],
-      forecastTo: forecastTo[i],
-      targetTo: targetTo[i],
-      pct: { closed: pct(closedTo[i]), forecast: pct(forecastTo[i]), target: pct(targetTo[i]) },
-      title: `${MONTHS[mo - 1]} ${y}: ${first}. Cumulative: ${total.join(", ")}`,
-    };
-  });
-  return {
-    months,
-    asOf: last < 0 ? null : rows[last].month,
-    hasForecast,
-    end: { closed: last < 0 ? null : closedTo[last], forecast: forecastTo.at(-1) ?? null, target: targetTo.at(-1) ?? null },
-    scale: { cents: scale, text: scale >= 1e7 ? `$${(scale / 1e8).toFixed(1)}M` : fmtThousands(scale) },
-  };
-}
 
 function inputsView(doc, name) {
   return doc.bridge[name].assumptions.items.map((i) => {
@@ -1035,8 +928,6 @@ export function cellDrawer(doc, name, cell, { active = null, segmentColumn = fal
   if (!CELL_TITLES[cell] || !doc.grid[name]) return null;
   if (sources && (cell === "closed" || cell === "forecast")) return laneDealsDrawer(doc, name, cell, sources, crumb);
   const g = doc.grid[name];
-  const mode = cell === "plan" ? "target" : cell;
-  const chart = monthChart(doc, name, mode);
   const closedTarget = sum(doc.monthly[name].filter((m) => m.closed && typeof m.target_cents === "number").map((m) => m.target_cents));
   const fig = (label, cents, wasCents = null) => ({
     label,
@@ -1057,9 +948,6 @@ export function cellDrawer(doc, name, cell, { active = null, segmentColumn = fal
     segment: name,
     title: CELL_TITLES[cell],
     subtitle: name === "Total" ? "All segments" : name,
-    chart,
-    cumulative: cell === "closed" || cell === "forecast" ? cumulativeView(doc, name) : null,
-    key: KEYS[cell].map(([shape, text, role]) => ({ shape, text, role })),
     totals,
     inputs: cell === "plan" ? inputsView(doc, name) : null,
     table: cell === "closed" ? closedTable(doc, name, { segmentColumn }) : cell === "forecast" ? openTable(doc, name, { segmentColumn }) : null,
@@ -1076,7 +964,7 @@ function laneDealsDrawer(doc, name, cell, sources, crumb) {
     cell === "closed"
       ? [{ label: "Deals won", text: String(table.rows.length) }, { label: "Bookings", text: fmtMillions(cents) }]
       : [{ label: "Open deals", text: String(table.rows.length) }, { label: "Annual forecast", text: fmtMillions(sum(table.rows.map((r) => r.expected))) }];
-  return { cell, segment: name, title: CELL_TITLES[cell], subtitle: crumb ?? name, chart: null, cumulative: null, key: [], totals, inputs: null, table, composition: null, beforeWhatIf: false };
+  return { cell, segment: name, title: CELL_TITLES[cell], subtitle: crumb ?? name, totals, inputs: null, table, composition: null, beforeWhatIf: false };
 }
 
 // ---- the item drawers --------------------------------------------------------------------------
