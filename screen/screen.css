@@ -16,7 +16,7 @@
 
 /* the top bar */
 .main { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; }
-.topbar { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 52px; padding: 8px 24px; background: var(--paper); border-bottom: 1px solid var(--line); }
+.topbar { position: sticky; top: 0; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 52px; padding: 8px 24px; background: var(--paper); border-bottom: 1px solid var(--line); }
 .planpill { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-control); font-size: 13px; font-weight: 500; }
 .planpill span { font-weight: 400; color: var(--ink-3); }
 .asof { font-size: 13px; color: var(--ink-2); }
@@ -108,3 +108,24 @@ button.lane[aria-expanded="true"] .chev { transform: rotate(90deg); color: var(-
 .panel { margin-top: 12px; }
 .panel .expand { border: 1px solid var(--line); border-radius: var(--radius-panel); padding: 18px 16px 20px; background: var(--paper); }
 .foot { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+
+/* the period control: a button that says what it covers, and its menu */
+.pwrap { position: relative; }
+.pbtn { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-control); background: var(--paper); font-size: 13px; cursor: pointer; }
+.pbtn:hover { background: var(--hover); }
+.pbtn b { font-weight: 600; }
+.pbtn span { color: var(--ink-2); }
+.pbtn svg { color: var(--ink-3); }
+.pmenu { position: absolute; right: 0; top: 38px; z-index: 6; width: 340px; max-height: calc(100vh - 80px); overflow-y: auto; padding: 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-panel); background: var(--paper); }
+.pgroup { padding: 4px 0; }
+.pgroup + .pgroup { border-top: 1px solid var(--line); }
+.ptitle { padding: 4px 8px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--ink-3); }
+.pitem { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--radius-control); background: transparent; font-size: 13px; text-align: left; cursor: pointer; }
+.pitem:hover { background: var(--hover); }
+.pitem span { color: var(--ink-3); font-size: 12px; text-align: right; }
+.pitem[aria-checked="true"] { background: var(--hover); }
+.pitem[aria-checked="true"] b { font-weight: 600; }
+.fytag { margin-left: 6px; padding: 0 4px; border: 1px solid var(--line-strong); border-radius: var(--radius-bar); font: 500 10px/14px var(--sans); color: var(--ink-3); vertical-align: 3px; cursor: help; }
+.pgroup.month { display: grid; grid-template-columns: 1fr 1fr; column-gap: 4px; }
+.pgroup.month .ptitle { grid-column: 1 / -1; }
+.pgroup.month .pitem { gap: 6px; }

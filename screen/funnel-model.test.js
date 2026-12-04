@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { itemDrawer, cellDrawer } from "./model.js";
 import { emptyDeals, emptyFilters } from "./deals-model.js";
+import { resolvePeriod, hierarchyView } from "./period-model.js";
 import {
   cellFigures,
   visibleStages,
@@ -20,6 +21,7 @@ import {
   figuresDrawer,
   displayLabel,
   forecastUses,
+  legendLabels,
 } from "./funnel-model.js";
 
 const fixture = JSON.parse(readFileSync(new URL("./funnel-test.fixture.json", import.meta.url)));
@@ -324,7 +326,7 @@ test("the path skips lanes that are open but hidden under a closed parent", () =
 
 // ---- state in the URL hash ----------------------------------------------------------------------
 
-const rest = { lanes: [], cell: null, period: "full", all: false, view: "funnel", deals: emptyDeals(), chart: "monthly" };
+const rest = { lanes: [], cell: null, period: "full", all: false, view: "funnel", deals: emptyDeals(), chart: "monthly", hierarchy: "segment" };
 
 test("a lane's slug is letters and digits only", () => {
   assert.equal(slug("Mid-Market"), "midmarket");
@@ -461,14 +463,18 @@ test("the real funnel: every lane has a parent, a unique slug and a cell for eve
 });
 
 test("the real funnel: every lane opens, and every state round-trips through the hash", () => {
-  const all = real.rows.filter((r) => r.level !== "total").map((r) => r.id);
-  const order = real.rows.map((r) => r.id);
-  const open = splitNext(real, splitNext(real, [])).sort((a, b) => order.indexOf(a) - order.indexOf(b));
-  const state = { ...rest, lanes: open, cell: { row: "Enterprise/Marketing", stage: "win_rate" } };
-  assert.deepEqual(decodeHash(encodeHash(state, real), real), state);
-  assert.equal(funnelRows(real, all).length, real.rows.length);
-  for (const r of real.rows.filter((x) => x.level === "segment" || x.level === "source_group")) {
-    assert.ok(funnelRows(real, [r.parent === "total" ? r.id : r.parent, r.id]).some((x) => x.id === r.id && x.expandable), r.id);
+  for (const hierarchy of ["segment", "source_group"]) {
+    const view = hierarchyView(real, hierarchy);
+    const all = view.rows.filter((r) => r.level !== "total").map((r) => r.id);
+    const order = view.rows.map((r) => r.id);
+    const open = splitNext(view, splitNext(view, [])).sort((a, b) => order.indexOf(a) - order.indexOf(b));
+    const leaf = hierarchy === "segment" ? "Enterprise/Marketing" : "group:Marketing/Enterprise";
+    const state = { ...rest, hierarchy, lanes: open, cell: { row: leaf, stage: "win_rate" } };
+    assert.deepEqual(decodeHash(encodeHash(state, real), real), state);
+    assert.equal(funnelRows(view, all).length, view.rows.length);
+    for (const r of view.rows.filter((x) => x.level !== "total" && x.level !== "source")) {
+      assert.ok(funnelRows(view, [r.parent === view.rows[0].id ? r.id : r.parent, r.id]).some((x) => x.id === r.id && x.expandable), r.id);
+    }
   }
 });
 
@@ -569,4 +575,103 @@ test("deals words in a hash that has no deals view are still read, and junk stay
     const s = decodeHash(junk, fixture);
     assert.ok(["monthly", "cumulative"].includes(s.chart) && ["closed", "open"].includes(s.deals.tab), junk);
   }
+});
+
+// ---- the period ------------------------------------------------------------------------------------
+
+const segView = hierarchyView(real);
+const P = (id) => resolvePeriod(real.window, id);
+const realRow = (id) => segView.rows.find((r) => r.id === id);
+const realStage = (id) => real.stages.find((s) => s.id === id);
+const money = (n) => (n >= 1e8 ? `$${(n / 1e8).toFixed(2)}M` : `$${Math.round(n / 1e5) / 10}M`);
+
+test("a closed quarter: the figure is its actual against its plan, all solid", () => {
+  const row = realRow("Enterprise");
+  const f = cellFigures(row.cells.won_deals, realStage("won_deals"), P("q2"), row.level, row.cells);
+  const m = row.cells.won_deals.monthly;
+  const actual = m[3].actual + m[4].actual + m[5].actual;
+  const plan = m[3].plan + m[4].plan + m[5].plan;
+  assert.equal(f.text, String(actual));
+  assert.equal(f.bar.hatch, 0);
+  assert.equal(f.bar.solid, Math.round(Math.min(100, (actual / plan) * 100) * 10) / 10);
+  assert.equal(f.fy, false);
+});
+
+test("a quarter ahead: the figure is the forecast, the bar is hatched only", () => {
+  const row = realRow("Mid-Market");
+  const f = cellFigures(row.cells.bookings, realStage("bookings"), P("q3"), row.level, row.cells);
+  const m = row.cells.bookings.monthly;
+  const forecast = m[6].forecast + m[7].forecast + m[8].forecast;
+  assert.equal(f.text, money(forecast));
+  assert.equal(f.bar.solid, 0);
+  assert.ok(f.bar.hatch > 0);
+  assert.equal(f.left, "Forecast");
+});
+
+test("a rate in a sub-year period keeps the year's figure, marked as a full-year figure", () => {
+  const row = realRow("Enterprise/Marketing");
+  const q = cellFigures(row.cells.win_rate, realStage("win_rate"), P("q2"), row.level, row.cells);
+  const y = cellFigures(row.cells.win_rate, realStage("win_rate"), "full", row.level, row.cells);
+  assert.equal(q.text, y.text);
+  assert.equal(q.fy, true);
+  assert.equal(y.fy, false);
+});
+
+test("a period with no plan says so where the plan would be", () => {
+  const row = realRow("Enterprise/Unknown");
+  const f = cellFigures(row.cells.mqls, realStage("mqls"), P("q2"), row.level, row.cells);
+  assert.notEqual(f.text, "–");
+  assert.equal(f.right, "no plan");
+  assert.equal(f.verdict, "none");
+});
+
+test("the sentence names the period it covers", () => {
+  const q2 = headline(segView, P("q2"));
+  assert.match(q2, /^Bookings in Q2 are \$[\d.]+M against a plan of \$[\d.]+M, \d+% (behind|ahead)\.$/);
+  assert.match(headline(segView, P("q3")), /^Bookings in Q3 are forecast at \$[\d.]+M against a plan of /);
+  assert.match(headline(segView, P("202506")), /^Bookings in Jun 2025 are /);
+  assert.equal(headline(segView, P("full")), headline(segView, "full"));
+  assert.equal(headline(segView, P("todate")), headline(segView, "todate"));
+});
+
+test("the hover lines and the drawer's boxes name the period", () => {
+  const row = realRow("Enterprise");
+  const lines = cellTitle(segView, row, realStage("won_deals"), P("q2"));
+  assert.ok(lines.some((l) => /^Actual Q2 /.test(l)), lines.join("|"));
+  assert.ok(lines.some((l) => /^Plan Q2 /.test(l)), lines.join("|"));
+  const d = figuresDrawer(segView, row, realStage("won_deals"), P("q3"));
+  assert.deepEqual(d.boxes.map((b) => b.label), ["Forecast Q3", "Plan Q3"]);
+});
+
+test("the hash carries the period and the row order", () => {
+  const s = (hash) => decodeHash(hash, real);
+  assert.equal(s("period-q2").period, "q2");
+  assert.equal(s("period-202506").period, "202506");
+  assert.equal(s("todate").period, "todate");
+  assert.equal(s("period-nope").period, "full");
+  assert.equal(encodeHash({ ...rest, period: "q2" }, real), "period-q2");
+  assert.equal(encodeHash({ ...rest, period: "todate" }, real), "todate");
+  assert.equal(s("rows-sourcegroup").hierarchy, "source_group");
+  assert.equal(encodeHash({ ...rest, hierarchy: "source_group" }, real), "rows-sourcegroup");
+  const state = { ...rest, hierarchy: "source_group", lanes: ["group:Marketing"], period: "q3", cell: { row: "group:Marketing/Enterprise", stage: "bookings" } };
+  const back = decodeHash(encodeHash(state, real), real);
+  assert.equal(back.hierarchy, "source_group");
+  assert.deepEqual(back.cell, state.cell);
+  assert.deepEqual(back.lanes, ["group:Marketing"]);
+  assert.equal(back.period, "q3");
+});
+
+test("in the source group order, lanes open from the group rows", () => {
+  const view = hierarchyView(real, "source_group");
+  const rows = funnelRows(view, ["group:Marketing"]).map((r) => r.id);
+  assert.deepEqual(rows.slice(0, 3), ["group:total", "group:Marketing", "group:Marketing/Enterprise"]);
+  assert.ok(!rows.includes("Enterprise"));
+  assert.equal(funnelRows(view, []).length, 5);
+});
+
+test("the legend names the period beside Actual, Forecast and Plan", () => {
+  assert.deepEqual(legendLabels(P("todate")), { actual: "Actual to date", forecast: "Forecast", plan: "Plan to date" });
+  assert.deepEqual(legendLabels(P("full")), { actual: "Actual to date", forecast: "Annual forecast", plan: "Annual plan" });
+  assert.deepEqual(legendLabels(P("q2")), { actual: "Actual, Q2", forecast: "Forecast, Q2", plan: "Plan, Q2" });
+  assert.deepEqual(legendLabels("full"), legendLabels(P("full")));
 });

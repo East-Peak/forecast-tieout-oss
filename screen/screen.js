@@ -5,7 +5,8 @@ import { ui, esc, drawerModel, drawerHtml } from "./drawer.js";
 import { installTips } from "./tip.js";
 import { sidebarHtml } from "./shell.js";
 import { dealsHtml, assumptionsHtml, checksHtml } from "./views.js";
-import { forecastUses, cellFigures, cellTitle, drawerFor, visibleStages, funnelRows, toggleLane, splitNext, drillChips, encodeHash, decodeHash, headline, displayLabel } from "./funnel-model.js";
+import { forecastUses, cellFigures, cellTitle, drawerFor, visibleStages, funnelRows, toggleLane, splitNext, drillChips, encodeHash, decodeHash, headline, displayLabel, legendLabels } from "./funnel-model.js";
+import { resolvePeriod, periodList, hierarchyView } from "./period-model.js";
 
 installTips();
 
@@ -14,6 +15,8 @@ const DATA = "data/demand_limited_1.json";
 const $app = document.getElementById("app");
 let doc = null;
 let funnel = null;
+let grid = null; // the funnel in the row order the hash asks for
+let period = null; // the period the hash asks for, resolved
 let state = null; // what the hash says: { lanes, cell, period, all, view, deals, chart }
 
 // ---- the page -----------------------------------------------------------------------------------
@@ -28,19 +31,30 @@ function renderSidebar() {
   });
 }
 
+const CARET = `<svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3.5l3 3 3-3"/></svg>`;
+
+/** The period as a button saying what it covers, with the list of periods under it. */
+function periodControl() {
+  const open = ui.menu === "period";
+  const item = (p) => `<button type="button" class="pitem" role="menuitemradio" aria-checked="${p.id === period.id}" data-action="period" data-value="${p.id}" data-key="pitem:${p.id}"><b>${esc(p.name)}</b><span>${esc(p.kind === "month" ? (p.hasAhead ? "forecast" : "") : [p.dates, p.flag].filter(Boolean).join(", "))}</span></button>`;
+  const all = periodList(funnel.window);
+  const group = (title, kind) => `<div class="pgroup ${kind[0]}"><div class="ptitle">${title}</div>${all.filter((p) => kind.includes(p.kind)).map(item).join("")}</div>`;
+  const menu = open ? `<div class="pmenu" role="menu" aria-label="Period">${group("Year", ["todate", "full"])}${group("Fiscal quarter", ["quarter"])}${group("Month", ["month"])}</div>` : "";
+  return `<div class="fwrap pwrap"><button type="button" class="pbtn" data-action="pmenu" data-key="fbtn:period" aria-haspopup="menu" aria-expanded="${open}" aria-label="Period"><b>${esc(period.name)}</b><span>${esc(period.kind === "month" ? (period.hasAhead ? "forecast" : "") : [period.dates, period.flag].filter(Boolean).join(", "))}</span>${CARET}</button>${menu}</div>`;
+}
+
 function renderTopbar() {
   const m = doc.meta;
-  const period = (id, label) => `<button type="button" data-action="period" data-value="${id}" data-key="period:${id}" aria-pressed="${state.period === id}">${label}</button>`;
   return `<header class="topbar">
     <div class="planpill">${esc(`FY${String(m.fiscal_year).slice(-2)} plan ${m.plan_version.split("-").pop()}`)} <span>frozen ${esc(fmtDate(m.freeze_date, false))}</span></div>
     <span class="asof">As of ${esc(fmtDate(funnel.window.as_of, true))}</span>
     <span class="grow"></span>
-    <div class="period" role="group" aria-label="Period">${period("todate", "To date")}${period("full", "Full year")}</div>
+    ${state.view === "funnel" ? periodControl() : ""}
   </header>`;
 }
 
 function renderPath() {
-  const chips = drillChips(funnel, state.lanes);
+  const chips = drillChips(grid, state.lanes);
   const html = chips
     .map((c, i) => {
       const x = c.id ? `<button type="button" class="x" data-action="lane" data-id="${esc(c.id)}" data-key="chip:${esc(c.id)}" aria-label="Remove ${esc(c.label)}">&times;</button>` : "";
@@ -56,15 +70,15 @@ function renderPath() {
 
 function renderCell(row, stage, byId) {
   const cell = row.cells[stage.id];
-  const f = cellFigures(cell, stage, state.period, row.level);
+  const f = cellFigures(cell, stage, period, row.level, row.cells);
   const open = state.cell?.row === row.id && state.cell.stage === stage.id;
-  const lines = cellTitle(funnel, row, stage, state.period);
+  const lines = cellTitle(grid, row, stage, period);
   const bar = f.bar
     ? `<span class="bar on"><i class="hatch" style="width:${f.bar.hatch}%"></i><i class="solid" style="width:${f.bar.solid}%"></i></span>`
     : `<span class="bar"></span>`;
   return `<button type="button" class="cell ${f.verdict}" data-action="cell" data-row="${esc(row.id)}" data-stage="${stage.id}" data-key="cell:${esc(row.id)}:${stage.id}"
       aria-expanded="${open}" aria-label="${esc(lines.join(". "))}" title="${esc(lines.join("\n"))}">
-    <span class="figline"><span class="fig">${esc(f.text)}</span><span class="pct">${esc(f.pct)}</span></span>
+    <span class="figline"><span class="fig">${esc(f.text)}${f.fy && f.text !== "–" ? `<span class="fytag" title="This is a full-year figure; it is not available by month.">FY</span>` : ""}</span><span class="pct">${esc(f.pct)}</span></span>
     ${bar}
     <span class="subs"><span>${esc(f.left)}</span><span${f.why ? ` title="${esc(f.why)}"` : ""}>${esc(f.right)}</span></span>
   </button>`;
@@ -82,7 +96,7 @@ function renderRow(row, stages) {
 
 function renderGrid() {
   const stages = visibleStages(funnel, state.all);
-  const rows = funnelRows(funnel, state.lanes);
+  const rows = funnelRows(grid, state.lanes);
   return `<div class="gridbox" id="gridbox"><div class="gridinner" style="--n:${stages.length}">
     <div class="row head"><span></span>${stages.map((s) => `<span>${esc(s.label)}</span>`).join("")}</div>
     ${rows.map((r) => renderRow(r, stages)).join("")}
@@ -90,15 +104,16 @@ function renderGrid() {
 }
 
 function renderLegend() {
+  const names = legendLabels(period);
   return `<div class="legend">
-    <span><i class="key-bar"></i>Actual</span>
-    <span><i class="key-bar hatch"></i>Annual forecast</span>
-    <span><i class="key-bar track"></i>Plan</span>
+    <span><i class="key-bar"></i>${esc(names.actual)}</span>
+    <span><i class="key-bar hatch"></i>${esc(names.forecast)}</span>
+    <span><i class="key-bar track"></i>${esc(names.plan)}</span>
     <span><i class="key-dot" style="background:var(--ahead)"></i>On track</span>
     <span><i class="key-dot" style="background:var(--behind)"></i>Behind ≥5%</span>
     <details class="info"><summary aria-label="How to read the grid">i</summary><div class="pop">
-      <p>Counts and bookings: Full year compares forecast with annual plan. To date compares actual with plan to date.</p>
-      <p>Rates and days compare the model estimate with the stated plan. Fewer days is better. On track means less than 5% worse than plan, or better.</p>
+      <p>Counts and bookings: the percent compares the period's actual, plus forecast for months ahead, with its plan.</p>
+      <p>Rates and days compare the model estimate with the stated plan; they have one figure for the year (FY). Fewer days is better. On track means less than 5% worse than plan, or better.</p>
 </div></details>
   </div>`;
 }
@@ -114,25 +129,25 @@ function renderPage() {
   if (state.view === "deals") return dealsHtml(doc);
   if (state.view === "assumptions") return assumptionsHtml(doc);
   if (state.view === "checks") return checksHtml(doc);
-  return `<main class="page"><h1>${esc(headline(funnel, state.period))}</h1>${renderPath()}${renderGrid()}${renderLegend()}</main>`;
+  return `<main class="page"><h1>${esc(headline(grid, period))}</h1>${renderPath()}${renderGrid()}${renderLegend()}</main>`;
 }
 
 /** The open drawer and what it needs: from the open cell in the hash, or an assumption opened in the bridge view. */
 function currentDrawer() {
   if (ui.item) {
     const drawer = { kind: "item", id: ui.item };
-    return { drawer, model: drawerModel(doc, funnel, drawer, {}), ctx: {} };
+    return { drawer, model: drawerModel(doc, grid, drawer, {}), ctx: {} };
   }
   if (!state.cell || state.view !== "funnel") return null;
-  const row = funnel.rows.find((r) => r.id === state.cell.row);
+  const row = grid.rows.find((r) => r.id === state.cell.row);
   const stage = funnel.stages.find((s) => s.id === state.cell.stage);
   const known = { evidence: new Set([...Object.keys(doc.evidence_by_item ?? {}), ...Object.keys(doc.scenario_by_item ?? {})]), grid: new Set(Object.keys(doc.grid)) };
-  const ctx = { row, stage, period: state.period };
-  let drawer = drawerFor(row, stage.id, known, funnel);
-  let model = drawer.kind === "figures" ? null : drawerModel(doc, funnel, drawer, ctx);
+  const ctx = { row, stage, period };
+  let drawer = drawerFor(row, stage.id, known, grid);
+  let model = drawer.kind === "figures" ? null : drawerModel(doc, grid, drawer, ctx);
   if (!model) {
     drawer = { kind: "figures" };
-    model = drawerModel(doc, funnel, drawer, ctx);
+    model = drawerModel(doc, grid, drawer, ctx);
   }
   return { drawer, model, ctx, lead: forecastUses(row.cells[stage.id], stage) };
 }
@@ -155,6 +170,8 @@ function revealCell() {
 }
 
 function render() {
+  grid = hierarchyView(funnel, state.hierarchy);
+  period = resolvePeriod(funnel.window, state.period);
   ui.page = state.deals;
   ui.chart = state.chart;
   const focus = document.activeElement?.dataset?.key;
@@ -220,10 +237,18 @@ function setTable(scope, change, options = {}) {
 }
 
 const actions = {
-  lane: (el) => go({ lanes: toggleLane(funnel, state.lanes, el.dataset.id) }),
-  split: () => go({ lanes: splitNext(funnel, state.lanes) }),
+  lane: (el) => go({ lanes: toggleLane(grid, state.lanes, el.dataset.id) }),
+  split: () => go({ lanes: splitNext(grid, state.lanes) }),
   columns: () => go({ all: !state.all }),
-  period: (el) => go({ period: el.dataset.value }),
+  period(el) {
+    ui.menu = null;
+    go({ period: el.dataset.value });
+    $app.querySelector('[data-key="fbtn:period"]')?.focus();
+  },
+  pmenu() {
+    ui.menu = ui.menu === "period" ? null : "period";
+    render();
+  },
   cell(el) {
     const { row, stage } = el.dataset;
     const same = state.cell?.row === row && state.cell.stage === stage;

@@ -1,6 +1,7 @@
 // The funnel grid's view model: the document's funnel block to what the screen draws. Pure: no DOM, no I/O.
 import { fmtThousands, fmtValue } from "./model.js";
 import { slug, emptyDeals, encodeDeals, readDealsToken, finishDeals, DEAL_WORDS } from "./deals-model.js";
+import { periodValues, periodWord, readPeriodWord, resolvePeriod } from "./period-model.js";
 
 export { slug };
 
@@ -48,18 +49,21 @@ const figureOf = (cell, stage) => (isModeled(stage) ? (cell.modeled ?? null) : c
 const lowerBound = (cell, stage) => stage.id === "opportunities_created" && cell.actual !== null && !!cell.actual_note;
 
 /** What one cell draws: the figure, its verdict against plan, a bar, and the two lines beneath. `level` is the row's. */
-export function cellFigures(cell, stage, period, level = "source") {
-  const toDate = period === "todate";
-  const plan = toDate ? cell.plan_to_date : cell.plan;
+export function cellFigures(cell, stage, period, level = "source", cells = null) {
+  const p = asPeriod(period);
+  const sub = p.kind !== "todate" && p.kind !== "full"; // a quarter or a month
+  const pv = periodValues(cells ?? { [stage.id]: cell }, stage, p);
   const fmt = (n) => show(n, stage.unit);
-  const value = figureOf(cell, stage);
+  const modeled = isModeled(stage);
+  const aheadOnly = sub && !modeled && pv.value === null && pv.forecast !== null; // nothing closed yet: the figure is the forecast
+  const value = modeled ? figureOf(cell, stage) : aheadOnly ? pv.forecast : pv.value;
   const has = value !== null;
-  const forecast = cell.forecast;
-  const open = forecast !== null && !toDate; // a forecast is held against the plan for the year
   const basis = cell.basis ? `${count(cell.basis.count)} ${cell.basis.noun}` : "";
-  const left = forecast !== null ? `Forecast ${brief(forecast, stage.unit)}` : basis;
-  const why = !has ? (isModeled(stage) ? (cell.modeled_note ?? cell.actual_note) : cell.actual_note) ?? cell.plan_note
+  const left = aheadOnly ? "Forecast" : pv.lineForecast !== null && pv.lineForecast !== undefined ? `Forecast ${brief(pv.lineForecast, stage.unit)}` : basis;
+  const plan = pv.plan;
+  const why = !has ? (modeled ? (cell.modeled_note ?? cell.actual_note) : cell.actual_note) ?? cell.plan_note
     : lowerBound(cell, stage) ? cell.actual_note
+    : plan === null && sub && !pv.fy ? (cell.monthly_note ?? cell.plan_note)
     : cell.plan_basis === "implied" ? IMPLIED : cell.plan_note;
   const out = {
     text: has ? `${lowerBound(cell, stage) ? "≥" : ""}${fmt(value)}` : "–",
@@ -69,18 +73,24 @@ export function cellFigures(cell, stage, period, level = "source") {
     left: has ? left : cell.not_applicable ? "" : coarserThan(level, stage.id),
     right: has ? "no plan" : "",
     why,
+    fy: pv.fy,
   };
   if (!has || plan === null || plan === 0) return out;
-  const ratio = (open ? forecast : value) / plan;
+  const open = pv.open;
+  const shown = open ? pv.forecast : value;
+  const ratio = shown / plan;
   const better = stage.kind === "days" ? 1 - ratio : ratio - 1;
   return {
     ...out,
     pct: signedPct(ratio),
     verdict: better <= -BEHIND_AT + 1e-9 ? "behind" : "ahead",
-    bar: { solid: round1(Math.min(100, (value / plan) * 100)), hatch: open ? round1(Math.min(100, (forecast / plan) * 100)) : 0 },
+    bar: { solid: aheadOnly ? 0 : round1(Math.min(100, (value / plan) * 100)), hatch: open ? round1(Math.min(100, (pv.forecast / plan) * 100)) : 0 },
     right: `plan ${brief(plan, stage.unit)}`,
   };
 }
+
+/** A period given as an old word ("todate", "full") or already resolved. */
+const asPeriod = (period) => (typeof period === "string" ? { kind: period === "todate" ? "todate" : "full", short: period === "todate" ? "the year to date" : "the full year", name: period === "todate" ? "Year to date" : "Full year", months: [], closed: [], ahead: [] } : period);
 
 /** Where the forecast leans on an estimate that differs from the shown actual: a line for the drawer and hover. */
 export function forecastUses(cell, stage) {
@@ -148,17 +158,18 @@ export function drillChips(funnel, lanes) {
 // ---- state in the URL hash ----------------------------------------------------------------------
 // A plain name, letters, digits and hyphens: "lanes-enterprise-cell-enterprise-bookings-todate".
 
-const WORDS = new Set(["lanes", "cell", "todate", "columns", "cumulative", "deals", "assumptions", "checks", ...DEAL_WORDS]);
+const WORDS = new Set(["lanes", "cell", "todate", "period", "rows", "columns", "cumulative", "deals", "assumptions", "checks", ...DEAL_WORDS]);
 const VIEWS = ["deals", "assumptions", "checks"];
 
-export function encodeHash({ lanes, cell, period, all, view, deals = emptyDeals(), chart = "monthly" }, funnel) {
+export function encodeHash({ lanes, cell, period, all, view, deals = emptyDeals(), chart = "monthly", hierarchy = "segment" }, funnel) {
   const slugOf = (id) => slug(funnel.rows.find((r) => r.id === id)?.id ?? id);
   const parts = [
     ...(VIEWS.includes(view) ? [view] : []),
+    ...(hierarchy === "source_group" ? ["rows", "sourcegroup"] : []),
     ...(lanes.length ? ["lanes", ...lanes.map(slugOf)] : []),
     ...(cell ? ["cell", slugOf(cell.row), slug(cell.stage)] : []),
     ...(view === "deals" ? encodeDeals(deals) : []),
-    ...(period === "todate" ? ["todate"] : []),
+    ...periodWord(period),
     ...(all ? ["columns"] : []),
     ...(chart === "cumulative" ? ["cumulative"] : []),
   ];
@@ -167,13 +178,20 @@ export function encodeHash({ lanes, cell, period, all, view, deals = emptyDeals(
 
 export function decodeHash(hash, funnel) {
   const tokens = hash.replace(/^#/, "").split("-");
-  const rows = new Map(funnel.rows.map((r) => [slug(r.id), r]));
+  const at = tokens.indexOf("rows");
+  const hierarchy = at >= 0 && tokens[at + 1] === "sourcegroup" ? "source_group" : "segment";
+  const rowList = funnel.rows.filter((r) => (r.hierarchy ?? "segment") === hierarchy);
+  const rows = new Map(rowList.map((r) => [slug(r.id), r]));
   const stages = new Map(funnel.stages.map((s) => [slug(s.id), s.id]));
-  const state = { lanes: [], cell: null, period: "full", all: false, view: "funnel", deals: emptyDeals(), chart: "monthly" };
+  const state = { lanes: [], cell: null, period: "full", all: false, view: "funnel", deals: emptyDeals(), chart: "monthly", hierarchy };
   for (let i = 0; i < tokens.length; i++) {
     const word = tokens[i];
     if (VIEWS.includes(word)) state.view = word;
     else if (word === "todate") state.period = "todate";
+    else if (word === "rows") i += tokens[i + 1] === "sourcegroup" ? 1 : 0;
+    else if (word === "period") {
+      if (funnel.window && readPeriodWord(tokens, i, funnel.window)) state.period = resolvePeriod(funnel.window, tokens[++i]).id;
+    }
     else if (word === "columns") state.all = true;
     else if (word === "cumulative") state.chart = "cumulative";
     else if (word === "lanes") {
@@ -192,14 +210,14 @@ export function decodeHash(hash, funnel) {
     }
   }
   state.deals = finishDeals(state.deals);
-  const byId = new Map(funnel.rows.map((r) => [r.id, r]));
+  const byId = new Map(rowList.map((r) => [r.id, r]));
   if (state.cell) {
     // a cell is drawn only inside open lanes: open the ones above it
     for (let p = byId.get(byId.get(state.cell.row).parent); p && p.level !== "total"; p = byId.get(p.parent)) {
       if (!state.lanes.includes(p.id)) state.lanes.push(p.id);
     }
   }
-  const order = funnel.rows.map((r) => r.id);
+  const order = rowList.map((r) => r.id);
   state.lanes.sort((x, y) => order.indexOf(x) - order.indexOf(y));
   return state;
 }
@@ -211,8 +229,10 @@ function lanePath(funnel, row) {
   const byId = new Map(funnel.rows.map((r) => [r.id, r]));
   const chain = [];
   for (let r = row; r && r.level !== "total"; r = byId.get(r.parent)) chain.unshift(r);
-  const sources = row.level === "source" ? [row.label] : funnel.rows.filter((r) => r.parent === row.id && r.level === "source").map((r) => r.label);
-  return { segment: chain[0]?.label ?? "Total", crumb: chain.map(displayLabel).join(" › "), sources };
+  const below = (id) => funnel.rows.filter((r) => r.parent === id).flatMap((r) => (r.level === "source" ? [r.label] : below(r.id)));
+  const grouped = chain.some((r) => r.level === "source_group" || r.level === "source");
+  const sources = row.level === "source" ? [row.label] : grouped ? below(row.id) : null;
+  return { segment: chain.find((r) => r.level === "segment")?.label ?? "Total", crumb: chain.map(displayLabel).join(" › "), sources };
 }
 
 /** `known` holds what the document can show: the evidence ids it has views for, and the names in its grid. */
@@ -220,7 +240,7 @@ export function drawerFor(row, stageId, known, funnel = null) {
   const cell = row.cells[stageId];
   if (cell.evidence_id && known.evidence.has(cell.evidence_id)) return { kind: "item", id: cell.evidence_id };
   const which = stageId === "won_deals" ? "closed" : stageId === "bookings" ? "forecast" : null;
-  if (which && funnel && (row.level === "source_group" || row.level === "source")) {
+  if (which && funnel && lanePath(funnel, row).sources) {
     const { segment, crumb, sources } = lanePath(funnel, row);
     if (known.grid.has(segment)) return { kind: "cell", segment, cell: which, sources, crumb };
   }
@@ -232,43 +252,58 @@ export function drawerFor(row, stageId, known, funnel = null) {
 // ---- the sentence -----------------------------------------------------------------------------
 
 
-/** One sentence on bookings against plan: the total, then which segments are behind and which are ahead. */
+/** One sentence on bookings against plan for the period: the forecast or the actual, the plan, how far apart. */
 export function headline(funnel, period) {
+  const p = asPeriod(period);
   const bookings = funnel.stages.find((s) => s.id === "bookings");
-  const figures = (row) => cellFigures(row.cells.bookings, bookings, period);
   const total = funnel.rows.find((r) => r.level === "total");
-  const t = figures(total);
-  const held = period === "todate" ? total.cells.bookings.actual : total.cells.bookings.forecast;
-  const lead = period === "todate" ? `Bookings to date are ${t.text}` : `Bookings are forecast at ${show(held, "cents")}`;
-  if (t.verdict === "none") return `${lead}. No ${period === "todate" ? "plan to date" : "annual plan"} stated.`;
-  const against = period === "todate" ? total.cells.bookings.plan_to_date : total.cells.bookings.plan;
-  const share = Math.abs(Math.round((held / against - 1) * 100));
-  const standing = share === 0 ? "on plan" : `${share}% ${held < against ? "behind" : "ahead"}`;
-  return `${lead} against a plan of ${show(against, "cents")}, ${standing}.`;
+  const t = cellFigures(total.cells.bookings, bookings, p, "total", total.cells);
+  const pv = periodValues(total.cells, bookings, p);
+  const held = pv.open ? pv.forecast : pv.value;
+  const sub = p.kind !== "todate" && p.kind !== "full";
+  const named = sub ? ` in ${p.short}` : "";
+  const lead = p.kind === "todate" ? `Bookings to date are ${t.text}` : pv.open ? `Bookings${named} are forecast at ${show(held, "cents")}` : `Bookings${named} are ${t.text}`;
+  if (t.verdict === "none") return `${lead}. No ${p.kind === "todate" ? "plan to date" : sub ? `plan for ${p.short}` : "annual plan"} stated.`;
+  const share = Math.abs(Math.round((held / pv.plan - 1) * 100));
+  const standing = share === 0 ? "on plan" : `${share}% ${held < pv.plan ? "behind" : "ahead"}`;
+  return `${lead} against a plan of ${show(pv.plan, "cents")}, ${standing}.`;
+}
+
+/** The three legend labels, naming the period they are read for. */
+export function legendLabels(period) {
+  const p = asPeriod(period);
+  if (p.kind === "todate") return { actual: "Actual to date", forecast: "Forecast", plan: "Plan to date" };
+  if (p.kind === "full") return { actual: "Actual to date", forecast: "Annual forecast", plan: "Annual plan" };
+  return { actual: `Actual, ${p.short}`, forecast: `Forecast, ${p.short}`, plan: `Plan, ${p.short}` };
 }
 
 // ---- the values behind a cell -------------------------------------------------------------------
 
 /** Every value behind a cell, one line each: what hover shows, and what a screen reader hears. */
 export function cellTitle(funnel, row, stage, period) {
+  const p = asPeriod(period);
   const cell = row.cells[stage.id];
   const fmt = (n) => show(n, stage.unit);
   const parent = funnel.rows.find((r) => r.id === row.parent);
-  const where = row.level === "source_group" ? `${parent.label}, ${displayLabel(row)}` : displayLabel(row);
+  const where = row.level === "source_group" && parent && parent.level !== "total" ? `${parent.label}, ${displayLabel(row)}` : displayLabel(row);
   const lines = [`${where}: ${stage.label}`];
-  const value = figureOf(cell, stage);
-  if (value === null) {
+  const sub = p.kind !== "todate" && p.kind !== "full";
+  const pv = periodValues(row.cells, stage, p);
+  const value = isModeled(stage) ? figureOf(cell, stage) : pv.value;
+  if (value === null && !(sub && pv.forecast !== null)) {
     const why = isModeled(stage) ? (cell.modeled_note ?? cell.actual_note) : cell.actual_note;
     return [...lines, `Unavailable: ${why ?? cell.plan_note ?? "no value at this level"}`];
   }
   const basis = cell.basis ? ` (${count(cell.basis.count)} ${cell.basis.noun})` : "";
   const note = cell.actual_note && !isModeled(stage) ? ` (${cell.actual_note})` : "";
-  lines.push(isModeled(stage) ? `Estimate ${fmt(value)}${basis}` : `Actual to date ${lowerBound(cell, stage) ? "≥" : ""}${fmt(value)}${note}`);
-  if (cell.forecast !== null) lines.push(`Annual forecast ${fmt(cell.forecast)}`);
-  const toDate = period === "todate";
-  const plan = toDate ? cell.plan_to_date : cell.plan;
-  const name = isModeled(stage) ? "Plan" : toDate ? "Plan to date" : "Annual plan";
-  lines.push(plan === null ? `No plan${cell.plan_note ? `: ${cell.plan_note}` : ""}` : `${name} ${fmt(plan)}${cell.plan_basis === "implied" ? ` (${IMPLIED})` : ""}`);
+  const when = sub ? ` ${p.short}` : "";
+  if (isModeled(stage)) lines.push(`Estimate ${fmt(value)}${basis}`);
+  else if (value !== null) lines.push(`Actual${sub ? when : " to date"} ${lowerBound(cell, stage) ? "≥" : ""}${fmt(value)}${note}`);
+  if (pv.forecast !== null && pv.forecast !== undefined) lines.push(`${sub ? "Forecast" : "Annual forecast"}${when} ${fmt(pv.forecast)}`);
+  else if (!sub && cell.forecast !== null) lines.push(`Annual forecast ${fmt(cell.forecast)}`);
+  const name = isModeled(stage) ? "Plan" : p.kind === "todate" ? "Plan to date" : sub ? `Plan${when}` : "Annual plan";
+  lines.push(pv.plan === null ? `No plan${cell.plan_note ? `: ${cell.plan_note}` : ""}` : `${name} ${fmt(pv.plan)}${cell.plan_basis === "implied" ? ` (${IMPLIED})` : ""}`);
+  if (pv.fy) lines.push("A full-year figure; it is not available by month.");
   const uses = forecastUses(cell, stage);
   return uses ? [...lines, uses] : lines;
 }
@@ -277,22 +312,27 @@ export function cellTitle(funnel, row, stage, period) {
 
 /** The figures of one cell, for the drawer that has no deals or evidence to open. */
 export function figuresDrawer(funnel, row, stage, period) {
+  const p = asPeriod(period);
   const cell = row.cells[stage.id];
   const fmt = (n) => show(n, stage.unit);
   const byId = new Map(funnel.rows.map((r) => [r.id, r]));
   const path = [];
   for (let r = row; r && r.level !== "total"; r = byId.get(r.parent)) path.unshift(displayLabel(r));
-  const toDate = period === "todate";
-  const plan = toDate ? cell.plan_to_date : cell.plan;
+  const sub = p.kind !== "todate" && p.kind !== "full";
+  const toDate = p.kind === "todate";
+  const pv = periodValues(row.cells, stage, p);
+  const plan = pv.plan;
   const implied = cell.plan_basis === "implied" && plan !== null;
-  const planLabel = implied ? (toDate ? "Implied plan YTD" : "Implied plan") : toDate ? "Plan to date" : "Annual plan";
-  const value = figureOf(cell, stage);
+  const when = sub ? ` ${p.short}` : "";
+  const planLabel = implied ? (toDate ? "Implied plan YTD" : `Implied plan${when}`) : toDate ? "Plan to date" : sub ? `Plan${when}` : "Annual plan";
+  const value = isModeled(stage) ? figureOf(cell, stage) : pv.value;
+  const forecast = pv.forecast ?? (sub ? null : cell.forecast);
   const boxes = [
-    ...(value === null ? [] : [{ label: isModeled(stage) ? "Estimate" : "Actual to date", text: `${lowerBound(cell, stage) ? "≥" : ""}${fmt(value)}` }]),
-    ...(cell.forecast === null ? [] : [{ label: "Annual forecast", text: fmt(cell.forecast) }]),
+    ...(value === null ? [] : [{ label: isModeled(stage) ? "Estimate" : `Actual${when || (toDate ? " to date" : " to date")}`, text: `${lowerBound(cell, stage) ? "≥" : ""}${fmt(value)}` }]),
+    ...(forecast === null ? [] : [{ label: sub ? `Forecast${when}` : "Annual forecast", text: fmt(forecast) }]),
     { label: planLabel, text: plan === null ? "Not stated" : fmt(plan) },
   ];
   const first = isModeled(stage) ? cell.modeled_note : cell.actual_note;
-  const notes = [first, forecastUses(cell, stage), implied ? null : cell.plan_note].filter(Boolean);
-  return { crumb: path.join(" › ") || "All segments", title: stage.label, boxes, notes };
+  const notes = [first, forecastUses(cell, stage), implied ? null : sub && plan === null ? (cell.monthly_note ?? cell.plan_note) : cell.plan_note].filter(Boolean);
+  return { crumb: path.join(" › ") || "All segments", title: stage.label, period: p, boxes, notes };
 }
