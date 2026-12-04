@@ -208,7 +208,7 @@ function renderCellDrawer(d) {
   return `${head(d.title, d.subtitle)}
     <div class="rates two">${figs}</div>
     ${d.composition ? renderComposition(d.composition) : ""}${note}
-    ${renderChart(d.chart, d.key, d.cumulative)}
+    ${d.chart ? renderChart(d.chart, d.key, d.cumulative) : ""}
     ${d.table ? renderTable(d.table, "drawer") : ""}`;
 }
 
@@ -412,7 +412,7 @@ function renderFigures(d) {
 /** The view model behind the open drawer, or null when the document has nothing for it. */
 export function drawerModel(doc, funnel, drawer, { row, stage, period }) {
   if (drawer.kind === "item") return itemDrawer(doc, drawer.id, { active: ui.active });
-  if (drawer.kind === "cell") return cellDrawer(doc, drawer.segment, drawer.cell, { active: ui.active });
+  if (drawer.kind === "cell") return cellDrawer(doc, drawer.segment, drawer.cell, { active: ui.active, sources: drawer.sources, crumb: drawer.crumb });
   return figuresDrawer(funnel, row, stage, period);
 }
 

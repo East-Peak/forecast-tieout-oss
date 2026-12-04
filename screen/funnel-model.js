@@ -202,15 +202,26 @@ export function decodeHash(hash, funnel) {
 
 // ---- which drawer a cell opens ------------------------------------------------------------------
 
+/** The segment a lane sits under, the path to it, and (below a segment) the source names whose deals it counts. */
+function lanePath(funnel, row) {
+  const byId = new Map(funnel.rows.map((r) => [r.id, r]));
+  const chain = [];
+  for (let r = row; r && r.level !== "total"; r = byId.get(r.parent)) chain.unshift(r);
+  const sources = row.level === "source" ? [row.label] : funnel.rows.filter((r) => r.parent === row.id && r.level === "source").map((r) => r.label);
+  return { segment: chain[0]?.label ?? "Total", crumb: chain.map(displayLabel).join(" › "), sources };
+}
+
 /** `known` holds what the document can show: the evidence ids it has views for, and the names in its grid. */
-export function drawerFor(row, stageId, known) {
+export function drawerFor(row, stageId, known, funnel = null) {
   const cell = row.cells[stageId];
   if (cell.evidence_id && known.evidence.has(cell.evidence_id)) return { kind: "item", id: cell.evidence_id };
-  const segment = row.level === "total" ? "Total" : row.level === "segment" ? row.label : null;
-  if (known.grid.has(segment)) {
-    if (stageId === "won_deals") return { kind: "cell", segment, cell: "closed" };
-    if (stageId === "bookings") return { kind: "cell", segment, cell: "forecast" };
+  const which = stageId === "won_deals" ? "closed" : stageId === "bookings" ? "forecast" : null;
+  if (which && funnel && (row.level === "source_group" || row.level === "source")) {
+    const { segment, crumb, sources } = lanePath(funnel, row);
+    if (known.grid.has(segment)) return { kind: "cell", segment, cell: which, sources, crumb };
   }
+  const segment = row.level === "total" ? "Total" : row.level === "segment" ? row.label : null;
+  if (which && known.grid.has(segment)) return { kind: "cell", segment, cell: which };
   return { kind: "figures" };
 }
 
@@ -289,5 +300,5 @@ export function figuresDrawer(funnel, row, stage, period) {
   ];
   const first = isModeled(stage) ? cell.modeled_note : cell.actual_note;
   const notes = [first, forecastUses(cell, stage), implied ? null : cell.plan_note].filter(Boolean);
-  return { crumb: path.join(" › ") || "All segments", title: stage.label, boxes, notes, line: "Nothing further sits behind this number." };
+  return { crumb: path.join(" › ") || "All segments", title: stage.label, boxes, notes, line: "No records for this figure yet." };
 }

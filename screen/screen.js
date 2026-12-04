@@ -142,7 +142,7 @@ function currentDrawer() {
   const stage = funnel.stages.find((s) => s.id === state.cell.stage);
   const known = { evidence: new Set([...Object.keys(doc.evidence_by_item ?? {}), ...Object.keys(doc.scenario_by_item ?? {})]), grid: new Set(Object.keys(doc.grid)) };
   const ctx = { row, stage, period: state.period };
-  let drawer = drawerFor(row, stage.id, known);
+  let drawer = drawerFor(row, stage.id, known, funnel);
   let model = drawer.kind === "figures" ? null : drawerModel(doc, funnel, drawer, ctx);
   if (!model) {
     drawer = { kind: "figures" };

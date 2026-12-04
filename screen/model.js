@@ -727,10 +727,13 @@ function dealRow(d, extra) {
   };
 }
 
-function closedTable(doc, name, { segmentColumn = false } = {}) {
+/** True where no source filter is set, or the deal came through one of the named sources. */
+const inSources = (d, sources) => !sources || sources.includes(sourceName(d.source_lane));
+
+function closedTable(doc, name, { segmentColumn = false, sources = null } = {}) {
   const months = doc.monthly[name].filter((m) => m.closed);
   const last = months.length ? months[months.length - 1].month : "";
-  const mine = doc.deals.closed_won.filter((d) => name === "Total" || d.segment === name);
+  const mine = doc.deals.closed_won.filter((d) => (name === "Total" || d.segment === name) && inSources(d, sources));
   const inGrid = mine.filter((d) => isoMonth(d.closed) <= last);
   const later = mine.filter((d) => isoMonth(d.closed) > last);
   const laterCents = sum(later.map((d) => (typeof d.amount_cents === "number" ? d.amount_cents : 0)));
@@ -752,10 +755,10 @@ function closedTable(doc, name, { segmentColumn = false } = {}) {
   });
 }
 
-function openTable(doc, name, { segmentColumn = false } = {}) {
+function openTable(doc, name, { segmentColumn = false, sources = null } = {}) {
   const basis = doc.deals.expected_by_deal?.available ? doc.deals.expected_by_deal.basis : null;
   const rows = doc.deals.open
-    .filter((d) => name === "Total" || d.segment === name)
+    .filter((d) => (name === "Total" || d.segment === name) && inSources(d, sources))
     .map((d) => {
       const age = days(d.age_days);
       const expected = { kind: "value", text: fmtDollars(d.expected_cents_fiscal_year) };
@@ -978,8 +981,9 @@ function compositionView(doc, name) {
 const CELL_TITLES = { target: "Target", plan: "The plan’s own inputs imply", closed: "Closed to date", forecast: "Forecast" };
 
 /** What opens behind a grid cell, or null for the gap cell, which opens the row instead. */
-export function cellDrawer(doc, name, cell, { active = null, segmentColumn = false } = {}) {
+export function cellDrawer(doc, name, cell, { active = null, segmentColumn = false, sources = null, crumb = null } = {}) {
   if (!CELL_TITLES[cell] || !doc.grid[name]) return null;
+  if (sources && (cell === "closed" || cell === "forecast")) return laneDealsDrawer(doc, name, cell, sources, crumb);
   const g = doc.grid[name];
   const mode = cell === "plan" ? "target" : cell;
   const chart = monthChart(doc, name, mode);
@@ -1012,6 +1016,17 @@ export function cellDrawer(doc, name, cell, { active = null, segmentColumn = fal
     composition: cell === "forecast" ? compositionView(doc, name) : null,
     beforeWhatIf: !!what,
   };
+}
+
+/** The deals behind one source group or source: the table alone, with its own counts (the month chart is the segment's). */
+function laneDealsDrawer(doc, name, cell, sources, crumb) {
+  const table = cell === "closed" ? closedTable(doc, name, { sources }) : openTable(doc, name, { sources });
+  const cents = sum(table.rows.map((r) => r.cents ?? 0));
+  const totals =
+    cell === "closed"
+      ? [{ label: "Deals won", text: String(table.rows.length) }, { label: "Booked", text: fmtMillions(cents) }]
+      : [{ label: "Open deals", text: String(table.rows.length) }, { label: "Expected this year", text: fmtMillions(sum(table.rows.map((r) => r.expected))) }];
+  return { cell, segment: name, title: CELL_TITLES[cell], subtitle: crumb ?? name, chart: null, cumulative: null, key: [], totals, inputs: null, table, composition: null, beforeWhatIf: false };
 }
 
 // ---- the item drawers --------------------------------------------------------------------------

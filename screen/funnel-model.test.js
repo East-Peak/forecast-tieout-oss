@@ -219,7 +219,7 @@ test("a plain cell's drawer: its path, its figures, what the plan's own inputs i
     { label: "What the plan's own inputs imply", text: "$1.86M" },
   ]);
   assert.deepEqual(d.notes, []);
-  assert.equal(d.line, "Nothing further sits behind this number.");
+  assert.equal(d.line, "No records for this figure yet.");
 });
 
 test("the drawer follows the period, the total reads as all segments, and the notes explain the figures", () => {
@@ -379,8 +379,19 @@ test("deals won open the closed deals; bookings open the month chart and the ope
 
 test("a cell with nothing further behind it opens its own figures", () => {
   assert.deepEqual(drawerFor(rowOf("Enterprise"), "mqls", known), { kind: "figures" });
-  assert.deepEqual(drawerFor(rowOf("Enterprise/Marketing"), "bookings", known), { kind: "figures" });
+  assert.deepEqual(drawerFor(rowOf("Enterprise/Marketing"), "mqls", known, fixture), { kind: "figures" });
   assert.deepEqual(drawerFor(rowOf("Mid-Market/Marketing"), "win_rate", { ...known, evidence: new Set() }), { kind: "figures" });
+});
+
+test("a source group or source opens the deals behind it, filtered to its sources", () => {
+  const group = drawerFor(rowOf("Enterprise/Marketing"), "won_deals", known, fixture);
+  assert.equal(group.kind, "cell");
+  assert.equal(group.cell, "closed");
+  assert.equal(group.segment, "Enterprise");
+  assert.equal(group.crumb, "Enterprise › Marketing");
+  assert.deepEqual(group.sources, fixture.rows.filter((r) => r.parent === "Enterprise/Marketing").map((r) => r.label));
+  const one = drawerFor(rowOf("Enterprise/Marketing/ABM"), "bookings", known, fixture);
+  assert.deepEqual(one, { kind: "cell", segment: "Enterprise", cell: "forecast", sources: ["ABM"], crumb: "Enterprise › Marketing › ABM" });
 });
 
 // ---- the one sentence -----------------------------------------------------------------------------
@@ -456,9 +467,9 @@ test("the real funnel: every cell opens a drawer the document can fill", () => {
   const known = { evidence: new Set([...Object.keys(doc.evidence_by_item), ...Object.keys(doc.scenario_by_item)]), grid: new Set(Object.keys(doc.grid)) };
   for (const row of real.rows) {
     for (const s of real.stages) {
-      const d = drawerFor(row, s.id, known);
+      const d = drawerFor(row, s.id, known, real);
       if (d.kind === "item") assert.ok(itemDrawer(doc, d.id), `${row.id} ${s.id}`);
-      if (d.kind === "cell") assert.ok(cellDrawer(doc, d.segment, d.cell), `${row.id} ${s.id}`);
+      if (d.kind === "cell") assert.ok(cellDrawer(doc, d.segment, d.cell, { sources: d.sources, crumb: d.crumb }), `${row.id} ${s.id}`);
       for (const period of ["full", "todate"]) {
         assert.ok(cellFigures(row.cells[s.id], s, period, row.level).text, `${row.id} ${s.id}`);
         assert.ok(figuresDrawer(real, row, s, period).boxes.length, `${row.id} ${s.id}`);
@@ -466,6 +477,25 @@ test("the real funnel: every cell opens a drawer the document can fill", () => {
       }
     }
   }
+});
+
+test("the real funnel: the won deals listed behind a row are as many as the row's cell says", () => {
+  const known = { evidence: new Set(), grid: new Set(Object.keys(doc.grid)) };
+  for (const row of real.rows) {
+    const d = drawerFor(row, "won_deals", known, real);
+    assert.equal(d.kind, "cell", row.id);
+    const table = cellDrawer(doc, d.segment, d.cell, { sources: d.sources, crumb: d.crumb }).table;
+    assert.equal(table.rows.length, row.cells.won_deals.actual, row.id);
+  }
+});
+
+test("the real funnel: the open deals listed behind a source group are exactly its sources' open deals", () => {
+  const known = { evidence: new Set(), grid: new Set(Object.keys(doc.grid)) };
+  const group = real.rows.find((r) => r.id === "Mid-Market/Marketing");
+  const d = drawerFor(group, "bookings", known, real);
+  const want = doc.deals.open.filter((x) => x.segment === "Mid-Market" && d.sources.includes(x.source_lane.split("=").pop())).length;
+  assert.ok(want > 0);
+  assert.equal(cellDrawer(doc, d.segment, d.cell, { sources: d.sources, crumb: d.crumb }).table.rows.length, want);
 });
 
 test("the real funnel: the sentence reads from the document", () => {
