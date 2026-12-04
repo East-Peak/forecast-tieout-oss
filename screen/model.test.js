@@ -1694,3 +1694,10 @@ test("grade counts over the varied items, by add-back, by removal, and by the ro
   }
   assert.deepEqual(rows, { firm: 10, moderate: 7, soft: 20 });
 });
+
+test("the evidence boxes carry a verdict tone for the running-at figures: behind or ahead of the plan, days the other way", () => {
+  const win = evidenceView(doc, FOCUS).boxes.map((b) => b.tone);
+  assert.deepEqual(win, ["neutral", "behind", "behind"]);
+  const cycle = evidenceView(doc, "sales_cycle_median|segment=Enterprise;source.group=Marketing").boxes;
+  assert.equal(cycle[1].tone, "ahead"); // 207 days against a plan of 250
+});

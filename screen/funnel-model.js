@@ -5,10 +5,12 @@ const MINUS = "−";
 const BEHIND_AT = 0.05; // behind plan by this share or more reads as behind
 const HIDDEN_BY_DEFAULT = new Set(["mql_to_opportunity", "sales_cycle_median"]);
 
+const LEVEL_DEPTH = { total: 0, segment: 1, source_group: 2, source: 3 };
 const round1 = (n) => Math.round(n * 10) / 10;
 
+// whole numbers stay whole; a fraction keeps one decimal only below 10
 function count(n) {
-  if (Number.isInteger(n) || n >= 100) return Math.round(n).toLocaleString("en-US");
+  if (Number.isInteger(n) || n >= 10) return Math.round(n).toLocaleString("en-US");
   return String(round1(n));
 }
 
@@ -16,13 +18,24 @@ function show(n, unit) {
   return unit === "count" ? count(n) : unit === "cents" ? fmtThousands(n) : fmtValue(n, unit);
 }
 
+// the lines under a figure: millions with one decimal, so forecast and plan share a line
+const brief = (n, unit) => (unit === "cents" && n >= 1e8 ? `$${(n / 1e8).toFixed(1)}M` : show(n, unit));
+
 const signedPct = (ratio) => {
   const p = Math.round((ratio - 1) * 100);
   return `${p > 0 ? "+" : p < 0 ? MINUS : ""}${Math.abs(p)}%`;
 };
 
-/** What one cell draws: the figure, its verdict against plan, a bar, and the two lines beneath. */
-export function cellFigures(cell, stage, period) {
+// where a CRM rate exists when its row is too coarse to show one
+const RATE_GRAIN = { mql_to_opportunity: { depth: 3, name: "source" }, win_rate: { depth: 2, name: "source group" }, sales_cycle_median: { depth: 2, name: "source group" } };
+
+const coarserThan = (level, stageId) => {
+  const grain = RATE_GRAIN[stageId];
+  return grain && (level === "total" || level === "segment") && LEVEL_DEPTH[level] < grain.depth ? `by ${grain.name}` : "";
+};
+
+/** What one cell draws: the figure, its verdict against plan, a bar, and the two lines beneath. `level` is the row's. */
+export function cellFigures(cell, stage, period, level = "source") {
   const toDate = period === "todate";
   const plan = toDate ? cell.plan_to_date : cell.plan;
   const fmt = (n) => show(n, stage.unit);
@@ -30,8 +43,8 @@ export function cellFigures(cell, stage, period) {
   const forecast = cell.forecast;
   const open = forecast !== null && !toDate; // a forecast is held against the plan for the year
   const basis = cell.basis ? `${count(cell.basis.count)} ${cell.basis.noun}` : "";
-  const left = forecast !== null ? `fcst ${fmt(forecast)}` : basis;
-  const out = { text: hasActual ? fmt(cell.actual) : "–", pct: "", verdict: "none", bar: null, left: hasActual ? left : "", right: hasActual ? "no plan" : "", why: cell.plan_note };
+  const left = forecast !== null ? `fcst ${brief(forecast, stage.unit)}` : basis;
+  const out = { text: hasActual ? fmt(cell.actual) : "–", pct: "", verdict: "none", bar: null, left: hasActual ? left : coarserThan(level, stage.id), right: hasActual ? "no plan" : "", why: cell.plan_note };
   if (!hasActual || plan === null || plan === 0) return out;
   const measured = open ? forecast : cell.actual;
   const ratio = measured / plan;
@@ -41,7 +54,7 @@ export function cellFigures(cell, stage, period) {
     pct: signedPct(ratio),
     verdict: better <= -BEHIND_AT + 1e-9 ? "behind" : "ahead",
     bar: { solid: round1(Math.min(100, (cell.actual / plan) * 100)), hatch: open ? round1(Math.min(100, (forecast / plan) * 100)) : 0 },
-    right: `plan ${toDate && forecast !== null ? "to date " : ""}${fmt(plan)}`,
+    right: `plan ${brief(plan, stage.unit)}`,
   };
 }
 
@@ -52,7 +65,6 @@ export function visibleStages(funnel, all) {
 
 // ---- rows and the drill -------------------------------------------------------------------------
 
-const LEVEL_DEPTH = { total: 0, segment: 1, source_group: 2, source: 3 };
 const SPLIT_NAME = { segment: "source group", source_group: "source" };
 
 const childrenOf = (funnel, id) => funnel.rows.filter((r) => r.parent === id);

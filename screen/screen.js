@@ -67,7 +67,7 @@ function renderPath() {
 
 function renderCell(row, stage, byId) {
   const cell = row.cells[stage.id];
-  const f = cellFigures(cell, stage, state.period);
+  const f = cellFigures(cell, stage, state.period, row.level);
   const open = state.cell?.row === row.id && state.cell.stage === stage.id;
   const lines = cellTitle(funnel, row, stage, state.period);
   const bar = f.bar

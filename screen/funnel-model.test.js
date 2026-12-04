@@ -39,7 +39,7 @@ test("to date, the actual is held against the plan to date and nothing is hatche
   assert.equal(f.pct, "−20%");
   assert.equal(f.verdict, "behind");
   assert.deepEqual(f.bar, { solid: 80, hatch: 0 });
-  assert.equal(f.right, "plan to date 50");
+  assert.equal(f.right, "plan 50");
 });
 
 test("behind by exactly 5% is behind; just inside is ahead", () => {
@@ -74,14 +74,16 @@ test("fewer days is better: the percent keeps its sign, the verdict follows the 
 test("money reads in thousands and millions", () => {
   const f = cellFigures(cell({ actual: 112_260_000, forecast: 236_585_984, plan: 547_555_400, plan_basis: "stated" }), stage("bookings"), "full");
   assert.equal(f.text, "$1.12M");
-  assert.equal(f.left, "fcst $2.37M");
-  assert.equal(f.right, "plan $5.48M");
+  assert.equal(f.left, "fcst $2.4M"); // sub-lines carry one decimal of millions so they fit one line
+  assert.equal(f.right, "plan $5.5M");
   assert.equal(f.pct, "−57%");
 });
 
-test("counts: whole numbers stay whole, forecasts keep a decimal under 100", () => {
+test("counts: whole numbers stay whole, a fraction keeps one decimal only below 10", () => {
   assert.equal(cellFigures(cell({ actual: 2345, forecast: 4650.6 }), stage("mqls"), "full").text, "2,345");
-  assert.equal(cellFigures(cell({ actual: 7, forecast: 13.2 }), stage("won_deals"), "full").left, "fcst 13.2");
+  assert.equal(cellFigures(cell({ actual: 7, forecast: 13.2 }), stage("won_deals"), "full").left, "fcst 13");
+  assert.equal(cellFigures(cell({ actual: 2, forecast: 4.62 }), stage("won_deals"), "full").left, "fcst 4.6");
+  assert.equal(cellFigures(cell({ actual: 2, forecast: 94.9 }), stage("mqls"), "full").left, "fcst 95");
   assert.equal(cellFigures(cell({ actual: 7, forecast: 4650.6 }), stage("mqls"), "full").left, "fcst 4,651");
 });
 
@@ -111,6 +113,16 @@ test("a cell with no actual shows a dash", () => {
   assert.equal(f.why, "Only marketing sources have an MQL stage");
 });
 
+test("a rate blank at the total or a segment says which grain has it", () => {
+  const blank = cell({ plan_note: "reason" });
+  assert.equal(cellFigures(blank, stage("win_rate"), "full", "segment").left, "by source group");
+  assert.equal(cellFigures(blank, stage("sales_cycle_median"), "full", "total").left, "by source group");
+  assert.equal(cellFigures(blank, stage("mql_to_opportunity"), "full", "total").left, "by source");
+  assert.equal(cellFigures(blank, stage("win_rate"), "full", "source_group").left, "");
+  assert.equal(cellFigures(blank, stage("mqls"), "full", "segment").left, "");
+  assert.equal(cellFigures(blank, stage("win_rate"), "full", "segment").right, "");
+});
+
 test("a zero plan gives no ratio", () => {
   assert.equal(cellFigures(cell({ actual: 3, forecast: 3, plan: 0, plan_basis: "stated" }), stage("won_deals"), "full").verdict, "none");
 });
@@ -129,13 +141,13 @@ test("hovering a cell lists every value behind it", () => {
   const row = fixture.rows.find((r) => r.id === "enterprise.marketing");
   assert.deepEqual(cellTitle(fixture, row, stage("win_rate"), "full"), ["Enterprise, Marketing: Win rate", "The CRM shows 13.3% (56 deals)", "Plan 28%"]);
   const won = fixture.rows.find((r) => r.id === "enterprise");
-  assert.deepEqual(cellTitle(fixture, won, stage("won_deals"), "full"), ["Enterprise: Deals won", "Actual to date 7", "Forecast for the year 13.2", "Plan for the year 9.4"]);
+  assert.deepEqual(cellTitle(fixture, won, stage("won_deals"), "full"), ["Enterprise: Deals won", "Actual to date 7", "Forecast for the year 13", "Plan for the year 9.4"]);
   assert.deepEqual(cellTitle(fixture, won, stage("won_deals"), "todate").slice(-1), ["Plan to date 3.7"]);
 });
 
 test("a missing plan says why, a missing actual says nothing was measured", () => {
   const row = fixture.rows.find((r) => r.id === "enterprise");
-  assert.deepEqual(cellTitle(fixture, row, stage("mqls"), "full"), ["Enterprise: MQLs", "Actual to date 51", "Forecast for the year 94.9", "No plan: The plan states MQLs by marketing program only"]);
+  assert.deepEqual(cellTitle(fixture, row, stage("mqls"), "full"), ["Enterprise: MQLs", "Actual to date 51", "Forecast for the year 95", "No plan: The plan states MQLs by marketing program only"]);
   const none = fixture.rows.find((r) => r.id === "enterprise.sales");
   assert.equal(cellTitle(fixture, none, stage("mqls"), "full")[1], "Not measured: Only marketing sources have an MQL stage");
 });

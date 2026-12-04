@@ -959,6 +959,12 @@ export function evidenceView(doc, evidenceId) {
     ? `${ev.estimator.method === "aalen_johansen_cumulative_incidence" ? "Aalen-Johansen cumulative incidence" : ev.estimator.method.replace(/_/g, " ")}: ${ev.estimator.rate}; ${ev.estimator.aggregation}.`
     : null;
   const low = (v) => metric === "win_rate" && typeof v === "number" && v < ev.plan_value;
+  // behind plan by 5% or more reads as behind; fewer days is better
+  const tone = (v) => {
+    if (typeof v !== "number" || !ev.plan_value) return "neutral";
+    const ratio = v / ev.plan_value;
+    return (metric === "sales_cycle_median" ? 1 - ratio : ratio - 1) <= -0.05 + 1e-9 ? "behind" : "ahead";
+  };
   return {
     metric,
     title: metricLabel(metric),
@@ -968,9 +974,9 @@ export function evidenceView(doc, evidenceId) {
     modeled,
     counts,
     boxes: [
-      { label: "The plan assumed", text: plan.text, sub: plan.source, hint: plan.hint, low: false },
-      { label: "Running at, modeled", text: modeled.text, sub: counts.text, hint: modeled.hint ?? estimator, low: low(modeledValue) },
-      { label: `Running at, ${raw.label}`, text: raw.text, sub: raw.detail, hint: raw.hint, low: low(ev.raw_resolved_rate?.value) },
+      { label: "The plan assumed", text: plan.text, sub: plan.source, hint: plan.hint, low: false, tone: "neutral" },
+      { label: "Running at, modeled", text: modeled.text, sub: counts.text, hint: modeled.hint ?? estimator, low: low(modeledValue), tone: tone(modeledValue) },
+      { label: `Running at, ${raw.label}`, text: raw.text, sub: raw.detail, hint: raw.hint, low: low(ev.raw_resolved_rate?.value), tone: tone(ev.raw_resolved_rate?.value) },
     ],
     notLikeForLike: notLikeOf(ev),
     hasLost,
