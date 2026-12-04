@@ -111,12 +111,12 @@ const METRIC_NAMES = {
   mql_to_opportunity_lag: "MQL to opportunity lag",
   sales_cycle_median: "Sales cycle",
   average_deal: "Average deal",
-  provisional_ae_self_sourced_per_ramped_month: "AE self-sourced opportunities per ramped month",
-  provisional_bdr_opps_per_ramped_month: "BDR opportunities per ramped month",
+  provisional_ae_self_sourced_per_ramped_month: "AE self-sourced opportunities per ramped AE-month",
+  provisional_bdr_opps_per_ramped_month: "BDR opportunities per ramped BDR-month",
   provisional_carrying_capacity_per_ae: "Carrying capacity per AE",
-  provisional_planned_heads: "Planned heads",
+  provisional_planned_heads: "Planned headcount",
   provisional_ramp_days: "Ramp days",
-  provisional_hire_slip_days: "Hire slip days",
+  provisional_hire_slip_days: "Hiring delay",
   provisional_cost_per_mql: "Cost per MQL",
   provisional_source_mix: "Source mix",
   provisional_spend: "Spend",
@@ -127,22 +127,22 @@ const METRIC_NAMES = {
   opportunities: "Opportunities",
   opportunities_created: "Opportunities created",
   opportunities_sourced: "Opportunities sourced",
-  opportunities_sourced_by_tenured: "Opportunities sourced by tenured people",
+  opportunities_sourced_by_tenured: "Tenured sourcing",
   person_months: "Person-months",
   tenured_person_months: "Tenured person-months",
-  employed_heads: "Employed heads",
-  planned_heads: "Planned heads",
-  ramped_heads: "Ramped heads",
+  employed_heads: "Employed headcount",
+  planned_heads: "Planned headcount",
+  ramped_heads: "Ramped headcount",
   short_of_plan: "Short of plan",
   open_end: "Open at end",
-  load_end: "Load per ramped AE at month end",
+  load_end: "Open opportunities per ramped AE at month end",
   capacity_exits: "Capacity exits",
-  used_for_ceiling: "Used for the estimate",
-  slip_days: "Slip",
+  used_for_ceiling: "Included in estimate",
+  slip_days: "Hiring delay",
   planned_start: "Planned start",
   employment_start: "Employment start",
-  current_assignment_start: "Current assignment start",
-  pooling_support: "Pooling support",
+  current_assignment_start: "Assignment start",
+  pooling_support: "Supporting history",
   group: "Group",
   ratio: "Ratio",
   raw_ratio: "Raw ratio",
@@ -313,7 +313,7 @@ export function unusedView(doc) {
   const count = items.length;
   return {
     count,
-    text: `${count} plan inputs not used by the forecast`,
+    text: `Unused inputs (${count})`,
     items,
     notes: [...doc.notes],
   };
@@ -357,7 +357,7 @@ function placeRange(r, unit) {
 
 /** A plan and a model measuring different statistics are not compared; the mark says why. */
 function notLikeOf(ev) {
-  return ev && ev.comparable === false ? { text: "not like for like", reason: ev.comparable_reason } : null;
+  return ev && ev.comparable === false ? { text: "Different basis", reason: ev.comparable_reason } : null;
 }
 
 function itemView(doc, item) {
@@ -403,8 +403,8 @@ export const SOFT_FROM = 1;
 
 const SENSITIVITY_ROWS = [
   { key: "best", label: "As modeled" },
-  { key: "borrow_least", label: "Leaning least on the wider company" },
-  { key: "borrow_most", label: "Leaning most on the wider company" },
+  { key: "borrow_least", label: "Least company influence" },
+  { key: "borrow_most", label: "Most company influence" },
 ];
 
 function sensitivityRow(entry, spec) {
@@ -426,8 +426,8 @@ function boundNote(entry) {
 
 const GRADE_RANK = { firm: 0, moderate: 1, soft: 2 };
 const SENSITIVITY_HOW =
-  "As planned, three model runs, not a confidence interval: thin segments borrow from the wider company's history, and the second and third rows lean on it as little and as much as the data allows. The dollars need not move in one direction, and the three need not bracket anything.";
-const NOT_RUN_LINE = "Firmness of assumption dollars was not run for this data.";
+  "Three runs with this input set to plan. Segments with limited history use company history. The other runs use the least and most company influence the data supports. These values are not a confidence interval or guaranteed bounds.";
+const NOT_RUN_LINE = "Assumption sensitivity was not tested.";
 
 const sensitivityRan = (doc) => !!doc.sensitivity?.items && doc.sensitivity.status !== "not_run";
 
@@ -460,18 +460,18 @@ export function firmnessTriple(figures) {
 export function firmness(doc, itemId, shownCents) {
   if (!sensitivityRan(doc)) return { kind: "not_run", text: NOT_RUN_LINE };
   const entry = doc.sensitivity.items[itemId];
-  if (!entry) return { kind: "absent", text: "Firmness was not measured for this input." };
+  if (!entry) return { kind: "absent", text: "Sensitivity was not tested for this input." };
   if (entry.not_varied) return { kind: "not_varied", reason: entry.not_varied };
   const figures = entry.add_back_cents;
   if (!figures || figures.best !== shownCents) {
-    return { kind: "mismatch", text: "Firmness was measured for the company-wide figure, not this segment's." };
+    return { kind: "mismatch", text: "Sensitivity was tested only for the company total." };
   }
   const t = firmnessTriple(figures);
   const removal = entry.removal_cents && typeof entry.removal_cents.best === "number" ? firmnessTriple(entry.removal_cents) : null;
   const removalMore = !!removal && t.grade in GRADE_RANK && removal.grade in GRADE_RANK && GRADE_RANK[removal.grade] > GRADE_RANK[t.grade];
   return {
     kind: "varied",
-    sentence: "What running as planned adds, by how much this estimate leans on the wider company.",
+    sentence: "Scenario sensitivity",
     how: SENSITIVITY_HOW + boundNote(entry) + (removalMore ? " The removal figure moves more." : ""),
     ...t,
   };
@@ -503,18 +503,18 @@ function partRows(doc, name) {
   const largest = [...items].sort((x, y) => extent(rangeView(y)) - extent(rangeView(x)))[0];
   const touching = `${items.length} touch ${name === "Total" ? "the plan" : first}`;
   const notes = {
-    plan_never_tied: `Target ${fmtMillions(b.runs.A)}. Its own rates and volumes give ${fmtMillions(b.runs.B)}.`,
-    state_against_phasing: `${fmtMillions(g.closed_to_date_cents)} closed. ${g.open_deal_count} open deals list ${
-      isStatus(g.open_amount_cents) ? "an amount that is not available" : fmtMillions(g.open_amount_cents)
+    plan_never_tied: `Plan ${fmtMillions(b.runs.A)}; implied plan ${fmtMillions(b.runs.B)}.`,
+    state_against_phasing: `${fmtMillions(g.closed_to_date_cents)} bookings; ${g.open_deal_count} open deals, ${
+      isStatus(g.open_amount_cents) ? "amount unavailable" : `${fmtMillions(g.open_amount_cents)} listed`
     }.`,
     assumptions_not_holding: `${touching}.${largest ? ` ${metricLabel(largest.metric)} is the largest.` : ""}`,
-    evidence_refresh_of_unstated_inputs: "Inputs the plan does not state, re-estimated on newer evidence.",
+    evidence_refresh_of_unstated_inputs: "Updated estimates for inputs the plan does not state.",
   };
   const titles = {
-    plan_never_tied: "The plan never tied",
-    state_against_phasing: "Behind on closed and open deals",
-    assumptions_not_holding: "Plan assumptions not holding",
-    evidence_refresh_of_unstated_inputs: `Model refresh since ${MONTH_FULL[Number(doc.meta.freeze_date.slice(5, 7)) - 1]}`,
+    plan_never_tied: "Plan mismatch",
+    state_against_phasing: "Deal performance",
+    assumptions_not_holding: "Assumption changes",
+    evidence_refresh_of_unstated_inputs: `Refresh since ${MONTH_FULL[Number(doc.meta.freeze_date.slice(5, 7)) - 1]}`,
   };
   return LIST_ORDER.map((key) => {
     const part = b.parts[key];
@@ -553,7 +553,7 @@ export function segmentDetail(doc, name, { active = null } = {}) {
     Math.min(a.removal_remainder_cents, a.add_back_remainder_cents),
     Math.max(a.removal_remainder_cents, a.add_back_remainder_cents),
   );
-  const state = gap > 0 ? "short of target" : "ahead of target";
+  const state = gap > 0 ? "below plan" : "above plan";
   const verb = active ? "was" : "is";
   return {
     name,
@@ -567,7 +567,7 @@ export function segmentDetail(doc, name, { active = null } = {}) {
       items: rest,
       count: rest.length,
       range: remainder,
-      text: `${rest.length} smaller items, and what the items share between them`,
+      text: `${rest.length} smaller items + shared effects`,
     },
     itemLeft: ITEM_ZERO,
   };
@@ -656,7 +656,7 @@ export function arrangeTable(table, { sortKey, dir, filter, filters, limit } = {
   const line = table.summary
     ? `${count}, ${table.summary(rows)}`
     : table.hasExpected && rows.length
-    ? `${count}, ${money} listed, ${fmtMillions(expectedCents)} expected this year`
+    ? `${count} · ${money} listed · ${fmtMillions(expectedCents)} annual forecast`
     : `${count}${money ? `, ${money}` : ""}`;
   return {
     columns: table.columns,
@@ -687,7 +687,7 @@ const COL = {
   source: { key: "source", label: "Source" },
   stage: { key: "stage", label: "Stage" },
   created: { key: "created", label: "Created", wide: true },
-  closed: { key: "closed", label: "Closed" },
+  closed: { key: "closed", label: "Close date" },
   cycle: { key: "cycle", label: "Cycle", align: "r" },
   days: { key: "days", label: "Open", align: "r" },
   age: { key: "age", label: "Age", align: "r", wide: true },
@@ -746,12 +746,12 @@ function closedTable(doc, name, { segmentColumn = false, sources = null } = {}) 
     });
   });
   return makeTable({
-    columns: wideColumns([COL.id, COL.source, COL.created, COL.closed, COL.cycle, { ...COL.amount, label: "Booked" }], segmentColumn),
+    columns: wideColumns([COL.id, COL.source, COL.created, COL.closed, COL.cycle, { ...COL.amount, label: "Bookings" }], segmentColumn),
     rows,
     defaultSort: { key: "closed", dir: "desc" },
     filterField: "source",
-    fields: dealFields(doc, name, { id: "month", label: "Closed", byValue: true, labelOf: (m) => `${MONTHS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}` }),
-    note: later.length ? `${fmtMillions(laterCents)} won in the open month, not in closed to date` : null,
+    fields: dealFields(doc, name, { id: "month", label: "Close month", byValue: true, labelOf: (m) => `${MONTHS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}` }),
+    note: later.length ? `${fmtMillions(laterCents)} booked this month; excluded from bookings to date.` : null,
   });
 }
 
@@ -770,7 +770,7 @@ function openTable(doc, name, { segmentColumn = false, sources = null } = {}) {
       }
       if (d.expected_uses_lane_average_size) {
         expected.imputed = true;
-        expected.reason = "no amount on record: the engine used the lane’s average deal size";
+        expected.reason = "Amount missing. Forecast uses this source’s average deal size.";
       }
       const row = dealRow(d, {
         cells: {
@@ -785,7 +785,7 @@ function openTable(doc, name, { segmentColumn = false, sources = null } = {}) {
       return { ...row, expected: d.expected_cents_fiscal_year };
     });
   return makeTable({
-    columns: wideColumns([COL.id, COL.source, COL.stage, COL.age, COL.amount, { key: "prob", label: "Win this FY", align: "r", hint: basis, wide: true }, { key: "expected", label: "Expected", align: "r" }], segmentColumn),
+    columns: wideColumns([COL.id, COL.source, COL.stage, COL.age, COL.amount, { key: "prob", label: "FY win chance", align: "r", hint: basis, wide: true }, { key: "expected", label: "Forecast", align: "r" }], segmentColumn),
     rows,
     defaultSort: { key: "expected", dir: "desc" },
     filterField: "stage",
@@ -810,7 +810,7 @@ function evidenceTable(item, ev) {
   });
   const outcomes = new Set(rows.map((r) => r.tags.outcome));
   const third = metric === "sales_cycle_median" ? COL.cycle : metric === "win_rate" ? COL.days : null;
-  const amount = metric === "average_deal" ? { ...COL.amount, label: "Booked" } : COL.amount;
+  const amount = metric === "average_deal" ? { ...COL.amount, label: "Bookings" } : COL.amount;
   return makeTable({
     columns: [COL.id, COL.source, COL.created, COL.closed, third, ...(metric === "sales_cycle_median" ? [] : [amount])].filter(Boolean),
     rows,
@@ -825,7 +825,7 @@ function evidenceTable(item, ev) {
 
 // ---- the cell drawers -------------------------------------------------------------------------
 
-const ROLE_NAME = { target: "target", plan: "plan’s inputs imply", actual: "closed", forecast: "forecast" };
+const ROLE_NAME = { target: "plan", plan: "implied plan", actual: "bookings", forecast: "forecast" };
 
 function barOf(role, v, fmt = fmtMillions) {
   const c = cellView(v, fmt);
@@ -835,10 +835,10 @@ function barOf(role, v, fmt = fmtMillions) {
 }
 
 const KEYS = {
-  target: [["tick", "target", "target"], ["bar", "plan’s inputs imply", "plan"]],
-  plan: [["tick", "target", "target"], ["bar", "plan’s inputs imply", "plan"]],
-  closed: [["tick", "target", "target"], ["bar", "closed", "actual"]],
-  forecast: [["tick", "target", "target"], ["bar", "closed", "actual"], ["bar", "forecast", "forecast"]],
+  target: [["tick", "plan", "target"], ["bar", "implied plan", "plan"]],
+  plan: [["tick", "plan", "target"], ["bar", "implied plan", "plan"]],
+  closed: [["tick", "plan", "target"], ["bar", "bookings", "actual"]],
+  forecast: [["tick", "plan", "target"], ["bar", "bookings", "actual"], ["bar", "forecast", "forecast"]],
 };
 
 const monthLabel = (index, month) => (index % 3 === 0 ? MONTHS[month - 1] : MONTHS[month - 1][0]);
@@ -909,8 +909,8 @@ function cumulativeView(doc, name) {
     const [y, mo] = m.month.split("-").map(Number);
     const own = m.closed ? numeric(m.actual_closed_cents) : numeric(m.forecast_cents);
     const target = numeric(m.target_cents);
-    const first = `${m.closed ? "closed" : "forecast"} ${own === null ? NA : fmtMillions(own)}, target ${target === null ? NA : fmtMillions(target)}`;
-    const total = [m.closed ? so("closed", closedTo[i]) : forecastTo[i] !== null ? so("forecast", forecastTo[i]) : null, so("target", targetTo[i])].filter(Boolean);
+    const first = `${m.closed ? "Bookings" : "Forecast"} ${own === null ? NA : fmtMillions(own)}, plan ${target === null ? NA : fmtMillions(target)}`;
+    const total = [m.closed ? so("bookings", closedTo[i]) : forecastTo[i] !== null ? so("forecast", forecastTo[i]) : null, so("plan", targetTo[i])].filter(Boolean);
     return {
       month: m.month,
       label: monthLabel(i, mo),
@@ -949,10 +949,10 @@ function inputsView(doc, name) {
 }
 
 const COMPOSITION = [
-  ["closed_to_date_cents", "Closed to date"],
-  ["from_open_deals_cents", "Expected from open deals"],
+  ["closed_to_date_cents", "Bookings to date"],
+  ["from_open_deals_cents", "Open deal forecast"],
   ["from_lost_deals_reopening_cents", "Lost deals reopening"],
-  ["from_future_pipeline_not_yet_created_cents", "Pipeline not yet created"],
+  ["from_future_pipeline_not_yet_created_cents", "Future pipeline"],
 ];
 
 /** A forecast part in millions, or in thousands when it is too small for two decimals of millions. */
@@ -978,7 +978,7 @@ function compositionView(doc, name) {
   return { parts, total: { cents: total, text: fmtMillions(total) }, forecast: { cents: f, text: fmtMillions(f) } };
 }
 
-const CELL_TITLES = { target: "Target", plan: "The plan’s own inputs imply", closed: "Closed to date", forecast: "Forecast" };
+const CELL_TITLES = { target: "Plan", plan: "Implied plan", closed: "Bookings to date", forecast: "Forecast" };
 
 /** What opens behind a grid cell, or null for the gap cell, which opens the row instead. */
 export function cellDrawer(doc, name, cell, { active = null, segmentColumn = false, sources = null, crumb = null } = {}) {
@@ -997,10 +997,10 @@ export function cellDrawer(doc, name, cell, { active = null, segmentColumn = fal
   const what = cell === "forecast" ? activeScenario(doc, active) : null;
   const forecast = what ? fig("Forecast", what.sc.forecast_cents[name], g.forecast_cents) : fig("Forecast", g.forecast_cents);
   const totals = {
-    target: [fig("Target", g.target_cents), fig("Plan’s own inputs imply", g.plan_implied_cents)],
-    plan: [fig("Target", g.target_cents), fig("Plan’s own inputs imply", g.plan_implied_cents)],
-    closed: [fig("Closed to date", g.closed_to_date_cents), fig("Target for those months", closedTarget)],
-    forecast: [forecast, fig("Target", g.target_cents)],
+    target: [fig("Plan", g.target_cents), fig("Implied plan", g.plan_implied_cents)],
+    plan: [fig("Plan", g.target_cents), fig("Implied plan", g.plan_implied_cents)],
+    closed: [fig("Bookings to date", g.closed_to_date_cents), fig("Plan to date", closedTarget)],
+    forecast: [forecast, fig("Plan", g.target_cents)],
   }[cell];
   return {
     cell,
@@ -1024,8 +1024,8 @@ function laneDealsDrawer(doc, name, cell, sources, crumb) {
   const cents = sum(table.rows.map((r) => r.cents ?? 0));
   const totals =
     cell === "closed"
-      ? [{ label: "Deals won", text: String(table.rows.length) }, { label: "Booked", text: fmtMillions(cents) }]
-      : [{ label: "Open deals", text: String(table.rows.length) }, { label: "Expected this year", text: fmtMillions(sum(table.rows.map((r) => r.expected))) }];
+      ? [{ label: "Deals won", text: String(table.rows.length) }, { label: "Bookings", text: fmtMillions(cents) }]
+      : [{ label: "Open deals", text: String(table.rows.length) }, { label: "Annual forecast", text: fmtMillions(sum(table.rows.map((r) => r.expected))) }];
   return { cell, segment: name, title: CELL_TITLES[cell], subtitle: crumb ?? name, chart: null, cumulative: null, key: [], totals, inputs: null, table, composition: null, beforeWhatIf: false };
 }
 
@@ -1047,10 +1047,10 @@ export function evidenceView(doc, evidenceId) {
   let raw;
   if (metric === "sales_cycle_median") {
     const r = ev.raw_won_cycle_days;
-    raw = { text: fmtValue(r.median, unit), label: "won-deal median", detail: `mean ${fmtValue(r.mean, unit)}, ${r.won} won`, hint: ev.definitions.raw_won_cycle_days };
+    raw = { text: fmtValue(r.median, unit), label: "median, won deals", detail: `mean ${fmtValue(r.mean, unit)}, ${r.won} won`, hint: ev.definitions.raw_won_cycle_days };
   } else if (metric === "average_deal") {
     const r = ev.raw_won_amount_cents;
-    raw = { text: fmtValue(r.mean, unit), label: "won-deal mean", detail: `median ${fmtValue(r.median, unit)}, ${r.won} won`, hint: ev.definitions.raw_won_amount_cents };
+    raw = { text: fmtValue(r.mean, unit), label: "mean, won deals", detail: `median ${fmtValue(r.median, unit)}, ${r.won} won`, hint: ev.definitions.raw_won_amount_cents };
   } else {
     const r = ev.raw_resolved_rate;
     raw = { text: fmtValue(r.value, unit), label: "of resolved deals", detail: `${r.won} of ${r.won + r.lost}`, hint: ev.definitions.raw_resolved_rate };
@@ -1082,9 +1082,9 @@ export function evidenceView(doc, evidenceId) {
     modeled,
     counts,
     boxes: [
-      { label: "The plan assumed", text: plan.text, sub: plan.source, hint: plan.hint, low: false, tone: "neutral" },
-      { label: "Running at, as modeled", text: modeled.text, sub: counts.text, hint: modeled.hint ?? estimator, low: low(modeledValue), tone: tone(modeledValue) },
-      { label: `Running at, ${raw.label}`, text: raw.text, sub: raw.detail, hint: raw.hint, low: low(ev.raw_resolved_rate?.value), tone: tone(ev.raw_resolved_rate?.value) },
+      { label: "Plan", text: plan.text, sub: plan.source, hint: plan.hint, low: false, tone: "neutral" },
+      { label: "Estimate", text: modeled.text, sub: counts.text, hint: modeled.hint ?? estimator, low: low(modeledValue), tone: tone(modeledValue) },
+      { label: "Historical", text: raw.text, sub: raw.detail, hint: raw.hint, low: low(ev.raw_resolved_rate?.value), tone: tone(ev.raw_resolved_rate?.value) },
     ],
     notLikeForLike: notLikeOf(ev),
     hasLost,
@@ -1225,12 +1225,12 @@ function flowView(ev) {
   return {
     chart,
     bySource: { rows },
-    coverage: ev.raw.complete === false ? { text: `${included} of ${included + left.length} lanes included`, hint: left.map((x) => `${wholeLane(x.lane)}: ${x.reason}`).join("; ") } : null,
+    coverage: ev.raw.complete === false ? { text: `${included} of ${included + left.length} sources included`, hint: left.map((x) => `${wholeLane(x.lane)}: ${x.reason}`).join("; ") } : null,
     pooling: ps && {
       hint: ps.method,
       title: fieldLabel("pooling_support"),
-      lines: ps.lanes.map((l) => ({ lane: wholeLane(l.lane), text: `${wholeLane(l.lane)} borrows from ${parentName(l.parent)}: weight ${fmtValue(l.weight_on_parent, "ratio")}` })),
-      support: { columns: ["Lane", fieldLabel("offers"), fieldLabel("mqls"), "Offers per MQL"], rows: [...ps.lanes.map((l) => supportRow(l, false)), ...ps.other_lanes.map((l) => supportRow(l, true))] },
+      lines: ps.lanes.map((l) => ({ lane: wholeLane(l.lane), text: `${wholeLane(l.lane)} uses ${parentName(l.parent)} history with ${fmtValue(l.weight_on_parent, "ratio")} weight` })),
+      support: { columns: ["Source", fieldLabel("offers"), fieldLabel("mqls"), "Offers per MQL"], rows: [...ps.lanes.map((l) => supportRow(l, false)), ...ps.other_lanes.map((l) => supportRow(l, true))] },
     },
     offerRatio: {
       hint: ev.modeled_basis,
@@ -1293,7 +1293,7 @@ function sourcingView(ev) {
     pooling: ps && {
       hint: ps.method,
       title: fieldLabel("pooling_support"),
-      text: `Own rate ${fmtValue(ps.own_rate, "count")}, pooled toward ${fmtValue(ps.implied_parent_rate, "count")} (weight ${fmtValue(ps.weight_on_parent, "ratio")})`,
+      text: `Historical rate ${fmtValue(ps.own_rate, "count")}; broader-group rate ${fmtValue(ps.implied_parent_rate, "count")}, weight ${fmtValue(ps.weight_on_parent, "ratio")}`,
       support: {
         columns: ["Segment", fieldLabel("opportunities_sourced_by_tenured"), fieldLabel("tenured_person_months"), "Rate"],
         rows: ps.other_segments.map((o) => ({
@@ -1409,9 +1409,9 @@ function rampView(ev) {
       crossingX: { plan: crossing.plan && (crossing.plan - 0.5) / n, fitted: crossing.fitted && (crossing.fitted - 0.5) / n },
       labels: Array.from({ length: n }, (_, i) => i + 1),
       key: [
-        { shape: "line", cls: "plan", text: `plan${crossing.plan ? `, half at month ${crossing.plan}` : ""}` },
-        { shape: "line", cls: "fitted", text: `fitted${crossing.fitted ? `, half at month ${crossing.fitted}` : ""}` },
-        { shape: "dot", cls: "raw", text: `raw by tenure bin${rawBin ? `, half at ${binText(rawBin)}` : ""}` },
+        { shape: "line", cls: "plan", text: `plan${crossing.plan ? `, 50% at month ${crossing.plan}` : ""}` },
+        { shape: "line", cls: "fitted", text: `Estimate${crossing.fitted ? `, 50% at month ${crossing.fitted}` : ""}` },
+        { shape: "dot", cls: "raw", text: `Historical${rawBin ? `, 50% at ${binText(rawBin)}` : ""}` },
       ],
     },
     rawBin: rawBin ? binText(rawBin) : null,
@@ -1437,7 +1437,6 @@ function rampView(ev) {
       noun: ["person", "people"],
       summary: (rs) => `${num(sortSum(rs, "tenured"))} tenured person-months`,
     }),
-    rowsLine: `${ev.rows.length} person-months behind the fit`,
   };
 }
 
@@ -1462,7 +1461,7 @@ function slipView(ev) {
     r.kind === "hired"
       ? { cell: { kind: "value", text: `${r.slip_days} d` }, sort: r.slip_days }
       : r.kind === "open"
-        ? { cell: { kind: "value", text: `${r.waiting_days}+ d`, detail: "still open: censored at its wait so far" }, sort: null }
+        ? { cell: { kind: "value", text: `${r.waiting_days}+ d`, detail: "Still open. Delay is at least the elapsed wait." }, sort: null }
         : { cell: { kind: "na", text: NA, reason: "not yet due" }, sort: null };
   return {
     strip: {
@@ -1472,7 +1471,7 @@ function slipView(ev) {
       reach,
       zeroText: fmtValue(0, ev.unit),
       reachText: fmtValue(reach, ev.unit),
-      median: median === null ? null : { days: median, x: (median / reach) * 100, text: `median ${median} d` },
+      median: median === null ? null : { days: median, x: (median / reach) * 100, text: `median ${median} d`, title: `Estimated median hiring delay: ${median} days.` },
     },
     table: inputTable({
       columns: [
@@ -1545,38 +1544,38 @@ function headsView(ev) {
 const BOXES = {
   // the sub line and label of the modeled box, and the whole raw box, by rows_kind
   monthly_flow: (ev) => ({
-    modeled: `over ${ev.estimator.by_model_lane.filter((l) => !isStatus(l)).length} lanes`,
-    raw: { label: "raw rate", value: ev.raw.value, sub: `${num(ev.raw.numerator)} of ${num(ev.raw.denominator)} MQLs` },
+    modeled: `over ${ev.estimator.by_model_lane.filter((l) => !isStatus(l)).length} model groups`,
+    raw: { label: "historical rate", value: ev.raw.value, sub: `${num(ev.raw.numerator)} of ${num(ev.raw.denominator)} MQLs` },
     window: `${num(ev.raw.offers_per_mql.denominator)} MQLs, ${span(ev.estimation_window.offers_per_mql_months)}.`,
   }),
   person_month: (ev) => ({
-    modeled: ev.pooling_support ? `pooled, ${fmtValue(ev.pooling_support.weight_on_parent, "ratio")} on the parent` : "",
-    raw: { label: "raw, tenured months", value: ev.raw.value, sub: `${num(ev.raw.numerator)} in ${num(ev.raw.denominator)} person-months` },
+    modeled: ev.pooling_support ? `company history weight ${fmtValue(ev.pooling_support.weight_on_parent, "ratio")}` : "",
+    raw: { label: "historical, tenured", value: ev.raw.value, sub: `${num(ev.raw.numerator)} in ${num(ev.raw.denominator)} person-months` },
     window: `${num(ev.raw.denominator)} tenured person-months, ${ev.estimation_window.segment}, ${span(ev.estimation_window.months)}.`,
   }),
   team_month: (ev) => ({
-    modeled: `${ev.estimator.quantile} quantile of ${ev.raw.constrained_months} months`,
-    raw: { label: "rebuilt from the rows", value: ev.raw.value, sub: `${ev.raw.constrained_months} constrained of ${ev.raw.usable_months} months`, reason: ev.raw.reason },
+    modeled: `Quantile ${ev.estimator.quantile}, ${ev.raw.constrained_months} months`,
+    raw: { label: "historical, from rows", value: ev.raw.value, sub: `${ev.raw.constrained_months} constrained of ${ev.raw.usable_months} months`, reason: ev.raw.reason },
     window: `${ev.raw.constrained_months} constrained of ${ev.raw.usable_months} usable months, ${span(ev.estimation_window.months)}.`,
   }),
   person_months: (ev) => {
     const bin = ev.bins.find((b) => b.raw_ratio_to_tenured >= 0.5);
     return {
-      modeled: `fitted over ${num(ev.estimator.tenured_person_months, 0)} tenured person-months`,
-      raw: { label: "raw, by tenure bin", text: bin ? `month${bin.last_tenure_month > bin.first_tenure_month ? "s" : ""} ${bin.first_tenure_month}${bin.last_tenure_month > bin.first_tenure_month ? ` to ${bin.last_tenure_month}` : ""}` : null, sub: "first bin at half the tenured rate", reason: "no tenure bin reaches half the tenured rate" },
+      modeled: `based on ${num(ev.estimator.tenured_person_months, 0)} tenured person-months`,
+      raw: { label: "historical, by tenure", text: bin ? `month${bin.last_tenure_month > bin.first_tenure_month ? "s" : ""} ${bin.first_tenure_month}${bin.last_tenure_month > bin.first_tenure_month ? ` to ${bin.last_tenure_month}` : ""}` : null, sub: "first bin at half the tenured rate", reason: "no tenure bin reaches half the tenured rate" },
       window: `${ev.rows.length} person-months, ${span(ev.estimation_window.months)}.`,
     };
   },
   requisitions: (ev) => ({
     modeled: `Kaplan-Meier, ${ev.raw.completed} completed, ${ev.raw.open} open`,
-    raw: { label: "raw median", value: ev.raw.median_completed_days, sub: `mean ${fmtValue(ev.raw.mean_completed_days, ev.unit) ?? NA}, ${ev.raw.completed} completed`, reason: "no completed hire" },
+    raw: { label: "historical median", value: ev.raw.median_completed_days, sub: `mean ${fmtValue(ev.raw.mean_completed_days, ev.unit) ?? NA}, ${ev.raw.completed} completed`, reason: "no completed hire" },
     window: `${ev.raw.completed} completed, ${ev.raw.open} open, ${ev.rows.filter((r) => r.kind === "not_yet_due").length} not yet due, as of ${fmtDate(ev.estimation_window.as_of, true)}.`,
   }),
   month: (ev) => {
     const last = ev.rows.filter((r) => r.employed_source === "roster" && isNum(r.employed_heads)).at(-1);
     return {
       modeled: "",
-      raw: { label: "roster, last month", value: last?.employed_heads, sub: last ? `${monthName(last.month)}` : "", reason: "no month of the roster has employed heads" },
+      raw: { label: "roster, latest month", value: last?.employed_heads, sub: last ? `${monthName(last.month)}` : "", reason: "no month of the roster has employed heads" },
       window: `${ev.rows.length} months, roster through ${fmtDate(ev.estimation_window.roster_through, true)}.`,
     };
   },
@@ -1612,9 +1611,9 @@ function inputEvidence(doc, item, ev) {
     title: metricLabel(item.metric),
     subtitle: `${seg ?? "All segments"}${lane ? ` · ${lane}` : ""}`,
     boxes: [
-      inputBox("The plan assumed", fmtValue(ev.plan_value, unit), { sub: [item.owner, fmtDate(doc.meta.freeze_date, false)].filter(Boolean).join(", "), hint: ev.plan_basis, absent: NA, reason: "the plan states no value" }),
-      inputBox("Running at, as modeled", fmtValue(ev.evidence_value, unit), { sub: b.modeled, hint: ev.modeled_basis, absent: "not identified", reason: ev.evidence_note ?? "the evidence has no estimate" }),
-      inputBox(`Running at, ${b.raw.label}`, rawText, { sub: b.raw.sub, absent: NA, reason: b.raw.reason ?? ev.raw.reason ?? "no raw figure in the document" }),
+      inputBox("Plan", fmtValue(ev.plan_value, unit), { sub: [item.owner, fmtDate(doc.meta.freeze_date, false)].filter(Boolean).join(", "), hint: ev.plan_basis, absent: NA, reason: "the plan states no value" }),
+      inputBox("Estimate", fmtValue(ev.evidence_value, unit), { sub: b.modeled, hint: ev.modeled_basis, absent: "not identified", reason: ev.evidence_note ?? "the evidence has no estimate" }),
+      inputBox("Historical", rawText, { sub: b.raw.sub, absent: NA, reason: b.raw.reason ?? ev.raw.reason ?? "no raw figure in the document" }),
     ],
     notLikeForLike: notLikeOf(ev),
     window: b.window,
@@ -1643,8 +1642,8 @@ function whatIfView(doc, item, active) {
     baseline: compound ? sc.baseline : null,
     addBack: { cents: sc.add_back_cents, text: fmtSignedThousands(sc.add_back_cents) },
     positions: [
-      { key: "observed", label: "as observed", ...seen },
-      { key: "plan", label: compound ? `as planned: ${sc.label}` : "as planned", text: compound ? "" : fmtValue(plan, unit) },
+      { key: "observed", label: "Evidence", ...seen },
+      { key: "plan", label: compound ? `Plan: ${sc.label}` : "Plan", text: compound ? "" : fmtValue(plan, unit) },
     ],
   };
 }
@@ -1669,7 +1668,7 @@ export function itemDrawer(doc, itemId, { active = null } = {}) {
     owner: item.owner ?? "",
     planText: fmtValue(item.plan_value, unit),
     observed,
-    noRows: ev ? null : "no deal rows behind this input",
+    noRows: ev ? null : "No deal records available",
     ...(ev ?? { boxes: [], quarters: [], sources: [], table: null, hasLost: false, window: "", estimator: null, estimatorLanes: [], definitions: {}, notLikeForLike: null }),
     toggle,
     firmness: sc ? firmness(doc, itemId, sc.add_back_cents) : null,
@@ -1697,7 +1696,7 @@ function whySentence(parts) {
   const x = fmtMillions(Math.abs(cents));
   const up = cents > 0;
   return {
-    plan_never_tied: up ? `The target was ${x} above its own inputs on day one` : `Target set ${x} below its own inputs`,
+    plan_never_tied: up ? `Plan exceeded implied plan by ${x} at freeze` : `Plan was ${x} below implied plan at freeze`,
     state_against_phasing: `Mostly deals: ${x} ${up ? "behind" : "ahead"} on closed and open business`,
     assumptions_not_holding: `Mostly assumptions: ${x} ${up ? "not holding" : "holding better than planned"}`,
     evidence_refresh_of_unstated_inputs: `Mostly the model refresh: ${x} ${up ? "against" : "in favor of"} the plan`,
@@ -1713,8 +1712,8 @@ function titleOf(doc) {
   const x = (row) => fmtMillions(Math.abs(short(row)));
   const whole =
     short(total) > 0
-      ? `The plan’s own inputs fall ${x(total)} short of target in total`
-      : `The plan’s own inputs run ${x(total)} above target in total`;
+      ? `Implied plan is ${x(total)} below plan overall`
+      : `Implied plan is ${x(total)} above plan overall`;
   if (!focus) return `${whole}.`;
   const seg = doc.grid[focus];
   const under = short(seg) > 0;
@@ -1748,16 +1747,16 @@ function rowView(doc, name, { sc, on, unit, shareOf }) {
     focus: name === doc.meta.focus_segment,
     tone: gapTone(g.gap_cents),
     target: { cents: target, text: fmtMillions(target) },
-    targetShare: name === "Total" ? `FY${String(doc.meta.fiscal_year).slice(-2)} bookings` : `${Math.round((target / shareOf) * 100)}% of target`,
+    targetShare: name === "Total" ? `FY${String(doc.meta.fiscal_year).slice(-2)} bookings` : `${Math.round((target / shareOf) * 100)}% of plan`,
     plan: { cents: g.plan_implied_cents, text: fmtMillions(g.plan_implied_cents), tone: shareTone(g.plan_implied_cents, target) },
     planPct: pct(g.plan_implied_cents, target),
-    planDelta: `${fmtMillions(Math.abs(delta))} ${delta < 0 ? "under" : "over"} target`,
+    planDelta: `${fmtMillions(Math.abs(delta))} ${delta < 0 ? "below" : "above"} plan`,
     closed: { cents: closed, text: fmtMillions(closed) },
     open: {
       count: g.open_deal_count,
       amount,
-      expected: `${fmtMillions(doc.forecast_composition[name].from_open_deals_cents)} expected`,
-      text: [`${g.open_deal_count} open`, amount.kind === "na" ? null : `${amount.text} listed`, `${fmtMillions(doc.forecast_composition[name].from_open_deals_cents)} expected`]
+      expected: `${fmtMillions(doc.forecast_composition[name].from_open_deals_cents)} forecast`,
+      text: [`${g.open_deal_count} open`, amount.kind === "na" ? null : `${amount.text} listed`, `${fmtMillions(doc.forecast_composition[name].from_open_deals_cents)} forecast`]
         .filter(Boolean)
         .join(" · "),
     },
@@ -1814,7 +1813,7 @@ export function buildView(doc, { active = null } = {}) {
       period: `FY${String(m.fiscal_year).slice(-2)} plan`,
       plan: `Plan ${m.plan_version}, frozen ${fmtDate(m.freeze_date, false)}`,
       asOf: `As of ${fmtDate(m.as_of, true)}`,
-      synthetic: m.synthetic ? "Synthetic company" : "",
+      synthetic: m.synthetic ? "Demo company" : "",
     },
     title: titleOf(doc),
     headline: {
@@ -1823,16 +1822,16 @@ export function buildView(doc, { active = null } = {}) {
       forecast: total.forecast,
       forecastWas: total.forecastWas,
       forecastRange: total.forecastRange,
-      forecastLabel: on ? "Forecast, what-if" : "Forecast today",
-      forecastWhy: on ? `${name} as planned: ${act.sc.conditional}` : "",
+      forecastLabel: on ? "Scenario forecast" : "Forecast",
+      forecastWhy: on ? `${name} at plan: ${act.sc.conditional}` : "",
       gap: total.gap,
       gapWas: total.gapWas,
-      gapLabel: on ? (shortOf ? "Still short by" : "Ahead by") : shortOf ? "Gap to target" : "Ahead of target",
+      gapLabel: on ? (shortOf ? "Still short by" : "Ahead by") : shortOf ? "Gap to plan" : "Above plan",
     },
     scenario: act && {
       on: true,
       name,
-      chip: `What if: ${name} as planned`,
+      chip: `Scenario: ${name} at plan`,
       conditional: act.sc.conditional,
       hint: act.sc.additive_reason,
       addBack: { cents: act.sc.add_back_cents, text: fmtSignedThousands(act.sc.add_back_cents) },

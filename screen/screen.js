@@ -24,7 +24,7 @@ function renderSidebar() {
     current: state.view,
     href: (view) => `#${encodeHash({ ...state, view, cell: null }, funnel)}`,
     checks: `${checks.passing} of ${checks.total}`,
-    note: doc.meta.synthetic ? "Synthetic company" : "",
+    note: doc.meta.synthetic ? "Demo company" : "",
   });
 }
 
@@ -91,15 +91,15 @@ function renderGrid() {
 
 function renderLegend() {
   return `<div class="legend">
-    <span><i class="key-bar"></i>actual to date</span>
-    <span><i class="key-bar hatch"></i>forecast for the year</span>
-    <span><i class="key-bar track"></i>the full bar is the plan</span>
-    <span><i class="key-dot" style="background:var(--ahead)"></i>ahead of plan</span>
-    <span><i class="key-dot" style="background:var(--behind)"></i>5% or more behind</span>
+    <span><i class="key-bar"></i>Actual</span>
+    <span><i class="key-bar hatch"></i>Annual forecast</span>
+    <span><i class="key-bar track"></i>Plan</span>
+    <span><i class="key-dot" style="background:var(--ahead)"></i>On track</span>
+    <span><i class="key-dot" style="background:var(--behind)"></i>Behind ≥5%</span>
     <details class="info"><summary aria-label="How to read the grid">i</summary><div class="pop">
-      <p>Volumes and money: the percent is the forecast for the year against plan; to date, the actual against the plan to date.</p>
-      <p>Rates and days: the percent is what the CRM shows against the plan's stated value. Fewer days is better.</p>
-      <p>A cell with no plan shows why where the plan would be.</p></div></details>
+      <p>Counts and bookings: Full year compares forecast with annual plan. To date compares actual with plan to date.</p>
+      <p>Rates and days compare the model estimate with the stated plan. Fewer days is better. On track means less than 5% worse than plan, or better.</p>
+</div></details>
   </div>`;
 }
 
@@ -344,5 +344,5 @@ try {
   state = decodeHash(location.hash, funnel);
   render();
 } catch (err) {
-  $app.innerHTML = `<p class="failure">The data did not load (${esc(err.message)}). Serve this folder over http; see README.md.</p>`;
+  $app.innerHTML = `<p class="failure">Data unavailable. Reload to try again.</p>`;
 }

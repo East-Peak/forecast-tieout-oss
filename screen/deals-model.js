@@ -57,7 +57,7 @@ function controlFor(table, filters, field) {
   return { id: field.id, label: field.label, options, selected: options.filter((o) => o.selected).length };
 }
 
-const CHIP_NAME = { segment: "Segment", source: "Source", stage: "Stage", month: "Closed", band: "Amount", q: "Id" };
+const CHIP_NAME = { segment: "Segment", source: "Source", stage: "Stage", month: "Close month", band: "Amount", q: "ID" };
 const named = (labels) => (labels.length <= 2 ? labels.join(", ") : `${labels.length} selected`);
 
 /** The bar over a table: one control per field, one chip per active filter. */

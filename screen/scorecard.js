@@ -24,7 +24,7 @@ function topbar() {
     <div class="planpill">Forecast accuracy</div>
     <span class="grow"></span>
     <div class="period" role="group" aria-label="What to look at">
-      <a href="index.html">Plan against model</a><a href="scorecard.html" aria-current="page">Synthetic companies</a>
+      <a href="index.html">Funnel</a><a href="scorecard.html" aria-current="page">Synthetic companies</a>
     </div>
   </header>`;
 }
@@ -91,16 +91,16 @@ function segmentTable(seg) {
     )
     .join("");
   return `<section class="sect">
-    <h2 title="Average error per company, in dollars and as a share of that segment’s bookings. Plus means high.">Lean by segment</h2>
+    <h2 title="Average forecast error per company, in dollars and relative to segment bookings. Positive means the forecast was high.">High / low by segment</h2>
     <div class="stable">${head}${groups}</div>
   </section>`;
 }
 
 function legend(v) {
   return `<div class="legend">
-    <span><i class="key-bar own"></i>forecast, typical miss</span>
-    <span><i class="key-bar other"></i>plan target, run rate, weighted pipeline</span>
-    <span><i class="key-dot" style="background:var(--peak)"></i>a company’s error, with its range; zero is the year’s bookings</span>
+    <span><i class="key-bar own"></i>forecast, average miss</span>
+    <span><i class="key-bar other"></i>plan, run rate, weighted pipeline</span>
+    <span title="Each row is one company. The dot shows forecast error; the bar shows its range. Zero means actual annual bookings."><i class="key-dot" style="background:var(--peak)"></i>each company: error and range</span>
     <span><i class="key-dot" style="background:var(--behind-text)"></i>${esc(v.rule)}</span>
   </div>`;
 }
@@ -111,11 +111,11 @@ function page(v) {
     .map((r) => `<div class="row"><div class="lane">${esc(r.name)}</div>${r.cells.map((c) => cellHtml(c, v.axis)).join("")}</div>`)
     .join("");
   const limits = v.limits
-    ? `<section class="sect"><h2>What this does and does not show</h2><ul class="plainlist">${v.limits.map((l) => `<li>${esc(l)}</li>`).join("")}</ul></section>`
+    ? `<section class="sect"><h2>Test limits</h2><ul class="plainlist">${v.limits.map((l) => `<li>${esc(l)}</li>`).join("")}</ul></section>`
     : "";
   return `${topbar()}<main class="page">
     <h1>${esc(v.headline)}</h1>
-    <p class="subline">${esc(v.subline)}</p>
+    <p class="subline" title="${esc(v.subline.title)}">${esc(v.subline.text)}</p>
     <div class="gridbox"><div class="sgrid">${head}${rows}</div></div>
     ${legend(v)}
     ${v.segments ? segmentTable(v.segments) : ""}
@@ -131,7 +131,7 @@ async function main() {
   } catch {
     doc = null;
   }
-  $app.innerHTML = shell(doc ? page(buildScorecard(doc)) : `${topbar()}<p class="failure">The accuracy scorecard has not been generated.</p>`);
+  $app.innerHTML = shell(doc ? page(buildScorecard(doc)) : `${topbar()}<p class="failure">Forecast accuracy is unavailable.</p>`);
 }
 
 main();

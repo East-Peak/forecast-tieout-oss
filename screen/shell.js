@@ -16,7 +16,7 @@ export function sidebarHtml({ current, href, checks = "", note = "" }) {
   return `<nav class="side" aria-label="Views">
     <div class="wordmark"><img src="ep-icon.svg" alt="">Forecast Tieout</div>
     ${link("funnel", "Funnel")}${link("deals", "Deals")}${link("assumptions", "Plan assumptions")}
-    <div class="group">Trust</div>
+    <div class="group">Validation</div>
     <a class="nav" href="scorecard.html"${current === "accuracy" ? ' aria-current="page"' : ""} data-key="nav:accuracy">${icon("accuracy")}Forecast accuracy</a>
     ${link("checks", "Checks", checks ? `<span class="count">${checks}</span>` : "")}
     <span class="grow"></span>

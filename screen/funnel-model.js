@@ -8,7 +8,7 @@ const MINUS = "−";
 const BEHIND_AT = 0.05; // behind plan by this share or more reads as behind
 const HIDDEN_BY_DEFAULT = new Set(["mql_to_opportunity", "sales_cycle_median"]);
 
-const IMPLIED = "what the plan's own inputs imply";
+const IMPLIED = "calculated from the plan's inputs";
 
 /** A lane's name on screen: the source nobody recorded reads as such. */
 export const displayLabel = (row) => (row.label === "Unknown" && (row.level === "source_group" || row.level === "source") ? "No source recorded" : row.label);
@@ -57,7 +57,7 @@ export function cellFigures(cell, stage, period, level = "source") {
   const forecast = cell.forecast;
   const open = forecast !== null && !toDate; // a forecast is held against the plan for the year
   const basis = cell.basis ? `${count(cell.basis.count)} ${cell.basis.noun}` : "";
-  const left = forecast !== null ? `fcst ${brief(forecast, stage.unit)}` : basis;
+  const left = forecast !== null ? `Forecast ${brief(forecast, stage.unit)}` : basis;
   const why = !has ? (isModeled(stage) ? (cell.modeled_note ?? cell.actual_note) : cell.actual_note) ?? cell.plan_note
     : lowerBound(cell, stage) ? cell.actual_note
     : cell.plan_basis === "implied" ? IMPLIED : cell.plan_note;
@@ -231,8 +231,6 @@ export function drawerFor(row, stageId, known, funnel = null) {
 
 // ---- the sentence -----------------------------------------------------------------------------
 
-const list = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
-const are = (names) => (names.length === 1 ? "is" : "are");
 
 /** One sentence on bookings against plan: the total, then which segments are behind and which are ahead. */
 export function headline(funnel, period) {
@@ -242,19 +240,11 @@ export function headline(funnel, period) {
   const t = figures(total);
   const held = period === "todate" ? total.cells.bookings.actual : total.cells.bookings.forecast;
   const lead = period === "todate" ? `Bookings to date are ${t.text}` : `Bookings are forecast at ${show(held, "cents")}`;
-  if (t.verdict === "none") return `${lead}${period === "todate" ? "" : " for the year"}; the plan states no figure to hold them against.`;
+  if (t.verdict === "none") return `${lead}. No ${period === "todate" ? "plan to date" : "annual plan"} stated.`;
   const against = period === "todate" ? total.cells.bookings.plan_to_date : total.cells.bookings.plan;
   const share = Math.abs(Math.round((held / against - 1) * 100));
   const standing = share === 0 ? "on plan" : `${share}% ${held < against ? "behind" : "ahead"}`;
-  const segments = funnel.rows.filter((r) => r.level === "segment");
-  const behind = segments.filter((r) => figures(r).verdict === "behind").map((r) => r.label);
-  const ahead = segments.filter((r) => figures(r).verdict === "ahead").map((r) => r.label);
-  const split = !behind.length
-    ? "every segment is at or above plan"
-    : !ahead.length
-      ? `${list(behind)} ${are(behind)} behind`
-      : `${list(behind)} ${are(behind)} behind, ${list(ahead)} ${are(ahead)} ahead`;
-  return `${lead} against a plan of ${show(against, "cents")}, ${standing}; ${split}.`;
+  return `${lead} against a plan of ${show(against, "cents")}, ${standing}.`;
 }
 
 // ---- the values behind a cell -------------------------------------------------------------------
@@ -269,15 +259,15 @@ export function cellTitle(funnel, row, stage, period) {
   const value = figureOf(cell, stage);
   if (value === null) {
     const why = isModeled(stage) ? (cell.modeled_note ?? cell.actual_note) : cell.actual_note;
-    return [...lines, `Not measured: ${why ?? cell.plan_note ?? "no value at this grain"}`];
+    return [...lines, `Unavailable: ${why ?? cell.plan_note ?? "no value at this level"}`];
   }
   const basis = cell.basis ? ` (${count(cell.basis.count)} ${cell.basis.noun})` : "";
   const note = cell.actual_note && !isModeled(stage) ? ` (${cell.actual_note})` : "";
-  lines.push(isModeled(stage) ? `Running at, as modeled ${fmt(value)}${basis}` : `Actual to date ${lowerBound(cell, stage) ? "≥" : ""}${fmt(value)}${note}`);
-  if (cell.forecast !== null) lines.push(`Forecast for the year ${fmt(cell.forecast)}`);
+  lines.push(isModeled(stage) ? `Estimate ${fmt(value)}${basis}` : `Actual to date ${lowerBound(cell, stage) ? "≥" : ""}${fmt(value)}${note}`);
+  if (cell.forecast !== null) lines.push(`Annual forecast ${fmt(cell.forecast)}`);
   const toDate = period === "todate";
   const plan = toDate ? cell.plan_to_date : cell.plan;
-  const name = isModeled(stage) ? "Plan" : toDate ? "Plan to date" : "Plan for the year";
+  const name = isModeled(stage) ? "Plan" : toDate ? "Plan to date" : "Annual plan";
   lines.push(plan === null ? `No plan${cell.plan_note ? `: ${cell.plan_note}` : ""}` : `${name} ${fmt(plan)}${cell.plan_basis === "implied" ? ` (${IMPLIED})` : ""}`);
   const uses = forecastUses(cell, stage);
   return uses ? [...lines, uses] : lines;
@@ -295,14 +285,14 @@ export function figuresDrawer(funnel, row, stage, period) {
   const toDate = period === "todate";
   const plan = toDate ? cell.plan_to_date : cell.plan;
   const implied = cell.plan_basis === "implied" && plan !== null;
-  const planLabel = implied ? `${IMPLIED[0].toUpperCase()}${IMPLIED.slice(1)}${toDate ? ", to date" : ""}` : toDate ? "Plan to date" : "Plan for the year";
+  const planLabel = implied ? (toDate ? "Implied plan YTD" : "Implied plan") : toDate ? "Plan to date" : "Annual plan";
   const value = figureOf(cell, stage);
   const boxes = [
-    ...(value === null ? [] : [{ label: isModeled(stage) ? "Running at, as modeled" : "Actual to date", text: `${lowerBound(cell, stage) ? "≥" : ""}${fmt(value)}` }]),
-    ...(cell.forecast === null ? [] : [{ label: "Forecast for the year", text: fmt(cell.forecast) }]),
+    ...(value === null ? [] : [{ label: isModeled(stage) ? "Estimate" : "Actual to date", text: `${lowerBound(cell, stage) ? "≥" : ""}${fmt(value)}` }]),
+    ...(cell.forecast === null ? [] : [{ label: "Annual forecast", text: fmt(cell.forecast) }]),
     { label: planLabel, text: plan === null ? "Not stated" : fmt(plan) },
   ];
   const first = isModeled(stage) ? cell.modeled_note : cell.actual_note;
   const notes = [first, forecastUses(cell, stage), implied ? null : cell.plan_note].filter(Boolean);
-  return { crumb: path.join(" › ") || "All segments", title: stage.label, boxes, notes, line: "No records for this figure yet." };
+  return { crumb: path.join(" › ") || "All segments", title: stage.label, boxes, notes };
 }

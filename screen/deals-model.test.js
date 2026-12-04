@@ -92,7 +92,7 @@ test("the open table's summary adds the expected value of the filtered rows", ()
   const a = arrangeTable(o, { filters: withF({ stage: ["negotiation"] }) });
   const expected = sum(doc.deals.open.filter((d) => d.stage === "Negotiation").map((d) => d.expected_cents_fiscal_year));
   assert.equal(a.total.expectedCents, expected);
-  assert.match(a.total.line, /expected this year$/);
+  assert.match(a.total.line, /annual forecast$/);
 });
 
 test("filters the table has no field for, and values it has no rows for, are dropped", () => {
@@ -118,7 +118,7 @@ test("the closed table offers segment, source, closed month and amount; the open
   assert.deepEqual(filterBar(closed(), emptyFilters()).controls.map((c) => c.id), ["segment", "source", "month", "band"]);
   assert.deepEqual(filterBar(open(), emptyFilters()).controls.map((c) => c.id), ["segment", "source", "stage", "band"]);
   const labels = filterBar(closed(), emptyFilters()).controls.map((c) => c.label);
-  assert.deepEqual(labels, ["Segment", "Source", "Closed", "Amount"]);
+  assert.deepEqual(labels, ["Segment", "Source", "Close month", "Amount"]);
 });
 
 test("a drawer for one segment has no segment filter", () => {
@@ -154,9 +154,9 @@ test("each active filter is one chip, named for the field; one or two values are
   const bar = filterBar(t, setQuery(f, "0062"));
   assert.deepEqual(bar.chips.map((c) => [c.field, c.label]), [
     ["source", "Source: Paid"],
-    ["month", "Closed: Feb 2025, Mar 2025"],
+    ["month", "Close month: Feb 2025, Mar 2025"],
     ["band", "Amount: 3 selected"],
-    ["q", "Id: 0062"],
+    ["q", "ID: 0062"],
   ]);
   assert.equal(bar.active, true);
   assert.equal(filterBar(t, emptyFilters()).chips.length, 0);

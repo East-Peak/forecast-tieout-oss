@@ -9,7 +9,7 @@ function renderItem(v, it, d, extra = "") {
     rg.kind === "na"
       ? ""
       : `<span class="ibar"><i class="zero"></i><i class="rg ${rg.tone}" style="${pctStyle(rg.left, rg.width)}"></i></span>`;
-  const ring = it.soft ? `<i class="soft" role="img" aria-label="soft" title="This input's dollars move a lot with how much the model leans on the wider company."></i>` : "";
+  const ring = it.soft ? `<i class="soft" role="img" aria-label="Sensitive estimate" title="This input’s dollar impact is sensitive to company-history weighting."></i>` : "";
   const rangeText =
     live && rg.kind !== "na"
       ? `<span class="rangetext good">${ring}${esc(v.scenario.addBack.text)} to the forecast</span>`
@@ -23,7 +23,7 @@ function renderItem(v, it, d, extra = "") {
     <span class="ibarcell">${bar}</span>
     ${rangeText}`;
   const cls = `item cols${live ? " live" : ""}${extra}`;
-  const label = it.hasEvidence ? "Evidence behind" : "What if, for";
+  const label = it.hasEvidence ? "Evidence behind" : "Scenario for";
   return it.hasDrawer
     ? `<button type="button" class="${cls}" data-action="item" data-key="item:${esc(it.itemId)}" data-item-id="${esc(it.itemId)}" aria-label="${label} ${esc(it.name)}, ${esc(it.lane)}">${body}</button>`
     : `<div class="${cls}">${body}</div>`;
@@ -38,9 +38,7 @@ function renderExpansion(doc, v, r) {
         <span class="v ${p.tone === "neutral" ? "" : p.tone}"${p.reason ? ` title="${esc(p.reason)}"` : ""}>${esc(p.text)}${p.substituted ? "*" : ""}</span></div>`,
     )
     .join("");
-  const reconcile = d.reconciles
-    ? "the four parts add up exactly"
-    : `the four parts differ from the gap by ${esc(d.difference)} cents`;
+  const reconcile = d.reconciles ? "" : `Unreconciled: ${esc(d.difference)} cents`;
   const items = d.items.map((it) => renderItem(v, it, d)).join("");
   const smaller = d.smaller.count
     ? `<button type="button" class="smaller" data-action="small" aria-expanded="${ui.small}"><span>${esc(d.smaller.text)}</span><span>${show(d.smaller.range)}</span></button>
@@ -50,11 +48,11 @@ function renderExpansion(doc, v, r) {
     <div>
       <div class="xhead"><h3>${esc(d.heading)}</h3><span class="small">${reconcile}</span></div>
       ${parts}
-      <div class="part sum"><span></span><span>Gap to target</span><span class="v">${esc(d.total.text)}</span></div>
+      <div class="part sum"><span></span><span>Gap to plan</span><span class="v">${esc(d.total.text)}</span></div>
     </div>
     <div class="items">
-      <div class="cols thead"><h3>Plan assumptions against evidence</h3><span class="r">Plan</span><span class="r">Running at</span>
-        <span class="rng"><span>shrinks</span><span>adds</span></span><span class="r">Worth, this year</span></div>
+      <div class="cols thead"><h3>Assumptions</h3><span class="r">Plan</span><span class="r">Evidence</span>
+        <span class="rng"><span>Reduces gap</span><span>Increases gap</span></span><span class="r">Annual impact</span></div>
       ${items}${smaller}
     </div>
   </div>`;
@@ -64,7 +62,7 @@ export function dealsHtml(doc) {
   const tab = ui.page.tab;
   const button = (id, label) => `<button type="button" data-action="deals" data-value="${id}" data-key="deals:${id}" aria-pressed="${tab === id}">${label}</button>`;
   const table = cellDrawer(doc, "Total", tab === "closed" ? "closed" : "forecast", { segmentColumn: true }).table;
-  return `<main class="page"><h1>The deals behind the grid: closed to date, and the open ones the forecast counts on.</h1>
+  return `<main class="page"><h1>Deals</h1>
     <div class="path"><div class="period" role="group" aria-label="Deals">${button("closed", "Closed won")}${button("open", "Open")}</div></div>
     <div class="panel">${renderTable(table, "page")}</div></main>`;
 }
@@ -85,18 +83,18 @@ export function assumptionsHtml(doc) {
         : ""
     }`;
   const firm = v.firmnessLine ? `<p class="small">${esc(v.firmnessLine)}</p>` : "";
-  return `<main class="page"><h1>Where the plan's own inputs and the evidence part ways, and what the gap is made of.</h1>
+  return `<main class="page"><h1>Plan assumptions</h1>
     <div class="path"><div class="period" role="group" aria-label="Segment">${names.map(tab).join("")}</div></div>
     <div class="panel">${renderExpansion(doc, v, row)}</div><div class="foot">${unused}${firm}</div></main>`;
 }
 
 export function checksHtml(doc) {
   const c = checksView(doc);
-  const what = (i) => (i.status === "failed" ? `differs by ${esc(i.difference)} ${esc(i.unit)}` : i.status === "skipped" ? `skipped${i.reason ? `, ${esc(i.reason)}` : ""}` : "ok");
+  const what = (i) => (i.status === "failed" ? `differs by ${esc(i.difference)} ${esc(i.unit)}` : i.status === "skipped" ? `skipped${i.reason ? `, ${esc(i.reason)}` : ""}` : "");
   const items = c.items
-    .map((i) => `<li class="${i.status === "failed" ? "fail" : i.status === "skipped" ? "skip" : ""}"${i.basis ? ` title="${esc(i.basis)}"` : ""}>${esc(i.name)}: ${what(i)}${i.kind === "independent" ? " (independent)" : ""}</li>`)
+    .map((i) => `<li class="${i.status === "failed" ? "fail" : i.status === "skipped" ? "skip" : ""}"${i.basis ? ` title="${esc(i.basis)}"` : ""}>${esc(i.name)}${what(i) ? `: ${what(i)}` : ""}${i.kind === "independent" ? " (independent)" : ""}</li>`)
     .join("");
   return `<main class="page"><h1>${esc(c.text)}.</h1>
-    <p class="small" style="margin-top:8px">${c.independent} of them compare two separately computed sources.</p>
+    <p class="small" style="margin-top:8px">${c.independent} of them compare independently calculated sources.</p>
     <ul class="plainlist checks">${items}</ul></main>`;
 }

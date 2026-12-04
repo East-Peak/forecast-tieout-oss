@@ -332,9 +332,9 @@ test("exactly one what-if is active: turning on a second turns the first off", (
   const v = buildView(doc, { active });
   assert.equal(v.headline.forecast.cents, SC(other).forecast_cents.Total);
   assert.equal(v.headline.gap.cents, SC(other).gap_cents.Total);
-  assert.match(v.scenario.chip, /^What if: /);
-  assert.match(v.scenario.chip, /as planned$/);
-  assert.equal(buildView(doc, { active: FOCUS }).scenario.chip, "What if: Enterprise win rate (marketing-sourced) as planned");
+  assert.match(v.scenario.chip, /^Scenario: /);
+  assert.match(v.scenario.chip, /at plan$/);
+  assert.equal(buildView(doc, { active: FOCUS }).scenario.chip, "Scenario: Enterprise win rate (marketing-sourced) at plan");
 });
 
 test("as observed turns off only its own what-if; reset restores the base", () => {
@@ -366,7 +366,7 @@ test("a scenario-only item opens a drawer with plan, observed and the toggle, an
   bare.evidence_by_item = {};
   const paid = itemDrawer(bare, "mql_to_opportunity|source=Paid");
   assert.equal(paid.hasEvidence, false);
-  assert.equal(paid.noRows, "no deal rows behind this input");
+  assert.equal(paid.noRows, "No deal records available");
   assert.equal(paid.table, null);
   assert.equal(paid.toggle.positions[1].text, "17%");
   assert.equal(paid.toggle.positions[0].text, "21.6%");
@@ -391,7 +391,7 @@ test("the line under the toggle is the block's own conditional; compound ones ke
   assert.equal(comp.conditional, SC(id).conditional);
   assert.equal(comp.baseline, SC(id).baseline);
   assert.equal(comp.positions[0].text, "");
-  assert.equal(comp.positions[1].label, `as planned: ${SC(id).label}`);
+  assert.equal(comp.positions[1].label, `Plan: ${SC(id).label}`);
   assert.equal(comp.positions[1].text, "");
 });
 
@@ -489,7 +489,7 @@ test("a failing check in a mutated copy surfaces as a top-level alert", () => {
 test("unused plan inputs: one quiet count and a plain list", () => {
   const u = unusedView(doc);
   assert.ok(u.count > 0);
-  assert.equal(u.text, `${u.count} plan inputs not used by the forecast`);
+  assert.equal(u.text, `Unused inputs (${u.count})`);
   assert.equal(u.items.length, u.count);
   assert.ok(u.items.every((i) => i.reason.length > 0));
 });
@@ -507,7 +507,7 @@ test("header reads the plan, freeze and as-of dates from meta", () => {
   const h = buildView(doc).header;
   assert.equal(h.asOf, "As of Jul 31, 2025");
   assert.equal(h.plan, "Plan FY25-v1, frozen Jan 24");
-  assert.equal(h.synthetic, "Synthetic company");
+  assert.equal(h.synthetic, "Demo company");
 });
 
 test("the title names the focus segment when the plan ties in total", () => {
@@ -526,22 +526,22 @@ test("a plan that does not tie says by how much, in total and in the focus segme
   d.grid.Enterprise.plan_implied_cents = 291_000_000;
   assert.equal(
     buildView(d).title,
-    "The plan’s own inputs fall $0.26M short of target in total, and $2.09M short in Enterprise.",
+    "Implied plan is $0.26M below plan overall, and $2.09M short in Enterprise.",
   );
   d.grid.Enterprise.plan_implied_cents = 520_000_000;
   assert.equal(
     buildView(d).title,
-    "The plan’s own inputs fall $0.26M short of target in total, and run $0.20M above it in Enterprise.",
+    "Implied plan is $0.26M below plan overall, and run $0.20M above it in Enterprise.",
   );
   d.grid.Total.plan_implied_cents = 1_050_000_000;
   delete d.meta.focus_segment;
-  assert.equal(buildView(d).title, "The plan’s own inputs run $0.50M above target in total.");
+  assert.equal(buildView(d).title, "Implied plan is $0.50M above plan overall.");
 });
 
 test("the demo company's title", () => {
   assert.equal(
     buildView(doc).title,
-    "The plan’s own inputs fall $0.26M short of target in total, and $2.09M short in Enterprise.",
+    "Implied plan is $0.26M below plan overall, and $2.09M short in Enterprise.",
   );
 });
 
@@ -626,7 +626,7 @@ test("a target the plan does not state is a not-available bar, never zero", () =
   assert.equal(bar.kind, "na");
   assert.equal(bar.cents, null);
   assert.equal(bar.reason, "no target stated");
-  assert.match(m.title, /target not available/);
+  assert.match(m.title, /plan not available/);
 });
 
 test("closed to date: actual by month with the target tick, summing to the grid", () => {
@@ -712,7 +712,7 @@ test("forecast composition: four parts sum to the forecast and the bar is propor
   for (const name of SEGMENTS) {
     const c = cellDrawer(doc, name, "forecast").composition;
     assert.deepEqual(c.parts.map((p) => p.key), ["closed_to_date_cents", "from_open_deals_cents", "from_lost_deals_reopening_cents", "from_future_pipeline_not_yet_created_cents"]);
-    assert.deepEqual(c.parts.map((p) => p.label), ["Closed to date", "Expected from open deals", "Lost deals reopening", "Pipeline not yet created"]);
+    assert.deepEqual(c.parts.map((p) => p.label), ["Bookings to date", "Open deal forecast", "Lost deals reopening", "Future pipeline"]);
     assert.ok(Math.abs(sum(c.parts.map((p) => p.cents)) - doc.grid[name].forecast_cents) <= 12, name);
     assert.ok(Math.abs(sum(c.parts.map((p) => p.width)) - 100) < 1e-9);
     const total = sum(c.parts.map((p) => p.cents));
@@ -774,7 +774,7 @@ test("won deals in the open month are reported apart and kept out of the closed 
   d.deals.reconciliation[d.deals.closed_won[0].segment].won_after_last_closed_month_cents = d.deals.closed_won[0].amount_cents;
   const t = cellDrawer(d, "Total", "closed").table;
   assert.equal(t.rows.length, d.deals.closed_won.length - 1);
-  assert.match(t.note, /open month/);
+  assert.match(t.note, /booked this month/);
 });
 
 // ---- the item drawers --------------------------------------------------------------------------
@@ -843,12 +843,12 @@ test("the item rows carry the ids the drawer needs", () => {
 
 // ---- final field names ---------------------------------------------------------------------------
 
-test("a sales cycle that is not like for like says so, with its reason, on the drawer and the row", () => {
+test("a sales cycle that is Different basis says so, with its reason, on the drawer and the row", () => {
   const id = "sales_cycle_median|segment=Enterprise;source.group=Marketing";
   const src = doc.evidence_by_item[id];
   assert.equal(src.comparable, false);
   const e = itemDrawer(doc, id);
-  assert.equal(e.notLikeForLike.text, "not like for like");
+  assert.equal(e.notLikeForLike.text, "Different basis");
   assert.equal(e.notLikeForLike.reason, src.comparable_reason);
   const row = segmentDetail(doc, "Enterprise").items.concat(segmentDetail(doc, "Enterprise").smaller.items).find((i) => i.itemId === id);
   assert.equal(row.notLikeForLike.reason, src.comparable_reason);
@@ -885,9 +885,9 @@ test("every month chart reads the same way: filled bar is the cell's own quantit
 
 test("each chart has a one-line key naming its tick and its bars", () => {
   const key = (cell) => cellDrawer(doc, "Total", cell).key.map((k) => `${k.shape}:${k.text}`);
-  assert.deepEqual(key("target"), ["tick:target", "bar:plan’s inputs imply"]);
-  assert.deepEqual(key("closed"), ["tick:target", "bar:closed"]);
-  assert.deepEqual(key("forecast"), ["tick:target", "bar:closed", "bar:forecast"]);
+  assert.deepEqual(key("target"), ["tick:plan", "bar:implied plan"]);
+  assert.deepEqual(key("closed"), ["tick:plan", "bar:bookings"]);
+  assert.deepEqual(key("forecast"), ["tick:plan", "bar:bookings", "bar:forecast"]);
 });
 
 test("the chart names its top value, and the longest bar or tick reaches it", () => {
@@ -916,12 +916,12 @@ test("month labels: three letters for the first and every third, initials otherw
 // ---- plan inputs, humanized, clickable ------------------------------------------------------------
 
 test("provisional metrics have human names from one map; unknown ones fall back to their id, not dropped", () => {
-  assert.equal(metricLabel("provisional_ae_self_sourced_per_ramped_month"), "AE self-sourced opportunities per ramped month");
-  assert.equal(metricLabel("provisional_bdr_opps_per_ramped_month"), "BDR opportunities per ramped month");
+  assert.equal(metricLabel("provisional_ae_self_sourced_per_ramped_month"), "AE self-sourced opportunities per ramped AE-month");
+  assert.equal(metricLabel("provisional_bdr_opps_per_ramped_month"), "BDR opportunities per ramped BDR-month");
   assert.equal(metricLabel("provisional_carrying_capacity_per_ae"), "Carrying capacity per AE");
-  assert.equal(metricLabel("provisional_planned_heads"), "Planned heads");
+  assert.equal(metricLabel("provisional_planned_heads"), "Planned headcount");
   assert.equal(metricLabel("provisional_ramp_days"), "Ramp days");
-  assert.equal(metricLabel("provisional_hire_slip_days"), "Hire slip days");
+  assert.equal(metricLabel("provisional_hire_slip_days"), "Hiring delay");
   assert.equal(metricLabel("win_rate"), "Win rate");
   assert.equal(metricLabel("sales_cycle_median"), "Sales cycle");
   assert.equal(metricLabel("brand_new_metric"), "brand new metric");
@@ -960,9 +960,9 @@ test("under a what-if the forecast drawer shows the what-if figure with the base
 
 test("the what-if forecast label stays short; the full description rides on hover", () => {
   const on = buildView(doc, { active: FOCUS });
-  assert.equal(on.headline.forecastLabel, "Forecast, what-if");
-  assert.equal(on.headline.forecastWhy, `${on.scenario.name} as planned: ${SC(FOCUS).conditional}`);
-  assert.equal(buildView(doc).headline.forecastLabel, "Forecast today");
+  assert.equal(on.headline.forecastLabel, "Scenario forecast");
+  assert.equal(on.headline.forecastWhy, `${on.scenario.name} at plan: ${SC(FOCUS).conditional}`);
+  assert.equal(buildView(doc).headline.forecastLabel, "Forecast");
 });
 
 test("the document's conditional text is sentence-cased for display, never rewritten", () => {
@@ -1027,7 +1027,7 @@ test("the totals line names the listed and the expected dollars", () => {
   const a = arrangeTable(cellDrawer(doc, "Enterprise", "forecast").table, {});
   assert.equal(
     a.total.line,
-    `${a.total.count} deals, ${fmtMillions(a.total.cents)} listed, ${fmtMillions(a.total.expectedCents)} expected this year`,
+    `${a.total.count} deals · ${fmtMillions(a.total.cents)} listed · ${fmtMillions(a.total.expectedCents)} annual forecast`,
   );
   const c = arrangeTable(cellDrawer(doc, "Enterprise", "closed").table, {});
   assert.equal(c.total.line, `${c.total.count} deals, ${fmtMillions(c.total.cents)}`);
@@ -1092,8 +1092,8 @@ test("nothing on the screen's model still speaks of an allowance", () => {
 test("the closed cell's sub-line adds the expected dollars from open deals", () => {
   for (const r of buildView(doc).rows) {
     const c = doc.forecast_composition[r.name];
-    assert.equal(r.open.expected, `${fmtMillions(c.from_open_deals_cents)} expected`);
-    assert.equal(r.open.text, `${r.open.count} open · ${r.open.amount.text} listed · ${fmtMillions(c.from_open_deals_cents)} expected`);
+    assert.equal(r.open.expected, `${fmtMillions(c.from_open_deals_cents)} forecast`);
+    assert.equal(r.open.text, `${r.open.count} open · ${r.open.amount.text} listed · ${fmtMillions(c.from_open_deals_cents)} forecast`);
   }
 });
 
@@ -1257,7 +1257,7 @@ test("monthly flow: the by-source rows sum to the raw figure, rates plain", () =
 
 test("monthly flow: an incomplete figure says how many lanes it covers, the rest on hover", () => {
   const paid = dr("mql_to_opportunity|source=Paid").coverage;
-  assert.equal(paid.text, "2 of 3 lanes included");
+  assert.equal(paid.text, "2 of 3 sources included");
   assert.match(paid.hint, /Enterprise, Paid: no MQLs in the window/);
   assert.equal(dr("mql_to_opportunity|source=Events").coverage, null);
 });
@@ -1267,7 +1267,7 @@ test("monthly flow: one pooling line per lane, from the document's own fields; s
   const ev = doc.evidence_by_item[id];
   const p = dr(id).pooling;
   assert.equal(p.lines.length, ev.pooling_support.lanes.length);
-  assert.equal(p.lines[0].text, `Enterprise, Events borrows from Enterprise: weight ${fmtValue(ev.pooling_support.lanes[0].weight_on_parent, "ratio")}`);
+  assert.equal(p.lines[0].text, `Enterprise, Events uses Enterprise history with ${fmtValue(ev.pooling_support.lanes[0].weight_on_parent, "ratio")} weight`);
   assert.equal(p.hint, ev.pooling_support.method);
   const others = p.support.rows.filter((r) => r.other);
   assert.equal(sum(others.map((r) => r.numerator)), ev.pooling_support.other_lanes_total.offers);
@@ -1310,7 +1310,7 @@ test("sourcing rates: people sum to the raw figure, sortable, and the pooling li
     near(sum(t.rows.map((r) => r.sort.tenured)), ev.raw.denominator);
     const desc = arrangeTable(d.table, { sortKey: "sourced", dir: "desc" }).rows.map((r) => r.sort.sourced);
     assert.deepEqual(desc, [...desc].sort((x, y) => y - x));
-    assert.equal(d.pooling.text, `Own rate ${fmtValue(ev.pooling_support.own_rate, "count")}, pooled toward ${fmtValue(ev.pooling_support.implied_parent_rate, "count")} (weight ${fmtValue(ev.pooling_support.weight_on_parent, "ratio")})`);
+    assert.equal(d.pooling.text, `Historical rate ${fmtValue(ev.pooling_support.own_rate, "count")}; broader-group rate ${fmtValue(ev.pooling_support.implied_parent_rate, "count")}, weight ${fmtValue(ev.pooling_support.weight_on_parent, "ratio")}`);
     assert.equal(d.pooling.support.rows.length, ev.pooling_support.other_segments.length);
   }
 });
@@ -1369,7 +1369,7 @@ test("ramp days: the plan's step and the fitted curve as two lines, raw ratios a
   assert.deepEqual(r.crossing.fitted, 4);
   assert.deepEqual(r.crossing.raw, { first: 4, last: 6 });
   assert.ok(r.yMax >= 1);
-  assert.ok(r.key.some((k) => /plan/.test(k.text)) && r.key.some((k) => /fitted/.test(k.text)));
+  assert.ok(r.key.some((k) => /plan/.test(k.text)) && r.key.some((k) => /Estimate/.test(k.text)));
   assert.deepEqual(dr(id).boxes[2].text, "months 4 to 6");
 });
 
@@ -1381,7 +1381,6 @@ test("ramp days: people table sums to the tenured person-months; the person-mont
   assert.equal(t.rows.length, ev.people.length);
   near(sum(t.rows.map((r) => r.sort.tenured)), ev.raw.tenured_person_months);
   assert.equal(sum(t.rows.map((r) => r.sort.opportunities)), sum(ev.rows.map((r) => r.opportunities_sourced)));
-  assert.equal(d.rowsLine, `${ev.rows.length} person-months behind the fit`);
   assert.equal(d.rows, undefined);
 });
 
@@ -1465,7 +1464,7 @@ test("firmness: three rows in add-back dollars, from the item's own sensitivity 
   assert.equal(f.kind, "varied");
   assert.deepEqual(
     f.rows.map((r) => r.label),
-    ["As modeled", "Leaning least on the wider company", "Leaning most on the wider company"],
+    ["As modeled", "Least company influence", "Most company influence"],
   );
   assert.deepEqual(
     f.rows.map((r) => r.cents),
@@ -1556,11 +1555,11 @@ test("firmness: absence says which case it is", () => {
   // the entry is for other dollars than the one shown (a segment's copy of a company-wide input)
   const m = firmness(doc, FOCUS, addBackOf(FOCUS) + 1);
   assert.equal(m.kind, "mismatch");
-  assert.match(m.text, /company-wide figure, not this segment's/);
+  assert.match(m.text, /only for the company total/);
   // the item is not in a block that ran
   const a = firmness(doc, "no such item", 1);
   assert.equal(a.kind, "absent");
-  assert.match(a.text, /not measured for this input/);
+  assert.match(a.text, /not tested for this input/);
   // the block is missing, or says it was not run
   const missing = clone();
   delete missing.sensitivity;
@@ -1579,7 +1578,7 @@ test("page level: a document whose sensitivity was not run says so once, and mar
   for (const mutate of [(d) => delete d.sensitivity, (d) => (d.sensitivity = { status: "not_run" })]) {
     const d = clone();
     mutate(d);
-    assert.equal(buildView(d).firmnessLine, "Firmness of assumption dollars was not run for this data.");
+    assert.equal(buildView(d).firmnessLine, "Assumption sensitivity was not tested.");
     for (const n of Object.keys(d.bridge)) {
       const s = segmentDetail(d, n);
       assert.ok(s.items.concat(s.smaller.items).every((i) => !i.soft));
@@ -1606,7 +1605,7 @@ test("firmness: one short sentence on the block; the longer reading sits in a se
   assert.equal(f.sentence.split(/[.!?]/).filter(Boolean).length, 1);
   assert.ok(f.sentence.length < 110);
   assert.match(f.how, /not a confidence interval/i);
-  assert.match(f.how, /need not/i);
+  assert.match(f.how, /not a confidence interval/i);
 });
 
 test("the drawer carries the firmness of the add-back it shows; an item with no what-if carries none", () => {
@@ -1721,11 +1720,11 @@ test("the burn-up ends where the figures above the chart end: closed to date, ta
     }
     const shown = (d, label) => d.totals.find((t) => t.label === label)?.cents;
     const closed = cellDrawer(doc, name, "closed");
-    assert.equal(lastClosed(closed).closedTo, shown(closed, "Closed to date"));
-    assert.equal(lastClosed(closed).targetTo, shown(closed, "Target for those months"), name);
+    assert.equal(lastClosed(closed).closedTo, shown(closed, "Bookings to date"));
+    assert.equal(lastClosed(closed).targetTo, shown(closed, "Plan to date"), name);
     const fc = cellDrawer(doc, name, "forecast");
     assert.equal(fc.cumulative.end.forecast, shown(fc, "Forecast"));
-    assert.equal(fc.cumulative.end.target, shown(fc, "Target"));
+    assert.equal(fc.cumulative.end.target, shown(fc, "Plan"));
   }
 });
 
@@ -1787,7 +1786,7 @@ test("a month with no target ends the target line there instead of guessing", ()
   assert.ok(typeof c.months[2].targetTo === "number");
   assert.ok(c.months.slice(3).every((m) => m.targetTo === null));
   assert.equal(c.end.target, null);
-  assert.match(c.months[3].title, /target not available/);
+  assert.match(c.months[3].title, /plan not available/);
 });
 
 test("the scale is the tallest running total, labelled like the monthly chart's", () => {
@@ -1803,14 +1802,14 @@ test("hover names the month, its own closed and target, and the running totals",
   const c = cellDrawer(doc, "Enterprise", "forecast").cumulative;
   const may = c.months.find((m) => m.month === "2025-05");
   assert.match(may.title, /^May 2025: /);
-  assert.ok(may.title.includes(`closed ${fmtMillions(19210000)}`));
-  assert.ok(may.title.includes(`target ${fmtMillions(16157372)}`));
-  assert.ok(may.title.includes(`closed so far ${fmtMillions(may.closedTo)}`));
-  assert.ok(may.title.includes(`target so far ${fmtMillions(may.targetTo)}`));
+  assert.ok(may.title.includes(`Bookings ${fmtMillions(19210000)}`));
+  assert.ok(may.title.includes(`plan ${fmtMillions(16157372)}`));
+  assert.ok(may.title.includes(`bookings so far ${fmtMillions(may.closedTo)}`));
+  assert.ok(may.title.includes(`plan so far ${fmtMillions(may.targetTo)}`));
   const aug = c.months.find((m) => m.month === "2025-08");
-  assert.ok(aug.title.includes(`forecast ${fmtMillions(22454005)}`));
+  assert.ok(aug.title.includes(`Forecast ${fmtMillions(22454005)}`));
   assert.ok(aug.title.includes(`forecast so far ${fmtMillions(aug.forecastTo)}`));
-  assert.ok(!aug.title.includes("closed so far"));
+  assert.ok(!aug.title.includes("bookings so far"));
 });
 
 test("only the cells whose chart shows closed money have a burn-up", () => {

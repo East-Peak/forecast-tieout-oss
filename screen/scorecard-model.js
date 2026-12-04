@@ -5,9 +5,9 @@ const VARIANT_NAMES = {
   demand_limited: "Demand-limited companies",
   capacity_constrained: "Capacity-constrained companies",
 };
-const DATE_NAMES = { plan: "At the plan date", mid: "At mid-year" };
+const DATE_NAMES = { plan: "Plan date", mid: "Midyear" };
 const SERIES = [
-  ["target", "Plan target"],
+  ["target", "Plan"],
   ["run_rate", "Run rate"],
   ["weighted_pipeline", "Weighted pipeline"],
 ];
@@ -87,18 +87,21 @@ function nameOf(variant) {
 function sentenceFor(label, cells) {
   const n = cells.reduce((sum, c) => sum + c.n, 0);
   const miss = cells.reduce((sum, c) => sum + c.n * c.point.typical_miss, 0) / n;
-  const when = label === "mid" ? "At mid-year" : "At the plan date";
-  return `${when} the forecast lands within ${fmtPct(miss)} of the year’s bookings, on average, across ${n} synthetic companies.`;
+  const when = label === "mid" ? "At midyear" : "At the plan date";
+  return `${when}, the average forecast miss is ${fmtPct(miss)} across ${n} synthetic companies.`;
 }
 
 function subline(meta, cells, firstLabel) {
   const seeds = joinSeeds(meta.seeds);
   const who = meta.held_out
-    ? `Held-out companies, seeds ${seeds}, that the forecast was not developed against. Scored once at this version`
+    ? `Test companies excluded from development, seeds ${seeds}. Tested once with this version`
     : `Development companies, seeds ${seeds}`;
   const counts = cells.filter((c) => c.label === firstLabel).map((c) => c.n);
   const each = counts.every((n) => n === counts[0]) ? `${counts[0]} of each kind` : `${counts.reduce((a, b) => a + b, 0)} in all`;
-  return `${who}: ${each}, ${meta.draws} draws per forecast.`;
+  return {
+    text: `${counts.reduce((a, b) => a + b, 0)} ${meta.held_out ? "held-out" : "development"} synthetic companies`,
+    title: `${who}: ${each}, ${meta.draws} simulation draws per forecast.`,
+  };
 }
 
 function cellView(c, meta, ctx) {
@@ -108,7 +111,7 @@ function cellView(c, meta, ctx) {
   const bars = [
     { key: "forecast", name: "Forecast", value: c.point.typical_miss, own: true },
     ...SERIES.map(([key, name]) => ({ key, name, value: c.baselines[key].typical_miss, own: false })),
-  ].map((b) => ({ ...b, text: fmtPct(b.value), width: (b.value / ctx.maxMiss) * 100, title: `${b.name}: typical miss ${fmtPct(b.value)} of the year’s bookings` }));
+  ].map((b) => ({ ...b, text: fmtPct(b.value), width: (b.value / ctx.maxMiss) * 100, title: `${b.name}: average miss ${fmtPct(b.value)} of bookings` }));
   const at = (x) => ((x + ctx.axis.max) / (2 * ctx.axis.max)) * 100;
   const strip = [...c.companies]
     .sort((a, b) => a.error - b.error)
@@ -129,12 +132,12 @@ function cellView(c, meta, ctx) {
     lean: {
       text: leanText(lean),
       tone: Math.abs(lean) > meta.bias_limit ? "bad" : "",
-      title: `Average error as a share of the average outcome. The aim is within ${fmtPct(meta.bias_limit)}.`,
+      title: `Average forecast error divided by average actual bookings. Goal: within ${fmtPct(meta.bias_limit)} of zero.`,
     },
     miss: { text: fmtPct(c.point.typical_miss) },
     range: {
       text: `${c.range.inside} of ${c.range.n} inside`,
-      width: `mean width ${fmtPct(c.range.mean_width)} of the year`,
+      width: `Average width: ${fmtPct(c.range.mean_width)} of bookings`,
       tone: share < lo || share > hi ? "bad" : "",
       title: `How many outcomes fell inside the forecast's range. The aim is ${Math.round(lo * 100)}% to ${Math.round(hi * 100)}% of companies.`,
     },
@@ -169,8 +172,8 @@ const pctWhole = (share) => `${Math.round(share * 100)}%`;
 function measuresFor(meta) {
   const [lo, hi] = meta.coverage_band;
   return [
-    { label: "Lean", title: `Average error as a share of the average outcome. The aim is within ${fmtPct(meta.bias_limit)}.` },
-    { label: "Typical miss", title: "On average, how far the forecast is from the year’s bookings, as a share of those bookings, whichever way it misses." },
+    { label: "High / low", title: `Average forecast error divided by average actual bookings. Goal: within ${fmtPct(meta.bias_limit)} of zero.` },
+    { label: "Average miss", title: "Average absolute forecast error, measured relative to each company’s actual annual bookings." },
     { label: "Range", title: `How many outcomes fell inside the forecast's range. The aim is ${pctWhole(lo)} to ${pctWhole(hi)} of companies.` },
   ];
 }
@@ -202,7 +205,7 @@ export function buildScorecard(doc) {
     rows,
     axis: ctx.axis,
     measures: measuresFor(meta),
-    rule: `Red marks a miss: a lean past ${fmtPct(meta.bias_limit)}, a range holding fewer than ${pctWhole(meta.coverage_band[0])} or more than ${pctWhole(meta.coverage_band[1])} of companies, or a company whose range leaves out its outcome.`,
+    rule: `Red marks a miss: an average high or low past ${fmtPct(meta.bias_limit)}, a range holding fewer than ${pctWhole(meta.coverage_band[0])} or more than ${pctWhole(meta.coverage_band[1])} of companies, or a company whose range leaves out its outcome.`,
     segments: segmentTable(rows, columns, cells),
     limits: meta.limits?.length ? meta.limits : null,
   };

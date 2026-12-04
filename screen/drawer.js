@@ -66,9 +66,9 @@ function renderBurnUp(c) {
     )
     .join("");
   const key = [
-    `<span><i class="ks ks-line s-closed"></i>closed to date</span>`,
-    c.hasForecast ? `<span><i class="ks ks-line s-forecast"></i>forecast to year end</span>` : "",
-    `<span><i class="ks ks-line s-target"></i>target</span>`,
+    `<span><i class="ks ks-line s-closed"></i>bookings to date</span>`,
+    c.hasForecast ? `<span><i class="ks ks-line s-forecast"></i>annual forecast</span>` : "",
+    `<span><i class="ks ks-line s-target"></i>plan</span>`,
   ].join("");
   return `<div class="chart"><div class="mc-head"><span class="mc-top">${esc(c.scale.text)}</span>${chartSwitch()}</div>
     <div class="mchart cum">${svg}${cols}</div>
@@ -97,7 +97,7 @@ function renderChart(chart, key, cumulative = null) {
     : `<div class="mc-top">${esc(chart.scale.text)}</div>`;
   return `<div class="chart">${top}
     <div class="mchart mode-${chart.mode}">${cols}</div>
-    <div class="key mc-key">${legend}${chart.mode === "target" ? "<span>light months are open</span>" : ""}</div></div>`;
+    <div class="key mc-key">${legend}${chart.mode === "target" ? `<span title="Lighter bars show months still open for reporting.">light months open</span>` : ""}</div></div>`;
 }
 
 const CARET = `<svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3.5l3 3 3-3"/></svg>`;
@@ -123,7 +123,7 @@ function renderFilterBar(a, scope, compact) {
   const controls = a.bar.controls.map((c) => renderControl(c, scope)).join("");
   const search = compact
     ? ""
-    : `<input type="search" class="fsearch" data-scope="${scope}" data-key="fq:${scope}" value="${esc(a.bar.query)}" placeholder="Find an ID" aria-label="Search by opportunity ID" autocomplete="off" spellcheck="false">`;
+    : `<input type="search" class="fsearch" data-scope="${scope}" data-key="fq:${scope}" value="${esc(a.bar.query)}" placeholder="Search ID" aria-label="Search by opportunity ID" autocomplete="off" spellcheck="false">`;
   const chips = a.bar.chips
     .map(
       (c) => `<span class="chip has-x">${esc(c.label)}<button type="button" class="x" data-action="fclear" data-scope="${scope}" data-field="${c.field}" data-key="chip:${scope}:${c.field}" aria-label="Remove ${esc(c.label)}">&times;</button></span>`,
@@ -204,7 +204,7 @@ function renderCellDrawer(d) {
   const figs = d.totals
     .map((f) => `<div><span class="label">${esc(f.label)}</span><span class="big">${esc(f.text)}${f.was ? ` <span class="strike">${esc(f.was.text)}</span>` : ""}</span></div>`)
     .join("");
-  const note = d.beforeWhatIf ? `<div class="small">The composition is before the what-if.</div>` : "";
+  const note = d.beforeWhatIf ? `<div class="small">Breakdown excludes the scenario.</div>` : "";
   return `${head(d.title, d.subtitle)}
     <div class="rates two">${figs}</div>
     ${d.composition ? renderComposition(d.composition) : ""}${note}
@@ -220,12 +220,12 @@ function renderToggle(t) {
       return `<button type="button" data-action="scenario" data-value="${p.key}" data-id="${esc(t.id)}" aria-pressed="${pressed}">${esc(p.label)} ${text}</button>`;
     })
     .join("");
-  const words = [`${t.sentence}.`, t.elsewhere ? "Turning this on replaces the other what-if." : "", t.baseline ?? ""].filter(Boolean);
+  const words = [`${t.sentence}.`, t.elsewhere ? "Selecting this scenario replaces the active scenario." : "", t.baseline ?? ""].filter(Boolean);
   return `<div class="toggle${t.on ? " on" : ""}">
-    <span class="small">What if it ran</span>
-    <div class="tgl"><span class="seg" role="group" aria-label="What if">${pos}</span>
+    <span class="small">Scenario</span>
+    <div class="tgl"><span class="seg" role="group" aria-label="Scenario">${pos}</span>
       ${ui.active ? `<button type="button" class="btn" data-action="reset">Reset</button>` : ""}
-      <details class="info"><summary aria-label="What this what-if does">i</summary><div class="pop">${words.map((w) => `<p>${esc(w)}</p>`).join("")}</div></details></div>
+      <details class="info"><summary aria-label="Scenario details">i</summary><div class="pop">${words.map((w) => `<p>${esc(w)}</p>`).join("")}</div></details></div>
     ${t.on ? `<span class="small">${esc(t.addBack.text)} to the forecast.</span>` : ""}
   </div>`;
 }
@@ -328,7 +328,7 @@ function renderInputBody(d) {
   const lines = (list) => list.map((l) => `<div class="small">${esc(l.text)}</div>`).join("");
   switch (d.rowsKind) {
     case "monthly_flow": {
-      const src = renderRows(["Lane", "MQLs", "Opportunities", "Rate"], d.bySource.rows, (r) => [
+      const src = renderRows(["Source", "MQLs", "Opportunities", "Rate"], d.bySource.rows, (r) => [
         esc(r.name), esc(r.mqlsText), r.opportunities.kind === "na" ? show(r.opportunities) : esc(r.opportunities.text), r.reason ? show({ kind: "na", text: r.rate, reason: r.reason }) : esc(r.rate),
       ]);
       const cover = d.coverage ? `<div class="small"><span class="hint" title="${esc(d.coverage.hint)}">${esc(d.coverage.text)}</span></div>` : "";
@@ -342,7 +342,7 @@ function renderInputBody(d) {
     case "team_month":
       return `${renderSeries(d.chart)}${d.rampLine ? `<div class="small" title="${esc(d.howTaken)}">${esc(d.rampLine)}</div>` : ""}${renderTable(d.table)}`;
     case "person_months":
-      return `${renderRamp(d.ramp)}${renderTable(d.table)}<div class="small">${esc(d.rowsLine)}</div>`;
+      return `${renderRamp(d.ramp)}${renderTable(d.table)}`;
     case "requisitions":
       return `${renderStrip(d.strip)}${renderTable(d.table)}`;
     default:
@@ -352,10 +352,10 @@ function renderInputBody(d) {
 
 function renderInputDrawer(d) {
   const how = ui.how
-    ? `<div class="how"><dl>${d.how.entries.map((e) => `<dt>${esc(e.label)}</dt><dd>${esc(e.text)}</dd>`).join("")}${d.how.lanes.length ? `<dt>modeled by lane</dt>${lanesHtml(d.how.lanes)}` : ""}</dl></div>`
+    ? `<div class="how"><dl>${d.how.entries.map((e) => `<dt>${esc(e.label)}</dt><dd>${esc(e.text)}</dd>`).join("")}${d.how.lanes.length ? `<dt>Group estimates</dt>${lanesHtml(d.how.lanes)}` : ""}</dl></div>`
     : "";
   return `${head(d.title, d.subtitle)}<div class="rates">${d.boxes.map((b, i) => boxHtml(b, i, d)).join("")}</div>
-    <div class="small">${esc(d.window)} <button type="button" class="link" data-action="how" aria-expanded="${ui.how}">How this is counted</button></div>${how}
+    <div class="small">${esc(d.window)} <button type="button" class="link" data-action="how" aria-expanded="${ui.how}">Calculation</button></div>${how}
     ${d.toggle ? renderToggle(d.toggle) : ""}${renderFirmness(d.firmness)}${renderInputBody(d)}`;
 }
 
@@ -363,8 +363,8 @@ function renderItemDrawer(d) {
   if (d.rowsKind) return renderInputDrawer(d);
   const boxes = d.hasEvidence
     ? d.boxes.map((b, i) => boxHtml(b, i, d)).join("")
-    : `<div><span class="label">The plan assumed</span><span class="big">${esc(d.planText)}</span><span class="small">${esc(d.owner)}</span></div>
-       <div><span class="label">Running at</span><span class="big">${d.observed.kind === "na" ? show(d.observed) : esc(d.observed.text)}</span></div>`;
+    : `<div><span class="label">Plan</span><span class="big">${esc(d.planText)}</span><span class="small">${esc(d.owner)}</span></div>
+       <div><span class="label">Evidence</span><span class="big">${d.observed.kind === "na" ? show(d.observed) : esc(d.observed.text)}</span></div>`;
   let body = "";
   if (d.hasEvidence) {
     const e = d;
@@ -372,7 +372,7 @@ function renderItemDrawer(d) {
     const how = ui.how
       ? `<div class="how">${esc(e.estimator ?? "")}<dl>${Object.entries(e.definitions)
           .map(([k, t]) => `<dt>${esc(k.replace(/_/g, " "))}</dt><dd>${esc(t)}</dd>`)
-          .join("")}${lanes ? `<dt>modeled by source</dt>${lanes}` : ""}</dl></div>`
+          .join("")}${lanes ? `<dt>Source estimates</dt>${lanes}` : ""}</dl></div>`
       : "";
     const n = e.quarters.length;
     const cols = `style="grid-template-columns:repeat(${n}, minmax(0, 1fr))"`;
@@ -380,7 +380,7 @@ function renderItemDrawer(d) {
     const key = e.hasLost
       ? `<span><i class="sw won"></i>won</span><span><i class="sw lost"></i>lost</span><span><i class="sw open"></i>unresolved</span>`
       : `<span><i class="sw won"></i>won</span>`;
-    body = `<div class="small">${esc(e.window)} <button type="button" class="link" data-action="how" aria-expanded="${ui.how}">How this is counted</button></div>${how}
+    body = `<div class="small">${esc(e.window)} <button type="button" class="link" data-action="how" aria-expanded="${ui.how}">Calculation</button></div>${how}
       ${d.toggle ? renderToggle(d.toggle) : ""}${renderFirmness(d.firmness)}
       <div class="chart">
         <div class="key"><h3>By quarter created</h3>${key}</div>
@@ -406,7 +406,7 @@ function renderItemDrawer(d) {
 function renderFigures(d) {
   const boxes = d.boxes.map((b) => `<div><span class="label">${esc(b.label)}</span><span class="big">${esc(b.text)}</span></div>`).join("");
   return `${head(d.title, d.crumb)}<div class="rates${d.boxes.length === 2 ? " two" : ""}">${boxes}</div>
-    ${d.notes.map((n) => `<div class="small">${esc(n)}.</div>`).join("")}<div class="small">${esc(d.line)}</div>`;
+    ${d.notes.map((n) => `<div class="small">${esc(n)}.</div>`).join("")}`;
 }
 
 /** The view model behind the open drawer, or null when the document has nothing for it. */

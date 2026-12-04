@@ -13,7 +13,7 @@
 .scell { min-width: 0; padding: 12px 16px 6px; border-left: 1px solid var(--line); }
 .sfigs { display: grid; grid-template-columns: 1.05fr 0.85fr 1.35fr; gap: 0 12px; }
 .sfig .value { font: 600 20px/26px var(--display); white-space: nowrap; }
-.sfig .sub { min-height: 32px; font-size: 11px; line-height: 16px; color: var(--ink-3); }
+.sfig .sub { min-height: 16px; font-size: 11px; line-height: 16px; color: var(--ink-3); }
 .bad { color: var(--behind-text); }
 
 .cmp { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; }

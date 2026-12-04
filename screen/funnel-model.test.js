@@ -34,7 +34,7 @@ test("a volume against its full-year plan: the forecast sets the verdict, the ba
   assert.equal(f.pct, "+20%");
   assert.equal(f.verdict, "ahead");
   assert.deepEqual(f.bar, { solid: 40, hatch: 100 });
-  assert.equal(f.left, "fcst 120");
+  assert.equal(f.left, "Forecast 120");
   assert.equal(f.right, "plan 100");
 });
 
@@ -78,17 +78,17 @@ test("fewer days is better: the percent keeps its sign, the verdict follows the 
 test("money reads in thousands and millions", () => {
   const f = cellFigures(cell({ actual: 112_260_000, forecast: 236_585_984, plan: 547_555_400, plan_basis: "stated" }), stage("bookings"), "full");
   assert.equal(f.text, "$1.12M");
-  assert.equal(f.left, "fcst $2.4M"); // sub-lines carry one decimal of millions so they fit one line
+  assert.equal(f.left, "Forecast $2.4M"); // sub-lines carry one decimal of millions so they fit one line
   assert.equal(f.right, "plan $5.5M");
   assert.equal(f.pct, "−57%");
 });
 
 test("counts: whole numbers stay whole, a fraction keeps one decimal only below 10", () => {
   assert.equal(cellFigures(cell({ actual: 2345, forecast: 4650.6 }), stage("mqls"), "full").text, "2,345");
-  assert.equal(cellFigures(cell({ actual: 7, forecast: 13.2 }), stage("won_deals"), "full").left, "fcst 13");
-  assert.equal(cellFigures(cell({ actual: 2, forecast: 4.62 }), stage("won_deals"), "full").left, "fcst 4.6");
-  assert.equal(cellFigures(cell({ actual: 2, forecast: 94.9 }), stage("mqls"), "full").left, "fcst 95");
-  assert.equal(cellFigures(cell({ actual: 7, forecast: 4650.6 }), stage("mqls"), "full").left, "fcst 4,651");
+  assert.equal(cellFigures(cell({ actual: 7, forecast: 13.2 }), stage("won_deals"), "full").left, "Forecast 13");
+  assert.equal(cellFigures(cell({ actual: 2, forecast: 4.62 }), stage("won_deals"), "full").left, "Forecast 4.6");
+  assert.equal(cellFigures(cell({ actual: 2, forecast: 94.9 }), stage("mqls"), "full").left, "Forecast 95");
+  assert.equal(cellFigures(cell({ actual: 7, forecast: 4650.6 }), stage("mqls"), "full").left, "Forecast 4,651");
 });
 
 test("no plan: the figure and forecast show, no verdict, no bar, and the reason sits where the plan would", () => {
@@ -96,7 +96,7 @@ test("no plan: the figure and forecast show, no verdict, no bar, and the reason 
   assert.equal(f.verdict, "none");
   assert.equal(f.pct, "");
   assert.equal(f.bar, null);
-  assert.equal(f.left, "fcst 95");
+  assert.equal(f.left, "Forecast 95");
   assert.equal(f.right, "no plan");
   assert.equal(f.why, "The plan states MQLs by marketing program only");
 });
@@ -175,15 +175,15 @@ test("six columns by default, all eight on request, always in the funnel's order
 
 test("hovering a cell lists every value behind it", () => {
   const row = fixture.rows.find((r) => r.id === "Enterprise/Marketing");
-  assert.deepEqual(cellTitle(fixture, row, stage("win_rate"), "full"), ["Enterprise, Marketing: Win rate", "Running at, as modeled 13.3% (56 deals)", "Plan 28%"]);
+  assert.deepEqual(cellTitle(fixture, row, stage("win_rate"), "full"), ["Enterprise, Marketing: Win rate", "Estimate 13.3% (56 deals)", "Plan 28%"]);
   const won = fixture.rows.find((r) => r.id === "Enterprise");
-  assert.deepEqual(cellTitle(fixture, won, stage("won_deals"), "full"), ["Enterprise: Won deals", "Actual to date 7", "Forecast for the year 13", "Plan for the year 9.4"]);
+  assert.deepEqual(cellTitle(fixture, won, stage("won_deals"), "full"), ["Enterprise: Won deals", "Actual to date 7", "Annual forecast 13", "Annual plan 9.4"]);
   assert.deepEqual(cellTitle(fixture, won, stage("won_deals"), "todate").slice(-1), ["Plan to date 3.7"]);
 });
 
 test("a plan the plan's own inputs imply says so; an actual with a note carries it", () => {
   const ent = fixture.rows.find((r) => r.id === "Enterprise");
-  assert.deepEqual(cellTitle(fixture, ent, stage("mqls"), "full"), ["Enterprise: MQLs", "Actual to date 51", "Forecast for the year 95", "Plan for the year 107 (what the plan's own inputs imply)"]);
+  assert.deepEqual(cellTitle(fixture, ent, stage("mqls"), "full"), ["Enterprise: MQLs", "Actual to date 51", "Annual forecast 95", "Annual plan 107 (calculated from the plan's inputs)"]);
   assert.equal(cellTitle(fixture, ent, stage("average_deal"), "full")[1], "Actual to date $160K (bookings over deals won)");
 });
 
@@ -191,8 +191,8 @@ test("a missing plan says why, a missing actual says why nothing was measured", 
   const total = fixture.rows.find((r) => r.id === "total");
   assert.equal(cellTitle(fixture, total, stage("mqls"), "full").at(-1), "No plan: sum of the stated mqls lines of 9 lanes that name no segment or source (no stated total line)");
   const none = fixture.rows.find((r) => r.id === "Enterprise/Sales");
-  assert.equal(cellTitle(fixture, none, stage("mqls"), "full")[1], "Not measured: not applicable: the metric is not defined for this member");
-  assert.equal(cellTitle(fixture, total, stage("win_rate"), "full")[1], "Not measured: the engine states no evidence value for win_rate at this level");
+  assert.equal(cellTitle(fixture, none, stage("mqls"), "full")[1], "Unavailable: not applicable: the metric is not defined for this member");
+  assert.equal(cellTitle(fixture, total, stage("win_rate"), "full")[1], "Unavailable: the engine states no evidence value for win_rate at this level");
 });
 
 test("the source nobody recorded reads as such", () => {
@@ -215,27 +215,27 @@ test("a plain cell's drawer: its path, its figures, what the plan's own inputs i
   assert.equal(d.title, "Bookings");
   assert.deepEqual(d.boxes, [
     { label: "Actual to date", text: "$773K" },
-    { label: "Forecast for the year", text: "$1.46M" },
-    { label: "What the plan's own inputs imply", text: "$1.86M" },
+    { label: "Annual forecast", text: "$1.46M" },
+    { label: "Implied plan", text: "$1.86M" },
   ]);
   assert.deepEqual(d.notes, []);
-  assert.equal(d.line, "No records for this figure yet.");
+  assert.equal(d.line, undefined);
 });
 
 test("the drawer follows the period, the total reads as all segments, and the notes explain the figures", () => {
   const total = fixture.rows.find((r) => r.id === "total");
   const d = figuresDrawer(fixture, total, stage("mqls"), "todate");
   assert.equal(d.crumb, "All segments");
-  assert.deepEqual(d.boxes.map((b) => b.label), ["Actual to date", "Forecast for the year", "Plan to date"]);
+  assert.deepEqual(d.boxes.map((b) => b.label), ["Actual to date", "Annual forecast", "Plan to date"]);
   assert.equal(d.boxes[2].text, "1,980");
   assert.deepEqual(d.notes, ["sum of the stated mqls lines of 9 lanes that name no segment or source (no stated total line)"]);
   const avg = figuresDrawer(fixture, total, stage("average_deal"), "full");
   assert.deepEqual(avg.notes, ["bookings over deals won", "plan bookings / plan won deals of this row"]);
   const blank = figuresDrawer(fixture, total, stage("win_rate"), "full");
-  assert.deepEqual(blank.boxes, [{ label: "Plan for the year", text: "Not stated" }]);
+  assert.deepEqual(blank.boxes, [{ label: "Annual plan", text: "Not stated" }]);
   assert.deepEqual(blank.notes, ["the engine states no evidence value for win_rate at this level", "the plan states win_rate only at segment x source.group"]);
   const rate = figuresDrawer(fixture, fixture.rows.find((r) => r.id === "Enterprise/Marketing"), stage("win_rate"), "full");
-  assert.deepEqual(rate.boxes.map((b) => b.label), ["Running at, as modeled", "Plan for the year"]);
+  assert.deepEqual(rate.boxes.map((b) => b.label), ["Estimate", "Annual plan"]);
 });
 
 // ---- the rows and the drill ---------------------------------------------------------------------
@@ -408,27 +408,24 @@ test("a source group or source opens the deals behind it, filtered to its source
 
 // ---- the one sentence -----------------------------------------------------------------------------
 
-test("the sentence names the segments that are behind and the ones that are ahead", () => {
+test("the sentence gives the forecast, the plan and how far behind or ahead", () => {
   assert.equal(
     headline(fixture, "full"),
-    "Bookings are forecast at $12.20M against a plan of $13.57M, 10% behind; Enterprise is behind, Mid-Market and SMB are ahead.",
+    "Bookings are forecast at $12.20M against a plan of $13.57M, 10% behind.",
   );
 });
 
 test("to date it reads the actuals against the plan to date", () => {
   assert.equal(
     headline(fixture, "todate"),
-    "Bookings to date are $5.82M against a plan of $5.25M, 11% ahead; Enterprise is behind, Mid-Market and SMB are ahead.",
+    "Bookings to date are $5.82M against a plan of $5.25M, 11% ahead.",
   );
 });
 
-test("when every segment is on or above plan the sentence says so; with no plan it says only what is booked", () => {
-  const ahead = structuredClone(fixture);
-  for (const r of ahead.rows) if (r.level === "segment" || r.level === "total") r.cells.bookings.forecast = r.cells.bookings.plan * 1.1;
-  assert.match(headline(ahead, "full"), /every segment is at or above plan/);
+test("with no plan the sentence says only what is booked, and that no plan is stated", () => {
   const bare = structuredClone(fixture);
   for (const r of bare.rows) r.cells.bookings.plan = r.cells.bookings.plan_to_date = null;
-  assert.equal(headline(bare, "full"), "Bookings are forecast at $12.20M for the year; the plan states no figure to hold them against.");
+  assert.equal(headline(bare, "full"), "Bookings are forecast at $12.20M. No annual plan stated.");
 });
 
 // ---- the fixture itself ---------------------------------------------------------------------------
@@ -512,8 +509,8 @@ test("the real funnel: the open deals listed behind a source group are exactly i
 
 test("the real funnel: the sentence reads from the document", () => {
   const text = headline(real, "full");
-  assert.match(text, /^Bookings are forecast at \$12\.20M against a plan of \$13\.57M, 10% behind; Enterprise is behind, Mid-Market and SMB are ahead\.$/);
-  assert.match(headline(real, "todate"), /^Bookings to date are \$5\.82M against a plan of \$5\.25M, 11% ahead; /);
+  assert.match(text, /^Bookings are forecast at \$12\.20M against a plan of \$13\.57M, 10% behind\.$/);
+  assert.match(headline(real, "todate"), /^Bookings to date are \$5\.82M against a plan of \$5\.25M, 11% ahead\.$/);
 });
 
 // ---- the deals page and the chart choice in the hash --------------------------------------------

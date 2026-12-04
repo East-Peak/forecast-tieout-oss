@@ -78,7 +78,7 @@ test("the error domain is symmetric, covers the data and has few round ticks", (
   assert.equal(niceDomain(0).max > 0, true);
 });
 
-test("the headline states the pooled mid-year typical miss in plain words", () => {
+test("the headline states the pooled mid-year average miss in plain words", () => {
   const v = buildScorecard(
     doc({
       cells: [
@@ -89,16 +89,18 @@ test("the headline states the pooled mid-year typical miss in plain words", () =
       ],
     }),
   );
-  assert.equal(v.headline, "At mid-year the forecast lands within 7.0% of the year’s bookings, on average, across 40 synthetic companies.");
+  assert.equal(v.headline, "At midyear, the average forecast miss is 7.0% across 40 synthetic companies.");
 });
 
 test("the line under the headline says which companies, how many and how many draws", () => {
   const v = buildScorecard(doc());
-  assert.equal(v.subline, "Development companies, seeds 1 to 2: 2 of each kind, 20 draws per forecast.");
+  assert.equal(v.subline.text, "4 development synthetic companies");
+  assert.equal(v.subline.title, "Development companies, seeds 1 to 2: 2 of each kind, 20 simulation draws per forecast.");
   const held = buildScorecard(doc({ meta: { ...meta, held_out: true, seeds: [101, 102] } }));
+  assert.equal(held.subline.text, "4 held-out synthetic companies");
   assert.equal(
-    held.subline,
-    "Held-out companies, seeds 101 to 102, that the forecast was not developed against. Scored once at this version: 2 of each kind, 20 draws per forecast.",
+    held.subline.title,
+    "Test companies excluded from development, seeds 101 to 102. Tested once with this version: 2 of each kind, 20 simulation draws per forecast.",
   );
 });
 
@@ -109,14 +111,15 @@ test("a held-out run takes its company count and draws from the data", () => {
     cell(v, "mid", { n: 3 }),
   ]);
   const v = buildScorecard(doc({ cells, meta: { ...meta, held_out: true, seeds, draws: 5 } }));
-  assert.match(v.subline, /seeds 101 to 103, .*: 3 of each kind, 5 draws per forecast\.$/);
+  assert.match(v.subline.title, /seeds 101 to 103\. .*: 3 of each kind, 5 simulation draws per forecast\.$/);
+  assert.equal(v.subline.text, "6 held-out synthetic companies");
   assert.match(v.headline, /across 6 synthetic companies\.$/);
 });
 
 test("the grid has the two kinds as rows and the two dates as columns", () => {
   const v = buildScorecard(doc());
   assert.deepEqual(v.rows.map((r) => r.name), ["Demand-limited companies", "Capacity-constrained companies"]);
-  assert.deepEqual(v.columns, ["At the plan date", "At mid-year"]);
+  assert.deepEqual(v.columns, ["Plan date", "Midyear"]);
   assert.deepEqual(v.rows[0].cells.map((c) => c.label), ["plan", "mid"]);
 });
 
@@ -125,7 +128,7 @@ test("a cell has three figures: lean, typical miss, range", () => {
   assert.equal(c.lean.text, "2.0% high");
   assert.equal(c.miss.text, "5.0%");
   assert.equal(c.range.text, "1 of 2 inside");
-  assert.equal(c.range.width, "mean width 20.0% of the year");
+  assert.equal(c.range.width, "Average width: 20.0% of bookings");
 });
 
 test("only a bad signal is marked: lean past the limit at either date, coverage outside the band", () => {
@@ -152,7 +155,7 @@ test("bars compare the forecast and the three baselines on one scale shared by t
     doc({ cells: doc().cells.map((c, i) => (i === 0 ? { ...c, baselines: { ...BASELINES, weighted_pipeline: { lean: 0, typical_miss: 1 } } } : c)) }),
   );
   const first = v.rows[0].cells[0].bars;
-  assert.deepEqual(first.map((b) => b.name), ["Forecast", "Plan target", "Run rate", "Weighted pipeline"]);
+  assert.deepEqual(first.map((b) => b.name), ["Forecast", "Plan", "Run rate", "Weighted pipeline"]);
   assert.equal(first[3].width, 100, "the page's largest miss fills the track");
   assert.equal(first[0].width, 5);
   assert.equal(first[0].own, true);
@@ -185,7 +188,7 @@ test("a range that misses the outcome is marked, and every mark says what it is"
 test("the segment table lists lean in dollars and share, per cell, when segments exist", () => {
   const seg = { SMB: { n: 2, lean_dollars: -250_000, lean: -0.025, outcome_mean: 10_000_000 } };
   const v = buildScorecard(doc({ cells: doc().cells.map((c) => ({ ...c, segments: seg })) }));
-  assert.deepEqual(v.segments.columns, ["At the plan date", "At mid-year"]);
+  assert.deepEqual(v.segments.columns, ["Plan date", "Midyear"]);
   assert.equal(v.segments.groups[0].name, "Demand-limited companies");
   assert.deepEqual(v.segments.groups[0].rows[0], { name: "SMB", cells: [{ dollars: "−$250K", share: "−2.5%" }, { dollars: "−$250K", share: "−2.5%" }] });
 });
@@ -202,42 +205,42 @@ test("the committed synthetic fixture builds a full page model", () => {
   const v = buildScorecard(fixture);
   assert.equal(v.rows.length, 2);
   assert.equal(v.rows[0].cells.every((c) => c.bars.length === 4 && c.strip.length === c.n), true);
-  assert.match(v.headline, /^At mid-year the forecast lands within \d+\.\d% /);
+  assert.match(v.headline, /^At midyear, the average forecast miss is \d+\.\d% /);
   assert.ok(v.segments);
   assert.equal(v.limits.length, 2);
 });
 
 test("a document with no mid-year cells states the plan-date miss instead", () => {
   const v = buildScorecard(doc({ meta: { ...meta, dates: ["plan"] }, cells: doc().cells.filter((c) => c.label === "plan") }));
-  assert.match(v.headline, /^At the plan date the forecast lands within 5\.0%/);
+  assert.match(v.headline, /^At the plan date, the average forecast miss is 5\.0%/);
 });
 
 test("each cell carries its own date heading, for the stacked layout", () => {
   const v = buildScorecard(doc());
-  assert.deepEqual(v.rows[0].cells.map((c) => c.heading), ["At the plan date", "At mid-year"]);
+  assert.deepEqual(v.rows[0].cells.map((c) => c.heading), ["Plan date", "Midyear"]);
 });
 
 test("the lean tooltip does not call the limit a mid-year one", () => {
   const c = buildScorecard(doc()).rows[0].cells[0];
-  assert.match(c.lean.title, /within 3\.0%/);
+  assert.match(c.lean.title, /within 3\.0% of zero/);
   assert.doesNotMatch(c.lean.title, /mid-year/);
 });
 
 test("every bar says what it is on hover", () => {
   const bars = buildScorecard(doc()).rows[0].cells[0].bars;
-  assert.equal(bars[0].title, "Forecast: typical miss 5.0% of the year’s bookings");
-  assert.equal(bars[1].title, "Plan target: typical miss 30.0% of the year’s bookings");
+  assert.equal(bars[0].title, "Forecast: average miss 5.0% of bookings");
+  assert.equal(bars[1].title, "Plan: average miss 30.0% of bookings");
 });
 
 test("the three measures are defined once, for the column headings", () => {
   const { measures } = buildScorecard(doc());
-  assert.deepEqual(measures.map((m) => m.label), ["Lean", "Typical miss", "Range"]);
-  assert.match(measures[0].title, /within 3\.0%/);
-  assert.match(measures[1].title, /whichever way it misses/);
+  assert.deepEqual(measures.map((m) => m.label), ["High / low", "Average miss", "Range"]);
+  assert.match(measures[0].title, /within 3\.0% of zero/);
+  assert.match(measures[1].title, /absolute forecast error/);
   assert.match(measures[2].title, /65% to 95%/);
 });
 
 test("the one rule for red is stated from the limits in the data", () => {
   const { rule } = buildScorecard(doc());
-  assert.equal(rule, "Red marks a miss: a lean past 3.0%, a range holding fewer than 65% or more than 95% of companies, or a company whose range leaves out its outcome.");
+  assert.equal(rule, "Red marks a miss: an average high or low past 3.0%, a range holding fewer than 65% or more than 95% of companies, or a company whose range leaves out its outcome.");
 });
