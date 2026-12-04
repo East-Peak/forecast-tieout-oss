@@ -56,6 +56,7 @@ def measured():
                 ("segment", (segment,)),
                 ("source_group", (segment, GROUP[source])),
                 ("source", (segment, source)),
+                ("source_group", (GROUP[source],)),
             ):
                 if value is None:
                     out.setdefault((metric, *key), (None, "not applicable", True))
@@ -66,6 +67,59 @@ def measured():
                         False,
                     )
     return out
+
+
+CLOSED, AHEAD = TO_DATE, [m for m in YEAR if m not in TO_DATE]
+STAGE_ORDER = ("mqls", "opportunities_created", "won_deals", "bookings")
+
+
+def spread(total, months):
+    """A total over months for a hand-built source: split between the first two, nothing after (None stays None)."""
+    if total is None:
+        return dict.fromkeys(months)
+    half = total // 2 if isinstance(total, int) else total / 2
+    return {m: half if i == 0 else total - half if i == 1 else total * 0 for i, m in enumerate(months)}  # fmt: skip
+
+
+def actual_monthly():
+    return {key: spread(value[0], CLOSED) for key, value in measured().items()}
+
+
+def ahead_by_month(ahead):
+    """The run's months ahead by lane; bookings are the run's year less the closed months' measured cents."""
+    out = {m: {lane: {} for lane in ahead} for m in AHEAD}
+    for lane, figures in ahead.items():
+        for i, stage in enumerate(STAGE_ORDER):
+            value = figures[stage]
+            if stage == "bookings":
+                value -= MEASURED[lane][3]
+            for m, x in spread(value, AHEAD).items():
+                out[m][lane][stage] = x
+    return out
+
+
+def implied_by_month(year, to_date):
+    out = {m: {lane: {} for lane in year} for m in YEAR}
+    for lane, figures in year.items():
+        for stage, value in figures.items():
+            parts = {
+                **spread(to_date[lane][stage], CLOSED),
+                **spread(value - to_date[lane][stage], AHEAD),
+            }
+            for m, x in parts.items():
+                out[m][lane][stage] = x
+    return out
+
+
+def opportunity_records():
+    rows = []
+    for lane, values in MEASURED.items():
+        segment, source = (p.split("=")[1] for p in lane.split(";"))
+        for i in range(values[1]):
+            rows.append({"id": f"{lane}#{i}", "segment": segment, "source": source, "source_group": GROUP[source],
+                         "created": "2025-03-05", "status": "open", "stage": "Proposal", "closed": None,
+                         "amount_cents": 1000})  # fmt: skip
+    return rows
 
 
 def sources(**over):
@@ -82,6 +136,9 @@ def sources(**over):
     return {
         "window": {"fiscal_year_start": "2025-02-01", "as_of": "2025-07-31", "fiscal_year_end": "2026-01-31"},
         "year": YEAR, "to_date": TO_DATE, "actual": measured(), "ahead": ahead,
+        "actual_monthly": actual_monthly(), "ahead_by_month": ahead_by_month(ahead),
+        "implied_by_month": implied_by_month(figures(10), figures(4)),
+        "records": {"opportunities": opportunity_records()},
         "implied": {"year": figures(10), "to_date": figures(4)},
         "plan_lines": [
             *line("bookings", "segment=Alpha", 100), *line("bookings", "segment=Beta", 50),
@@ -125,7 +182,11 @@ def test_the_window_is_the_fiscal_year_and_the_as_of_date():
 
 
 def test_rows_run_total_segment_group_source_with_parents_and_unknown_kept():
-    rows = [(r["id"], r["level"], r["parent"]) for r in block()["rows"]]
+    rows = [
+        (r["id"], r["level"], r["parent"])
+        for r in block()["rows"]
+        if r["hierarchy"] == "segment"
+    ]
     assert rows == [
         ("total", "total", None), ("Alpha", "segment", "total"),
         ("Alpha/Marketing", "source_group", "Alpha"), ("Alpha/Marketing/Paid", "source", "Alpha/Marketing"),
@@ -150,6 +211,8 @@ def test_every_cell_carries_the_documented_fields():
         "modeled",
         "modeled_note",
         "not_applicable",
+        "monthly",
+        "monthly_note",
     }
     assert all(set(c) == keys for r in block()["rows"] for c in r["cells"].values())
 
@@ -358,6 +421,179 @@ def test_no_other_rate_or_cycle_is_derived_from_cells():
         assert cell(block(), "Alpha", stage)["plan_basis"] == "absent"
 
 
+# ---- monthly series ------------------------------------------------------------------------------
+
+ADDITIVE = ("mqls", "opportunities_created", "won_deals", "bookings")
+
+
+def series(b, row, stage, field):
+    return [e[field] for e in cell(b, row, stage)["monthly"]]
+
+
+def test_a_volume_cell_has_one_entry_per_fiscal_month_actual_for_closed_months_forecast_for_months_ahead():
+    entries = cell(block(), "Alpha/Marketing/Paid", "won_deals")["monthly"]
+    assert [e["month"] for e in entries] == YEAR
+    assert all(set(e) == {"month", "actual", "plan", "forecast"} for e in entries)
+    assert [e["actual"] for e in entries[:6]] == [1, 1, 0, 0, 0, 0]
+    assert all(e["forecast"] is None for e in entries[:6])
+    assert [e["forecast"] for e in entries[6:]] == [1.0, 1.0, 0.0, 0.0, 0.0, 0.0]
+    assert all(e["actual"] is None for e in entries[6:])
+
+
+def test_closed_months_sum_to_the_cell_actual_and_closed_plus_ahead_to_its_forecast_in_every_row():
+    for r in block()["rows"]:
+        for stage in ADDITIVE:
+            c = r["cells"][stage]
+            if c["actual"] is None:
+                continue
+            closed = sum(e["actual"] for e in c["monthly"] if e["actual"] is not None)
+            assert closed == pytest.approx(c["actual"]), (r["id"], stage)
+            ahead = sum(e["forecast"] or 0 for e in c["monthly"])
+            assert closed + ahead == pytest.approx(c["forecast"]), (r["id"], stage)
+
+
+def test_a_bookings_month_ahead_is_the_runs_cents_for_that_month_and_a_closed_month_the_measured_cents():
+    b = block()
+    assert series(b, "Alpha", "bookings", "actual")[:3] == [150, 150, 0]
+    assert series(b, "Alpha", "bookings", "forecast")[6:8] == [375, 375]
+
+
+def test_a_stated_plan_shows_the_plans_own_month():
+    assert series(block(), "Alpha", "bookings", "plan") == [100] * 12
+
+
+def test_a_derived_plan_is_summed_month_by_month_with_the_cells_formula():
+    b = block()
+    assert series(b, "total", "bookings", "plan") == [150] * 12
+    assert series(b, "total", "mqls", "plan") == [3.0] * 12
+
+
+def test_an_implied_plan_is_the_plan_runs_month_summed_over_the_rows_lanes():
+    b = block()
+    plan = series(b, "Alpha", "mqls", "plan")
+    assert plan == [60.0, 60.0, 0, 0, 0, 0, 90.0, 90.0, 0, 0, 0, 0]
+    assert sum(plan) == pytest.approx(cell(b, "Alpha", "mqls")["plan"])
+    assert sum(
+        series(b, "Alpha/Marketing", "opportunities_created", "plan")
+    ) == pytest.approx(100.0)
+
+
+def test_a_monthly_plan_follows_the_cells_basis_and_is_null_where_the_plan_is_absent_with_the_reason():
+    src = sources(plan_lines=[])
+    src["implied"] = {"year": {l: {} for l in LANES}, "to_date": {l: {} for l in LANES}}
+    src["implied_by_month"] = {m: {l: {} for l in LANES} for m in YEAR}
+    c = cell(block(src), "Alpha", "bookings")
+    assert all(e["plan"] is None for e in c["monthly"])
+    assert c["plan_note"] in c["monthly_note"]
+
+
+def test_a_rate_or_a_median_has_no_monthly_series_and_says_why():
+    for stage in ("win_rate", "sales_cycle_median", "mql_to_opportunity"):
+        c = cell(block(), "Alpha/Marketing", stage)
+        assert c["monthly"] is None and "one figure for the year" in c["monthly_note"]
+
+
+def test_a_cell_the_stage_does_not_apply_to_has_no_forecast_months_and_the_note_says_why():
+    c = cell(block(), "Alpha/Sales", "mqls")
+    assert all(e["actual"] is None and e["forecast"] is None for e in c["monthly"])
+    assert "not applicable" in c["monthly_note"]
+
+
+def test_a_complete_series_has_no_note():
+    assert cell(block(), "Alpha", "bookings")["monthly_note"] is None
+
+
+def test_a_month_the_run_has_no_figure_for_is_null_with_the_months_named():
+    src = sources()
+    for lane in LANES:
+        src["ahead_by_month"]["2025-12"][lane]["won_deals"] = None
+    c = cell(block(src), "Alpha", "won_deals")
+    assert c["monthly"][10]["forecast"] is None and "2025-12" in c["monthly_note"]
+    assert c["monthly"][9]["forecast"] is not None
+
+
+def test_average_deal_monthly_is_each_months_bookings_over_its_won_deals_and_null_with_none_won():
+    b = block()
+    assert series(b, "Alpha", "average_deal", "actual")[:3] == [150, 75, None]
+    assert series(b, "Alpha", "average_deal", "forecast")[6:9] == [250, 250, None]
+    assert series(b, "Alpha", "average_deal", "plan") == [200] * 12
+    assert series(b, "Alpha/Marketing", "average_deal", "plan") == [5_000_000] * 12
+
+
+# ---- the source group order ----------------------------------------------------------------------
+
+
+def by_group(b):
+    return [r for r in b["rows"] if r["hierarchy"] == "source_group"]
+
+
+def test_every_row_says_which_order_it_belongs_to_and_the_second_order_nests_group_segment_source():
+    b = block()
+    assert {r["hierarchy"] for r in b["rows"]} == {"segment", "source_group"}
+    assert [(r["id"], r["level"], r["parent"], r["label"]) for r in by_group(b)] == [
+        ("group:total", "total", None, "Total"),
+        ("group:Marketing", "source_group", "group:total", "Marketing"),
+        ("group:Marketing/Alpha", "segment", "group:Marketing", "Alpha"),
+        ("group:Marketing/Alpha/Paid", "source", "group:Marketing/Alpha", "Paid"),
+        ("group:Marketing/Beta", "segment", "group:Marketing", "Beta"),
+        ("group:Marketing/Beta/Paid", "source", "group:Marketing/Beta", "Paid"),
+        ("group:Sales", "source_group", "group:total", "Sales"),
+        ("group:Sales/Alpha", "segment", "group:Sales", "Alpha"),
+        ("group:Sales/Alpha/BDR Outbound", "source", "group:Sales/Alpha", "BDR Outbound"),
+        ("group:Unknown", "source_group", "group:total", "Unknown"),
+        ("group:Unknown/Alpha", "segment", "group:Unknown", "Alpha"),
+        ("group:Unknown/Alpha/Unknown", "source", "group:Unknown/Alpha", "Unknown"),
+    ]  # fmt: skip
+
+
+def test_the_second_orders_total_segment_beneath_a_group_and_leaves_are_the_first_orders_cells():
+    b = block()
+    for stage, *_ in funnel_data.STAGES:
+        assert cell(b, "group:total", stage) == cell(b, "total", stage)
+        assert cell(b, "group:Marketing/Alpha", stage) == cell(
+            b, "Alpha/Marketing", stage
+        )
+        assert cell(b, "group:Marketing/Beta/Paid", stage) == cell(
+            b, "Beta/Marketing/Paid", stage
+        )
+        assert cell(b, "group:Sales/Alpha/BDR Outbound", stage) == cell(b, "Alpha/Sales/BDR Outbound", stage)  # fmt: skip
+
+
+def test_a_source_group_row_sums_its_segments_in_every_additive_figure_and_month():
+    b = block()
+    c = cell(b, "group:Marketing", "won_deals")
+    assert (c["actual"], c["forecast"]) == (4, 4 + 2.0 + 3.0)
+    assert cell(b, "group:Marketing", "bookings")["actual"] == 400
+    assert cell(b, "group:Marketing", "bookings")["forecast"] == 700 + 900
+    assert series(b, "group:Marketing", "won_deals", "actual")[:2] == [2, 2]
+
+
+def test_a_source_group_rows_plan_is_summed_lanes_of_the_plan_run_when_nothing_is_stated_at_that_grain():
+    c = cell(block(), "group:Marketing", "bookings")
+    assert (c["plan"], c["plan_basis"]) == (16000, "implied")
+    assert sum(e["plan"] for e in c["monthly"]) == 16000
+
+
+def test_a_rate_across_segments_is_null_and_says_where_it_is_stated():
+    c = cell(block(), "group:Marketing", "win_rate")
+    assert c["modeled"] is None and "per segment and source group" in c["modeled_note"]
+    assert c["plan"] is None and c["plan_basis"] == "absent"
+
+
+def test_the_average_deal_of_a_source_group_is_its_bookings_over_its_won_deals():
+    c = cell(block(), "group:Marketing", "average_deal")
+    assert (c["actual"], c["forecast"]) == (100, round(1600 / 9))
+
+
+# ---- the opportunity records ---------------------------------------------------------------------
+
+
+def test_the_block_carries_the_opportunity_records_it_was_given():
+    records = block()["records"]["opportunities"]
+    assert len(records) == 62
+    assert set(records[0]) == {"id", "segment", "source", "source_group", "created", "status", "stage", "closed", "amount_cents"}  # fmt: skip
+
+
 # ---- the checks ----------------------------------------------------------------------------------
 
 GRID = {"Total": {"closed_to_date_cents": 500, "target_cents": 1800, "forecast_cents": 1950},
@@ -433,6 +669,7 @@ def test_won_deals_actual_equals_the_count_of_closed_won_rows():
 def test_an_additive_family_with_nothing_to_compare_is_skipped_not_passed():
     src = sources(plan_lines=[])
     src["implied"] = {"year": {l: {} for l in LANES}, "to_date": {l: {} for l in LANES}}
+    src["implied_by_month"] = {m: {l: {} for l in LANES} for m in YEAR}
     found = checks(funnel_data.funnel_block(src, [], set()))
     assert found["funnel_children_sum_to_parent:bookings:plan"]["status"] == "skipped"
 
@@ -442,6 +679,82 @@ def test_the_document_without_funnel_inputs_says_unavailable_and_adds_no_checks(
         "the funnel's inputs were not supplied"
     )
     assert screen_data._funnel_checks({"funnel": screen_data.unavailable("x")}) == []
+
+
+def test_every_new_check_passes_on_a_consistent_funnel_and_compared_something():
+    found = checks(block())
+    names = [
+        n
+        for n in found
+        if n.startswith(("funnel_monthly", "funnel_source_group", "funnel_opportunity"))
+    ]
+    assert all(found[n]["status"] == "ok" for n in names), [
+        found[n] for n in names if found[n]["status"] != "ok"
+    ]
+    assert "funnel_opportunity_records_equal_opportunities_created" in names
+    assert "funnel_source_group_leaves_equal_segment_leaves" in names
+    assert (
+        len(
+            [
+                n
+                for n in names
+                if n.startswith("funnel_source_group_children_sum_to_parent")
+            ]
+        )
+        == 12
+    )
+    assert "funnel_monthly_actual_sums_to_actual:bookings" in names
+
+
+def test_a_monthly_series_that_does_not_sum_to_its_cell_fails_the_named_check():
+    for field, index, name in (
+        ("actual", 0, "funnel_monthly_actual_sums_to_actual:won_deals"),
+        ("forecast", 7, "funnel_monthly_closed_plus_ahead_sums_to_forecast:won_deals"),
+        ("plan", 3, "funnel_monthly_plan_sums_to_plan:won_deals"),
+    ):
+        broken = copy.deepcopy(block())
+        cell(broken, "Alpha/Marketing/Paid", "won_deals")["monthly"][index][field] += 1
+        assert checks(broken)[name]["status"] == "failed", name
+
+
+def test_a_monthly_child_that_does_not_add_to_its_parent_fails_the_per_month_check():
+    broken = copy.deepcopy(block())
+    cell(broken, "Alpha", "bookings")["monthly"][0]["actual"] += 5
+    assert (
+        checks(broken)["funnel_monthly_children_sum_to_parent:bookings:actual"][
+            "status"
+        ]
+        == "failed"
+    )
+
+
+def test_source_group_children_and_leaves_are_checked():
+    broken = copy.deepcopy(block())
+    cell(broken, "group:Marketing", "won_deals")["actual"] += 1
+    assert (
+        checks(broken)["funnel_source_group_children_sum_to_parent:won_deals:actual"][
+            "status"
+        ]
+        == "failed"
+    )
+    broken = copy.deepcopy(block())
+    cell(broken, "group:Marketing/Beta/Paid", "mqls")["actual"] += 1
+    assert (
+        checks(broken)["funnel_source_group_leaves_equal_segment_leaves"]["status"]
+        == "failed"
+    )
+
+
+def test_a_missing_or_extra_opportunity_record_fails_the_count_check():
+    name = "funnel_opportunity_records_equal_opportunities_created"
+    short = copy.deepcopy(block())
+    short["records"]["opportunities"].pop()
+    assert checks(short)[name]["status"] == "failed"
+    extra = copy.deepcopy(block())
+    extra["records"]["opportunities"].append(
+        {**extra["records"]["opportunities"][0], "id": "extra"}
+    )
+    assert checks(extra)[name]["status"] == "failed"
 
 
 # ---- one real company ----------------------------------------------------------------------------
@@ -455,7 +768,7 @@ def seed_one():
 
 def test_seed_one_funnel_reconciles_to_the_grid_and_the_deals(seed_one):
     names = [c for c in seed_one["checks"] if c["name"].startswith("funnel_")]
-    assert len(names) == 28 and all(c["status"] == "ok" for c in names), [
+    assert len(names) == 70 and all(c["status"] == "ok" for c in names), [
         c for c in names if c["status"] != "ok"
     ]
     funnel = seed_one["funnel"]
@@ -473,7 +786,8 @@ def test_seed_one_modeled_values_are_the_bridge_evidence_values(seed_one):
     entries = {
         e["item_id"]: e for e in seed_one["bridge"]["Total"]["assumptions"]["items"]
     }
-    shown = [c for r in seed_one["funnel"]["rows"] for s in ("win_rate", "sales_cycle_median", "average_deal")
+    shown = [c for r in seed_one["funnel"]["rows"] if r["hierarchy"] == "segment"
+             for s in ("win_rate", "sales_cycle_median", "average_deal")
              if (c := r["cells"][s])["modeled"] is not None]  # fmt: skip
     assert len(shown) == 27
     for c in shown:
@@ -494,5 +808,74 @@ def test_seed_one_opportunities_follow_the_models_admissions_and_equal_the_creat
     """The snapshot's admissions are the measure the forecast continues from; here no admitted lead is missing
     its opportunity, so it equals the created-date count (it need not in general)."""
     by_segment = {r["id"]: r["cells"]["opportunities_created"]["actual"] for r in seed_one["funnel"]["rows"]
-                  if r["level"] == "segment"}  # fmt: skip
+                  if r["level"] == "segment" and r["hierarchy"] == "segment"}  # fmt: skip
     assert by_segment == {"Enterprise": 35, "Mid-Market": 272, "SMB": 497}
+
+
+def test_seed_one_monthly_series_tie_to_every_cell_and_enterprise_opportunities_are_35_over_six_months(
+    seed_one,
+):
+    for r in seed_one["funnel"]["rows"]:
+        for stage in ADDITIVE:
+            c = r["cells"][stage]
+            if c["actual"] is not None:
+                assert sum(
+                    e["actual"] for e in c["monthly"] if e["actual"] is not None
+                ) == pytest.approx(c["actual"])
+    enterprise = cell(seed_one["funnel"], "Enterprise", "opportunities_created")[
+        "monthly"
+    ]
+    assert [e["actual"] for e in enterprise[:6]] == [3, 11, 11, 3, 4, 3]
+    assert all(e["actual"] is None for e in enterprise[6:]) and all(
+        e["forecast"] is None for e in enterprise[:6]
+    )
+
+
+def test_seed_one_total_bookings_monthly_plan_is_the_plans_months_and_sums_to_the_target(
+    seed_one,
+):
+    c = cell(seed_one["funnel"], "total", "bookings")
+    assert all(e["plan"] is not None for e in c["monthly"])
+    assert (
+        sum(e["plan"] for e in c["monthly"])
+        == c["plan"]
+        == seed_one["grid"]["Total"]["target_cents"]
+    )
+
+
+def test_seed_one_opportunity_records_are_the_counted_opportunities_by_segment_and_month(
+    seed_one,
+):
+    records = seed_one["funnel"]["records"]["opportunities"]
+    assert len(records) == 804 and len({r["id"] for r in records}) == 804
+    assert {r["status"] for r in records} <= {"open", "won", "lost"}
+    for r in records:
+        assert r["closed"] is None if r["status"] == "open" else r["closed"] is not None
+    months = {}
+    for r in records:
+        months[r["segment"], r["created"][:7]] = (
+            months.get((r["segment"], r["created"][:7]), 0) + 1
+        )
+    enterprise = cell(seed_one["funnel"], "Enterprise", "opportunities_created")[
+        "monthly"
+    ]
+    assert [months.get(("Enterprise", e["month"]), 0) for e in enterprise[:6]] == [
+        e["actual"] for e in enterprise[:6]
+    ]
+
+
+def test_seed_one_source_group_rows_sum_and_their_leaves_are_the_segment_orders(
+    seed_one,
+):
+    funnel = seed_one["funnel"]
+    top = [
+        r
+        for r in funnel["rows"]
+        if r["hierarchy"] == "source_group" and r["level"] == "source_group"
+    ]
+    assert [r["label"] for r in top] == ["Marketing", "Sales", "Partner", "Unknown"]
+    for stage in ("won_deals", "bookings"):
+        assert (
+            sum(r["cells"][stage]["actual"] for r in top)
+            == cell(funnel, "total", stage)["actual"]
+        )

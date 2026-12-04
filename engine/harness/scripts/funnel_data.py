@@ -4,9 +4,15 @@
 those sources to the block, so every rule is testable on hand-built inputs. Volumes and money are the
 evidence layer's as-of queries; rates and medians are the engine's evidence values (the bridge's), never a
 new cohort statistic. A cell the engine cannot supply is null with its reason, never zero.
+
+Every volume and money cell also carries its fiscal months (`monthly`): the measured actual of each closed month,
+the run's forecast of each month still ahead, and the plan's figure for the month on the same basis as the cell's
+plan. Nothing is spread, blended or interpolated: a month the source does not yield is null, and `monthly_note`
+says why. The rows come in two orders (`hierarchy`): segment first, and source group first.
 """
 
 import calendar
+import copy
 from collections import defaultdict
 from datetime import date, datetime
 from typing import NamedTuple
@@ -16,9 +22,10 @@ import numpy as np
 from engine.harness.catalog import load_catalog
 from engine.harness.contract.keys import parse_lane_key
 from engine.harness.evidence import load
+from engine.harness.evidence.lanes import make_asof
 from engine.harness.planning.plan_assumptions import SOURCE_GROUP
 from engine.harness.planning.tieout import _cell_cents
-from engine.harness.query import query
+from engine.harness.query import query, records
 from engine.harness.scripts import report_common as rc
 
 STAGES = (
@@ -60,6 +67,7 @@ class Row(NamedTuple):
     level: str
     parent: str | None
     dims: dict
+    hierarchy: str = "segment"
 
 
 def _key(dims) -> frozenset:
@@ -100,6 +108,39 @@ def _rows(lanes) -> list[Row]:
                         {"segment": seg, "source": source},
                     )
                 )
+    return rows
+
+
+def _group_rows(lanes) -> list[Row]:
+    """The second order: source group, then segment, then source. A source belongs to one group, so the leaves
+    are the segment order's leaves. The rows carry their own ids (`group:` first)."""
+    members = [_members(lane) for lane in lanes]
+    top = "group:total"
+    rows = [Row(top, "Total", "total", None, {}, "source_group")]
+    for group in dict.fromkeys(m["source.group"] for m in members):
+        mine = [m for m in members if m["source.group"] == group]
+        gid = f"group:{group}"
+        rows.append(
+            Row(
+                gid, group, "source_group", top, {"source.group": group}, "source_group"
+            )
+        )
+        for seg in dict.fromkeys(m["segment"] for m in mine):
+            sid = f"{gid}/{seg}"
+            rows.append(
+                Row(
+                    sid,
+                    seg,
+                    "segment",
+                    gid,
+                    {"segment": seg, "source.group": group},
+                    "source_group",
+                )
+            )
+            for source in dict.fromkeys(
+                m["source"] for m in mine if m["segment"] == seg
+            ):
+                rows.append(Row(f"{sid}/{source}", source, "source", sid, {"segment": seg, "source": source}, "source_group"))  # fmt: skip
     return rows
 
 
@@ -156,11 +197,24 @@ class _Plan:
         )
         return year, to_date, note
 
-    def unmapped(self, metric):
-        """(year, to date, lane count) of the lines that name no segment or source, summed as one total."""
-        lanes = [
+    def _unmapped(self, metric) -> list:
+        return [
             s for k, s in self.series[metric].items() if {d for d, _ in k} - set(LEVELS)
         ]
+
+    def stated_months(self, metric, dims, months) -> dict:
+        """The line a plan states at exactly this lane, month by month (None for a month it does not state)."""
+        s = self.series[metric].get(_key(dims)) or {}
+        return {m: s.get(m) for m in months}
+
+    def unmapped_months(self, metric, months) -> dict:
+        """The lines that name no segment or source, summed month by month (None unless every line states the month)."""
+        lanes = self._unmapped(metric)
+        return {m: self._summed(lanes, [m]) for m in months}
+
+    def unmapped(self, metric):
+        """(year, to date, lane count) of the lines that name no segment or source, summed as one total."""
+        lanes = self._unmapped(metric)
         return (
             self._summed(lanes, self.year),
             self._summed(lanes, self.to_date),
@@ -174,25 +228,40 @@ class _Plan:
         return " or ".join(sorted(grains)) or None
 
 
+def _months_of(cell: dict) -> dict:
+    return {e["month"]: e["plan"] for e in cell["monthly"] or ()}
+
+
 def _plan_cell(
     plan: _Plan, row: Row, kids: list, metric: str, rate: bool, implied: tuple
 ):
-    """(plan, plan to date, basis, note): stated at this lane; else derived by summing stated lines; else implied."""
+    """(plan, plan to date, basis, note, months): stated at this lane; else derived by summing stated lines; else
+    implied. `months` is the plan's figure for each fiscal month on that same basis (None where it has none);
+    `implied` is (year, to date, month -> figure)."""
     year, to_date, why = plan.stated(metric, row.dims, rate)
+    months = plan.year
     if year is not None or to_date is not None:
-        return year, to_date, "stated", None
+        return (
+            year,
+            to_date,
+            "stated",
+            None,
+            plan.stated_months(metric, row.dims, months),
+        )
     if not rate:
         if kids and all(k["plan_basis"] in ("stated", "derived") for k in kids):
             year, to_date = (
                 _whole([k[field] for k in kids]) for field in ("plan", "plan_to_date")
             )
             if year is not None or to_date is not None:
+                each = [_months_of(k) for k in kids]
                 return (
                     year,
                     to_date,
                     "derived",
                     f"sum of the stated {metric} lines: "
                     + " + ".join(k["label"] for k in kids),
+                    {m: _whole([e.get(m) for e in each]) for m in months},
                 )
         if row.level == "total":
             year, to_date, n = plan.unmapped(metric)
@@ -202,9 +271,10 @@ def _plan_cell(
                     to_date,
                     "derived",
                     f"sum of the stated {metric} lines of {n} lanes that name no segment or source (no stated total line)",
+                    plan.unmapped_months(metric, months),
                 )
         if implied[0] is not None:
-            return implied[0], implied[1], "implied", IMPLIED_BASIS
+            return implied[0], implied[1], "implied", IMPLIED_BASIS, implied[2]
     grain = plan.grain(metric)
     return (
         None,
@@ -216,17 +286,21 @@ def _plan_cell(
             if grain
             else f"the plan states no {metric}"
         ),
+        dict.fromkeys(months),
     )
 
 
-def _evidence_cell(found: dict | None, stage: str, ids: set) -> dict:
+def _evidence_cell(
+    found: dict | None, stage: str, ids: set, across: bool = False
+) -> dict:
     """A rate or median shows no actual to date (it would be censored); `modeled` is the engine's evidence value
     at the lane the plan states it, the one the forecast uses, else null and why."""
     if found is None:
         return {
             "actual_note": CENSORED,
-            "modeled_note": f"the engine states no evidence value for {stage} at this level",
-        }
+            "modeled_note": f"the engine states no evidence value for {stage} at this level"
+            + (": it is stated per segment and source group (see the rows beneath), not across segments" if across else ""),
+        }  # fmt: skip
     value = found["evidence_value"]
     field, noun = EVIDENCED[stage]
     return {
@@ -240,7 +314,8 @@ def _evidence_cell(found: dict | None, stage: str, ids: set) -> dict:
 
 def _average_deal(cells: dict) -> None:
     """A row's average deal in each column: its bookings over its won deals (an identity over its own cells, not a
-    blend). The plan stays the stated value where the plan states one; elsewhere it is derived the same way."""
+    blend). The plan stays the stated value where the plan states one; elsewhere it is derived the same way. Each
+    month is the same identity over the month's own figures."""
     cell, bookings, wins = cells["average_deal"], cells["bookings"], cells["won_deals"]
     over = lambda field: (
         round(bookings[field] / wins[field])
@@ -253,21 +328,80 @@ def _average_deal(cells: dict) -> None:
         if cell["actual"] is not None
         else "no deals won: no average"
     )
-    if cell["plan_basis"] == "stated":
-        return
-    cell["plan"], cell["plan_to_date"] = over("plan"), over("plan_to_date")
-    if cell["plan"] is not None or cell["plan_to_date"] is not None:
-        cell["plan_basis"], cell["plan_note"] = (
-            "derived",
-            "plan bookings / plan won deals of this row",
+    derived = cell["plan_basis"] != "stated"
+    if derived:
+        cell["plan"], cell["plan_to_date"] = over("plan"), over("plan_to_date")
+        if cell["plan"] is not None or cell["plan_to_date"] is not None:
+            cell["plan_basis"], cell["plan_note"] = (
+                "derived",
+                "plan bookings / plan won deals of this row",
+            )
+    for e, b, w in zip(
+        cell["monthly"], bookings["monthly"], wins["monthly"], strict=True
+    ):
+        for field in ("actual", "forecast", "plan"):
+            if field != "plan" or (derived and cell["plan_basis"] == "derived"):
+                e[field] = round(b[field] / w[field]) if b[field] is not None and w[field] else e[field]  # fmt: skip
+
+
+RATE_MONTHLY_NOTE = "a rate or median is one figure for the year, not a monthly series"
+
+
+def _monthly_note(cell: dict, closed: set, ratio: bool = False) -> str | None:
+    """Why any month of a volume or money cell is null (the source did not yield it), or None when the series is whole.
+    `ratio` marks the average deal, whose months are null where no deal was won (or expected)."""
+    if cell["monthly"] is None:
+        return RATE_MONTHLY_NOTE
+    parts = []
+    entries = cell["monthly"]
+    if cell["actual"] is None:
+        parts.append(cell["actual_note"] or "no actual to date")
+    elif ratio:
+        gone = [
+            e["month"] for e in entries if e["month"] in closed and e["actual"] is None
+        ]
+        if gone:
+            parts.append("no deal won in " + ", ".join(gone))
+        gone = [
+            e["month"]
+            for e in entries
+            if e["month"] not in closed and e["forecast"] is None
+        ]
+        if gone:
+            parts.append("no deal expected in " + ", ".join(gone))
+    else:
+        gone = [
+            e["month"] for e in entries if e["month"] in closed and e["actual"] is None
+        ]
+        if gone:
+            parts.append("no measured actual for " + ", ".join(gone))
+        if cell["forecast"] is None:
+            parts.append("the run has no forecast for this row")
+        else:
+            gone = [
+                e["month"]
+                for e in entries
+                if e["month"] not in closed and e["forecast"] is None
+            ]
+            if gone:
+                parts.append("the run has no forecast for " + ", ".join(gone))
+    gone = [e["month"] for e in entries if e["plan"] is None]
+    if gone:
+        parts.append(
+            "plan: "
+            + (cell["plan_note"] or "the plan does not state " + ", ".join(gone))
         )
+    return "; ".join(parts) or None
 
 
 def funnel_block(src: dict, items: list[dict], evidence_ids: set) -> dict:
     """The block from the sources, the bridge's item entries (with their evidence values) and the ids of the evidence views."""
     lanes = list(src["ahead"])
-    rows, members = _rows(lanes), {lane: _members(lane) for lane in lanes}
+    rows = [*_rows(lanes), *(group_rows := _group_rows(lanes))]
+    members = {lane: _members(lane) for lane in lanes}
     plan = _Plan(src["plan_lines"], src["year"], src["to_date"])
+    year, closed = list(src["year"]), set(src["to_date"])
+    ahead_months = [m for m in year if m not in closed]
     evidence = {
         (i["metric"], _key(parse_lane_key(i["plan_lane"]))): i
         for i in items
@@ -277,9 +411,8 @@ def funnel_block(src: dict, items: list[dict], evidence_ids: set) -> dict:
     for r in rows:
         kids[r.parent].append(r)
     cells = {}
-    for row in reversed(
-        rows
-    ):  # a row's cells are built after its children's: derived plans sum them
+
+    def build(row: Row) -> None:
         mine = [
             lane
             for lane in lanes
@@ -289,45 +422,79 @@ def funnel_block(src: dict, items: list[dict], evidence_ids: set) -> dict:
         for stage, label, kind, unit in STAGES:
             cell = {"actual": None, "actual_note": None, "forecast": None, "plan": None, "plan_to_date": None,
                     "plan_basis": None, "plan_note": None, "basis": None, "evidence_id": None,
-                    "modeled": None, "modeled_note": None, "not_applicable": False}  # fmt: skip
+                    "modeled": None, "modeled_note": None, "not_applicable": False,
+                    "monthly": None, "monthly_note": None}  # fmt: skip
+            actual_by = {}
             if stage in MEASURED:
+                where = (stage, row.level, tuple(row.dims.values()))
                 value, note, na = src["actual"].get(
-                    (stage, row.level, tuple(row.dims.values())),
-                    (None, "the query returned no cell", False),
+                    where, (None, "the query returned no cell", False)
                 )
                 cell.update(actual=value, actual_note=note, not_applicable=na)
                 if stage == "bookings":
                     cell["forecast"] = _over(src["ahead"], mine, stage)
                 elif value is not None:
                     cell["forecast"] = value + (_over(src["ahead"], mine, stage) or 0)
-                implied = tuple(
-                    _over(src["implied"][when], mine, stage)
-                    for when in ("year", "to_date")
-                )
+                implied = (
+                    *(_over(src["implied"][when], mine, stage) for when in ("year", "to_date")),
+                    {m: _over(src["implied_by_month"][m], mine, stage) for m in year},
+                )  # fmt: skip
+                actual_by = src["actual_monthly"].get(where, {})
+                ahead_by = {m: _over(src["ahead_by_month"][m], mine, stage) for m in ahead_months}  # fmt: skip
             else:
                 cell.update(
                     _evidence_cell(
-                        evidence.get((stage, _key(row.dims))), stage, evidence_ids
+                        evidence.get((stage, _key(row.dims))), stage, evidence_ids,
+                        across=set(row.dims) == {"source.group"},
                     )
-                )
-                implied = (None, None)
+                )  # fmt: skip
+                implied = (None, None, {})
             below = [{**cells[k.id][stage], "label": k.label} for k in kids[row.id]]
-            plan_value, to_date, basis, note = _plan_cell(
+            plan_value, to_date, basis, note, by_month = _plan_cell(
                 plan, row, below, stage, stage not in MEASURED, implied
             )
             if unit == "cents" and stage in MEASURED:
                 plan_value, to_date = (
                     None if v is None else round(v) for v in (plan_value, to_date)
                 )
+                by_month = {
+                    m: None if v is None else round(v) for m, v in by_month.items()
+                }
             cell.update(
                 plan=plan_value, plan_to_date=to_date, plan_basis=basis, plan_note=note
             )
+            if kind in ("volume", "money"):
+                cell["monthly"] = [
+                    {"month": m,
+                     "actual": actual_by.get(m) if m in closed else None,
+                     "plan": by_month.get(m),
+                     "forecast": None if m in closed or cell["forecast"] is None or stage == "average_deal" else ahead_by.get(m)}
+                    for m in year
+                ]  # fmt: skip
             built[stage] = cell
         _average_deal(built)
+        for stage, cell in built.items():
+            cell["monthly_note"] = _monthly_note(cell, closed, stage == "average_deal")
+
+    by_dims = {}
+    for row in reversed(
+        rows
+    ):  # a row's cells are built after its children's: derived plans sum them
+        if row.hierarchy == "segment":
+            build(row)
+            by_dims[_key(row.dims)] = row.id
+    for row in reversed(
+        group_rows
+    ):  # the group order's rows with the same dims are the segment order's cells
+        if _key(row.dims) in by_dims:
+            cells[row.id] = copy.deepcopy(cells[by_dims[_key(row.dims)]])
+        else:
+            build(row)
     return {
         "window": src["window"],
         "stages": [{"id": s, "label": label, "kind": kind, "unit": unit} for s, label, kind, unit in STAGES],
-        "rows": [{"id": r.id, "label": r.label, "level": r.level, "parent": r.parent, "cells": cells[r.id]} for r in rows],
+        "rows": [{"id": r.id, "label": r.label, "level": r.level, "parent": r.parent, "hierarchy": r.hierarchy, "cells": cells[r.id]} for r in rows],
+        "records": {"opportunities": src["records"]["opportunities"]},
     }  # fmt: skip
 
 
@@ -342,37 +509,57 @@ def _reason(cell) -> str | None:
     return f"no value ({cell.availability}: {cell.availability_reason})"
 
 
+GRAINS = (  # each level's grouping; a source group alone is the second order's top row (its key has one member)
+    ("total", []),
+    ("segment", ["segment"]),
+    ("source_group", ["segment", "source.group"]),
+    ("source", ["segment", "source"]),
+    ("source_group", ["source.group"]),
+)
+
+
+def _known_at(as_of: date) -> datetime:
+    return datetime(as_of.year, as_of.month, as_of.day, 23, 59, 59)
+
+
+def _store(root, as_of: date):
+    return load(rc._folders_through(root, as_of)), load_catalog(rc.CATALOG_PATH)
+
+
+def _cells(root, as_of: date, start: date, by_month: bool):
+    """Each queried stage at every grain over [start, as_of], optionally by month: (metric, level, key, cell)."""
+    store, catalog = _store(root, as_of)
+    for metric in QUERIED:
+        for level, by in GRAINS:
+            for c in query(store, catalog, metric, [*by, "month"] if by_month else by, None, (start, as_of), as_of, known_at=_known_at(as_of)):  # fmt: skip
+                yield metric, level, tuple(c.key), c
+
+
 def measured(root, as_of: date, start: date) -> dict:
     """Each additive stage over the window by total, segment, source group and source, from the as-of queries."""
-    store, catalog = (
-        load(rc._folders_through(root, as_of)),
-        load_catalog(rc.CATALOG_PATH),
+    return {
+        (metric, level, key): (c.value, _reason(c), c.applicability == "not_applicable")
+        for metric, level, key, c in _cells(root, as_of, start, False)
+    }
+
+
+def measured_monthly(root, as_of: date, start: date, months) -> dict:
+    """The same queries by closed month: `{(metric, level, key): {month: value}}`; a month the query lacks is absent."""
+    out = defaultdict(dict)
+    for metric, level, key, c in _cells(root, as_of, start, True):
+        if key[-1] in months:
+            out[metric, level, key[:-1]][key[-1]] = c.value
+    return dict(out)
+
+
+def _levels(m: dict):
+    return (
+        ("total", ()),
+        ("segment", (m["segment"],)),
+        ("source_group", (m["segment"], m["source.group"])),
+        ("source", (m["segment"], m["source"])),
+        ("source_group", (m["source.group"],)),
     )
-    known_at = datetime(as_of.year, as_of.month, as_of.day, 23, 59, 59)
-    out = {}
-    for metric in QUERIED:
-        for level, by in (
-            ("total", []),
-            ("segment", ["segment"]),
-            ("source_group", ["segment", "source.group"]),
-            ("source", ["segment", "source"]),
-        ):
-            for c in query(
-                store,
-                catalog,
-                metric,
-                by,
-                None,
-                (start, as_of),
-                as_of,
-                known_at=known_at,
-            ):
-                out[metric, level, tuple(c.key)] = (
-                    c.value,
-                    _reason(c),
-                    c.applicability == "not_applicable",
-                )
-    return out
 
 
 def admissions(snapshot, months) -> dict:
@@ -387,10 +574,9 @@ def admissions(snapshot, months) -> dict:
     )
     out = {}
     for i, lane in enumerate(snapshot.lanes):
-        m = _members(lane)
         gap = measure.missing is not None and bool(measure.missing[i, columns].any())
         value = None if gap else int(measure.values[i, columns].sum())
-        for level, key in (("total", ()), ("segment", (m["segment"],)), ("source_group", (m["segment"], m["source.group"])), ("source", (m["segment"], m["source"]))):  # fmt: skip
+        for level, key in _levels(_members(lane)):
             old = out.get(("opportunities_created", level, key), (0, note, False))[0]
             out["opportunities_created", level, key] = (
                 None if None in (old, value) else old + value,
@@ -400,6 +586,53 @@ def admissions(snapshot, months) -> dict:
                 False,
             )
     return out
+
+
+def admissions_monthly(snapshot, months) -> dict:
+    """The admissions above by month: `{("opportunities_created", level, key): {month: value}}`; a month in which a lane's
+    admissions are missing is null for every row it belongs to."""
+    measure, out = snapshot.admissions, {}
+    for i, lane in enumerate(snapshot.lanes):
+        for p, month in enumerate(snapshot.months):
+            if month not in months:
+                continue
+            gap = measure.missing is not None and bool(measure.missing[i, p])
+            value = None if gap else int(measure.values[i, p])
+            for level, key in _levels(_members(lane)):
+                by = out.setdefault(("opportunities_created", level, key), {})
+                old = by.get(month, 0)
+                by[month] = None if None in (old, value) else old + value
+    return out
+
+
+def opportunity_records(root, as_of: date, start: date) -> list[dict]:
+    """The opportunities the evidence layer counts as created over [start, as_of] (its `opportunities_created`
+    records), with their state as known at the as-of date: the CRM extract's own fields, never the generator's."""
+    store, catalog = _store(root, as_of)
+    known_at = _known_at(as_of)
+    where = {}
+    for c in query(store, catalog, "opportunities_created", ["segment", "source"], None, (start, as_of), as_of, known_at=known_at):  # fmt: skip
+        for r in records(store, catalog, c):
+            where[r.id] = c.key
+    asof = make_asof(store, as_of, known_at)
+    found = asof._rows(
+        "SELECT opportunity_id, created_at, stage, close_date, amount_cents FROM asof_opportunity(?, ?) WHERE list_contains(?, opportunity_id)",
+        asof.t,
+        asof.k,
+        list(where),
+    )
+    status = {"Closed Won": "won", "Closed Lost": "lost"}
+    return sorted(
+        (
+            {"id": opp, "segment": where[opp][0], "source": where[opp][1],
+             "source_group": SOURCE_GROUP.get(where[opp][1], UNKNOWN), "created": str(created)[:10],
+             "status": status.get(stage, "open"), "stage": stage,
+             "closed": str(close)[:10] if stage in status and close is not None else None,
+             "amount_cents": None if cents is None else int(cents)}
+            for opp, created, stage, close, cents in found
+        ),
+        key=lambda r: (r["created"], r["id"]),
+    )  # fmt: skip
 
 
 def lane_figures(fc, months) -> dict:
@@ -445,12 +678,17 @@ def sources(
         figures,
     ) in ahead.items():  # expected volumes ahead, but bookings for the whole year (measured plus forecast)
         figures["bookings"] = full[lane]["bookings"]
+    months_ahead = [m for m in year if m not in to_date]
     return {
         "window": {"fiscal_year_start": start.isoformat(), "as_of": as_of.isoformat(), "fiscal_year_end": end.isoformat()},
         "year": year,
         "to_date": to_date,
         "actual": {**measured(root, as_of, start), **admissions(snapshot, to_date)},
+        "actual_monthly": {**measured_monthly(root, as_of, start, to_date), **admissions_monthly(snapshot, to_date)},
         "ahead": ahead,
+        "ahead_by_month": {m: lane_figures(forecast, [m]) for m in months_ahead},
         "implied": {"year": lane_figures(implied, year), "to_date": lane_figures(implied, to_date)},
+        "implied_by_month": {m: lane_figures(implied, [m]) for m in year},
+        "records": {"opportunities": opportunity_records(root, as_of, start)},
         "plan_lines": list(plan_lines),
     }  # fmt: skip

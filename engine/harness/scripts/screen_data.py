@@ -9,6 +9,9 @@ Schema 3 adds `sensitivity`: the bridge's forecast and every item's dollars thre
 prior strength at its best and at either end of its own 95% interval (not a confidence interval).
 Schema 4 adds `funnel`: segments down, the eight funnel stages across, each cell's actual, forecast and plan
 (see `funnel_data.py`).
+Schema 5 adds to `funnel` a monthly series on every volume and money cell (`cell.monthly`), the opportunity
+records behind Opportunities created (`funnel.records`), and a second row order (source group first; `hierarchy`
+on every row).
 """
 
 import argparse
@@ -84,7 +87,7 @@ from engine.harness.scripts.backtest_dev import (
     generate_company,
 )
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 FISCAL_YEAR_START_MONTH = 2
 ROUNDING_TOLERANCE_CENTS = 100
 RATE_TOLERANCE = 1e-9
@@ -1839,15 +1842,11 @@ def _deal_checks(doc: dict) -> list[dict]:
     return checks
 
 
-def _funnel_checks(doc: dict) -> list[dict]:
-    """The funnel's children against their parents for every additive stage, its bookings against the grid,
-    and its won deals against the deal rows."""
-    funnel = doc["funnel"]
-    if not _usable(funnel):
-        return []
-    rows = {r["id"]: r for r in funnel["rows"]}
+def _children_sum_checks(funnel_rows: list[dict], prefix: str) -> list[dict]:
+    """For each additive stage and field: every parent's figure against the sum of its children's, in one row order."""
+    rows = {r["id"]: r for r in funnel_rows}
     children = {}
-    for r in funnel["rows"]:
+    for r in funnel_rows:
         children.setdefault(r["parent"], []).append(r)
     checks = []
     for stage in funnel_data.MEASURED:
@@ -1874,9 +1873,145 @@ def _funnel_checks(doc: dict) -> list[dict]:
                             gaps.append(1)
                         continue
                 gaps.append(abs(sum(v or 0 for v in values[1:]) - (values[0] or 0)))
-            checks.append(_check(f"funnel_children_sum_to_parent:{stage}:{field}", max(gaps, default=0), 0,
+            checks.append(_check(f"{prefix}:{stage}:{field}", max(gaps, default=0), 0,
                                  0 if unit == "cents" else RATE_TOLERANCE, unit=unit, compared=len(gaps),
                                  reason="no parent had every child's figure"))  # fmt: skip
+    return checks
+
+
+def _path(rows: dict, row: dict) -> dict:
+    """The row's own level and its ancestors' as {level: label} (segment, source_group, source)."""
+    path = {}
+    while row is not None:
+        path[row["level"]] = row["label"]
+        row = rows.get(row["parent"])
+    return path
+
+
+def _leaf_checks(funnel_rows: list[dict]) -> list[dict]:
+    """The source group order's leaves against the segment order's: the same cell, in every stage."""
+    rows = {r["id"]: r for r in funnel_rows}
+    leaf = lambda order: {
+        (p.get("segment"), p.get("source_group"), p.get("source")): r
+        for r in funnel_rows
+        if r["hierarchy"] == order and r["level"] == "source"
+        for p in [_path(rows, r)]
+    }
+    segment_leaves, group_leaves = leaf("segment"), leaf("source_group")
+    differ = sum(
+        group_leaves[k]["cells"] != segment_leaves[k]["cells"]
+        if k in segment_leaves
+        else 1
+        for k in group_leaves
+    ) + len(segment_leaves.keys() - group_leaves.keys())
+    return [_check("funnel_source_group_leaves_equal_segment_leaves", differ, 0, unit="count",
+                   compared=len(group_leaves) + len(segment_leaves.keys() - group_leaves.keys()),
+                   reason="the funnel has no source rows")]  # fmt: skip
+
+
+def _record_checks(funnel: dict) -> list[dict]:
+    """Opportunities created at every row against the count of opportunity records that belong to the row."""
+    records = funnel["records"]["opportunities"]
+    rows = {r["id"]: r for r in funnel["rows"]}
+    gaps = []
+    for r in funnel["rows"]:
+        actual = r["cells"]["opportunities_created"]["actual"]
+        if actual is None:
+            continue
+        p = _path(rows, r)
+        mine = sum(
+            all(rec[field] == p[level] for level, field in (("segment", "segment"), ("source_group", "source_group"), ("source", "source")) if level in p)
+            for rec in records
+        )  # fmt: skip
+        gaps.append(abs(mine - actual))
+    return [_check("funnel_opportunity_records_equal_opportunities_created", max(gaps, default=0), 0, unit="count",
+                   compared=len(gaps), reason="no row had an opportunities_created actual")]  # fmt: skip
+
+
+def _monthly_funnel_checks(funnel: dict) -> list[dict]:
+    """Each monthly series against its cell (closed months against the actual and the plan to date, closed actuals plus
+    months ahead against the forecast, every month's plan against the year's) and each parent's months against its
+    children's. Cents compare exactly except a plan, which is rounded to the cent per month and per cell."""
+    as_of = date.fromisoformat(funnel["window"]["as_of"])
+    rows = funnel["rows"]
+    by_id = {r["id"]: r for r in rows}
+    children = {}
+    for r in rows:
+        children.setdefault(r["parent"], []).append(r)
+    checks = []
+    for stage in funnel_data.MEASURED:
+        unit = "cents" if stage == "bookings" else "count"
+        exact = 0 if unit == "cents" else RATE_TOLERANCE
+        rounded = ROUNDING_TOLERANCE_CENTS if unit == "cents" else RATE_TOLERANCE
+        closed = lambda e: month_closed_by(e["month"], as_of)
+        gaps = {"actual": [], "forecast": [], "plan": [], "plan_to_date": []}
+        for r in rows:
+            c = r["cells"][stage]
+            entries = c["monthly"] or []
+            done = [e for e in entries if closed(e)]
+            if c["actual"] is not None:
+                have = [e["actual"] for e in done]
+                gaps["actual"].append(
+                    max(abs(c["actual"]), 1)
+                    if None in have
+                    else abs(sum(have) - c["actual"])
+                )
+                if c["forecast"] is not None:
+                    ahead = sum(e["forecast"] or 0 for e in entries if not closed(e))
+                    gaps["forecast"].append(max(abs(c["forecast"]), 1) if None in have else abs(sum(have) + ahead - c["forecast"]))  # fmt: skip
+            if (
+                c["plan"] is not None
+                and entries
+                and all(e["plan"] is not None for e in entries)
+            ):
+                gaps["plan"].append(abs(sum(e["plan"] for e in entries) - c["plan"]))
+            if (
+                c["plan_to_date"] is not None
+                and done
+                and all(e["plan"] is not None for e in done)
+            ):
+                gaps["plan_to_date"].append(
+                    abs(sum(e["plan"] for e in done) - c["plan_to_date"])
+                )
+        for field, name in (("actual", "actual_sums_to_actual"), ("forecast", "closed_plus_ahead_sums_to_forecast"),
+                            ("plan", "plan_sums_to_plan"), ("plan_to_date", "plan_closed_months_sum_to_plan_to_date")):  # fmt: skip
+            found = gaps[field]
+            checks.append(_check(f"funnel_monthly_{name}:{stage}", max(found, default=0), 0, rounded if "plan" in field else exact,
+                                 unit=unit, compared=len(found), reason="no cell had a series to compare"))  # fmt: skip
+        for field in ("actual", "forecast", "plan"):
+            found = []
+            for parent, kids in ((p, k) for p, k in children.items() if p):
+                top = by_id[parent]["cells"][stage]
+                mine = [k["cells"][stage] for k in kids]
+                if not top["monthly"] or any(not k["monthly"] for k in mine):
+                    continue
+                if field == "plan" and len({c["plan_basis"] for c in [top, *mine]}) > 1:
+                    continue
+                for i, e in enumerate(top["monthly"]):
+                    if (field == "actual") != closed(e) and field != "plan":
+                        continue  # actuals sit in closed months, forecasts in months ahead
+                    values = [k["monthly"][i][field] for k in mine]
+                    if e[field] is None or (field == "plan" and None in values):
+                        continue
+                    if field == "actual" and any(v is None and not k["not_applicable"] for v, k in zip(values, mine, strict=True)):  # fmt: skip
+                        found.append(1)
+                        continue
+                    found.append(abs(sum(v or 0 for v in values) - e[field]))
+            checks.append(_check(f"funnel_monthly_children_sum_to_parent:{stage}:{field}", max(found, default=0), 0,
+                                 rounded if field == "plan" else exact, unit=unit, compared=len(found), reason="no parent had every child's month"))  # fmt: skip
+    return checks
+
+
+def _funnel_checks(doc: dict) -> list[dict]:
+    """The funnel's children against their parents for every additive stage (in both row orders), its bookings against
+    the grid, its won deals against the deal rows, its monthly series against their cells and its opportunity records
+    against the counts."""
+    funnel = doc["funnel"]
+    if not _usable(funnel):
+        return []
+    by_order = lambda order: [r for r in funnel["rows"] if r["hierarchy"] == order]
+    rows = {r["id"]: r for r in funnel["rows"]}
+    checks = _children_sum_checks(by_order("segment"), "funnel_children_sum_to_parent")
     for s, g in doc["grid"].items():
         cells = rows["total" if s == "Total" else s]["cells"]
         for field, grid_field, label in (("actual", "closed_to_date_cents", "actual_equals_grid_closed_to_date"),
@@ -1892,7 +2027,15 @@ def _funnel_checks(doc: dict) -> list[dict]:
         if _usable(doc["deals"]):
             checks.append(_check(f"funnel_won_deals_equals_closed_won_rows:{s}", cells["won_deals"]["actual"] or 0,
                                  len(_rows_of(doc["deals"]["closed_won"], s)), unit="count"))  # fmt: skip
-    return checks
+    return (
+        checks
+        + _children_sum_checks(
+            by_order("source_group"), "funnel_source_group_children_sum_to_parent"
+        )
+        + _leaf_checks(funnel["rows"])
+        + _record_checks(funnel)
+        + _monthly_funnel_checks(funnel)
+    )
 
 
 def run_checks(doc: dict) -> list[dict]:
