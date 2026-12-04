@@ -1,76 +1,78 @@
-// Rendering for the accuracy scorecard. Every figure comes from the view model; this file only lays it out.
+// Rendering for the accuracy page. Every figure comes from the view model; this file only lays it out.
 import { installTips } from "./tip.js";
+import { sidebarHtml } from "./shell.js";
 import { buildScorecard } from "./scorecard-model.js";
 
 installTips();
 
 const DATA = "data/scorecard.json";
-const ROW_PX = 8; // one company's row in a strip
+const ROW_PX = 9; // one company's row in a strip
 
 const $app = document.getElementById("app");
 
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-function header() {
-  return `<header class="bar">
-    <span class="brand">Forecast Tieout</span>
-    <span class="dim">Accuracy scorecard</span>
-    <span class="fill"></span>
-    <a class="barlink" href="index.html">Plan against model</a>
-    <span class="synthetic">Synthetic companies</span>
+const shell = (inner) => `<div class="shell">${sidebarHtml({
+  current: "accuracy",
+  href: (view) => (view === "funnel" ? "index.html" : `index.html#${view}`),
+  note: "Synthetic companies",
+})}<div class="main">${inner}</div></div>`;
+
+function topbar() {
+  return `<header class="topbar">
+    <div class="planpill">Forecast accuracy</div>
+    <span class="grow"></span>
+    <div class="period" role="group" aria-label="What to look at">
+      <a href="index.html">Plan against model</a><a href="scorecard.html" aria-current="page">Synthetic companies</a>
+    </div>
   </header>`;
 }
 
-function figure(label, value, { tone = "", title = "", sub = "" } = {}) {
-  const name = title ? `<span class="hint" title="${esc(title)}">${esc(label)}</span>` : esc(label);
-  return `<div class="figure">
-    <div class="label">${name}</div>
-    <div class="value ${tone === "bad" ? "bad" : ""}">${esc(value)}</div>
-    <div class="sub">${esc(sub) || "&nbsp;"}</div>
+function figure(value, tone, title, sub = "") {
+  return `<div class="sfig"${title ? ` title="${esc(title)}"` : ""}>
+    <div class="value${tone === "bad" ? " bad" : ""}">${esc(value)}</div>
+    <div class="sub">${esc(sub)}</div>
   </div>`;
 }
 
 function bars(list) {
   return `<div class="cmp">${list
     .map(
-      (b) => `<div class="cmprow"><span class="cname${b.own ? " own" : ""}">${esc(b.name)}</span>
-        <span class="track"><i class="${b.own ? "mine" : "theirs"}" style="width:calc((100% - 48px) * ${b.width / 100})"></i>
-          <span class="cval${b.own ? " own" : ""}" style="left:calc((100% - 48px) * ${b.width / 100} + 6px)">${esc(b.text)}</span></span></div>`,
+      (b) => `<div class="cmprow" title="${esc(b.title)}"><span class="cname${b.own ? " own" : ""}">${esc(b.name)}</span>
+        <span class="track"><i class="${b.own ? "mine" : "theirs"}" style="width:${b.width}%"></i></span>
+        <span class="cval${b.own ? " own" : ""}">${esc(b.text)}</span></div>`,
     )
     .join("")}</div>`;
 }
 
 function strip(marks, axis) {
-  const grid = axis.ticks
-    .map((t) => `<i class="gl${t.value === 0 ? " zero" : ""}" style="left:${t.left}%"></i>`)
-    .join("");
+  const grid = axis.ticks.map((t) => `<i class="gl${t.value === 0 ? " zero" : ""}" style="left:${t.left}%"></i>`).join("");
   const rows = marks
     .map(
       (m, i) => `<div class="mrow" style="top:${i * ROW_PX}px" title="${esc(m.title)}">
-        <i class="rng ${m.inside ? "" : "off"}" style="left:${m.low}%;width:${Math.max(m.high - m.low, 0.3)}%"></i>
+        <i class="rng${m.inside ? "" : " off"}" style="left:${m.low}%;width:${Math.max(m.high - m.low, 0.3)}%"></i>
         <i class="dotm" style="left:${m.left}%"></i></div>`,
     )
     .join("");
-  const labels = axis.ticks
-    .map((t) => `<span class="tl${t.value === 0 ? " zero" : ""}" style="left:${t.left}%">${esc(t.text)}</span>`)
-    .join("");
-  return `<div class="strip" style="height:${marks.length * ROW_PX + 4}px">${grid}${rows}</div>
-    <div class="ticks">${labels}</div>`;
+  const labels = axis.ticks.map((t) => `<span class="tl${t.value === 0 ? " zero" : ""}" style="left:${t.left}%">${esc(t.text)}</span>`).join("");
+  return `<div class="strip" style="height:${marks.length * ROW_PX + 2}px">${grid}${rows}</div><div class="ticks">${labels}</div>`;
+}
+
+function measureLabels(measures) {
+  return `<div class="sfigs mlabels">${measures.map((m) => `<span title="${esc(m.title)}">${esc(m.label)}</span>`).join("")}</div>`;
 }
 
 function cellHtml(c, axis) {
   if (!c) return `<div class="scell"></div>`;
   return `<div class="scell">
     <div class="cellhead">${esc(c.heading)}</div>
-    <div class="figs">
-      ${figure("Lean", c.lean.text, { tone: c.lean.tone, title: c.lean.title })}
-      ${figure("Typical miss", c.miss.text, { title: "On average, how far the forecast is from the year’s bookings, as a share of those bookings, whichever way it misses." })}
-      ${figure("Range", c.range.text, { tone: c.range.tone, title: c.range.title, sub: c.range.width })}
+    <div class="sfigs">
+      ${figure(c.lean.text, c.lean.tone, "")}
+      ${figure(c.miss.text, "", "")}
+      ${figure(c.range.text, c.range.tone, c.range.width, c.range.width)}
     </div>
-    <div class="small sublabel">Typical miss, against three simple ways to forecast</div>
     ${bars(c.bars)}
-    <div class="small sublabel">Each company: error of the forecast (dot) and its range (bar). Zero is the year’s bookings.</div>
     ${strip(c.strip, axis)}
   </div>`;
 }
@@ -82,37 +84,43 @@ function segmentTable(seg) {
       (g) => `<div class="trow group"><div>${esc(g.name)}</div></div>${g.rows
         .map(
           (r) => `<div class="trow"><div>${esc(r.name)}</div>${r.cells
-            .map((c) => `<div class="r"><b>${esc(c.dollars)}</b> <span class="small">${esc(c.share)}</span></div>`)
+            .map((c) => `<div class="r"><b>${esc(c.dollars)}</b> <span class="share">${esc(c.share)}</span></div>`)
             .join("")}</div>`,
         )
         .join("")}`,
     )
     .join("");
   return `<section class="sect">
-    <h2>By segment</h2>
-    <p class="small note">Lean by segment: the forecast’s average error per company, in dollars and as a share of that segment’s bookings. Plus means high.</p>
+    <h2 title="Average error per company, in dollars and as a share of that segment’s bookings. Plus means high.">Lean by segment</h2>
     <div class="stable">${head}${groups}</div>
   </section>`;
 }
 
+function legend(v) {
+  return `<div class="legend">
+    <span><i class="key-bar own"></i>forecast, typical miss</span>
+    <span><i class="key-bar other"></i>plan target, run rate, weighted pipeline</span>
+    <span><i class="key-dot" style="background:var(--peak)"></i>a company’s error, with its range; zero is the year’s bookings</span>
+    <span><i class="key-dot" style="background:var(--behind-text)"></i>${esc(v.rule)}</span>
+  </div>`;
+}
+
 function page(v) {
+  const head = `<div class="row head"><span></span>${v.columns.map((n) => `<span class="colhead"><b>${esc(n)}</b>${measureLabels(v.measures)}</span>`).join("")}</div>`;
   const rows = v.rows
-    .map(
-      (r) => `<div class="srow"><div class="rname">${esc(r.name)}</div>${r.cells.map((c) => cellHtml(c, v.axis)).join("")}</div>`,
-    )
+    .map((r) => `<div class="row"><div class="lane">${esc(r.name)}</div>${r.cells.map((c) => cellHtml(c, v.axis)).join("")}</div>`)
     .join("");
   const limits = v.limits
     ? `<section class="sect"><h2>What this does and does not show</h2><ul class="plainlist">${v.limits.map((l) => `<li>${esc(l)}</li>`).join("")}</ul></section>`
     : "";
-  return `${header()}
-    <section class="top"><h1>${esc(v.headline)}</h1><p class="subline">${esc(v.subline)}</p></section>
-    <section class="sheet scsheet">
-      <div class="srow shead"><div></div>${v.columns.map((n) => `<div class="colname">${esc(n)}</div>`).join("")}</div>
-      ${rows}
-      ${v.segments ? segmentTable(v.segments) : ""}
-      ${limits}
-    </section>
-    <footer class="foot"></footer>`;
+  return `${topbar()}<main class="page">
+    <h1>${esc(v.headline)}</h1>
+    <p class="subline">${esc(v.subline)}</p>
+    <div class="gridbox"><div class="sgrid">${head}${rows}</div></div>
+    ${legend(v)}
+    ${v.segments ? segmentTable(v.segments) : ""}
+    ${limits}
+  </main>`;
 }
 
 async function main() {
@@ -123,11 +131,7 @@ async function main() {
   } catch {
     doc = null;
   }
-  if (!doc) {
-    $app.innerHTML = `${header()}<p class="failure">The accuracy scorecard has not been generated.</p>`;
-    return;
-  }
-  $app.innerHTML = page(buildScorecard(doc));
+  $app.innerHTML = shell(doc ? page(buildScorecard(doc)) : `${topbar()}<p class="failure">The accuracy scorecard has not been generated.</p>`);
 }
 
 main();

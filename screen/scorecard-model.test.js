@@ -222,3 +222,22 @@ test("the lean tooltip does not call the limit a mid-year one", () => {
   assert.match(c.lean.title, /within 3\.0%/);
   assert.doesNotMatch(c.lean.title, /mid-year/);
 });
+
+test("every bar says what it is on hover", () => {
+  const bars = buildScorecard(doc()).rows[0].cells[0].bars;
+  assert.equal(bars[0].title, "Forecast: typical miss 5.0% of the year’s bookings");
+  assert.equal(bars[1].title, "Plan target: typical miss 30.0% of the year’s bookings");
+});
+
+test("the three measures are defined once, for the column headings", () => {
+  const { measures } = buildScorecard(doc());
+  assert.deepEqual(measures.map((m) => m.label), ["Lean", "Typical miss", "Range"]);
+  assert.match(measures[0].title, /within 3\.0%/);
+  assert.match(measures[1].title, /whichever way it misses/);
+  assert.match(measures[2].title, /65% to 95%/);
+});
+
+test("the one rule for red is stated from the limits in the data", () => {
+  const { rule } = buildScorecard(doc());
+  assert.equal(rule, "Red marks a miss: a lean past 3.0%, a range holding fewer than 65% or more than 95% of companies, or a company whose range leaves out its outcome.");
+});

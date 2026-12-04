@@ -108,7 +108,7 @@ function cellView(c, meta, ctx) {
   const bars = [
     { key: "forecast", name: "Forecast", value: c.point.typical_miss, own: true },
     ...SERIES.map(([key, name]) => ({ key, name, value: c.baselines[key].typical_miss, own: false })),
-  ].map((b) => ({ ...b, text: fmtPct(b.value), width: (b.value / ctx.maxMiss) * 100 }));
+  ].map((b) => ({ ...b, text: fmtPct(b.value), width: (b.value / ctx.maxMiss) * 100, title: `${b.name}: typical miss ${fmtPct(b.value)} of the year’s bookings` }));
   const at = (x) => ((x + ctx.axis.max) / (2 * ctx.axis.max)) * 100;
   const strip = [...c.companies]
     .sort((a, b) => a.error - b.error)
@@ -163,6 +163,18 @@ function segmentTable(rows, columns, cells) {
   return groups.length ? { columns: columns.map((c) => c.name), groups } : null;
 }
 
+const pctWhole = (share) => `${Math.round(share * 100)}%`;
+
+/** The three measures, defined once for the column headings. */
+function measuresFor(meta) {
+  const [lo, hi] = meta.coverage_band;
+  return [
+    { label: "Lean", title: `Average error as a share of the average outcome. The aim is within ${fmtPct(meta.bias_limit)}.` },
+    { label: "Typical miss", title: "On average, how far the forecast is from the year’s bookings, as a share of those bookings, whichever way it misses." },
+    { label: "Range", title: `How many outcomes fell inside the forecast's range. The aim is ${pctWhole(lo)} to ${pctWhole(hi)} of companies.` },
+  ];
+}
+
 export function buildScorecard(doc) {
   const { meta, cells } = doc;
   const variants = (meta.variants ?? []).filter((v) => cells.some((c) => c.variant === v));
@@ -189,6 +201,8 @@ export function buildScorecard(doc) {
     columns: columns.map((c) => c.name),
     rows,
     axis: ctx.axis,
+    measures: measuresFor(meta),
+    rule: `Red marks a miss: a lean past ${fmtPct(meta.bias_limit)}, a range holding fewer than ${pctWhole(meta.coverage_band[0])} or more than ${pctWhole(meta.coverage_band[1])} of companies, or a company whose range leaves out its outcome.`,
     segments: segmentTable(rows, columns, cells),
     limits: meta.limits?.length ? meta.limits : null,
   };
