@@ -14,13 +14,14 @@ function renderItem(v, it, d, extra = "") {
     live && rg.kind !== "na"
       ? `<span class="rangetext good">${ring}${esc(v.scenario.addBack.text)} to the forecast</span>`
       : `<span class="rangetext ${rg.tone === "neutral" ? "" : rg.tone}">${ring}${rg.kind === "na" ? show(rg) : esc(rg.text)}</span>`;
-  const count = it.count ? ` <span class="lane">${esc(it.count)}</span>` : "";
+  const count = it.count ? `<span class="imeta">${esc(it.count)}</span>` : "";
   const evNote = it.evidence.note ? ` title="${esc(it.evidence.note)}"` : "";
-  const unlike = it.notLikeForLike ? `<span class="nl" title="${esc(it.notLikeForLike.reason)}">${esc(it.notLikeForLike.text)}</span>` : "";
-  const body = `<span><span class="${it.hasDrawer ? "opens" : ""}" style="font-weight:${live ? 600 : 500}">${esc(it.name)}</span> <span class="lane">${esc(it.lane)}</span>${unlike}</span>
+  const unlike = it.notLikeForLike ? `<span class="pill" title="${esc(it.notLikeForLike.reason)}">${esc(it.notLikeForLike.text)}</span>` : "";
+  const body = `<span class="iname"><span><span class="${it.hasDrawer ? "opens" : ""}" style="font-weight:${live ? 600 : 500}">${esc(it.name)}</span>${unlike}</span><span class="imeta">${esc(it.lane)}</span></span>
     <span class="r plan">${esc(it.plan.text)}</span>
     <span class="r"><b style="font-weight:600"${evNote}>${it.evidence.kind === "na" ? show(it.evidence) : esc(it.evidence.text)}</b>${count}</span>
-    <span class="rangecell">${bar}${rangeText}</span>`;
+    <span class="ibarcell">${bar}</span>
+    ${rangeText}`;
   const cls = `item cols${live ? " live" : ""}${extra}`;
   const label = it.hasEvidence ? "Evidence behind" : "What if, for";
   return it.hasDrawer
@@ -53,7 +54,7 @@ function renderExpansion(doc, v, r) {
     </div>
     <div class="items">
       <div class="cols thead"><h3>Plan assumptions against evidence</h3><span class="r">Plan</span><span class="r">Running at</span>
-        <span class="rng"><span>shrinks</span><span>worth, this year</span><span>adds</span></span></div>
+        <span class="rng"><span>shrinks</span><span>adds</span></span><span class="r">Worth, this year</span></div>
       ${items}${smaller}
     </div>
   </div>`;
