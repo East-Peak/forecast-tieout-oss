@@ -277,9 +277,40 @@ def test_a_metric_the_plan_never_states_is_absent_with_the_reason():
     )
 
 
-def test_the_average_deal_plan_is_never_a_quotient_of_other_plan_lines():
+def test_average_deal_is_bookings_over_won_deals_of_the_same_row_in_each_column():
     c = cell(block(), "Alpha", "average_deal")
-    assert c["plan"] is None and c["plan_basis"] == "absent"
+    assert (c["actual"], c["forecast"], c["plan"], c["plan_to_date"]) == (
+        100,
+        175,
+        200,
+        200,
+    )
+    assert (
+        c["plan_basis"] == "derived"
+        and c["plan_note"] == "plan bookings / plan won deals of this row"
+    )
+    assert c["actual_note"] == "bookings over deals won"
+    assert c["basis"] is None and c["evidence_id"] is None
+
+
+def test_the_stated_average_deal_lanes_keep_the_evidence_value_and_the_stated_plan():
+    c = cell(block(), "Alpha/Marketing", "average_deal")
+    assert (c["actual"], c["plan"], c["plan_basis"]) == (
+        2_000_000.0,
+        5_000_000,
+        "stated",
+    )
+
+
+def test_average_deal_with_no_deals_won_is_null_and_says_so():
+    c = cell(block(), "Alpha/Unknown", "average_deal")
+    assert c["actual"] is None and c["actual_note"] == "no deals won: no average"
+    assert c["plan_basis"] == "absent"
+
+
+def test_no_other_rate_or_cycle_is_derived_from_cells():
+    for stage in ("win_rate", "sales_cycle_median", "mql_to_opportunity"):
+        assert cell(block(), "Alpha", stage)["plan_basis"] == "absent"
 
 
 # ---- the checks ----------------------------------------------------------------------------------

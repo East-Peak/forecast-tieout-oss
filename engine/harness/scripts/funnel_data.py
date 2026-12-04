@@ -229,6 +229,32 @@ def _evidence_cell(found: dict | None, stage: str, ids: set) -> dict:
     }  # fmt: skip
 
 
+def _average_deal(cells: dict) -> None:
+    """Fill a row's average deal where the plan states none: its bookings over its won deals, column by column.
+    An identity over the row's own cells, not a blend; the stated lanes keep their evidence value and plan."""
+    cell, bookings, wins = cells["average_deal"], cells["bookings"], cells["won_deals"]
+    over = lambda field: (
+        round(bookings[field] / wins[field])
+        if bookings[field] is not None and wins[field]
+        else None
+    )
+    cell["forecast"] = over("forecast")
+    if cell["plan_basis"] == "stated":
+        return
+    cell["actual"] = over("actual")
+    cell["actual_note"] = (
+        "bookings over deals won"
+        if cell["actual"] is not None
+        else "no deals won: no average"
+    )
+    cell["plan"], cell["plan_to_date"] = over("plan"), over("plan_to_date")
+    if cell["plan"] is not None or cell["plan_to_date"] is not None:
+        cell["plan_basis"], cell["plan_note"] = (
+            "derived",
+            "plan bookings / plan won deals of this row",
+        )
+
+
 def funnel_block(src: dict, items: list[dict], evidence_ids: set) -> dict:
     """The block from the sources, the bridge's item entries (with their evidence values) and the ids of the evidence views."""
     lanes = list(src["ahead"])
@@ -288,8 +314,7 @@ def funnel_block(src: dict, items: list[dict], evidence_ids: set) -> dict:
                 plan=plan_value, plan_to_date=to_date, plan_basis=basis, plan_note=note
             )
             built[stage] = cell
-        bookings, wins = built["bookings"]["forecast"], built["won_deals"]["forecast"]
-        built["average_deal"]["forecast"] = round(bookings / wins) if wins else None
+        _average_deal(built)
     return {
         "window": src["window"],
         "stages": [{"id": s, "label": label, "kind": kind, "unit": unit} for s, label, kind, unit in STAGES],

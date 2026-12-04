@@ -7,7 +7,7 @@
   "freeze_date": "2025-01-24",
   "plan_version": "FY25-v1",
   "fiscal_year": 2025,
-  "commit": "aa2ba064b368df550821af786d295927b8a3d637",
+  "commit": "8838ff920c0b0d6c045d7b760f33e3abc6fa002f",
   "synthetic": true,
   "focus_segment": "Enterprise"
  },
@@ -60922,13 +60922,13 @@
       "evidence_id": null
      },
      "average_deal": {
-      "actual": null,
-      "actual_note": "the engine states no evidence value for average_deal at this level",
+      "actual": 2747358,
+      "actual_note": "bookings over deals won",
       "forecast": 2774252,
-      "plan": null,
-      "plan_to_date": null,
-      "plan_basis": "absent",
-      "plan_note": "the plan states average_deal only at segment x source.group",
+      "plan": 3754282,
+      "plan_to_date": 3754282,
+      "plan_basis": "derived",
+      "plan_note": "plan bookings / plan won deals of this row",
       "basis": null,
       "evidence_id": null
      },
@@ -61018,13 +61018,13 @@
       "evidence_id": null
      },
      "average_deal": {
-      "actual": null,
-      "actual_note": "the engine states no evidence value for average_deal at this level",
+      "actual": 16037143,
+      "actual_note": "bookings over deals won",
       "forecast": 17969253,
-      "plan": null,
-      "plan_to_date": null,
-      "plan_basis": "absent",
-      "plan_note": "the plan states average_deal only at segment x source.group",
+      "plan": 57999449,
+      "plan_to_date": 57998934,
+      "plan_basis": "derived",
+      "plan_note": "plan bookings / plan won deals of this row",
       "basis": null,
       "evidence_id": null
      },
@@ -61220,7 +61220,7 @@
      },
      "average_deal": {
       "actual": null,
-      "actual_note": "the engine states no evidence value for average_deal at this level",
+      "actual_note": "no deals won: no average",
       "forecast": null,
       "plan": null,
       "plan_to_date": null,
@@ -61315,13 +61315,13 @@
       "evidence_id": null
      },
      "average_deal": {
-      "actual": null,
-      "actual_note": "the engine states no evidence value for average_deal at this level",
+      "actual": 15920000,
+      "actual_note": "bookings over deals won",
       "forecast": 18496462,
-      "plan": null,
-      "plan_to_date": null,
-      "plan_basis": "absent",
-      "plan_note": "the plan states average_deal only at segment x source.group",
+      "plan": 25202482,
+      "plan_to_date": 16996613,
+      "plan_basis": "derived",
+      "plan_note": "plan bookings / plan won deals of this row",
       "basis": null,
       "evidence_id": null
      },
@@ -61412,7 +61412,7 @@
      },
      "average_deal": {
       "actual": null,
-      "actual_note": "the engine states no evidence value for average_deal at this level",
+      "actual_note": "no deals won: no average",
       "forecast": null,
       "plan": null,
       "plan_to_date": null,
@@ -61507,13 +61507,13 @@
       "evidence_id": null
      },
      "average_deal": {
-      "actual": null,
-      "actual_note": "the engine states no evidence value for average_deal at this level",
+      "actual": 22720000,
+      "actual_note": "bookings over deals won",
       "forecast": 21742049,
-      "plan": null,
-      "plan_to_date": null,
-      "plan_basis": "absent",
-      "plan_note": "the plan states average_deal only at segment x source.group",
+      "plan": 37156721,
+      "plan_to_date": 27578652,
+      "plan_basis": "derived",
+      "plan_note": "plan bookings / plan won deals of this row",
       "basis": null,
       "evidence_id": null
      },
@@ -61708,13 +61708,13 @@
       "evidence_id": null
      },
      "average_deal": {
-      "actual": null,
-      "actual_note": "the engine states no evidence value for average_deal at this level",
+      "actual": 11530000,
+      "actual_note": "bookings over deals won",
       "forecast": 12940003,
-      "plan": null,
-      "plan_to_date": null,
-      "plan_basis": "absent",
-      "plan_note": "the plan states average_deal only at segment x source.group",
+      "plan": 27295450,
+      "plan_to_date": 14629004,
+      "plan_basis": "derived",
+      "plan_note": "plan bookings / plan won deals of this row",
       "basis": null,
       "evidence_id": null
      },
@@ -61805,12 +61805,12 @@
      },
      "average_deal": {
       "actual": null,
-      "actual_note": "the engine states no evidence value for average_deal at this level",
+      "actual_note": "no deals won: no average",
       "forecast": 22265726,
-      "plan": null,
-      "plan_to_date": null,
-      "plan_basis": "absent",
-      "plan_note": "the plan states average_deal only at segment x source.group",
+      "plan": 50152095,
+      "plan_to_date": 46184740,
+      "plan_basis": "derived",
+      "plan_note": "plan bookings / plan won deals of this row",
       "basis": null,
       "evidence_id": null
      },
@@ -62005,13 +62005,13 @@
       "evidence_id": null
      },
      "average_deal": {
-      "actual": null,
-      "actual_note": "the engine states no evidence value for average_deal at this level",
+      "actual": 11920000,
+      "actual_note": "bookings over deals won",
       "forecast": 13851657,
-      "plan": null,
-      "plan_to_date": null,
-      "plan_basis": "absent",
-      "plan_note": "the plan states average_deal only at segment x source.group",
+      "plan": 36206374,
+      "plan_to_date": 23006283,
+      "plan_basis": "derived",
+      "plan_note": "plan bookings / plan won deals of this row",
       "basis": null,
       "evidence_id": null
      },
@@ -62102,7 +62102,7 @@
      },
      "average_deal": {
       "actual": null,
-      "actual_note": "the engine states no evidence value for average_deal at this level",
+      "actual_note": "no deals won: no average",
       "forecast": null,
       "plan": null,
       "plan_to_date": null,
@@ -62198,7 +62198,7 @@
      },
      "average_deal": {
       "actual": null,
-      "actual_note": "the engine states no evidence value for average_deal at this level",
+      "actual_note": "no deals won: no average",
       "forecast": null,
       "plan": null,
       "plan_to_date": null,
@@ -62293,13 +62293,13 @@
       "evidence_id": null
      },
      "average_deal": {
-      "actual": null,
-      "actual_note": "the engine states no evidence value for average_deal at this level",
+      "actual": 4232222,
+      "actual_note": "bookings over deals won",
       "forecast": 4185476,
-      "plan": null,
-      "plan_to_date": null,
-      "plan_basis": "absent",
-      "plan_note": "the plan states average_deal only at segment x source.group",
+      "plan": 4033265,
+      "plan_to_date": 4033267,
+      "plan_basis": "derived",
+      "plan_note": "plan bookings / plan won deals of this row",
       "basis": null,
       "evidence_id": null
      },
@@ -62494,13 +62494,13 @@
       "evidence_id": null
      },
      "average_deal": {
-      "actual": null,
-      "actual_note": "the engine states no evidence value for average_deal at this level",
+      "actual": 3796818,
+      "actual_note": "bookings over deals won",
       "forecast": 3912795,
-      "plan": null,
-      "plan_to_date": null,
-      "plan_basis": "absent",
-      "plan_note": "the plan states average_deal only at segment x source.group",
+      "plan": 3907066,
+      "plan_to_date": 3785125,
+      "plan_basis": "derived",
+      "plan_note": "plan bookings / plan won deals of this row",
       "basis": null,
       "evidence_id": null
      },
@@ -62590,13 +62590,13 @@
       "evidence_id": null
      },
      "average_deal": {
-      "actual": null,
-      "actual_note": "the engine states no evidence value for average_deal at this level",
+      "actual": 3787333,
+      "actual_note": "bookings over deals won",
       "forecast": 3982672,
-      "plan": null,
-      "plan_to_date": null,
-      "plan_basis": "absent",
-      "plan_note": "the plan states average_deal only at segment x source.group",
+      "plan": 4424253,
+      "plan_to_date": 4732695,
+      "plan_basis": "derived",
+      "plan_note": "plan bookings / plan won deals of this row",
       "basis": null,
       "evidence_id": null
      },
@@ -62686,13 +62686,13 @@
       "evidence_id": null
      },
      "average_deal": {
-      "actual": null,
-      "actual_note": "the engine states no evidence value for average_deal at this level",
+      "actual": 5558182,
+      "actual_note": "bookings over deals won",
       "forecast": 4775200,
-      "plan": null,
-      "plan_to_date": null,
-      "plan_basis": "absent",
-      "plan_note": "the plan states average_deal only at segment x source.group",
+      "plan": 4335024,
+      "plan_to_date": 4582436,
+      "plan_basis": "derived",
+      "plan_note": "plan bookings / plan won deals of this row",
       "basis": null,
       "evidence_id": null
      },
@@ -62782,13 +62782,13 @@
       "evidence_id": null
      },
      "average_deal": {
-      "actual": null,
-      "actual_note": "the engine states no evidence value for average_deal at this level",
+      "actual": 4841000,
+      "actual_note": "bookings over deals won",
       "forecast": 4867834,
-      "plan": null,
-      "plan_to_date": null,
-      "plan_basis": "absent",
-      "plan_note": "the plan states average_deal only at segment x source.group",
+      "plan": 4457431,
+      "plan_to_date": 4911329,
+      "plan_basis": "derived",
+      "plan_note": "plan bookings / plan won deals of this row",
       "basis": null,
       "evidence_id": null
      },
@@ -62983,13 +62983,13 @@
       "evidence_id": null
      },
      "average_deal": {
-      "actual": null,
-      "actual_note": "the engine states no evidence value for average_deal at this level",
+      "actual": 4038750,
+      "actual_note": "bookings over deals won",
       "forecast": 3836872,
-      "plan": null,
-      "plan_to_date": null,
-      "plan_basis": "absent",
-      "plan_note": "the plan states average_deal only at segment x source.group",
+      "plan": 3805998,
+      "plan_to_date": 3660218,
+      "plan_basis": "derived",
+      "plan_note": "plan bookings / plan won deals of this row",
       "basis": null,
       "evidence_id": null
      },
@@ -63079,13 +63079,13 @@
       "evidence_id": null
      },
      "average_deal": {
-      "actual": null,
-      "actual_note": "the engine states no evidence value for average_deal at this level",
+      "actual": 4585000,
+      "actual_note": "bookings over deals won",
       "forecast": 4408962,
-      "plan": null,
-      "plan_to_date": null,
-      "plan_basis": "absent",
-      "plan_note": "the plan states average_deal only at segment x source.group",
+      "plan": 3917415,
+      "plan_to_date": 3884297,
+      "plan_basis": "derived",
+      "plan_note": "plan bookings / plan won deals of this row",
       "basis": null,
       "evidence_id": null
      },
@@ -63280,13 +63280,13 @@
       "evidence_id": null
      },
      "average_deal": {
-      "actual": null,
-      "actual_note": "the engine states no evidence value for average_deal at this level",
+      "actual": 2920000,
+      "actual_note": "bookings over deals won",
       "forecast": 3823160,
-      "plan": null,
-      "plan_to_date": null,
-      "plan_basis": "absent",
-      "plan_note": "the plan states average_deal only at segment x source.group",
+      "plan": 4025194,
+      "plan_to_date": 3995981,
+      "plan_basis": "derived",
+      "plan_note": "plan bookings / plan won deals of this row",
       "basis": null,
       "evidence_id": null
      },
@@ -63376,13 +63376,13 @@
       "evidence_id": null
      },
      "average_deal": {
-      "actual": null,
-      "actual_note": "the engine states no evidence value for average_deal at this level",
+      "actual": 3755000,
+      "actual_note": "bookings over deals won",
       "forecast": 3995535,
-      "plan": null,
-      "plan_to_date": null,
-      "plan_basis": "absent",
-      "plan_note": "the plan states average_deal only at segment x source.group",
+      "plan": 3953485,
+      "plan_to_date": 3956442,
+      "plan_basis": "derived",
+      "plan_note": "plan bookings / plan won deals of this row",
       "basis": null,
       "evidence_id": null
      },
@@ -63472,13 +63472,13 @@
       "evidence_id": null
      },
      "average_deal": {
-      "actual": null,
-      "actual_note": "the engine states no evidence value for average_deal at this level",
+      "actual": 3755000,
+      "actual_note": "bookings over deals won",
       "forecast": 3995535,
-      "plan": null,
-      "plan_to_date": null,
-      "plan_basis": "absent",
-      "plan_note": "the plan states average_deal only at segment x source.group",
+      "plan": 3953485,
+      "plan_to_date": 3956442,
+      "plan_basis": "derived",
+      "plan_note": "plan bookings / plan won deals of this row",
       "basis": null,
       "evidence_id": null
      },
@@ -63568,13 +63568,13 @@
       "evidence_id": null
      },
      "average_deal": {
-      "actual": null,
-      "actual_note": "the engine states no evidence value for average_deal at this level",
+      "actual": 1244060,
+      "actual_note": "bookings over deals won",
       "forecast": 1251401,
-      "plan": null,
-      "plan_to_date": null,
-      "plan_basis": "absent",
-      "plan_note": "the plan states average_deal only at segment x source.group",
+      "plan": 1319225,
+      "plan_to_date": 1319225,
+      "plan_basis": "derived",
+      "plan_note": "plan bookings / plan won deals of this row",
       "basis": null,
       "evidence_id": null
      },
@@ -63769,13 +63769,13 @@
       "evidence_id": null
      },
      "average_deal": {
-      "actual": null,
-      "actual_note": "the engine states no evidence value for average_deal at this level",
+      "actual": 1225870,
+      "actual_note": "bookings over deals won",
       "forecast": 1271804,
-      "plan": null,
-      "plan_to_date": null,
-      "plan_basis": "absent",
-      "plan_note": "the plan states average_deal only at segment x source.group",
+      "plan": 1325435,
+      "plan_to_date": 1296841,
+      "plan_basis": "derived",
+      "plan_note": "plan bookings / plan won deals of this row",
       "basis": null,
       "evidence_id": null
      },
@@ -63865,13 +63865,13 @@
       "evidence_id": null
      },
      "average_deal": {
-      "actual": null,
-      "actual_note": "the engine states no evidence value for average_deal at this level",
+      "actual": 1471429,
+      "actual_note": "bookings over deals won",
       "forecast": 1265344,
-      "plan": null,
-      "plan_to_date": null,
-      "plan_basis": "absent",
-      "plan_note": "the plan states average_deal only at segment x source.group",
+      "plan": 1373675,
+      "plan_to_date": 1401416,
+      "plan_basis": "derived",
+      "plan_note": "plan bookings / plan won deals of this row",
       "basis": null,
       "evidence_id": null
      },
@@ -63961,13 +63961,13 @@
       "evidence_id": null
      },
      "average_deal": {
-      "actual": null,
-      "actual_note": "the engine states no evidence value for average_deal at this level",
+      "actual": 1537273,
+      "actual_note": "bookings over deals won",
       "forecast": 1395438,
-      "plan": null,
-      "plan_to_date": null,
-      "plan_basis": "absent",
-      "plan_note": "the plan states average_deal only at segment x source.group",
+      "plan": 1323762,
+      "plan_to_date": 1293018,
+      "plan_basis": "derived",
+      "plan_note": "plan bookings / plan won deals of this row",
       "basis": null,
       "evidence_id": null
      },
@@ -64058,7 +64058,7 @@
      },
      "average_deal": {
       "actual": null,
-      "actual_note": "the engine states no evidence value for average_deal at this level",
+      "actual_note": "no deals won: no average",
       "forecast": null,
       "plan": null,
       "plan_to_date": null,
@@ -64258,13 +64258,13 @@
       "evidence_id": null
      },
      "average_deal": {
-      "actual": null,
-      "actual_note": "the engine states no evidence value for average_deal at this level",
+      "actual": 1248039,
+      "actual_note": "bookings over deals won",
       "forecast": 1220442,
-      "plan": null,
-      "plan_to_date": null,
-      "plan_basis": "absent",
-      "plan_note": "the plan states average_deal only at segment x source.group",
+      "plan": 1252176,
+      "plan_to_date": 1254750,
+      "plan_basis": "derived",
+      "plan_note": "plan bookings / plan won deals of this row",
       "basis": null,
       "evidence_id": null
      },
@@ -64354,13 +64354,13 @@
       "evidence_id": null
      },
      "average_deal": {
-      "actual": null,
-      "actual_note": "the engine states no evidence value for average_deal at this level",
+      "actual": 938333,
+      "actual_note": "bookings over deals won",
       "forecast": 1184981,
-      "plan": null,
-      "plan_to_date": null,
-      "plan_basis": "absent",
-      "plan_note": "the plan states average_deal only at segment x source.group",
+      "plan": 1212281,
+      "plan_to_date": 1157032,
+      "plan_basis": "derived",
+      "plan_note": "plan bookings / plan won deals of this row",
       "basis": null,
       "evidence_id": null
      },
@@ -64555,13 +64555,13 @@
       "evidence_id": null
      },
      "average_deal": {
-      "actual": null,
-      "actual_note": "the engine states no evidence value for average_deal at this level",
+      "actual": 1029091,
+      "actual_note": "bookings over deals won",
       "forecast": 1114468,
-      "plan": null,
-      "plan_to_date": null,
-      "plan_basis": "absent",
-      "plan_note": "the plan states average_deal only at segment x source.group",
+      "plan": 1290554,
+      "plan_to_date": 1282026,
+      "plan_basis": "derived",
+      "plan_note": "plan bookings / plan won deals of this row",
       "basis": null,
       "evidence_id": null
      },
@@ -64651,13 +64651,13 @@
       "evidence_id": null
      },
      "average_deal": {
-      "actual": null,
-      "actual_note": "the engine states no evidence value for average_deal at this level",
+      "actual": 1260000,
+      "actual_note": "bookings over deals won",
       "forecast": 1163082,
-      "plan": null,
-      "plan_to_date": null,
-      "plan_basis": "absent",
-      "plan_note": "the plan states average_deal only at segment x source.group",
+      "plan": 1062812,
+      "plan_to_date": 1037129,
+      "plan_basis": "derived",
+      "plan_note": "plan bookings / plan won deals of this row",
       "basis": null,
       "evidence_id": null
      },
@@ -64747,13 +64747,13 @@
       "evidence_id": null
      },
      "average_deal": {
-      "actual": null,
-      "actual_note": "the engine states no evidence value for average_deal at this level",
+      "actual": 1260000,
+      "actual_note": "bookings over deals won",
       "forecast": 1163082,
-      "plan": null,
-      "plan_to_date": null,
-      "plan_basis": "absent",
-      "plan_note": "the plan states average_deal only at segment x source.group",
+      "plan": 1062812,
+      "plan_to_date": 1037129,
+      "plan_basis": "derived",
+      "plan_note": "plan bookings / plan won deals of this row",
       "basis": null,
       "evidence_id": null
      },
