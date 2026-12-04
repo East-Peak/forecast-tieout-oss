@@ -1,5 +1,8 @@
 // Rendering for the accuracy scorecard. Every figure comes from the view model; this file only lays it out.
+import { installTips } from "./tip.js";
 import { buildScorecard } from "./scorecard-model.js";
+
+installTips();
 
 const DATA = "data/scorecard.json";
 const ROW_PX = 8; // one company's row in a strip

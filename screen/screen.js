@@ -2,8 +2,11 @@
 import { buildView, checksView, fmtDate, toggleScenario } from "./model.js";
 import { toggleValue, clearField, setQuery, emptyFilters, switchTab } from "./deals-model.js";
 import { ui, esc, drawerModel, drawerHtml } from "./drawer.js";
+import { installTips } from "./tip.js";
 import { dealsHtml, assumptionsHtml, checksHtml } from "./views.js";
 import { forecastUses, cellFigures, cellTitle, drawerFor, visibleStages, funnelRows, toggleLane, splitNext, drillChips, encodeHash, decodeHash, headline, displayLabel } from "./funnel-model.js";
+
+installTips();
 
 const DATA = "data/demand_limited_1.json";
 
