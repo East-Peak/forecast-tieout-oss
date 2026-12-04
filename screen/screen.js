@@ -2,6 +2,7 @@
 import { buildView, checksView, fmtDate, toggleScenario } from "./model.js";
 import { toggleValue, clearField, setQuery, emptyFilters, switchTab } from "./deals-model.js";
 import { ui, esc, drawerModel, drawerHtml } from "./drawer.js";
+import { openingTable } from "./series-drawer.js";
 import { installTips } from "./tip.js";
 import { sidebarHtml } from "./shell.js";
 import { dealsHtml, assumptionsHtml, checksHtml } from "./views.js";
@@ -149,7 +150,7 @@ function currentDrawer() {
     drawer = { kind: "figures" };
     model = drawerModel(doc, grid, drawer, ctx);
   }
-  return { drawer, model, ctx, lead: forecastUses(row.cells[stage.id], stage) };
+  return { drawer, model, ctx };
 }
 
 /** With the drawer over the grid's right side, make room to scroll the open cell clear of it. */
@@ -180,7 +181,7 @@ function render() {
   const open = currentDrawer();
   $app.innerHTML = `<div class="shell">${renderSidebar()}<div class="main">${renderTopbar()}${renderAlert()}
     ${renderPage()}</div>
-    ${open ? drawerHtml(open.drawer, open.model, open.lead) : ""}</div>`;
+    ${open ? drawerHtml(open.drawer, open.model) : ""}</div>`;
   const box = document.getElementById("gridbox");
   if (box) {
     if (keep.room && $app.querySelector(".drawer")) box.style.setProperty("--room", keep.room);
@@ -236,14 +237,26 @@ function setTable(scope, change, options = {}) {
   render();
 }
 
+/** A new period: the grid and the open drawer follow it, and the drawer's list starts on its months again. */
+function choosePeriod(id) {
+  ui.table = state.cell ? openingTable(state.cell.stage, resolvePeriod(funnel.window, id)) : {};
+  go({ period: id });
+}
+
 const actions = {
   lane: (el) => go({ lanes: toggleLane(grid, state.lanes, el.dataset.id) }),
   split: () => go({ lanes: splitNext(grid, state.lanes) }),
   columns: () => go({ all: !state.all }),
   period(el) {
     ui.menu = null;
-    go({ period: el.dataset.value });
+    choosePeriod(el.dataset.value);
     $app.querySelector('[data-key="fbtn:period"]')?.focus();
+  },
+  month: (el) => choosePeriod(state.period === el.dataset.value ? "full" : el.dataset.value),
+  records(el) {
+    ui.records = el.dataset.value;
+    ui.table = {};
+    render();
   },
   pmenu() {
     ui.menu = ui.menu === "period" ? null : "period";
@@ -252,7 +265,8 @@ const actions = {
   cell(el) {
     const { row, stage } = el.dataset;
     const same = state.cell?.row === row && state.cell.stage === stage;
-    ui.table = {};
+    ui.table = openingTable(stage, period);
+    ui.records = null;
     ui.how = false;
     ui.support = false;
     go({ cell: same ? null : { row, stage } });

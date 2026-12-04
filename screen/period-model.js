@@ -36,7 +36,8 @@ function build(window, id, kind, name, months, dates, short) {
   const flag =
     kind === "todate" ? "" : !ahead.length ? "" : kind === "full" ? "with forecast" : !closed.length ? "forecast" : "in progress, with forecast";
   const label = kind === "month" ? (ahead.length ? `${name} · forecast` : name) : [`${name} · ${dates}`, flag].filter(Boolean).join(", ");
-  return { id, kind, name, dates, short, months, closed, ahead, hasAhead: ahead.length > 0, flag, label };
+  const year = fiscalMonths(window);
+  return { id, kind, name, dates, short, months, closed, ahead, hasAhead: ahead.length > 0, flag, label, year, yearClosed: year.filter((m) => closedBy(window, m)), fyTag: `FY${year[0].slice(2, 4)}` };
 }
 
 /** The period with this id (a preset word, or a fiscal month as "YYYYMM"); anything else is the full year. */

@@ -1,5 +1,6 @@
 // The drawer's content: one renderer per kind of cell. Models come from model.js and funnel-model.js; this lays them out.
-import { cellDrawer, itemDrawer, arrangeTable } from "./model.js";
+import { itemDrawer, arrangeTable } from "./model.js";
+import { seriesDrawer } from "./series-drawer.js";
 import { figuresDrawer } from "./funnel-model.js";
 import { nextSort } from "./deals-model.js";
 
@@ -9,7 +10,7 @@ const CAP = 100; // rows painted before "show all"
  * What the open drawer remembers between renders: its table's sort and filters, the what-if, the open "how".
  * `page` and `chart` mirror the URL hash (screen.js sets them before each render); `menu` is the open filter menu.
  */
-export const ui = { table: {}, how: false, support: false, active: null, small: false, unused: false, item: null, segment: null, page: null, chart: "monthly", menu: null };
+export const ui = { table: {}, how: false, support: false, active: null, small: false, unused: false, item: null, segment: null, page: null, chart: "monthly", records: null, menu: null };
 
 export const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -31,73 +32,59 @@ Object.assign(COL_WIDTH, {
 // the deal table in the drawer has 420px, not a page: these widths leave the amount in view
 // on the Deals page the segment is a short label, not the column that takes the slack
 const PAGE_WIDTH = { segment: "104px", prob: "80px" };
-const FIT_WIDTH = { id: "110px", source: "minmax(0,1.2fr)", stage: "minmax(0,1fr)", closed: "82px", cycle: "40px", amount: "62px", expected: "72px" };
+const FIT_WIDTH = { id: "110px", source: "minmax(0,1.2fr)", stage: "minmax(0,1fr)", closed: "82px", created: "82px", status: "52px", cycle: "40px", amount: "62px", expected: "72px" };
 
 function head(title, subtitle) {
   return `<div class="dhead"><div class="grow"><div class="small">${esc(subtitle)}</div><h2 id="dtitle">${esc(title)}</h2></div>
     <button type="button" class="close" data-action="close" aria-label="Close"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 2l10 10M12 2L2 12"/></svg></button></div>`;
 }
 
-/** The "Monthly | Cumulative" switch, styled like the page's "To date | Full year". */
+/** The "Monthly | Cumulative" switch, styled like the page's period control. */
 function chartSwitch() {
   const b = (value, label) => `<button type="button" data-action="chart" data-value="${value}" data-key="chart:${value}" aria-pressed="${ui.chart === value}">${label}</button>`;
   return `<div class="period mc-mode" role="group" aria-label="Chart">${b("monthly", "Monthly")}${b("cumulative", "Cumulative")}</div>`;
 }
 
-/** The burn-up: closed so far (solid), the forecast so far (dashed), the target so far, one point per month column. */
-function renderBurnUp(c) {
+/** One month's column: a button, so a click chooses that month as the period (a second click goes back to the full year). */
+function column(m, inner) {
+  return `<button type="button" class="mc-col ${m.closed ? "shut" : "ahead"}${m.inPeriod ? "" : " out"}" data-action="month" data-value="${m.month.replace("-", "")}" data-key="mc:${m.month}" title="${esc(m.title)}">
+    ${inner}<span class="mc-l">${esc(m.label)}${m.fyTag ? `<b>${esc(m.fyTag)}</b>` : ""}</span></button>`;
+}
+
+/** The running view: actual so far (solid), forecast so far (dashed), plan so far, one point per month column. */
+function renderBurnUp(sv) {
+  const c = sv.cumulative;
   const n = c.months.length;
   const X = (i) => (((i + 0.5) / n) * 100).toFixed(2);
   const Y = (pct) => (100 - pct).toFixed(2);
-  const line = (key) =>
-    c.months
-      .map((m, i) => (m.pct[key] === null ? null : `${X(i)},${Y(m.pct[key])}`))
-      .filter(Boolean);
+  const line = (key) => c.months.map((m, i) => (m.pct[key] === null ? null : `${X(i)},${Y(m.pct[key])}`)).filter(Boolean);
   const closed = line("closed");
   const area = closed.length ? `<polygon class="area" points="${X(0)},100 ${closed.join(" ")} ${closed.at(-1).split(",")[0]},100"/>` : "";
   const poly = (cls, pts) => (pts.length > 1 ? `<polyline class="${cls}" points="${pts.join(" ")}"/>` : "");
   const svg = `<svg class="mc-cum" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${area}${poly("ln-target", line("target"))}${poly("ln-forecast", line("forecast"))}${poly("ln-closed", closed)}</svg>`;
   const dot = (cls, pct) => (pct === null ? "" : `<i class="pt ${cls}" style="bottom:${pct}%"></i>`);
-  const cols = c.months
-    .map(
-      (m) => `<div class="mc-col ${m.closed ? "shut" : "ahead"}" title="${esc(m.title)}">
-        <div class="mc-bars">${dot("t", m.pct.target)}${m.closed ? dot("a", m.pct.closed) : dot("f", m.pct.forecast)}</div>
-        <div class="mc-l">${esc(m.label)}${m.fyTag ? `<b>${esc(m.fyTag)}</b>` : ""}</div></div>`,
-    )
-    .join("");
+  const cols = c.months.map((m) => column(m, `<span class="mc-bars">${dot("t", m.pct.target)}${m.closed ? dot("a", m.pct.closed) : dot("f", m.pct.forecast)}</span>`)).join("");
   const key = [
-    `<span><i class="ks ks-line s-closed"></i>bookings to date</span>`,
-    c.hasForecast ? `<span><i class="ks ks-line s-forecast"></i>annual forecast</span>` : "",
-    `<span><i class="ks ks-line s-target"></i>plan</span>`,
+    `<span><i class="ks ks-line s-closed"></i>actual so far</span>`,
+    c.hasForecast ? `<span><i class="ks ks-line s-forecast"></i>forecast so far</span>` : "",
+    `<span><i class="ks ks-line s-target"></i>plan so far</span>`,
   ].join("");
   return `<div class="chart"><div class="mc-head"><span class="mc-top">${esc(c.scale.text)}</span>${chartSwitch()}</div>
     <div class="mchart cum">${svg}${cols}</div>
     <div class="key mc-key">${key}</div></div>`;
 }
 
-function renderChart(chart, key, cumulative = null) {
-  if (cumulative && ui.chart === "cumulative") return renderBurnUp(cumulative);
-  const bar = (b) =>
-    b.kind === "na"
-      ? `<i class="b na" title="${esc(b.reason)}"></i>`
-      : `<i class="b ${b.role}" style="height:${b.pct}%"></i>`;
-  const tick = (t) => (t.kind === "na" ? `<i class="tk na" title="${esc(t.reason)}"></i>` : `<i class="tk" style="bottom:${t.pct}%"></i>`);
-  const cols = chart.months
-    .map(
-      (m) => `<div class="mc-col ${m.closed ? "shut" : "ahead"}" title="${esc(m.title)}">
-        <div class="mc-bars">${m.bars.map(bar).join("")}${tick(m.tick)}</div>
-        <div class="mc-l">${esc(m.label)}${m.fyTag ? `<b>${esc(m.fyTag)}</b>` : ""}</div></div>`,
-    )
-    .join("");
-  const legend = key
-    .map((k) => `<span><i class="ks ks-${k.shape} ${k.role}"></i>${esc(k.text)}</span>`)
-    .join("");
-  const top = cumulative
-    ? `<div class="mc-head"><span class="mc-top">${esc(chart.scale.text)}</span>${chartSwitch()}</div>`
-    : `<div class="mc-top">${esc(chart.scale.text)}</div>`;
-  return `<div class="chart">${top}
-    <div class="mchart mode-${chart.mode}">${cols}</div>
-    <div class="key mc-key">${legend}${chart.mode === "target" ? `<span title="Lighter bars show months still open for reporting.">light months open</span>` : ""}</div></div>`;
+/** The monthly bars, or the running view where the cell adds up and the switch says so. */
+function renderMonths(sv) {
+  if (sv.cumulative && ui.chart === "cumulative") return renderBurnUp(sv);
+  const bar = (b) => (b.kind === "na" ? `<i class="b na"></i>` : `<i class="b ${b.role}" style="height:${b.pct}%"></i>`);
+  const tick = (t) => (t.kind === "na" ? `<i class="tk na"></i>` : `<i class="tk" style="bottom:${t.pct}%"></i>`);
+  const cols = sv.months.map((m) => column(m, `<span class="mc-bars">${m.bars.map(bar).join("")}${tick(m.tick)}</span>`)).join("");
+  const legend = sv.key.map((k) => `<span><i class="ks ks-${k.shape} ${k.role}"></i>${esc(k.text)}</span>`).join("");
+  const top = sv.cumulative
+    ? `<div class="mc-head"><span class="mc-top">${esc(sv.scale.text)}</span>${chartSwitch()}</div>`
+    : `<div class="mc-top">${esc(sv.scale.text)}</div>`;
+  return `<div class="chart">${top}<div class="mchart">${cols}</div><div class="key mc-key">${legend}</div></div>`;
 }
 
 const CARET = `<svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3.5l3 3 3-3"/></svg>`;
@@ -179,7 +166,7 @@ export function renderTable(table, scope = "drawer") {
       : `<div class="dealtools"><span class="grow"></span><span class="small tline">${esc(a.total.line)}</span></div>`;
   const empty = a.matching
     ? ""
-    : `<div class="fempty">No deals match these filters. <button type="button" class="tool" data-action="fclearall" data-scope="${scope}" data-key="fclearall-empty:${scope}">Clear all</button></div>`;
+    : `<div class="fempty">No ${table.noun[1]} match these filters. <button type="button" class="tool" data-action="fclearall" data-scope="${scope}" data-key="fclearall-empty:${scope}">Clear all</button></div>`;
   return `<div class="dealbox">${filters}
     <div class="dtable${fit ? " fit" : ""}">
     ${a.note ? `<div class="small">${esc(a.note)}</div>` : ""}
@@ -198,18 +185,6 @@ function renderComposition(c) {
     .join("");
   const hint = c.parts[1].hint ? `<span class="hint" title="${esc(c.parts[1].hint)}">What open deals include</span>` : "";
   return `<div class="comp"><div class="cbar">${bar}</div><div class="cparts">${legend}</div>${hint}</div>`;
-}
-
-function renderCellDrawer(d) {
-  const figs = d.totals
-    .map((f) => `<div><span class="label">${esc(f.label)}</span><span class="big">${esc(f.text)}${f.was ? ` <span class="strike">${esc(f.was.text)}</span>` : ""}</span></div>`)
-    .join("");
-  const note = d.beforeWhatIf ? `<div class="small">Breakdown excludes the scenario.</div>` : "";
-  return `${head(d.title, d.subtitle)}
-    <div class="rates two">${figs}</div>
-    ${d.composition ? renderComposition(d.composition) : ""}${note}
-    ${d.chart ? renderChart(d.chart, d.key, d.cumulative) : ""}
-    ${d.table ? renderTable(d.table, "drawer") : ""}`;
 }
 
 function renderToggle(t) {
@@ -405,20 +380,36 @@ function renderItemDrawer(d) {
 
 function renderFigures(d) {
   const boxes = d.boxes.map((b) => `<div><span class="label">${esc(b.label)}</span><span class="big">${esc(b.text)}</span></div>`).join("");
-  return `${head(d.title, d.crumb)}<div class="rates${d.boxes.length === 2 ? " two" : ""}">${boxes}</div>
+  return `${head(d.title, `${d.crumb} · ${d.period.name}`)}<div class="rates${d.boxes.length === 2 ? " two" : ""}">${boxes}</div>
     ${d.notes.map((n) => `<div class="small">${esc(n)}.</div>`).join("")}`;
+}
+
+/** The drawer behind a volume or money cell: the figures for the period, the chart, then the records. */
+function renderSeriesDrawer(d) {
+  const boxes = d.boxes.map((b) => `<div><span class="label">${esc(b.label)}</span><span class="big">${esc(b.text)}</span></div>`).join("");
+  const tabs = d.records?.options.length
+    ? `<div class="period rec-tabs" role="group" aria-label="Records">${d.records.options.map((o) => `<button type="button" data-action="records" data-value="${o.id}" data-key="rec:${o.id}" aria-pressed="${d.records.current === o.id}">${esc(o.label)}</button>`).join("")}</div>`
+    : "";
+  const link = d.evidenceId ? `<button type="button" class="link" data-action="item" data-item-id="${esc(d.evidenceId)}" data-key="item:${esc(d.evidenceId)}">Plan assumption</button>` : "";
+  return `${head(d.title, `${d.subtitle ? `${d.subtitle} · ` : ""}${d.period.name}`)}
+    <div class="rates${d.boxes.length === 2 ? " two" : ""}">${boxes}</div>
+    ${d.composition ? renderComposition(d.composition) : ""}
+    ${d.chart ? renderMonths(d.chart) : ""}
+    ${d.notes.map((n) => `<div class="small">${esc(n)}.</div>`).join("")}${link}
+    ${tabs}${d.records ? renderTable(d.records.table, "drawer") : ""}`;
 }
 
 /** The view model behind the open drawer, or null when the document has nothing for it. */
 export function drawerModel(doc, funnel, drawer, { row, stage, period }) {
   if (drawer.kind === "item") return itemDrawer(doc, drawer.id, { active: ui.active });
-  if (drawer.kind === "cell") return cellDrawer(doc, drawer.segment, drawer.cell, { active: ui.active, sources: drawer.sources, crumb: drawer.crumb });
+  if (drawer.kind === "series") {
+    const known = { evidence: new Set([...Object.keys(doc.evidence_by_item ?? {}), ...Object.keys(doc.scenario_by_item ?? {})]) };
+    return seriesDrawer(doc, funnel, row, stage, period, { mode: ui.chart, records: ui.records }, known);
+  }
   return figuresDrawer(funnel, row, stage, period);
 }
 
-export function drawerHtml(drawer, model, lead = null) {
-  let inner = drawer.kind === "item" ? renderItemDrawer(model) : drawer.kind === "cell" ? renderCellDrawer(model) : renderFigures(model);
-  // a line under the heading, where the forecast leans on an estimate other than the figure shown
-  if (lead) inner = inner.replace(/(<div class="dhead">[\s\S]*?<\/button><\/div>)/, `$1<div class="small lead">${esc(lead)}.</div>`);
+export function drawerHtml(drawer, model) {
+  const inner = drawer.kind === "item" ? renderItemDrawer(model) : drawer.kind === "series" ? renderSeriesDrawer(model) : renderFigures(model);
   return `<aside class="drawer" role="dialog" aria-modal="false" aria-labelledby="dtitle">${inner}</aside>`;
 }

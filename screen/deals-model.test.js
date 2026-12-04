@@ -175,7 +175,7 @@ test("toggling, clearing one field, and clearing all", () => {
   assert.deepEqual(clearField(f, "source").source, []);
   assert.equal(clearField(f, "q").q, "");
   assert.deepEqual(clearField(f, "segment"), { ...f, segment: [] });
-  assert.deepEqual(emptyFilters(), { segment: [], source: [], stage: [], month: [], band: [], q: "" });
+  assert.deepEqual(emptyFilters(), { segment: [], source: [], stage: [], status: [], month: [], band: [], q: "" });
 });
 
 // ---- sorting ------------------------------------------------------------------------------------

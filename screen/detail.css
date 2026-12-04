@@ -295,3 +295,13 @@ button.item, button.inrow { cursor: pointer; }
 .ks-line.s-closed { border-top: 2.5px solid var(--peak); }
 .ks-line.s-forecast { border-top: 2px dashed var(--peak); }
 .ks-line.s-target { border-top: 1.5px solid var(--ink-3); }
+
+/* the series drawer: one column per month, a button; months outside the chosen period are dimmed */
+button.mc-col { padding: 0; border: 0; background: transparent; font: inherit; color: inherit; cursor: pointer; text-align: center; }
+button.mc-col:hover { background: var(--mist); }
+.mc-col.out .mc-bars { opacity: 0.35; }
+.mc-col .mc-bars { display: flex; }
+.mc-bars .b.forecast { background: repeating-linear-gradient(160deg, rgba(18, 61, 43, 0.5) 0 2px, rgba(18, 61, 43, 0.12) 2px 4px); }
+.ks-bar.forecast { background: repeating-linear-gradient(160deg, rgba(18, 61, 43, 0.5) 0 2px, rgba(18, 61, 43, 0.12) 2px 4px); }
+.rec-tabs { align-self: flex-start; }
+.rec-tabs button { height: 24px; padding: 0 9px; font-size: 12px; }

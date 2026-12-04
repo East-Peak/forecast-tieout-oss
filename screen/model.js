@@ -615,8 +615,8 @@ function makeTable({ columns, rows, defaultSort, filterField, allOption = true, 
 }
 
 /** One filter field of a deals table: its label and the values its rows have, in their natural order. */
-function fieldOf({ id, label, order = [], byValue = false, labelOf = String }, rows) {
-  const counts = new Map();
+function fieldOf({ id, label, order = [], byValue = false, labelOf = String, all = [] }, rows) {
+  const counts = new Map(all.map((v) => [v, 0]));
   for (const r of rows) if (r.tags[id] != null) counts.set(r.tags[id], (counts.get(r.tags[id]) ?? 0) + 1);
   const sorted = [...counts].sort((a, b) => rank(order, a[0]) - rank(order, b[0]) || (byValue ? compare(a[0], b[0]) : b[1] - a[1] || String(a[0]).localeCompare(String(b[0]))));
   return { id, label, values: sorted.map(([raw]) => ({ value: slug(raw), label: labelOf(raw) })) };
@@ -790,6 +790,56 @@ function openTable(doc, name, { segmentColumn = false, sources = null } = {}) {
     defaultSort: { key: "expected", dir: "desc" },
     filterField: "stage",
     fields: dealFields(doc, name, { id: "stage", label: "Stage", order: STAGE_ORDER }),
+  });
+}
+
+/**
+ * The opportunities behind an Opportunities created cell: the funnel's records for one row's scope (`segment` or "Total",
+ * `sources` or null), with the filters Source, Status, Created month and Amount. `months` are the fiscal months, so a
+ * month with no records is still a value a filter can hold.
+ */
+export function opportunitiesTable(records, scope, months) {
+  const status = (s) => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
+  const mine = records.filter((r) => (scope.segment === "Total" || r.segment === scope.segment) && (!scope.sources || scope.sources.includes(r.source)));
+  const rows = mine.map((r) => {
+    const amt = amountCell(r.amount_cents);
+    return {
+      id: r.id,
+      cents: amt.cents,
+      cells: {
+        id: { kind: "value", text: r.id },
+        segment: { kind: "value", text: r.segment },
+        source: { kind: "value", text: r.source },
+        created: { kind: "value", text: fmtDate(r.created, true) },
+        status: { kind: "value", text: status(r.status) },
+        stage: { kind: "value", text: r.stage },
+        amount: amt.cell,
+      },
+      sort: { id: r.id, segment: r.segment, source: r.source, created: r.created, status: r.status, stage: r.stage, amount: amt.cents },
+      tags: { segment: r.segment, source: r.source, status: status(r.status), month: isoMonth(r.created), band: bandOf(amt.cents) },
+    };
+  });
+  const columns = [
+    COL.id,
+    COL.source,
+    { key: "created", label: "Created" },
+    { key: "status", label: "Status" },
+    COL.stage,
+    COL.amount,
+  ];
+  return makeTable({
+    columns,
+    rows,
+    defaultSort: { key: "created", dir: "desc" },
+    filterField: "source",
+    noun: ["opportunity", "opportunities"],
+    fields: [
+      ...(scope.segment === "Total" ? [{ id: "segment", label: "Segment", order: [...new Set(records.map((r) => r.segment))] }] : []),
+      { id: "source", label: "Source" },
+      { id: "status", label: "Status", order: ["Open", "Won", "Lost"] },
+      { id: "month", label: "Created month", byValue: true, all: months, labelOf: (m) => `${MONTHS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}` },
+      BAND_FIELD,
+    ],
   });
 }
 

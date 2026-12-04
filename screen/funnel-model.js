@@ -23,7 +23,7 @@ function count(n) {
   return String(round1(n));
 }
 
-function show(n, unit) {
+export function show(n, unit) {
   return unit === "count" ? count(n) : unit === "cents" ? fmtThousands(n) : fmtValue(n, unit);
 }
 
@@ -118,7 +118,7 @@ export function funnelRows(funnel, lanes) {
     const expandable = canOpen(funnel, row);
     const isOpen = expandable && open.has(row.id);
     const what = SPLIT_NAME[row.level];
-    const name = lanePath(funnel, row).crumb;
+    const name = rowScope(funnel, row).crumb;
     const tip = !expandable ? null : isOpen ? `Hide the ${what}s of ${name}` : `Split ${name} by ${what}`;
     out.push({ ...row, indent: Math.max(0, LEVEL_DEPTH[row.level] - 1), expandable, open: isOpen, tip });
     if (row.level === "total" || (expandable && open.has(row.id))) childrenOf(funnel, row.id).forEach(walk);
@@ -225,7 +225,7 @@ export function decodeHash(hash, funnel) {
 // ---- which drawer a cell opens ------------------------------------------------------------------
 
 /** The segment a lane sits under, the path to it, and (below a segment) the source names whose deals it counts. */
-function lanePath(funnel, row) {
+export function rowScope(funnel, row) {
   const byId = new Map(funnel.rows.map((r) => [r.id, r]));
   const chain = [];
   for (let r = row; r && r.level !== "total"; r = byId.get(r.parent)) chain.unshift(r);
@@ -235,17 +235,13 @@ function lanePath(funnel, row) {
   return { segment: chain.find((r) => r.level === "segment")?.label ?? "Total", crumb: chain.map(displayLabel).join(" › "), sources };
 }
 
-/** `known` holds what the document can show: the evidence ids it has views for, and the names in its grid. */
-export function drawerFor(row, stageId, known, funnel = null) {
+const VOLUME_STAGES = new Set(["mqls", "opportunities_created", "won_deals", "average_deal", "bookings"]);
+
+/** `known` holds what the document can show: the evidence ids it has views for. Every volume and money cell has months to draw. */
+export function drawerFor(row, stageId, known) {
+  if (VOLUME_STAGES.has(stageId)) return { kind: "series" };
   const cell = row.cells[stageId];
   if (cell.evidence_id && known.evidence.has(cell.evidence_id)) return { kind: "item", id: cell.evidence_id };
-  const which = stageId === "won_deals" ? "closed" : stageId === "bookings" ? "forecast" : null;
-  if (which && funnel && lanePath(funnel, row).sources) {
-    const { segment, crumb, sources } = lanePath(funnel, row);
-    if (known.grid.has(segment)) return { kind: "cell", segment, cell: which, sources, crumb };
-  }
-  const segment = row.level === "total" ? "Total" : row.level === "segment" ? row.label : null;
-  if (which && known.grid.has(segment)) return { kind: "cell", segment, cell: which };
   return { kind: "figures" };
 }
 

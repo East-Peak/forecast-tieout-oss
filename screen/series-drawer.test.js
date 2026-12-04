@@ -1,0 +1,141 @@
+// The drawer behind every volume and money cell: figures, the chart, then the records where the document has them.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { seriesDrawer, openingTable } from "./series-drawer.js";
+import { arrangeTable } from "./model.js";
+import { drawerFor } from "./funnel-model.js";
+import { resolvePeriod, hierarchyView } from "./period-model.js";
+import { emptyFilters } from "./deals-model.js";
+
+const doc = JSON.parse(readFileSync(new URL("./data/demand_limited_1.json", import.meta.url)));
+const funnel = doc.funnel;
+const W = funnel.window;
+const P = (id) => resolvePeriod(W, id);
+const stage = (id) => funnel.stages.find((s) => s.id === id);
+const VOLUME = ["mqls", "opportunities_created", "won_deals", "average_deal", "bookings"];
+const known = { evidence: new Set([...Object.keys(doc.evidence_by_item), ...Object.keys(doc.scenario_by_item)]), grid: new Set(Object.keys(doc.grid)) };
+
+test("every volume and money cell of every row opens a series drawer, in both row orders", () => {
+  for (const h of ["segment", "source_group"]) {
+    const grid = hierarchyView(funnel, h);
+    for (const row of grid.rows) {
+      for (const id of VOLUME) {
+        const d = drawerFor(row, id, known, grid);
+        assert.equal(d.kind, "series", `${row.id} ${id}`);
+        const m = seriesDrawer(doc, grid, row, stage(id), P("full"), {});
+        assert.equal(m.chart.months.length, 12, `${row.id} ${id}`);
+        assert.ok(m.boxes.length >= 1, `${row.id} ${id}`);
+      }
+    }
+  }
+});
+
+test("a rate cell with evidence still opens its evidence, one without opens its figures", () => {
+  const grid = hierarchyView(funnel);
+  const row = grid.rows.find((r) => r.id === "Enterprise/Marketing");
+  assert.equal(drawerFor(row, "win_rate", known, grid).kind, "item");
+  assert.equal(drawerFor(grid.rows[0], "win_rate", known, grid).kind, "figures");
+});
+
+test("the opportunity records listed for every row equal the cell's actual, in both orders", () => {
+  for (const h of ["segment", "source_group"]) {
+    const grid = hierarchyView(funnel, h);
+    for (const row of grid.rows) {
+      const m = seriesDrawer(doc, grid, row, stage("opportunities_created"), P("todate"), {});
+      assert.equal(m.records.table.rows.length, row.cells.opportunities_created.actual, `${h} ${row.id}`);
+    }
+  }
+});
+
+test("the won deals listed for every row equal the cell's actual, in both orders", () => {
+  for (const h of ["segment", "source_group"]) {
+    const grid = hierarchyView(funnel, h);
+    for (const row of grid.rows) {
+      const m = seriesDrawer(doc, grid, row, stage("won_deals"), P("todate"), {});
+      assert.equal(m.records.table.rows.length, row.cells.won_deals.actual, `${h} ${row.id}`);
+    }
+  }
+});
+
+test("bookings offers its won deals and its open deals; the segment keeps its forecast composition", () => {
+  const grid = hierarchyView(funnel);
+  const seg = seriesDrawer(doc, grid, grid.rows.find((r) => r.id === "Enterprise"), stage("bookings"), P("full"), {});
+  assert.deepEqual(seg.records.options.map((o) => o.id), ["won", "open"]);
+  assert.equal(seg.records.current, "won");
+  assert.ok(seg.composition);
+  const open = seriesDrawer(doc, grid, grid.rows.find((r) => r.id === "Enterprise"), stage("bookings"), P("full"), { records: "open" });
+  assert.equal(open.records.current, "open");
+  assert.ok(open.records.table.rows.length > 0);
+  const src = seriesDrawer(doc, grid, grid.rows.find((r) => r.id === "Enterprise/Marketing"), stage("bookings"), P("full"), {});
+  assert.equal(src.composition, null);
+});
+
+test("MQLs and the average deal have no record list", () => {
+  const grid = hierarchyView(funnel);
+  const row = grid.rows.find((r) => r.id === "Enterprise");
+  assert.equal(seriesDrawer(doc, grid, row, stage("mqls"), P("full"), {}).records, null);
+  assert.equal(seriesDrawer(doc, grid, row, stage("average_deal"), P("full"), {}).records, null);
+});
+
+test("the average deal chart is monthly only; the others can run", () => {
+  const grid = hierarchyView(funnel);
+  const row = grid.rows.find((r) => r.id === "Mid-Market");
+  assert.equal(seriesDrawer(doc, grid, row, stage("average_deal"), P("full"), {}).chart.cumulative, null);
+  assert.ok(seriesDrawer(doc, grid, row, stage("bookings"), P("full"), {}).chart.cumulative);
+});
+
+test("the drawer names the period and shows the figures for it", () => {
+  const grid = hierarchyView(funnel);
+  const row = grid.rows.find((r) => r.id === "Enterprise");
+  const m = seriesDrawer(doc, grid, row, stage("won_deals"), P("q2"), {});
+  assert.equal(m.period.id, "q2");
+  assert.deepEqual(m.boxes.map((b) => b.label), ["Actual Q2", "Plan Q2"]);
+});
+
+test("a sub-year period opens the opportunity list on that period's created months, as a removable filter", () => {
+  assert.deepEqual(openingTable("opportunities_created", P("full")), {});
+  assert.deepEqual(openingTable("opportunities_created", P("todate")), {});
+  assert.deepEqual(openingTable("won_deals", P("q2")), {});
+  const open = openingTable("opportunities_created", P("q2"));
+  assert.deepEqual(open.filters.month, ["202505", "202506", "202507"]);
+  const grid = hierarchyView(funnel);
+  const row = grid.rows.find((r) => r.id === "Enterprise");
+  const m = seriesDrawer(doc, grid, row, stage("opportunities_created"), P("q2"), {});
+  const a = arrangeTable(m.records.table, { filters: open.filters });
+  const created = funnel.records.opportunities.filter((r) => r.segment === "Enterprise" && ["2025-05", "2025-06", "2025-07"].includes(r.created.slice(0, 7))).length;
+  assert.equal(a.matching, created);
+  assert.deepEqual(a.bar.chips.map((c) => c.label), ["Created month: 3 selected"]);
+});
+
+test("a quarter with no records filters to none, not to everything", () => {
+  const open = openingTable("opportunities_created", P("q3"));
+  const grid = hierarchyView(funnel);
+  const m = seriesDrawer(doc, grid, grid.rows[0], stage("opportunities_created"), P("q3"), {});
+  assert.equal(arrangeTable(m.records.table, { filters: open.filters }).matching, 0);
+});
+
+test("the opportunity list has the filters Source, Status, Created month and Amount, and a segment filter on the total", () => {
+  const grid = hierarchyView(funnel);
+  const total = seriesDrawer(doc, grid, grid.rows[0], stage("opportunities_created"), P("full"), {});
+  assert.deepEqual(total.records.table.fields.map((f) => f.label), ["Segment", "Source", "Status", "Created month", "Amount"]);
+  const ent = seriesDrawer(doc, grid, grid.rows.find((r) => r.id === "Enterprise"), stage("opportunities_created"), P("full"), {});
+  assert.deepEqual(ent.records.table.fields.map((f) => f.label), ["Source", "Status", "Created month", "Amount"]);
+});
+
+test("the evidence behind an average deal is offered as a link where the cell has it", () => {
+  const grid = hierarchyView(funnel);
+  const row = grid.rows.find((r) => r.id === "Enterprise/Marketing");
+  const m = seriesDrawer(doc, grid, row, stage("average_deal"), P("full"), {}, known);
+  assert.equal(m.evidenceId, row.cells.average_deal.evidence_id);
+});
+
+test("the open deals listed behind a source group are exactly its sources' open deals", () => {
+  const grid = hierarchyView(funnel);
+  const row = grid.rows.find((r) => r.id === "Mid-Market/Marketing");
+  const m = seriesDrawer(doc, grid, row, stage("bookings"), P("full"), { records: "open" });
+  const sources = grid.rows.filter((r) => r.parent === row.id).map((r) => r.label);
+  const want = doc.deals.open.filter((x) => x.segment === "Mid-Market" && sources.includes(x.source_lane.split("=").pop())).length;
+  assert.ok(want > 0);
+  assert.equal(m.records.table.rows.length, want);
+});

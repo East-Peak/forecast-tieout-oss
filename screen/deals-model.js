@@ -19,9 +19,9 @@ export function bandOf(cents) {
 
 // ---- filters ------------------------------------------------------------------------------------
 
-const LISTS = ["segment", "source", "stage", "month", "band"];
+const LISTS = ["segment", "source", "stage", "status", "month", "band"];
 
-export const emptyFilters = () => ({ segment: [], source: [], stage: [], month: [], band: [], q: "" });
+export const emptyFilters = () => ({ segment: [], source: [], stage: [], status: [], month: [], band: [], q: "" });
 
 /** Rows match when, for each filter with values, the row's value is one of them (and the id holds the search). */
 function matches(row, filters, except = null) {
@@ -57,7 +57,7 @@ function controlFor(table, filters, field) {
   return { id: field.id, label: field.label, options, selected: options.filter((o) => o.selected).length };
 }
 
-const CHIP_NAME = { segment: "Segment", source: "Source", stage: "Stage", month: "Close month", band: "Amount", q: "ID" };
+const CHIP_NAME = { q: "ID" };
 const named = (labels) => (labels.length <= 2 ? labels.join(", ") : `${labels.length} selected`);
 
 /** The bar over a table: one control per field, one chip per active filter. */
@@ -66,7 +66,7 @@ export function filterBar(table, given) {
   const controls = (table.fields ?? []).map((f) => controlFor(table, filters, f));
   const chips = controls
     .filter((c) => c.selected)
-    .map((c) => ({ field: c.id, label: `${CHIP_NAME[c.id]}: ${named(c.options.filter((o) => o.selected).map((o) => o.label))}` }));
+    .map((c) => ({ field: c.id, label: `${c.label}: ${named(c.options.filter((o) => o.selected).map((o) => o.label))}` }));
   if (filters.q) chips.push({ field: "q", label: `${CHIP_NAME.q}: ${filters.q}` });
   return { controls, chips, query: filters.q, active: chips.length > 0, filters };
 }
@@ -81,8 +81,8 @@ export const setQuery = (filters, text) => ({ ...filters, q: slug(text) });
 
 // ---- sorting ------------------------------------------------------------------------------------
 
-const TEXT_FIRST = new Set(["id", "segment", "source", "stage", "month", "start", "planned", "employment", "assignment", "role"]); // the rest start with the biggest or latest
-export const SORT_KEYS = new Set(["id", "segment", "source", "stage", "created", "closed", "cycle", "age", "amount", "prob", "expected"]);
+const TEXT_FIRST = new Set(["id", "segment", "source", "stage", "status", "month", "start", "planned", "employment", "assignment", "role"]); // the rest start with the biggest or latest
+export const SORT_KEYS = new Set(["id", "segment", "source", "stage", "status", "created", "closed", "cycle", "age", "amount", "prob", "expected"]);
 
 /** A click on a header: the sorted column reverses; another starts with its natural direction. */
 export function nextSort(current, key) {
@@ -110,7 +110,7 @@ export function switchTab(deals, tab) {
 // "open-segment-smb-source-paid-events-amount-10to50k-find-0062-sort-age-desc". Closed won is the
 // tab at rest; its months follow the word "closed".
 
-const WORD = { segment: "segment", source: "source", stage: "stage", month: "closed", band: "amount" };
+const WORD = { segment: "segment", source: "source", stage: "stage", status: "status", month: "closed", band: "amount" };
 export const DEAL_WORDS = new Set(["open", "find", "sort", ...Object.values(WORD)]);
 
 export function encodeDeals(deals) {
