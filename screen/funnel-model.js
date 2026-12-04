@@ -214,3 +214,22 @@ export function cellTitle(funnel, row, stage, period) {
   lines.push(plan === null ? `No plan${cell.plan_note ? `: ${cell.plan_note}` : ""}` : `${name} ${fmt(plan)}`);
   return lines;
 }
+
+// ---- the drawer for a cell with nothing further behind it ----------------------------------------
+
+/** The figures of one cell, for the drawer that has no deals or evidence to open. */
+export function figuresDrawer(funnel, row, stage, period) {
+  const cell = row.cells[stage.id];
+  const fmt = (n) => show(n, stage.unit);
+  const byId = new Map(funnel.rows.map((r) => [r.id, r]));
+  const path = [];
+  for (let r = row; r && r.level !== "total"; r = byId.get(r.parent)) path.unshift(r.label);
+  const toDate = period === "todate";
+  const plan = toDate ? cell.plan_to_date : cell.plan;
+  const boxes = [
+    ...(cell.actual === null ? [] : [{ label: "Actual to date", text: fmt(cell.actual) }]),
+    ...(cell.forecast === null ? [] : [{ label: "Forecast for the year", text: fmt(cell.forecast) }]),
+    { label: toDate ? "Plan to date" : "Plan for the year", text: plan === null ? "Not stated" : fmt(plan) },
+  ];
+  return { crumb: path.join(" › ") || "All segments", title: stage.label, boxes, note: cell.plan_note, line: "Nothing further sits behind this number." };
+}

@@ -20,9 +20,9 @@
 .plan { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-control); font-size: 13px; font-weight: 500; }
 .plan span { font-weight: 400; color: var(--ink-3); }
 .asof { font-size: 13px; color: var(--ink-2); }
-.seg { display: flex; padding: 2px; border-radius: var(--radius-control); background: var(--hover); }
-.seg button { height: 28px; padding: 0 10px; border: 0; border-radius: 4px; background: transparent; font-size: 13px; color: var(--ink-2); cursor: pointer; }
-.seg button[aria-pressed="true"] { background: var(--paper); font-weight: 500; color: var(--ink); }
+.period { display: flex; padding: 2px; border-radius: var(--radius-control); background: var(--hover); }
+.period button { height: 28px; padding: 0 10px; border: 0; border-radius: 4px; background: transparent; font-size: 13px; color: var(--ink-2); cursor: pointer; }
+.period button[aria-pressed="true"] { background: var(--paper); font-weight: 500; color: var(--ink); }
 .alert { margin: 16px 24px 0; padding: 10px 14px; border-radius: var(--radius-control); background: var(--behind-wash); color: var(--behind-text); font-weight: 500; }
 .alert ul { margin: 4px 0 0; padding-left: 18px; font-weight: 400; }
 
@@ -87,7 +87,7 @@ button.lane:hover { background: var(--hover); }
 .info .pop p:last-child { margin: 0; }
 
 /* the drawer's shell; what goes in it is in detail.css */
-.drawer { position: fixed; top: 52px; right: 0; bottom: 0; z-index: 2; width: 468px; max-width: 100%; padding: 18px 24px 24px; display: flex; flex-direction: column; gap: 24px; overflow-y: auto; background: var(--paper); border-left: 1px solid var(--line); box-shadow: var(--shadow-drawer); }
+.drawer { position: fixed; top: 52px; right: 0; bottom: 0; z-index: 5; width: 468px; max-width: 100%; padding: 18px 24px 24px; display: flex; flex-direction: column; gap: 24px; overflow-y: auto; background: var(--paper); border-left: 1px solid var(--line); box-shadow: var(--shadow-drawer); }
 
 @media (max-width: 775px) {
   .side { flex-basis: 100%; flex-direction: row; flex-wrap: wrap; align-items: center; border-right: 0; border-bottom: 1px solid var(--line); padding: 8px 12px; gap: 4px 8px; }

@@ -1,12 +1,10 @@
 // Rendering and events. Every figure comes from the view models; this file only lays them out.
-import { buildView, fmtDate } from "./model.js";
-import { cellFigures, cellTitle, visibleStages, funnelRows, toggleLane, splitNext, drillChips, encodeHash, decodeHash, headline } from "./funnel-model.js";
+import { buildView, fmtDate, arrangeTable, toggleScenario } from "./model.js";
+import { ui, esc, drawerModel, drawerHtml } from "./drawer.js";
+import { cellFigures, cellTitle, drawerFor, visibleStages, funnelRows, toggleLane, splitNext, drillChips, encodeHash, decodeHash, headline } from "./funnel-model.js";
 
 const DATA = "data/demand_limited_1.json";
 const FIXTURE = "funnel.fixture.json"; // stands in until the document carries its own funnel block
-
-const esc = (s) =>
-  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 const ICONS = {
   funnel: `<rect x="2" y="3" width="12" height="10" rx="1.5"></rect><path d="M2 6.5h12M2 10h12M6 3v10"></path>`,
@@ -41,7 +39,7 @@ function renderTopbar() {
     <div class="plan">${esc(`FY${String(m.fiscal_year).slice(-2)} plan ${m.plan_version.split("-").pop()}`)} <span>frozen ${esc(fmtDate(m.freeze_date, false))}</span></div>
     <span class="asof">As of ${esc(fmtDate(funnel.window.as_of, true))}</span>
     <span class="grow"></span>
-    <div class="seg" role="group" aria-label="Period">${period("todate", "To date")}${period("full", "Full year")}</div>
+    <div class="period" role="group" aria-label="Period">${period("todate", "To date")}${period("full", "Full year")}</div>
   </header>`;
 }
 
@@ -116,10 +114,47 @@ function renderAlert() {
   return `<div class="alert" role="alert">${esc(failing.text)}<ul>${list}</ul></div>`;
 }
 
+/** The open drawer and what it needs: from the open cell in the hash, or an assumption opened in the bridge view. */
+function currentDrawer() {
+  if (!state.cell) return null;
+  const row = funnel.rows.find((r) => r.id === state.cell.row);
+  const stage = funnel.stages.find((s) => s.id === state.cell.stage);
+  const known = { evidence: new Set([...Object.keys(doc.evidence_by_item ?? {}), ...Object.keys(doc.scenario_by_item ?? {})]), grid: new Set(Object.keys(doc.grid)) };
+  const ctx = { row, stage, period: state.period };
+  let drawer = drawerFor(row, stage.id, known);
+  let model = drawer.kind === "figures" ? null : drawerModel(doc, funnel, drawer, ctx);
+  if (!model) {
+    drawer = { kind: "figures" };
+    model = drawerModel(doc, funnel, drawer, ctx);
+  }
+  return { drawer, model, ctx };
+}
+
+/** With the drawer over the grid's right side, make room to scroll the open cell clear of it. */
+function revealCell(scrolled) {
+  const box = document.getElementById("gridbox");
+  const cell = box?.querySelector('.cell[aria-expanded="true"]');
+  const drawer = $app.querySelector(".drawer");
+  if (!cell || !drawer || window.innerWidth < 776) return;
+  const need = cell.getBoundingClientRect().right + 16 - drawer.getBoundingClientRect().left;
+  if (need > 0) {
+    box.style.setProperty("--room", `${need + scrolled}px`);
+    box.scrollLeft = scrolled + need;
+  }
+}
+
 function render() {
   const focus = document.activeElement?.dataset?.key;
+  const keep = { grid: document.getElementById("gridbox")?.scrollLeft ?? 0, drawer: $app.querySelector(".drawer")?.scrollTop ?? 0 };
+  const open = currentDrawer();
   $app.innerHTML = `<div class="shell">${renderSidebar()}<div class="main">${renderTopbar()}${renderAlert()}
-    <main class="page"><h1>${esc(headline(funnel, state.period))}</h1>${renderPath()}${renderGrid()}${renderLegend()}</main></div></div>`;
+    <main class="page"><h1>${esc(headline(funnel, state.period))}</h1>${renderPath()}${renderGrid()}${renderLegend()}</main></div>
+    ${open ? drawerHtml(open.drawer, open.model) : ""}</div>`;
+  const box = document.getElementById("gridbox");
+  box.scrollLeft = keep.grid;
+  const panel = $app.querySelector(".drawer");
+  if (panel) panel.scrollTop = keep.drawer;
+  revealCell(keep.grid);
   if (focus) $app.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus();
 }
 
@@ -132,6 +167,25 @@ function go(change) {
   render();
 }
 
+function closeDrawer() {
+  if (!state.cell) return;
+  const key = `cell:${state.cell.row}:${state.cell.stage}`;
+  ui.table = {};
+  go({ cell: null });
+  $app.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
+}
+
+/** Clicking a header sorts by it; clicking the sorted header again reverses it. */
+function nextSortDir(key) {
+  const { model } = currentDrawer();
+  const current = arrangeTable(model.table, { sortKey: ui.table.sortKey, dir: ui.table.dir, limit: 1 });
+  if (current.sortKey === key) return current.dir === "asc" ? "desc" : "asc";
+  return SORT_FIRST.has(key) ? "asc" : "desc";
+}
+const SORT_FIRST = new Set(["id", "source", "stage", "month", "start", "planned", "employment", "assignment", "role", "segment"]);
+
+const redraw = () => render();
+
 const actions = {
   lane: (el) => go({ lanes: toggleLane(funnel, state.lanes, el.dataset.id) }),
   split: () => go({ lanes: splitNext(funnel, state.lanes) }),
@@ -140,13 +194,51 @@ const actions = {
   cell(el) {
     const { row, stage } = el.dataset;
     const same = state.cell?.row === row && state.cell.stage === stage;
+    ui.table = {};
+    ui.how = false;
+    ui.support = false;
     go({ cell: same ? null : { row, stage } });
+    if (!same) $app.querySelector(".close")?.focus();
+  },
+  close: closeDrawer,
+  scenario(el) {
+    ui.active = toggleScenario(ui.active, el.dataset.id, el.dataset.value);
+    render();
+    $app.querySelector(`[data-action="scenario"][data-value="${el.dataset.value}"]`)?.focus();
+  },
+  reset() {
+    ui.active = null;
+    render();
+  },
+  sort(el) {
+    ui.table = { ...ui.table, sortKey: el.dataset.key, dir: nextSortDir(el.dataset.key) };
+    redraw();
+  },
+  filter(el) {
+    ui.table = { ...ui.table, filter: el.dataset.value === "" ? null : el.dataset.value, all: false };
+    redraw();
+  },
+  showall() {
+    ui.table = { ...ui.table, all: true };
+    redraw();
+  },
+  how() {
+    ui.how = !ui.how;
+    redraw();
+  },
+  support() {
+    ui.support = !ui.support;
+    redraw();
   },
 };
 
 document.addEventListener("click", (event) => {
   const el = event.target.closest("[data-action]");
   if (el) actions[el.dataset.action]?.(el);
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeDrawer();
 });
 
 window.addEventListener("popstate", () => {

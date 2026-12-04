@@ -15,6 +15,7 @@ import {
   drawerFor,
   headline,
   cellTitle,
+  figuresDrawer,
 } from "./funnel-model.js";
 
 const fixture = JSON.parse(readFileSync(new URL("./funnel.fixture.json", import.meta.url)));
@@ -137,6 +138,31 @@ test("a missing plan says why, a missing actual says nothing was measured", () =
   assert.deepEqual(cellTitle(fixture, row, stage("mqls"), "full"), ["Enterprise: MQLs", "Actual to date 51", "Forecast for the year 94.9", "No plan: The plan states MQLs by marketing program only"]);
   const none = fixture.rows.find((r) => r.id === "enterprise.sales");
   assert.equal(cellTitle(fixture, none, stage("mqls"), "full")[1], "Not measured: Only marketing sources have an MQL stage");
+});
+
+// ---- the drawer for a cell with nothing further behind it ---------------------------------------------
+
+test("a plain cell's drawer: its path, its figures, the plan or why there is none, and one line", () => {
+  const row = fixture.rows.find((r) => r.id === "enterprise.marketing");
+  const d = figuresDrawer(fixture, row, stage("bookings"), "full");
+  assert.equal(d.crumb, "Enterprise › Marketing");
+  assert.equal(d.title, "Bookings");
+  assert.deepEqual(d.boxes, [
+    { label: "Actual to date", text: "$773K" },
+    { label: "Forecast for the year", text: "$1.46M" },
+    { label: "Plan for the year", text: "Not stated" },
+  ]);
+  assert.equal(d.note, "The plan states no bookings at this grain");
+  assert.equal(d.line, "Nothing further sits behind this number.");
+});
+
+test("the drawer follows the period, and the total reads as all segments", () => {
+  const total = fixture.rows.find((r) => r.id === "total");
+  const d = figuresDrawer(fixture, total, stage("mqls"), "todate");
+  assert.equal(d.crumb, "All segments");
+  assert.deepEqual(d.boxes.map((b) => b.label), ["Actual to date", "Forecast for the year", "Plan to date"]);
+  assert.equal(d.boxes[2].text, "1,980");
+  assert.equal(d.note, "Sum of the stated lines over the window");
 });
 
 // ---- the rows and the drill ---------------------------------------------------------------------
