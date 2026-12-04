@@ -48,9 +48,9 @@
 .row:last-child { border-bottom: 0; }
 .row.head { background: var(--mist); font-size: 12px; line-height: 16px; font-weight: 500; color: var(--ink-2); }
 .row.head span { padding: 10px 10px; }
-.row.head span:first-child { padding: 10px 12px; }
-.row.total { background: var(--mist); }
-.lane { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 64px; padding: 0 12px 0 calc(12px + var(--indent) * 18px); border: 0; background: transparent; text-align: left; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.row.head span:first-child { position: sticky; left: 0; z-index: 1; background: var(--mist); padding: 10px 12px; }
+.row.total, .row.total .lane { background: var(--mist); }
+.lane { position: sticky; left: 0; z-index: 1; background: var(--paper); display: flex; align-items: center; gap: 6px; width: 100%; min-height: 64px; padding: 0 12px 0 calc(12px + var(--indent) * 18px); border: 0; text-align: left; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .lane.sub { font-size: 13px; font-weight: 400; }
 button.lane { cursor: pointer; }
 button.lane:hover { background: var(--hover); }

@@ -46,8 +46,8 @@ button.item:hover, button.item:focus-visible { background: var(--mist); outline:
 .dhead { display: flex; align-items: flex-start; gap: 12px; }
 .dhead .grow { flex-grow: 1; }
 .split { display: flex; flex-direction: column; gap: 6px; }
-.toggle { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; border: 1px solid var(--line); padding: 10px 12px; border-radius: 4px; }
-.toggle.on { background: var(--ahead-wash); box-shadow: inset 3px 0 0 var(--peak); }
+.toggle { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; border: 1px solid var(--line); padding: 10px 12px; border-radius: 4px; }
+.toggle.on { background: var(--mist); box-shadow: inset 3px 0 0 var(--peak); }
 .seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 4px; overflow: hidden; }
 .seg button { background: #fff; border: 0; padding: 6px 12px; cursor: pointer; min-height: 32px; }
 .seg button + button { border-left: 1px solid var(--line-strong); }
@@ -236,4 +236,4 @@ button.item, button.inrow { cursor: pointer; }
 .rates .behind .big { color: var(--behind-text); }
 .rates .ahead .big { color: var(--ahead-text); }
 .toggle .info .pop { top: 28px; bottom: auto; }
-.toggle .info { margin-left: 0; }
+.tgl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
