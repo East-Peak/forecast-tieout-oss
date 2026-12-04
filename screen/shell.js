@@ -1,0 +1,25 @@
+// The sidebar shared by the funnel screen and the accuracy page.
+const ICONS = {
+  funnel: `<rect x="2" y="3" width="12" height="10" rx="1.5"></rect><path d="M2 6.5h12M2 10h12M6 3v10"></path>`,
+  deals: `<path d="M3 4h10M3 8h10M3 12h6"></path>`,
+  assumptions: `<path d="M3 5h6M12 5h1M3 11h1M7 11h6"></path><circle cx="10.5" cy="5" r="1.5"></circle><circle cx="5.5" cy="11" r="1.5"></circle>`,
+  checks: `<path d="M3 8.5l3 3 7-7"></path>`,
+  accuracy: `<circle cx="8" cy="8" r="5.5"></circle><circle cx="8" cy="8" r="2"></circle>`,
+};
+
+export const icon = (name) => `<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">${ICONS[name]}</svg>`;
+
+/** `href(view)` gives the address of a view on the funnel page; `checks` is the count text, when the page has it. */
+export function sidebarHtml({ current, href, checks = "", note = "" }) {
+  const link = (view, label, extra = "") =>
+    `<a class="nav" href="${href(view)}"${current === view ? ' aria-current="page"' : ""} data-key="nav:${view}">${icon(view)}${label}${extra}</a>`;
+  return `<nav class="side" aria-label="Views">
+    <div class="wordmark"><img src="ep-icon.svg" alt="">Forecast Tieout</div>
+    ${link("funnel", "Funnel")}${link("deals", "Deals")}${link("assumptions", "Plan assumptions")}
+    <div class="group">Trust</div>
+    <a class="nav" href="scorecard.html"${current === "accuracy" ? ' aria-current="page"' : ""} data-key="nav:accuracy">${icon("accuracy")}Forecast accuracy</a>
+    ${link("checks", "Checks", checks ? `<span class="count">${checks}</span>` : "")}
+    <span class="grow"></span>
+    <div class="note">${note}</div>
+  </nav>`;
+}

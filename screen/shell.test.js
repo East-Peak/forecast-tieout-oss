@@ -1,0 +1,20 @@
+// The sidebar both pages share.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { sidebarHtml } from "./shell.js";
+
+const hrefs = (view) => `index.html#${view}`;
+
+test("the sidebar lists the views and the trust pages, and marks the current one", () => {
+  const html = sidebarHtml({ current: "accuracy", href: hrefs, checks: "665 of 665", note: "Synthetic company" });
+  for (const label of ["Funnel", "Deals", "Plan assumptions", "Forecast accuracy", "Checks"]) assert.ok(html.includes(label), label);
+  assert.equal(html.match(/aria-current="page"/g).length, 1);
+  assert.match(html, /<a class="nav" href="scorecard.html" aria-current="page"[^>]*>[\s\S]*Forecast accuracy/);
+  assert.match(html, /href="index.html#deals"/);
+  assert.ok(html.includes("665 of 665") && html.includes("Synthetic company"));
+});
+
+test("a page without the check count shows the link alone", () => {
+  const html = sidebarHtml({ current: "funnel", href: hrefs });
+  assert.ok(!html.includes('class="count"'));
+});
