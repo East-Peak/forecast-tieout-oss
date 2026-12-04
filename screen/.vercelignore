@@ -1,5 +1,6 @@
 *.test.js
-*.fixture.json
+scorecard.fixture.json
 README.md
 package.json
 scorecard-limits.txt
+# TODO: ignore funnel.fixture.json once the document carries its own `funnel` block.
