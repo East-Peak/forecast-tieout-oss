@@ -256,6 +256,18 @@ test("an expanded lane shows its children in place, indented a level deeper", ()
   assert.equal(total.expandable, false);
 });
 
+test("an expandable lane says what a click does; one that cannot expand says nothing", () => {
+  const rows = funnelRows(fixture, ["Enterprise"]);
+  const tip = (id) => rows.find((r) => r.id === id).tip;
+  assert.equal(tip("Enterprise"), "Hide the source groups of Enterprise");
+  assert.equal(tip("Mid-Market"), "Split Mid-Market by source group");
+  assert.equal(tip("Enterprise/Marketing"), "Split Enterprise › Marketing by source");
+  assert.equal(tip("total"), null);
+  const all = funnelRows(fixture, ["Enterprise", "Enterprise/Marketing"]);
+  assert.equal(all.find((r) => r.id === "Enterprise/Marketing").tip, "Hide the sources of Enterprise › Marketing");
+  assert.equal(all.find((r) => r.id === "Enterprise/Marketing/ABM").tip, null);
+});
+
 test("every lane that has children expands, a source does not", () => {
   const all = fixture.rows.filter((r) => r.level !== "total").map((r) => r.id);
   const rows = funnelRows(fixture, all);

@@ -87,9 +87,9 @@ function renderCell(row, stage, byId) {
 function renderRow(row, stages) {
   const name = row.level === "total" ? "All segments" : displayLabel(row);
   const cls = `lane${row.level === "source_group" || row.level === "source" ? " sub" : ""}`;
-  const chev = row.expandable ? (row.open ? "▾" : "▸") : "";
+  const chev = `<svg class="chev" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"></path></svg>`;
   const lane = row.expandable
-    ? `<button type="button" class="${cls}" style="--indent:${row.indent}" data-action="lane" data-id="${esc(row.id)}" data-key="lane:${esc(row.id)}" aria-expanded="${row.open}"><span class="chev" aria-hidden="true">${chev}</span>${esc(name)}</button>`
+    ? `<button type="button" class="${cls}" style="--indent:${row.indent}" data-action="lane" data-id="${esc(row.id)}" data-key="lane:${esc(row.id)}" aria-expanded="${row.open}" title="${esc(row.tip)}">${chev}${esc(name)}</button>`
     : `<div class="${cls}" style="--indent:${row.indent}"><span class="chev"></span>${esc(name)}</div>`;
   return `<div class="row${row.level === "total" ? " total" : ""}">${lane}${stages.map((s) => renderCell(row, s)).join("")}</div>`;
 }

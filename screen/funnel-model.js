@@ -106,7 +106,11 @@ export function funnelRows(funnel, lanes) {
   const out = [];
   const walk = (row) => {
     const expandable = canOpen(funnel, row);
-    out.push({ ...row, indent: Math.max(0, LEVEL_DEPTH[row.level] - 1), expandable, open: expandable && open.has(row.id) });
+    const isOpen = expandable && open.has(row.id);
+    const what = SPLIT_NAME[row.level];
+    const name = lanePath(funnel, row).crumb;
+    const tip = !expandable ? null : isOpen ? `Hide the ${what}s of ${name}` : `Split ${name} by ${what}`;
+    out.push({ ...row, indent: Math.max(0, LEVEL_DEPTH[row.level] - 1), expandable, open: isOpen, tip });
     if (row.level === "total" || (expandable && open.has(row.id))) childrenOf(funnel, row.id).forEach(walk);
   };
   funnel.rows.filter((r) => r.parent === null).forEach(walk);
