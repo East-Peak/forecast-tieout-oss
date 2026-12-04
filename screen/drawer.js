@@ -395,7 +395,7 @@ function renderSeriesDrawer(d) {
     <div class="rates${d.boxes.length === 2 ? " two" : ""}">${boxes}</div>
     ${d.composition ? renderComposition(d.composition) : ""}
     ${d.chart ? renderMonths(d.chart) : ""}
-    ${d.notes.map((n) => `<div class="small">${esc(n)}.</div>`).join("")}${link}
+    ${d.notes.map((n) => `<div class="small">${esc(n.charAt(0).toUpperCase() + n.slice(1))}.</div>`).join("")}${link}
     ${tabs}${d.records ? renderTable(d.records.table, "drawer") : ""}`;
 }
 

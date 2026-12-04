@@ -87,7 +87,7 @@ function renderCell(row, stage, byId) {
       aria-expanded="${open}" aria-label="${esc(lines.join(". "))}" title="${esc(lines.join("\n"))}">
     <span class="figline"><span class="fig">${esc(f.text)}${f.fy && f.text !== "–" ? `<span class="fytag" title="This is a full-year figure; it is not available by month.">FY</span>` : ""}</span><span class="pct">${esc(f.pct)}</span></span>
     ${bar}
-    <span class="subs"><span>${esc(f.left)}</span><span${f.why ? ` title="${esc(f.why)}"` : ""}>${esc(f.right)}</span></span>
+    <span class="subs${f.left ? "" : " solo"}">${f.left ? `<span>${esc(f.left)}</span>` : ""}<span${f.why ? ` title="${esc(f.why)}"` : ""}>${esc(f.right)}</span></span>
   </button>`;
 }
 
@@ -185,7 +185,7 @@ function render() {
   const old = document.getElementById("gridbox");
   const keep = { grid: old?.scrollLeft ?? 0, room: old?.style.getPropertyValue("--room") ?? "", drawer: $app.querySelector(".drawer")?.scrollTop ?? 0 };
   const open = currentDrawer();
-  $app.innerHTML = `<div class="shell">${renderSidebar()}<div class="main">${renderTopbar()}${renderAlert()}
+  $app.innerHTML = `<div class="shell">${renderSidebar()}<div class="main${open && state.view !== "funnel" ? " with-drawer" : ""}">${renderTopbar()}${renderAlert()}
     ${renderPage()}</div>
     ${open ? drawerHtml(open.drawer, open.model) : ""}</div>`;
   const box = document.getElementById("gridbox");

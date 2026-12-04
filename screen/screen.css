@@ -79,7 +79,7 @@ button.lane[aria-expanded="true"] .chev { transform: rotate(90deg); color: var(-
 
 .subs span { min-height: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* where a cell is too narrow for one line, every cell stacks forecast over plan, so every row is as tall as the rest */
-@container (max-width: 139px) { .subs { flex-direction: column; } }
+@container (max-width: 139px) { .subs { flex-direction: column; } .subs.solo { align-items: flex-end; } }
 
 /* the legend and the info control */
 .legend { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; font-size: 12px; line-height: 16px; color: var(--ink-2); }
@@ -148,3 +148,11 @@ button.lane[aria-expanded="true"] .chev { transform: rotate(90deg); color: var(-
 .path .note { font-size: 12px; color: var(--ink-2); }
 .path .note:empty { display: none; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* a page that is not the grid makes room for the open drawer, so nothing sits under it */
+@media (min-width: 776px) {
+  .main.with-drawer .page { padding-right: calc(560px + 24px); }
+  .main.with-drawer .panel .expand { grid-template-columns: minmax(0, 1fr); overflow-x: auto; }
+}
+
+.subs.solo { justify-content: flex-end; }
