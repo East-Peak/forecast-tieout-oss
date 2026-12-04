@@ -1,0 +1,69 @@
+/* The accuracy scorecard page: the brand tokens, a white top bar, and its own panels. */
+.bad { color: var(--behind-text); }
+.small { font-size: 11px; color: var(--ink-2); }
+.hint { font-size: 11px; color: var(--ink-3); text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+.bar { min-height: 52px; display: flex; align-items: center; gap: 6px 18px; padding: 8px 24px; border-bottom: 1px solid var(--line); }
+.bar .brand { font: 600 16px/20px var(--display); color: var(--peak); }
+.bar .dim { color: var(--ink-2); font-size: 13px; }
+.bar .fill { flex-grow: 1; }
+.bar .barlink { font-size: 13px; }
+.bar .synthetic { font-size: 12px; color: var(--ink-3); }
+.top { padding: 20px 24px 8px; }
+h1 { margin: 0 0 14px; max-width: 820px; font: 600 20px/26px var(--display); text-wrap: balance; }
+.figures { display: flex; flex-wrap: wrap; gap: 14px 36px; }
+.figure .label { font: 500 12px/16px var(--sans); color: var(--ink-2); }
+.figure .value { font: 600 22px var(--display); }
+.figure .sub { font-size: 11px; color: var(--ink-3); }
+.sheet { margin: 14px 24px 0; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-panel); overflow-x: auto; }
+.foot { margin: 10px 24px 28px; font-size: 11px; color: var(--ink-3); }
+.plainlist { margin: 4px 0 8px; padding-left: 18px; color: var(--ink-2); max-width: 90ch; }
+.plainlist li { margin: 2px 0; }
+.subline { margin: 8px 0 0; color: var(--ink-2); font-size: 12px; }
+.scsheet { overflow: visible; margin-top: 18px; }
+.srow { display: grid; grid-template-columns: 170px repeat(2, minmax(0, 1fr)); gap: 0 32px; padding: 18px 20px; border-top: 1px solid var(--line); }
+.srow.shead { border-top: 0; padding-bottom: 6px; }
+.colname { font: 500 11px Inter, system-ui, sans-serif; color: var(--ink-2); }
+.rname { font-weight: 600; }
+.figs { display: grid; grid-template-columns: repeat(3, minmax(0, auto)); justify-content: start; gap: 0 28px; }
+.figs .figure .value { font-size: 20px; white-space: nowrap; }
+.sublabel { margin: 16px 0 6px; }
+.cmp { display: flex; flex-direction: column; gap: 5px; }
+.cmprow { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 10px; align-items: center; font-size: 12px; color: var(--ink-2); }
+.cmprow .own { color: var(--ink); font-weight: 600; }
+.cname { white-space: nowrap; }
+.cval { position: absolute; top: -3px; line-height: 14px; white-space: nowrap; }
+.track { display: block; height: 8px; position: relative; border-left: 1px solid var(--ink-3); }
+.track i { position: absolute; left: 0; top: 0; bottom: 0; display: block; }
+.track .mine { background: var(--peak); }
+.track .theirs { background: #b9c0c8; }
+.strip { position: relative; margin: 0 16px; border-bottom: 1px solid var(--line-strong); }
+.strip .gl { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); }
+.strip .gl.zero { background: var(--ink-3); }
+.mrow { position: absolute; left: 0; right: 0; height: 8px; }
+.mrow:hover { background: var(--mist); }
+.mrow .rng { position: absolute; top: 3px; height: 2px; background: #b9c0c8; display: block; }
+.mrow .rng.off { background: var(--behind-text); }
+.mrow .dotm { position: absolute; top: 1px; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: var(--peak); display: block; }
+.ticks { position: relative; height: 16px; margin: 0 16px; font-size: 11px; color: var(--ink-3); }
+.ticks .tl { position: absolute; top: 3px; transform: translateX(-50%); white-space: nowrap; }
+.ticks .tl.zero { color: var(--ink); font-weight: 500; }
+.sect { border-top: 1px solid var(--line); padding: 18px 20px 16px; }
+.sect h2 { margin: 0 0 4px; font: 600 13px Inter, system-ui, sans-serif; }
+.sect .note { margin: 0 0 8px; max-width: 90ch; }
+.sect .plainlist { margin: 8px 0 0; }
+.stable { max-width: 520px; }
+.trow { display: grid; grid-template-columns: 170px repeat(2, minmax(0, 1fr)); gap: 12px; border-top: 1px solid var(--line); padding: 7px 0; align-items: baseline; }
+.trow.thead { border-top: 0; font: 500 11px Inter, system-ui, sans-serif; color: var(--ink-2); padding-bottom: 4px; }
+.trow.group > div { grid-column: 1 / -1; }
+.trow.group { background: transparent; color: var(--ink-2); font-weight: 500; padding-bottom: 3px; }
+.trow b { font: 600 15px var(--display); }
+.trow .r { text-align: right; }
+/* the date shows in each cell only where the column headings are gone */
+.cellhead { display: none; font: 600 12px Inter, system-ui, sans-serif; margin-bottom: 8px; }
+@media (max-width: 900px) {
+  .cellhead { display: block; }
+  .srow { grid-template-columns: minmax(0, 1fr); gap: 14px 0; }
+  .srow.shead { display: none; }
+  .figs { gap: 0 20px; }
+  .trow { grid-template-columns: 110px repeat(2, minmax(0, 1fr)); }
+}

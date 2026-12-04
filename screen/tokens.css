@@ -1,0 +1,46 @@
+/* The Forecast Tieout brand tokens (brand-tokens.json) and the base every page shares. */
+:root {
+  --paper: #ffffff;
+  --mist: #f6f8f6;
+  --hover: #eef2ef;
+  --line: #e2e7e3;
+  --line-strong: #c9d1cb;
+  --ink: #14241c;
+  --ink-2: #4d5a53;
+  --ink-3: #66736c;
+  --peak: #123d2b;
+  --on-peak: #ffffff;
+  --ahead: #42c17e;
+  --ahead-text: #197a4a;
+  --ahead-wash: #e9f7ef;
+  --behind: #e23b37;
+  --behind-text: #c22a26;
+  --behind-wash: #fdecea;
+  --highlighter: #f7dc3c;
+  --highlighter-wash: #fef9d7;
+  --link: #23549b;
+  --series-2: #4fa5c6;
+  --series-3: #f48d2f;
+  --series-4: #c16bc6;
+  --display: Onest, Inter, system-ui, sans-serif;
+  --sans: Inter, system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --radius-bar: 2px;
+  --radius-control: 6px;
+  --radius-panel: 10px;
+  --shadow-drawer: -8px 0 24px rgba(20, 36, 28, 0.08);
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 14px/20px var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+button { font: inherit; color: inherit; }
+a { color: var(--link); text-decoration: none; }
+a:hover { color: var(--ink); }
+a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+.loading, .failure { padding: 28px; color: var(--ink-2); }

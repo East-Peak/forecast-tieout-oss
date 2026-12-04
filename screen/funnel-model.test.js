@@ -14,6 +14,7 @@ import {
   decodeHash,
   drawerFor,
   headline,
+  cellTitle,
 } from "./funnel-model.js";
 
 const fixture = JSON.parse(readFileSync(new URL("./funnel.fixture.json", import.meta.url)));
@@ -89,7 +90,7 @@ test("no plan: the figure and forecast show, no verdict, no bar, and the reason 
   assert.equal(f.pct, "");
   assert.equal(f.bar, null);
   assert.equal(f.left, "fcst 95");
-  assert.equal(f.right, "plan not stated");
+  assert.equal(f.right, "no plan");
   assert.equal(f.why, "The plan states MQLs by marketing program only");
 });
 
@@ -105,6 +106,7 @@ test("a cell with no actual shows a dash", () => {
   assert.equal(f.text, "–");
   assert.equal(f.verdict, "none");
   assert.equal(f.left, "");
+  assert.equal(f.right, "");
   assert.equal(f.why, "Only marketing sources have an MQL stage");
 });
 
@@ -118,6 +120,23 @@ test("six columns by default, all eight on request, always in the funnel's order
   assert.deepEqual(visibleStages(fixture, false).map((s) => s.id), ["mqls", "opportunities_created", "win_rate", "won_deals", "average_deal", "bookings"]);
   assert.equal(visibleStages(fixture, true).length, 8);
   assert.deepEqual(visibleStages(fixture, true).map((s) => s.id), fixture.stages.map((s) => s.id));
+});
+
+// ---- the values behind a cell, for hover ------------------------------------------------------------
+
+test("hovering a cell lists every value behind it", () => {
+  const row = fixture.rows.find((r) => r.id === "enterprise.marketing");
+  assert.deepEqual(cellTitle(fixture, row, stage("win_rate"), "full"), ["Enterprise, Marketing: Win rate", "The CRM shows 13.3% (56 deals)", "Plan 28%"]);
+  const won = fixture.rows.find((r) => r.id === "enterprise");
+  assert.deepEqual(cellTitle(fixture, won, stage("won_deals"), "full"), ["Enterprise: Deals won", "Actual to date 7", "Forecast for the year 13.2", "Plan for the year 9.4"]);
+  assert.deepEqual(cellTitle(fixture, won, stage("won_deals"), "todate").slice(-1), ["Plan to date 3.7"]);
+});
+
+test("a missing plan says why, a missing actual says nothing was measured", () => {
+  const row = fixture.rows.find((r) => r.id === "enterprise");
+  assert.deepEqual(cellTitle(fixture, row, stage("mqls"), "full"), ["Enterprise: MQLs", "Actual to date 51", "Forecast for the year 94.9", "No plan: The plan states MQLs by marketing program only"]);
+  const none = fixture.rows.find((r) => r.id === "enterprise.sales");
+  assert.equal(cellTitle(fixture, none, stage("mqls"), "full")[1], "Not measured: Only marketing sources have an MQL stage");
 });
 
 // ---- the rows and the drill ---------------------------------------------------------------------

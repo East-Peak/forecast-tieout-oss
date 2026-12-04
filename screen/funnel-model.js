@@ -31,7 +31,7 @@ export function cellFigures(cell, stage, period) {
   const open = forecast !== null && !toDate; // a forecast is held against the plan for the year
   const basis = cell.basis ? `${count(cell.basis.count)} ${cell.basis.noun}` : "";
   const left = forecast !== null ? `fcst ${fmt(forecast)}` : basis;
-  const out = { text: hasActual ? fmt(cell.actual) : "–", pct: "", verdict: "none", bar: null, left: hasActual ? left : "", right: "plan not stated", why: cell.plan_note };
+  const out = { text: hasActual ? fmt(cell.actual) : "–", pct: "", verdict: "none", bar: null, left: hasActual ? left : "", right: hasActual ? "no plan" : "", why: cell.plan_note };
   if (!hasActual || plan === null || plan === 0) return out;
   const measured = open ? forecast : cell.actual;
   const ratio = measured / plan;
@@ -193,4 +193,24 @@ export function headline(funnel, period) {
       ? `${list(behind)} ${are(behind)} behind`
       : `${list(behind)} ${are(behind)} behind, ${list(ahead)} ${are(ahead)} ahead`;
   return `${lead} against a plan of ${show(against, "cents")}, ${standing}; ${split}.`;
+}
+
+// ---- the values behind a cell -------------------------------------------------------------------
+
+/** Every value behind a cell, one line each: what hover shows, and what a screen reader hears. */
+export function cellTitle(funnel, row, stage, period) {
+  const cell = row.cells[stage.id];
+  const fmt = (n) => show(n, stage.unit);
+  const parent = funnel.rows.find((r) => r.id === row.parent);
+  const where = row.level === "source_group" ? `${parent.label}, ${row.label}` : row.label;
+  const lines = [`${where}: ${stage.label}`];
+  if (cell.actual === null) return [...lines, `Not measured: ${cell.plan_note ?? "no value at this grain"}`];
+  const basis = cell.basis ? ` (${count(cell.basis.count)} ${cell.basis.noun})` : "";
+  lines.push(cell.evidence_id ? `The CRM shows ${fmt(cell.actual)}${basis}` : `Actual to date ${fmt(cell.actual)}`);
+  if (cell.forecast !== null) lines.push(`Forecast for the year ${fmt(cell.forecast)}`);
+  const toDate = period === "todate";
+  const plan = toDate ? cell.plan_to_date : cell.plan;
+  const name = cell.evidence_id ? "Plan" : toDate ? "Plan to date" : "Plan for the year";
+  lines.push(plan === null ? `No plan${cell.plan_note ? `: ${cell.plan_note}` : ""}` : `${name} ${fmt(plan)}`);
+  return lines;
 }
