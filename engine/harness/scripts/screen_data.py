@@ -1865,9 +1865,15 @@ def _funnel_checks(doc: dict) -> list[dict]:
                 ):  # lines of different bases (stated, implied) do not add
                     if None in values or len({c["plan_basis"] for c in cells}) > 1:
                         continue
-                elif values[0] is None or all(v is None for v in values[1:]):
-                    continue
-                gaps.append(abs(sum(v or 0 for v in values[1:]) - values[0]))
+                else:  # a missing figure passes only where the cell is marked not applicable
+                    missing = [
+                        c for c in cells if c[field] is None and not c["not_applicable"]
+                    ]
+                    if missing or all(c["not_applicable"] for c in cells):
+                        if missing:
+                            gaps.append(1)
+                        continue
+                gaps.append(abs(sum(v or 0 for v in values[1:]) - (values[0] or 0)))
             checks.append(_check(f"funnel_children_sum_to_parent:{stage}:{field}", max(gaps, default=0), 0,
                                  0 if unit == "cents" else RATE_TOLERANCE, unit=unit, compared=len(gaps),
                                  reason="no parent had every child's figure"))  # fmt: skip
@@ -3082,6 +3088,7 @@ def build(root: Path, variant: str, seed: int, sensitivity: bool = False) -> dic
             plan.lines,
             fc,
             tie.forecast,
+            mid.snapshot,
         ),
     }
     return assemble(

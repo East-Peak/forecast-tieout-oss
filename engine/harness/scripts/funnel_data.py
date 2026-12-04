@@ -31,6 +31,12 @@ STAGES = (
     ("average_deal", "Average deal", "money", "cents"),
     ("bookings", "Bookings", "money", "cents"),
 )
+QUERIED = (
+    "mqls",
+    "won_deals",
+    "bookings",
+)  # read from the as-of queries; opportunities come from the snapshot
+CENSORED = "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled"
 MEASURED = (
     "mqls",
     "opportunities_created",
@@ -214,39 +220,41 @@ def _plan_cell(
 
 
 def _evidence_cell(found: dict | None, stage: str, ids: set) -> dict:
-    """What the CRM shows for a rate or median: the engine's evidence value at the lane the plan states it, else null and why."""
+    """A rate or median shows no actual to date (it would be censored); `modeled` is the engine's evidence value
+    at the lane the plan states it, the one the forecast uses, else null and why."""
     if found is None:
         return {
-            "actual_note": f"the engine states no evidence value for {stage} at this level"
+            "actual_note": CENSORED,
+            "modeled_note": f"the engine states no evidence value for {stage} at this level",
         }
     value = found["evidence_value"]
     field, noun = EVIDENCED[stage]
     return {
-        "actual": value,
-        "actual_note": None if value is not None else found["evidence_note"] or "the engine has no evidence value for this lane",
+        "actual_note": CENSORED,
+        "modeled": value,
+        "modeled_note": None if value is not None else found["evidence_note"] or "the engine has no evidence value for this lane",
         "basis": None if value is None else {"count": found[field], "noun": noun},
         "evidence_id": found["item_id"] if found["item_id"] in ids else None,
     }  # fmt: skip
 
 
 def _average_deal(cells: dict) -> None:
-    """Fill a row's average deal where the plan states none: its bookings over its won deals, column by column.
-    An identity over the row's own cells, not a blend; the stated lanes keep their evidence value and plan."""
+    """A row's average deal in each column: its bookings over its won deals (an identity over its own cells, not a
+    blend). The plan stays the stated value where the plan states one; elsewhere it is derived the same way."""
     cell, bookings, wins = cells["average_deal"], cells["bookings"], cells["won_deals"]
     over = lambda field: (
         round(bookings[field] / wins[field])
         if bookings[field] is not None and wins[field]
         else None
     )
-    cell["forecast"] = over("forecast")
-    if cell["plan_basis"] == "stated":
-        return
-    cell["actual"] = over("actual")
+    cell["actual"], cell["forecast"] = over("actual"), over("forecast")
     cell["actual_note"] = (
         "bookings over deals won"
         if cell["actual"] is not None
         else "no deals won: no average"
     )
+    if cell["plan_basis"] == "stated":
+        return
     cell["plan"], cell["plan_to_date"] = over("plan"), over("plan_to_date")
     if cell["plan"] is not None or cell["plan_to_date"] is not None:
         cell["plan_basis"], cell["plan_note"] = (
@@ -280,13 +288,14 @@ def funnel_block(src: dict, items: list[dict], evidence_ids: set) -> dict:
         built = cells[row.id] = {}
         for stage, label, kind, unit in STAGES:
             cell = {"actual": None, "actual_note": None, "forecast": None, "plan": None, "plan_to_date": None,
-                    "plan_basis": None, "plan_note": None, "basis": None, "evidence_id": None}  # fmt: skip
+                    "plan_basis": None, "plan_note": None, "basis": None, "evidence_id": None,
+                    "modeled": None, "modeled_note": None, "not_applicable": False}  # fmt: skip
             if stage in MEASURED:
-                value, note = src["actual"].get(
+                value, note, na = src["actual"].get(
                     (stage, row.level, tuple(row.dims.values())),
-                    (None, "the query returned no cell"),
+                    (None, "the query returned no cell", False),
                 )
-                cell.update(actual=value, actual_note=note)
+                cell.update(actual=value, actual_note=note, not_applicable=na)
                 if stage == "bookings":
                     cell["forecast"] = _over(src["ahead"], mine, stage)
                 elif value is not None:
@@ -341,7 +350,7 @@ def measured(root, as_of: date, start: date) -> dict:
     )
     known_at = datetime(as_of.year, as_of.month, as_of.day, 23, 59, 59)
     out = {}
-    for metric in MEASURED:
+    for metric in QUERIED:
         for level, by in (
             ("total", []),
             ("segment", ["segment"]),
@@ -358,7 +367,38 @@ def measured(root, as_of: date, start: date) -> dict:
                 as_of,
                 known_at=known_at,
             ):
-                out[metric, level, tuple(c.key)] = (c.value, _reason(c))
+                out[metric, level, tuple(c.key)] = (
+                    c.value,
+                    _reason(c),
+                    c.applicability == "not_applicable",
+                )
+    return out
+
+
+def admissions(snapshot, months) -> dict:
+    """Opportunities to date at every level: the snapshot's admissions, the measure the forecast continues from. They
+    include admitted leads whose opportunity never reached an extract, so they can exceed a created-date count."""
+    columns = [i for i, m in enumerate(snapshot.months) if m in months]
+    measure = snapshot.admissions
+    note = (
+        None
+        if measure.bound == "exact"
+        else f"{measure.bound.replace('_', ' ')}: the model's admissions are not exact"
+    )
+    out = {}
+    for i, lane in enumerate(snapshot.lanes):
+        m = _members(lane)
+        gap = measure.missing is not None and bool(measure.missing[i, columns].any())
+        value = None if gap else int(measure.values[i, columns].sum())
+        for level, key in (("total", ()), ("segment", (m["segment"],)), ("source_group", (m["segment"], m["source.group"])), ("source", (m["segment"], m["source"]))):  # fmt: skip
+            old = out.get(("opportunities_created", level, key), (0, note, False))[0]
+            out["opportunities_created", level, key] = (
+                None if None in (old, value) else old + value,
+                note
+                if value is not None
+                else "admissions missing for a lane-month in the window",
+                False,
+            )
     return out
 
 
@@ -387,9 +427,10 @@ def sources(
     plan_lines,
     forecast,
     implied,
+    snapshot,
 ) -> dict:
     """What `funnel_block` reads. `forecast` is the current run (the grid's forecast); `implied` the tie-out's
-    run from the plan's inputs. Months ahead are the run's own months in the fiscal year after the as-of date."""
+    run from the plan's inputs; `snapshot` the evidence snapshot whose admissions are the opportunities to date. Months ahead are the run's own months in the fiscal year after the as-of date."""
     first, last = year[0], year[-1]
     start = date(int(first[:4]), int(first[5:]), 1)
     end = date(
@@ -408,7 +449,7 @@ def sources(
         "window": {"fiscal_year_start": start.isoformat(), "as_of": as_of.isoformat(), "fiscal_year_end": end.isoformat()},
         "year": year,
         "to_date": to_date,
-        "actual": measured(root, as_of, start),
+        "actual": {**measured(root, as_of, start), **admissions(snapshot, to_date)},
         "ahead": ahead,
         "implied": {"year": lane_figures(implied, year), "to_date": lane_figures(implied, to_date)},
         "plan_lines": list(plan_lines),

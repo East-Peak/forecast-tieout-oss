@@ -58,11 +58,12 @@ def measured():
                 ("source", (segment, source)),
             ):
                 if value is None:
-                    out.setdefault((metric, *key), (None, "not applicable"))
+                    out.setdefault((metric, *key), (None, "not applicable", True))
                 else:
                     out[metric, *key] = (
                         ((out.get((metric, *key)) or (0, None))[0] or 0) + value,
                         None,
+                        False,
                     )
     return out
 
@@ -146,6 +147,9 @@ def test_every_cell_carries_the_documented_fields():
         "plan_note",
         "basis",
         "evidence_id",
+        "modeled",
+        "modeled_note",
+        "not_applicable",
     }
     assert all(set(c) == keys for r in block()["rows"] for c in r["cells"].values())
 
@@ -155,37 +159,75 @@ def test_a_measured_actual_is_the_query_value_and_a_cell_it_does_not_apply_to_sa
     assert cell(b, "Alpha", "mqls")["actual"] == 64
     na = cell(b, "Alpha/Sales", "mqls")
     assert na["actual"] is None and na["actual_note"] == "not applicable"
+    assert (
+        na["not_applicable"] is True
+        and cell(b, "Alpha", "mqls")["not_applicable"] is False
+    )
 
 
-def test_a_rate_actual_is_the_engine_evidence_value_at_the_lane_the_plan_states_it():
+def test_a_rate_is_modeled_at_the_lane_the_plan_states_it_and_its_actual_is_not_shown():
     c = cell(block(), "Alpha/Marketing", "win_rate")
-    assert c["actual"] == 0.13
+    assert c["modeled"] == 0.13 and c["modeled_note"] is None
     assert c["basis"] == {"count": 56.0, "noun": "deals"}
     assert c["evidence_id"] == "win_rate|" + WIN
+    assert c["actual"] is None and "censored" in c["actual_note"]
 
 
-def test_a_rate_has_no_actual_where_the_engine_has_no_evidence_value_and_says_so():
+def test_a_rate_has_no_modeled_value_where_the_engine_has_none_and_says_so():
     for row in ("total", "Alpha", "Alpha/Marketing/Paid"):
         c = cell(block(), row, "win_rate")
-        assert (
-            c["actual"] is None
-            and "no evidence value" in c["actual_note"]
-            and c["basis"] is None
-        )
+        assert c["modeled"] is None and "no evidence value" in c["modeled_note"]
+        assert c["basis"] is None and "censored" in c["actual_note"]
     c = cell(block(), "Alpha/Marketing", "sales_cycle_median")
-    assert c["actual"] is None and c["actual_note"] == "no estimate for this lane"
+    assert c["modeled"] is None and c["modeled_note"] == "no estimate for this lane"
+    assert "censored" in c["actual_note"]
 
 
 def test_an_item_without_an_evidence_view_has_no_evidence_id():
     assert cell(block(ids=()), "Alpha/Marketing", "win_rate")["evidence_id"] is None
 
 
-def test_the_average_deal_actual_is_the_evidence_value_in_cents():
+def test_the_average_deal_modeled_value_is_the_evidence_value_in_cents():
     c = cell(block(), "Alpha/Marketing", "average_deal")
-    assert c["actual"] == 2_000_000.0 and c["basis"] == {
+    assert c["modeled"] == 2_000_000.0 and c["basis"] == {
         "count": 16.0,
         "noun": "won deals",
     }
+
+
+def snapshot(bound="exact", missing=None):
+    """Admissions by lane (rows) over three months: the lanes' months of 2025-02 to 2025-04."""
+    import numpy as np
+
+    values = np.array([[1, 2, 3], [4, 0, 1], [0, 0, 2], [5, 5, 5]])
+    return SimpleNamespace(
+        lanes=tuple(LANES),
+        months=("2025-02", "2025-03", "2025-04"),
+        admissions=SimpleNamespace(values=values, bound=bound, missing=missing),
+    )
+
+
+def test_opportunities_are_the_snapshots_admissions_to_date_at_every_level():
+    got = funnel_data.admissions(snapshot(), ["2025-02", "2025-03"])
+    assert got["opportunities_created", "total", ()] == (3 + 4 + 0 + 10, None, False)
+    assert got["opportunities_created", "segment", ("Alpha",)][0] == 3 + 4
+    assert got["opportunities_created", "source_group", ("Alpha", "Marketing")][0] == 3
+    assert got["opportunities_created", "source", ("Alpha", "BDR Outbound")][0] == 4
+    b = block(sources(actual={**measured(), **got}))
+    assert cell(b, "Alpha", "opportunities_created")["actual"] == 7
+
+
+def test_a_qualified_admissions_measure_says_so_in_the_note_and_a_missing_month_gives_no_value():
+    got = funnel_data.admissions(snapshot("lower_bound"), ["2025-02"])
+    assert "lower bound" in got["opportunities_created", "total", ()][1]
+    import numpy as np
+
+    gap = np.zeros((4, 3), dtype=bool)
+    gap[0, 0] = True
+    got = funnel_data.admissions(snapshot(missing=gap), ["2025-02"])
+    assert got["opportunities_created", "source", ("Alpha", "Paid")][0] is None
+    assert got["opportunities_created", "segment", ("Alpha",)][0] is None
+    assert got["opportunities_created", "segment", ("Beta",)][0] == 5
 
 
 def test_forecast_is_actual_plus_the_engines_months_ahead_summed_over_the_lanes_of_the_row():
@@ -293,13 +335,16 @@ def test_average_deal_is_bookings_over_won_deals_of_the_same_row_in_each_column(
     assert c["basis"] is None and c["evidence_id"] is None
 
 
-def test_the_stated_average_deal_lanes_keep_the_evidence_value_and_the_stated_plan():
+def test_a_stated_average_deal_lane_has_the_same_actual_as_any_row_and_keeps_its_stated_plan():
     c = cell(block(), "Alpha/Marketing", "average_deal")
-    assert (c["actual"], c["plan"], c["plan_basis"]) == (
-        2_000_000.0,
+    assert (c["actual"], c["forecast"], c["plan"], c["plan_basis"]) == (
+        100,
+        175,
         5_000_000,
         "stated",
     )
+    assert c["actual_note"] == "bookings over deals won"
+    assert c["modeled"] == 2_000_000.0
 
 
 def test_average_deal_with_no_deals_won_is_null_and_says_so():
@@ -336,6 +381,21 @@ def test_consistent_funnel_passes_every_check_and_each_check_compared_something(
     assert found["funnel_bookings_plan_equals_grid_target:Total"]["status"] == "ok"
     assert (
         len([n for n in found if n.startswith("funnel_children_sum_to_parent")]) == 12
+    )
+
+
+def test_a_missing_child_that_is_not_marked_not_applicable_fails_and_a_marked_one_passes():
+    gone = copy.deepcopy(block())
+    paid = next(r for r in gone["rows"] if r["id"] == "Alpha/Marketing/Paid")["cells"][
+        "won_deals"
+    ]
+    paid["actual"] = paid["forecast"] = None
+    assert (
+        checks(gone)["funnel_children_sum_to_parent:won_deals:actual"]["status"]
+        == "failed"
+    )
+    assert (
+        checks(block())["funnel_children_sum_to_parent:mqls:actual"]["status"] == "ok"
     )
 
 
@@ -409,23 +469,30 @@ def test_seed_one_funnel_reconciles_to_the_grid_and_the_deals(seed_one):
         grid["closed_to_date_cents"], grid["target_cents"], grid["forecast_cents"])  # fmt: skip
 
 
-def test_seed_one_rate_actuals_are_the_bridge_evidence_values(seed_one):
+def test_seed_one_modeled_values_are_the_bridge_evidence_values(seed_one):
     entries = {
         e["item_id"]: e for e in seed_one["bridge"]["Total"]["assumptions"]["items"]
     }
     shown = [c for r in seed_one["funnel"]["rows"] for s in ("win_rate", "sales_cycle_median", "average_deal")
-             if (c := r["cells"][s])["actual"] is not None]  # fmt: skip
-    assert shown
+             if (c := r["cells"][s])["modeled"] is not None]  # fmt: skip
+    assert len(shown) == 27
     for c in shown:
-        assert (
-            c["actual"] == entries[c["evidence_id"]]["evidence_value"]
-            if c["evidence_id"] in entries
-            else True
-        )
+        assert c["modeled"] == entries[c["evidence_id"]]["evidence_value"]
     win = cell(seed_one["funnel"], "Enterprise/Marketing", "win_rate")
     assert (
-        win["actual"]
+        win["modeled"]
         == entries["win_rate|segment=Enterprise;source.group=Marketing"][
             "evidence_value"
         ]
     )
+    assert win["actual"] is None
+
+
+def test_seed_one_opportunities_follow_the_models_admissions_and_equal_the_created_count(
+    seed_one,
+):
+    """The snapshot's admissions are the measure the forecast continues from; here no admitted lead is missing
+    its opportunity, so it equals the created-date count (it need not in general)."""
+    by_segment = {r["id"]: r["cells"]["opportunities_created"]["actual"] for r in seed_one["funnel"]["rows"]
+                  if r["level"] == "segment"}  # fmt: skip
+    assert by_segment == {"Enterprise": 35, "Mid-Market": 272, "SMB": 497}
