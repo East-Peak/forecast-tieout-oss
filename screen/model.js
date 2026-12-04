@@ -1,4 +1,5 @@
 // The document -> view model. Pure: no DOM, no I/O. Money is integer cents throughout.
+import { BANDS, bandOf, slug, normalizeFilters, filterRows, filterBar } from "./deals-model.js";
 
 const MINUS = "−";
 const NA = "not available";
@@ -586,7 +587,7 @@ function amountCell(v) {
 const days = (n) => ({ cell: { kind: "value", text: `${n} d` }, sort: n });
 
 /** A table the screen sorts and filters. `rows` hold display cells, a sort value per column, and filter tags. */
-function makeTable({ columns, rows, defaultSort, filterField, allOption = true, defaultFilter = null, note = null, hasAmount = true, order = [], noun = ["deal", "deals"], summary = null }) {
+function makeTable({ columns, rows, defaultSort, filterField, allOption = true, defaultFilter = null, note = null, hasAmount = true, order = [], noun = ["deal", "deals"], summary = null, fields = null }) {
   const hasExpected = rows.some((r) => r.expected !== undefined);
   const withExpected = (option, of) => {
     if (!hasExpected) return option;
@@ -609,17 +610,30 @@ function makeTable({ columns, rows, defaultSort, filterField, allOption = true, 
     barKey: hasExpected ? "expected" : null,
     noun,
     summary,
+    fields: fields && fields.map((f) => fieldOf(f, rows)),
   };
+}
+
+/** One filter field of a deals table: its label and the values its rows have, in their natural order. */
+function fieldOf({ id, label, order = [], byValue = false, labelOf = String }, rows) {
+  const counts = new Map();
+  for (const r of rows) if (r.tags[id] != null) counts.set(r.tags[id], (counts.get(r.tags[id]) ?? 0) + 1);
+  const sorted = [...counts].sort((a, b) => rank(order, a[0]) - rank(order, b[0]) || (byValue ? compare(a[0], b[0]) : b[1] - a[1] || String(a[0]).localeCompare(String(b[0]))));
+  return { id, label, values: sorted.map(([raw]) => ({ value: slug(raw), label: labelOf(raw) })) };
 }
 
 const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** The rows to show: filtered, sorted (rows with no value always last, ties in document order), capped. */
-export function arrangeTable(table, { sortKey, dir, filter, limit } = {}) {
-  const key = sortKey ?? table.defaultSort.key;
-  const direction = dir ?? (sortKey ? "asc" : table.defaultSort.dir);
+export function arrangeTable(table, { sortKey, dir, filter, filters, limit } = {}) {
+  const stale = sortKey !== undefined && !table.columns.some((c) => c.key === sortKey); // a column this table lacks: its default sort
+  const key = sortKey === undefined || stale ? table.defaultSort.key : sortKey;
+  const direction = stale ? table.defaultSort.dir : (dir ?? (sortKey ? "asc" : table.defaultSort.dir));
   const wanted = filter === undefined ? table.defaultFilter : filter;
-  const matching = table.rows.map((r, i) => ({ r, i })).filter(({ r }) => wanted === null || r.tags[table.filterField] === wanted);
+  const kept = filters ? new Set(filterRows(table.rows, normalizeFilters(table, filters))) : null;
+  const matching = table.rows
+    .map((r, i) => ({ r, i }))
+    .filter(({ r }) => (kept ? kept.has(r) : wanted === null || r.tags[table.filterField] === wanted));
   const sign = direction === "desc" ? -1 : 1;
   matching.sort((x, y) => {
     const a = x.r.sort[key];
@@ -629,19 +643,19 @@ export function arrangeTable(table, { sortKey, dir, filter, limit } = {}) {
     }
     return sign * compare(a, b) || x.i - y.i;
   });
-  const known = matching.map(({ r }) => r.cents).filter((c) => c !== null);
-  const cents = sum(known);
+  const priced = matching.map(({ r }) => r.cents).filter((c) => c !== null);
+  const cents = sum(priced);
   const rows = matching.map(({ r }) => r);
   const shown = limit ? rows.slice(0, limit) : rows;
   const top = table.barKey ? Math.max(0, ...shown.map((r) => r.sort[table.barKey] ?? 0)) : 0;
   const painted = table.barKey ? shown.map((r) => ({ ...r, bar: top ? ((r.sort[table.barKey] ?? 0) / top) * 100 : 0 })) : shown;
   const expectedCents = table.hasExpected ? sum(rows.map((r) => r.expected)) : null;
   const count = `${rows.length} ${table.noun[rows.length === 1 ? 0 : 1]}`;
-  const money = table.hasAmount ? fmtMillions(cents) : "";
-  const unknown = table.hasAmount ? rows.length - known.length : 0;
+  const money = table.hasAmount && rows.length ? fmtMillions(cents) : "";
+  const unknown = table.hasAmount ? rows.length - priced.length : 0;
   const line = table.summary
     ? `${count}, ${table.summary(rows)}`
-    : table.hasExpected
+    : table.hasExpected && rows.length
     ? `${count}, ${money} listed, ${fmtMillions(expectedCents)} expected this year`
     : `${count}${money ? `, ${money}` : ""}`;
   return {
@@ -653,6 +667,7 @@ export function arrangeTable(table, { sortKey, dir, filter, limit } = {}) {
     dir: direction,
     filter: wanted,
     filterOptions: table.filterOptions,
+    bar: table.fields ? filterBar(table, filters ?? {}) : null,
     note: table.note,
     total: {
       count: rows.length,
@@ -665,19 +680,33 @@ export function arrangeTable(table, { sortKey, dir, filter, limit } = {}) {
   };
 }
 
+// `wide` columns are the ones a narrow drawer can do without
 const COL = {
   id: { key: "id", label: "Opportunity" },
+  segment: { key: "segment", label: "Segment" },
   source: { key: "source", label: "Source" },
   stage: { key: "stage", label: "Stage" },
-  created: { key: "created", label: "Created" },
+  created: { key: "created", label: "Created", wide: true },
   closed: { key: "closed", label: "Closed" },
   cycle: { key: "cycle", label: "Cycle", align: "r" },
   days: { key: "days", label: "Open", align: "r" },
-  age: { key: "age", label: "Age", align: "r" },
+  age: { key: "age", label: "Age", align: "r", wide: true },
   amount: { key: "amount", label: "Amount", align: "r" },
 };
 
 const isoMonth = (iso) => iso.slice(0, 7);
+
+const STAGE_ORDER = ["Discovery", "Evaluation", "Proposal", "Negotiation"];
+const BAND_FIELD = { id: "band", label: "Amount", order: BANDS.map((b) => b.id), labelOf: (id) => BANDS.find((b) => b.id === id).label };
+
+/** The filters a deals table offers. A drawer for one segment has no use for the segment filter. */
+const dealFields = (doc, name, last) => [
+  ...(name === "Total" ? [{ id: "segment", label: "Segment", order: segmentNames(doc) }] : []),
+  { id: "source", label: "Source" },
+  last,
+  BAND_FIELD,
+];
+const wideColumns = (columns, segmentColumn) => (segmentColumn ? [columns[0], COL.segment, ...columns.slice(1)] : columns);
 
 function dealRow(d, extra) {
   const amt = amountCell(d.amount_cents);
@@ -687,17 +716,18 @@ function dealRow(d, extra) {
     cents: amt.cents,
     cells: {
       id: { kind: "value", text: d.id },
+      segment: { kind: "value", text: d.segment },
       source: { kind: "value", text: source },
       created: { kind: "value", text: fmtDate(d.created, true) },
       amount: amt.cell,
       ...extra.cells,
     },
-    sort: { id: d.id, source, created: d.created, amount: amt.cents, ...extra.sort },
-    tags: { source, ...extra.tags },
+    sort: { id: d.id, segment: d.segment, source, created: d.created, amount: amt.cents, ...extra.sort },
+    tags: { segment: d.segment, source, band: bandOf(amt.cents), ...extra.tags },
   };
 }
 
-function closedTable(doc, name) {
+function closedTable(doc, name, { segmentColumn = false } = {}) {
   const months = doc.monthly[name].filter((m) => m.closed);
   const last = months.length ? months[months.length - 1].month : "";
   const mine = doc.deals.closed_won.filter((d) => name === "Total" || d.segment === name);
@@ -709,18 +739,20 @@ function closedTable(doc, name) {
     return dealRow(d, {
       cells: { closed: { kind: "value", text: fmtDate(d.closed, true) }, cycle: cyc.cell },
       sort: { closed: d.closed, cycle: cyc.sort },
+      tags: { month: isoMonth(d.closed) },
     });
   });
   return makeTable({
-    columns: [COL.id, COL.source, COL.created, COL.closed, COL.cycle, { ...COL.amount, label: "Booked" }],
+    columns: wideColumns([COL.id, COL.source, COL.created, COL.closed, COL.cycle, { ...COL.amount, label: "Booked" }], segmentColumn),
     rows,
     defaultSort: { key: "closed", dir: "desc" },
     filterField: "source",
+    fields: dealFields(doc, name, { id: "month", label: "Closed", byValue: true, labelOf: (m) => `${MONTHS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}` }),
     note: later.length ? `${fmtMillions(laterCents)} won in the open month, not in closed to date` : null,
   });
 }
 
-function openTable(doc, name) {
+function openTable(doc, name, { segmentColumn = false } = {}) {
   const basis = doc.deals.expected_by_deal?.available ? doc.deals.expected_by_deal.basis : null;
   const rows = doc.deals.open
     .filter((d) => name === "Total" || d.segment === name)
@@ -750,10 +782,11 @@ function openTable(doc, name) {
       return { ...row, expected: d.expected_cents_fiscal_year };
     });
   return makeTable({
-    columns: [COL.id, COL.source, COL.stage, COL.age, COL.amount, { key: "prob", label: "Win this FY", align: "r", hint: basis }, { key: "expected", label: "Expected", align: "r" }],
+    columns: wideColumns([COL.id, COL.source, COL.stage, COL.age, COL.amount, { key: "prob", label: "Win this FY", align: "r", hint: basis, wide: true }, { key: "expected", label: "Expected", align: "r" }], segmentColumn),
     rows,
     defaultSort: { key: "expected", dir: "desc" },
     filterField: "stage",
+    fields: dealFields(doc, name, { id: "stage", label: "Stage", order: STAGE_ORDER }),
   });
 }
 
@@ -839,6 +872,65 @@ function monthChart(doc, name, mode) {
   return { months, mode, scale: { cents: scale, text } };
 }
 
+const numeric = (v) => (typeof v === "number" ? v : null);
+
+/** A running total over the months; once a month has no figure the total has none after it (nothing is carried over a gap). */
+function running(values, start = 0) {
+  let total = start;
+  let live = true;
+  return values.map((v) => {
+    live = live && v !== null;
+    total = live ? total + v : null;
+    return total;
+  });
+}
+
+/**
+ * The burn-up behind the monthly chart: closed money so far (solid, to the as-of month), the target so far across the
+ * whole fiscal year, and, where the months carry a forecast for the rest of the year, the forecast so far from the
+ * as-of month on. A line with no figure for a month has none there.
+ */
+function cumulativeView(doc, name) {
+  const rows = doc.monthly[name];
+  const closedTo = running(rows.map((m) => (m.closed ? numeric(m.actual_closed_cents) : null)));
+  const targetTo = running(rows.map((m) => numeric(m.target_cents)));
+  const last = closedTo.reduce((at, v, i) => (v !== null ? i : at), -1);
+  const hasForecast = rows.some((m, i) => i > last && numeric(m.forecast_cents) !== null);
+  const ahead = hasForecast ? running(rows.slice(last + 1).map((m) => numeric(m.forecast_cents)), last < 0 ? 0 : closedTo[last]) : [];
+  const forecastTo = rows.map((_, i) => (!hasForecast || i < last ? null : i === last ? closedTo[last] : ahead[i - last - 1]));
+  const known = [...closedTo, ...targetTo, ...forecastTo].filter((v) => v !== null);
+  const scale = Math.max(1, ...known);
+  const pct = (v) => (v === null ? null : (v / scale) * 100);
+  const so = (label, v) => (v === null ? `${label} so far not available` : `${label} so far ${fmtMillions(v)}`);
+  const months = rows.map((m, i) => {
+    const [y, mo] = m.month.split("-").map(Number);
+    const own = m.closed ? numeric(m.actual_closed_cents) : numeric(m.forecast_cents);
+    const target = numeric(m.target_cents);
+    const first = `${m.closed ? "closed" : "forecast"} ${own === null ? NA : fmtMillions(own)}, target ${target === null ? NA : fmtMillions(target)}`;
+    const total = [m.closed ? so("closed", closedTo[i]) : forecastTo[i] !== null ? so("forecast", forecastTo[i]) : null, so("target", targetTo[i])].filter(Boolean);
+    return {
+      month: m.month,
+      label: monthLabel(i, mo),
+      fyTag: i === 0 ? `FY${String(doc.meta.fiscal_year).slice(-2)}` : null,
+      closed: m.closed,
+      monthClosed: m.closed ? numeric(m.actual_closed_cents) : null,
+      monthTarget: target,
+      closedTo: closedTo[i],
+      forecastTo: forecastTo[i],
+      targetTo: targetTo[i],
+      pct: { closed: pct(closedTo[i]), forecast: pct(forecastTo[i]), target: pct(targetTo[i]) },
+      title: `${MONTHS[mo - 1]} ${y}: ${first}. Cumulative: ${total.join(", ")}`,
+    };
+  });
+  return {
+    months,
+    asOf: last < 0 ? null : rows[last].month,
+    hasForecast,
+    end: { closed: last < 0 ? null : closedTo[last], forecast: forecastTo.at(-1) ?? null, target: targetTo.at(-1) ?? null },
+    scale: { cents: scale, text: scale >= 1e7 ? `$${(scale / 1e8).toFixed(1)}M` : fmtThousands(scale) },
+  };
+}
+
 function inputsView(doc, name) {
   return doc.bridge[name].assumptions.items.map((i) => {
     const seg = planSegment(i.plan_lane);
@@ -886,7 +978,7 @@ function compositionView(doc, name) {
 const CELL_TITLES = { target: "Target", plan: "The plan’s own inputs imply", closed: "Closed to date", forecast: "Forecast" };
 
 /** What opens behind a grid cell, or null for the gap cell, which opens the row instead. */
-export function cellDrawer(doc, name, cell, { active = null } = {}) {
+export function cellDrawer(doc, name, cell, { active = null, segmentColumn = false } = {}) {
   if (!CELL_TITLES[cell] || !doc.grid[name]) return null;
   const g = doc.grid[name];
   const mode = cell === "plan" ? "target" : cell;
@@ -912,10 +1004,11 @@ export function cellDrawer(doc, name, cell, { active = null } = {}) {
     title: CELL_TITLES[cell],
     subtitle: name === "Total" ? "All segments" : name,
     chart,
+    cumulative: cell === "closed" || cell === "forecast" ? cumulativeView(doc, name) : null,
     key: KEYS[cell].map(([shape, text, role]) => ({ shape, text, role })),
     totals,
     inputs: cell === "plan" ? inputsView(doc, name) : null,
-    table: cell === "closed" ? closedTable(doc, name) : cell === "forecast" ? openTable(doc, name) : null,
+    table: cell === "closed" ? closedTable(doc, name, { segmentColumn }) : cell === "forecast" ? openTable(doc, name, { segmentColumn }) : null,
     composition: cell === "forecast" ? compositionView(doc, name) : null,
     beforeWhatIf: !!what,
   };

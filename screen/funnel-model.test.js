@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { itemDrawer, cellDrawer } from "./model.js";
+import { emptyDeals, emptyFilters } from "./deals-model.js";
 import {
   cellFigures,
   visibleStages,
@@ -311,7 +312,7 @@ test("the path skips lanes that are open but hidden under a closed parent", () =
 
 // ---- state in the URL hash ----------------------------------------------------------------------
 
-const rest = { lanes: [], cell: null, period: "full", all: false, view: "funnel" };
+const rest = { lanes: [], cell: null, period: "full", all: false, view: "funnel", deals: emptyDeals(), chart: "monthly" };
 
 test("a lane's slug is letters and digits only", () => {
   assert.equal(slug("Mid-Market"), "midmarket");
@@ -335,7 +336,7 @@ test("lanes and the open cell are a plain name", () => {
 });
 
 test("period, columns and view round-trip", () => {
-  const state = { lanes: ["SMB"], cell: { row: "total", stage: "bookings" }, period: "todate", all: true, view: "funnel" };
+  const state = { ...rest, lanes: ["SMB"], cell: { row: "total", stage: "bookings" }, period: "todate", all: true, view: "funnel" };
   const hash = encodeHash(state, fixture);
   assert.match(hash, /^[a-z0-9-]+$/);
   assert.deepEqual(decodeHash(hash, fixture), state);
@@ -443,7 +444,7 @@ test("the real funnel: every lane opens, and every state round-trips through the
   const all = real.rows.filter((r) => r.level !== "total").map((r) => r.id);
   const order = real.rows.map((r) => r.id);
   const open = splitNext(real, splitNext(real, [])).sort((a, b) => order.indexOf(a) - order.indexOf(b));
-  const state = { lanes: open, cell: { row: "Enterprise/Marketing", stage: "win_rate" }, period: "full", all: false, view: "funnel" };
+  const state = { ...rest, lanes: open, cell: { row: "Enterprise/Marketing", stage: "win_rate" } };
   assert.deepEqual(decodeHash(encodeHash(state, real), real), state);
   assert.equal(funnelRows(real, all).length, real.rows.length);
   for (const r of real.rows.filter((x) => x.level === "segment" || x.level === "source_group")) {
@@ -471,4 +472,62 @@ test("the real funnel: the sentence reads from the document", () => {
   const text = headline(real, "full");
   assert.match(text, /^Bookings are forecast at \$12\.20M against a plan of \$13\.57M, 10% behind; Enterprise is behind, Mid-Market and SMB are ahead\.$/);
   assert.match(headline(real, "todate"), /^Bookings to date are \$5\.82M against a plan of \$5\.25M, 11% ahead; /);
+});
+
+// ---- the deals page and the chart choice in the hash --------------------------------------------
+
+const dealsState = (over) => ({ ...emptyDeals(), ...over });
+const filt = (over) => ({ ...emptyFilters(), ...over });
+
+test("deals filters, tab and sort sit in the hash beside the rest, and round-trip", () => {
+  const state = {
+    ...rest,
+    view: "deals",
+    lanes: ["Enterprise"],
+    deals: dealsState({ tab: "open", filters: filt({ source: ["paid", "events"], stage: ["proposal"], band: ["10to50k"], q: "0062" }), sort: { key: "age", dir: "asc" } }),
+  };
+  const hash = encodeHash(state, fixture);
+  assert.equal(hash, "deals-lanes-enterprise-open-source-paid-events-stage-proposal-amount-10to50k-find-0062-sort-age-asc");
+  assert.match(hash, /^[a-z0-9-]+$/);
+  assert.deepEqual(decodeHash(`#${hash}`, fixture), state);
+});
+
+test("a segment filter is its own word, and the lanes list stops where it starts", () => {
+  const state = { ...rest, view: "deals", lanes: ["Enterprise"], deals: dealsState({ filters: filt({ segment: ["enterprise"] }) }) };
+  const hash = encodeHash(state, fixture);
+  assert.equal(hash, "deals-lanes-enterprise-segment-enterprise");
+  assert.deepEqual(decodeHash(hash, fixture), state);
+});
+
+test("the Deals page ignores the funnel's open lanes: they are drill state, kept for the way back, never a filter", () => {
+  const s = decodeHash("deals-lanes-enterprise", fixture);
+  assert.equal(s.view, "deals");
+  assert.deepEqual(s.lanes, ["Enterprise"]);
+  assert.deepEqual(s.deals, emptyDeals());
+  assert.equal(encodeHash(s, fixture), "deals-lanes-enterprise");
+});
+
+test("the chart choice is one word and only when it is not the default", () => {
+  const state = { ...rest, cell: { row: "Enterprise", stage: "bookings" }, chart: "cumulative", lanes: ["Enterprise"] };
+  const hash = encodeHash(state, fixture);
+  assert.equal(hash, "lanes-enterprise-cell-enterprise-bookings-cumulative");
+  assert.deepEqual(decodeHash(hash, fixture), state);
+  assert.equal(decodeHash("", fixture).chart, "monthly");
+});
+
+test("every hash that worked before still reads the same", () => {
+  const s = decodeHash("deals-lanes-enterprise-enterprisemarketing-cell-enterprisemarketing-winrate-todate-columns", fixture);
+  assert.equal(s.view, "deals");
+  assert.deepEqual(s.lanes, ["Enterprise", "Enterprise/Marketing"]);
+  assert.deepEqual(s.cell, { row: "Enterprise/Marketing", stage: "win_rate" });
+  assert.equal(s.period, "todate");
+  assert.equal(s.all, true);
+  assert.deepEqual(s.deals, emptyDeals());
+});
+
+test("deals words in a hash that has no deals view are still read, and junk stays harmless", () => {
+  for (const junk of ["sort-closed", "open-sort-zzz-up", "segment", "find", "deals-source", "lanes-source-paid", "cumulative-cumulative"]) {
+    const s = decodeHash(junk, fixture);
+    assert.ok(["monthly", "cumulative"].includes(s.chart) && ["closed", "open"].includes(s.deals.tab), junk);
+  }
 });

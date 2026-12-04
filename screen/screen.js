@@ -1,5 +1,6 @@
 // Rendering and events. Every figure comes from the view models; this file only lays them out.
-import { buildView, checksView, fmtDate, arrangeTable, toggleScenario } from "./model.js";
+import { buildView, checksView, fmtDate, toggleScenario } from "./model.js";
+import { toggleValue, clearField, setQuery, emptyFilters, switchTab } from "./deals-model.js";
 import { ui, esc, drawerModel, drawerHtml } from "./drawer.js";
 import { dealsHtml, assumptionsHtml, checksHtml } from "./views.js";
 import { forecastUses, cellFigures, cellTitle, drawerFor, visibleStages, funnelRows, toggleLane, splitNext, drillChips, encodeHash, decodeHash, headline, displayLabel } from "./funnel-model.js";
@@ -18,7 +19,7 @@ const icon = (name) => `<svg aria-hidden="true" width="16" height="16" viewBox="
 const $app = document.getElementById("app");
 let doc = null;
 let funnel = null;
-let state = null; // what the hash says: { lanes, cell, period, all, view }
+let state = null; // what the hash says: { lanes, cell, period, all, view, deals, chart }
 
 // ---- the page -----------------------------------------------------------------------------------
 
@@ -165,6 +166,8 @@ function revealCell() {
 }
 
 function render() {
+  ui.page = state.deals;
+  ui.chart = state.chart;
   const focus = document.activeElement?.dataset?.key;
   const old = document.getElementById("gridbox");
   const keep = { grid: old?.scrollLeft ?? 0, room: old?.style.getPropertyValue("--room") ?? "", drawer: $app.querySelector(".drawer")?.scrollTop ?? 0 };
@@ -180,15 +183,21 @@ function render() {
   const panel = $app.querySelector(".drawer");
   if (panel) panel.scrollTop = keep.drawer;
   revealCell();
-  if (focus) $app.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus();
+  if (focus) {
+    const back = $app.querySelector(`[data-key="${CSS.escape(focus)}"]`);
+    back?.focus();
+    if (back?.matches("input[type=search]")) back.setSelectionRange(back.value.length, back.value.length);
+  }
 }
 
 // ---- events -------------------------------------------------------------------------------------
 
-function go(change) {
+/** Change the state, write it to the hash (a new history entry unless `replace`), and draw. An open filter menu closes unless `keepMenu`. */
+function go(change, { replace = false, keepMenu = false } = {}) {
   state = { ...state, ...change };
+  if (!keepMenu) ui.menu = null;
   const hash = encodeHash(state, funnel);
-  history.pushState(null, "", hash ? `#${hash}` : location.pathname + location.search);
+  history[replace ? "replaceState" : "pushState"](null, "", hash ? `#${hash}` : location.pathname + location.search);
   render();
 }
 
@@ -208,16 +217,18 @@ function closeDrawer() {
   $app.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
 }
 
-/** Clicking a header sorts by it; clicking the sorted header again reverses it. */
-function nextSortDir(key) {
-  const { model } = currentDrawer();
-  const current = arrangeTable(model.table, { sortKey: ui.table.sortKey, dir: ui.table.dir, limit: 1 });
-  if (current.sortKey === key) return current.dir === "asc" ? "desc" : "asc";
-  return SORT_FIRST.has(key) ? "asc" : "desc";
-}
-const SORT_FIRST = new Set(["id", "source", "stage", "month", "start", "planned", "employment", "assignment", "role", "segment"]);
-
 const redraw = () => render();
+
+const tableFilters = (scope) => (scope === "page" ? state.deals.filters : (ui.table.filters ?? emptyFilters()));
+
+/** The sort and filters of a deals table: on the Deals page they are in the hash, in a drawer they are the drawer's. */
+function setTable(scope, change, options = {}) {
+  ui.table = { ...ui.table, all: false };
+  if (scope === "page") return go({ deals: { ...state.deals, ...change } }, options);
+  ui.table = { ...ui.table, ...change };
+  if (!options.keepMenu) ui.menu = null;
+  render();
+}
 
 const actions = {
   lane: (el) => go({ lanes: toggleLane(funnel, state.lanes, el.dataset.id) }),
@@ -243,10 +254,10 @@ const actions = {
     $app.querySelector(".close")?.focus();
   },
   deals(el) {
-    ui.deals = el.dataset.value;
     ui.table = {};
-    render();
+    go({ deals: switchTab(state.deals, el.dataset.value) });
   },
+  chart: (el) => go({ chart: el.dataset.value }),
   segment(el) {
     ui.segment = el.dataset.value;
     render();
@@ -268,14 +279,19 @@ const actions = {
     ui.active = null;
     render();
   },
-  sort(el) {
-    ui.table = { ...ui.table, sortKey: el.dataset.key, dir: nextSortDir(el.dataset.key) };
-    redraw();
-  },
+  sort: (el) => setTable(el.dataset.scope, { sort: { key: el.dataset.key, dir: el.dataset.dir } }),
   filter(el) {
     ui.table = { ...ui.table, filter: el.dataset.value === "" ? null : el.dataset.value, all: false };
     redraw();
   },
+  fmenu(el) {
+    const id = `${el.dataset.scope}:${el.dataset.field}`;
+    ui.menu = ui.menu === id ? null : id;
+    render();
+  },
+  ftoggle: (el) => setTable(el.dataset.scope, { filters: toggleValue(tableFilters(el.dataset.scope), el.dataset.field, el.dataset.value) }, { keepMenu: true }),
+  fclear: (el) => setTable(el.dataset.scope, { filters: clearField(tableFilters(el.dataset.scope), el.dataset.field) }),
+  fclearall: (el) => setTable(el.dataset.scope, { filters: emptyFilters() }),
   showall() {
     ui.table = { ...ui.table, all: true };
     redraw();
@@ -292,16 +308,39 @@ const actions = {
 
 document.addEventListener("click", (event) => {
   const el = event.target.closest("[data-action]");
+  // a click outside the open filter menu closes it, whatever else the click does
+  const outside = ui.menu && !event.target.closest(".fwrap");
+  if (outside) ui.menu = null;
   if (el) actions[el.dataset.action]?.(el);
+  else if (outside) render();
+});
+
+// the search box: each pause in typing replaces the hash entry (it does not add one per letter)
+let typing = 0;
+document.addEventListener("input", (event) => {
+  const box = event.target.closest("input[type=search]");
+  if (!box) return;
+  clearTimeout(typing);
+  typing = setTimeout(() => setTable(box.dataset.scope, { filters: setQuery(tableFilters(box.dataset.scope), box.value) }, { replace: true, keepMenu: true }), 200);
 });
 
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") closeDrawer();
+  if (event.key !== "Escape") return;
+  // Escape closes an open filter menu first, and puts focus back on its button
+  if (ui.menu) {
+    const key = `fbtn:${ui.menu}`;
+    ui.menu = null;
+    render();
+    $app.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
+    return;
+  }
+  closeDrawer();
 });
 
 window.addEventListener("popstate", () => {
   state = decodeHash(location.hash, funnel);
   ui.item = null;
+  ui.menu = null;
   render();
 });
 

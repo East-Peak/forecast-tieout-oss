@@ -1,5 +1,8 @@
 // The funnel grid's view model: the document's funnel block to what the screen draws. Pure: no DOM, no I/O.
 import { fmtThousands, fmtValue } from "./model.js";
+import { slug, emptyDeals, encodeDeals, readDealsToken, finishDeals, DEAL_WORDS } from "./deals-model.js";
+
+export { slug };
 
 const MINUS = "−";
 const BEHIND_AT = 0.05; // behind plan by this share or more reads as behind
@@ -141,19 +144,19 @@ export function drillChips(funnel, lanes) {
 // ---- state in the URL hash ----------------------------------------------------------------------
 // A plain name, letters, digits and hyphens: "lanes-enterprise-cell-enterprise-bookings-todate".
 
-export const slug = (id) => id.toLowerCase().replace(/[^a-z0-9]/g, "");
-
-const WORDS = new Set(["lanes", "cell", "todate", "columns", "deals", "assumptions", "checks"]);
+const WORDS = new Set(["lanes", "cell", "todate", "columns", "cumulative", "deals", "assumptions", "checks", ...DEAL_WORDS]);
 const VIEWS = ["deals", "assumptions", "checks"];
 
-export function encodeHash({ lanes, cell, period, all, view }, funnel) {
+export function encodeHash({ lanes, cell, period, all, view, deals = emptyDeals(), chart = "monthly" }, funnel) {
   const slugOf = (id) => slug(funnel.rows.find((r) => r.id === id)?.id ?? id);
   const parts = [
     ...(VIEWS.includes(view) ? [view] : []),
     ...(lanes.length ? ["lanes", ...lanes.map(slugOf)] : []),
     ...(cell ? ["cell", slugOf(cell.row), slug(cell.stage)] : []),
+    ...(view === "deals" ? encodeDeals(deals) : []),
     ...(period === "todate" ? ["todate"] : []),
     ...(all ? ["columns"] : []),
+    ...(chart === "cumulative" ? ["cumulative"] : []),
   ];
   return parts.join("-");
 }
@@ -162,12 +165,13 @@ export function decodeHash(hash, funnel) {
   const tokens = hash.replace(/^#/, "").split("-");
   const rows = new Map(funnel.rows.map((r) => [slug(r.id), r]));
   const stages = new Map(funnel.stages.map((s) => [slug(s.id), s.id]));
-  const state = { lanes: [], cell: null, period: "full", all: false, view: "funnel" };
+  const state = { lanes: [], cell: null, period: "full", all: false, view: "funnel", deals: emptyDeals(), chart: "monthly" };
   for (let i = 0; i < tokens.length; i++) {
     const word = tokens[i];
     if (VIEWS.includes(word)) state.view = word;
     else if (word === "todate") state.period = "todate";
     else if (word === "columns") state.all = true;
+    else if (word === "cumulative") state.chart = "cumulative";
     else if (word === "lanes") {
       while (i + 1 < tokens.length && !WORDS.has(tokens[i + 1])) {
         const row = rows.get(tokens[++i]);
@@ -178,8 +182,12 @@ export function decodeHash(hash, funnel) {
       const stage = stages.get(tokens[i + 2]);
       if (row && stage) state.cell = { row: row.id, stage };
       i += 2;
+    } else {
+      const used = readDealsToken(state.deals, tokens, i, WORDS);
+      if (used > 0) i += used;
     }
   }
+  state.deals = finishDeals(state.deals);
   const byId = new Map(funnel.rows.map((r) => [r.id, r]));
   if (state.cell) {
     // a cell is drawn only inside open lanes: open the ones above it

@@ -1701,3 +1701,119 @@ test("the evidence boxes carry a verdict tone for the running-at figures: behind
   const cycle = evidenceView(doc, "sales_cycle_median|segment=Enterprise;source.group=Marketing").boxes;
   assert.equal(cycle[1].tone, "ahead"); // 207 days against a plan of 250
 });
+
+// ---- the cumulative view of the monthly chart (the burn-up) -------------------------------------
+
+const lastClosed = (d) => d.cumulative.months.filter((m) => m.closed).at(-1);
+
+test("the burn-up ends where the figures above the chart end: closed to date, target, and the forecast", () => {
+  for (const name of SEGMENTS) {
+    for (const cell of ["closed", "forecast"]) {
+      const d = cellDrawer(doc, name, cell);
+      const c = d.cumulative;
+      const g = doc.grid[name];
+      assert.equal(c.end.closed, g.closed_to_date_cents, `${name} ${cell} closed`);
+      assert.equal(c.end.target, g.target_cents, `${name} ${cell} target`);
+      assert.equal(c.end.forecast, g.forecast_cents, `${name} ${cell} forecast`);
+      assert.equal(lastClosed(d).closedTo, g.closed_to_date_cents);
+      assert.equal(c.months.at(-1).targetTo, g.target_cents);
+      assert.equal(c.months.at(-1).forecastTo, g.forecast_cents);
+    }
+    const shown = (d, label) => d.totals.find((t) => t.label === label)?.cents;
+    const closed = cellDrawer(doc, name, "closed");
+    assert.equal(lastClosed(closed).closedTo, shown(closed, "Closed to date"));
+    assert.equal(lastClosed(closed).targetTo, shown(closed, "Target for those months"), name);
+    const fc = cellDrawer(doc, name, "forecast");
+    assert.equal(fc.cumulative.end.forecast, shown(fc, "Forecast"));
+    assert.equal(fc.cumulative.end.target, shown(fc, "Target"));
+  }
+});
+
+test("the burn-up spans the whole fiscal year; closed is solid to the as-of month, the forecast continues from there", () => {
+  const d = cellDrawer(doc, "Enterprise", "forecast");
+  const months = d.cumulative.months;
+  assert.equal(months.length, 12);
+  assert.deepEqual(months.map((m) => m.month), doc.monthly.Enterprise.map((m) => m.month));
+  const closed = months.filter((m) => m.closed);
+  assert.ok(closed.length > 0 && closed.length < 12);
+  assert.ok(closed.every((m) => typeof m.closedTo === "number"));
+  assert.ok(months.filter((m) => !m.closed).every((m) => m.closedTo === null), "no closed line past the as-of month");
+  closed.reduce((prev, m) => {
+    assert.ok(m.closedTo >= prev, "a running total never falls");
+    return m.closedTo;
+  }, 0);
+  const asOf = closed.at(-1);
+  assert.equal(asOf.forecastTo, asOf.closedTo, "the dashed line starts where the solid one stops");
+  assert.ok(months.filter((m) => m.month < asOf.month).every((m) => m.forecastTo === null));
+  months.filter((m) => !m.closed).reduce((prev, m) => {
+    assert.ok(m.forecastTo >= prev);
+    return m.forecastTo;
+  }, asOf.forecastTo);
+  assert.equal(d.cumulative.hasForecast, true);
+  assert.equal(d.cumulative.asOf, asOf.month);
+});
+
+test("each month's running totals add its own figure to the one before", () => {
+  const rows = doc.monthly.SMB;
+  const d = cellDrawer(doc, "SMB", "closed");
+  let t = 0;
+  let c = 0;
+  d.cumulative.months.forEach((m, i) => {
+    t += rows[i].target_cents;
+    assert.equal(m.targetTo, t);
+    if (rows[i].closed) {
+      c += rows[i].actual_closed_cents;
+      assert.equal(m.closedTo, c);
+      assert.equal(m.monthClosed, rows[i].actual_closed_cents);
+    }
+    assert.equal(m.monthTarget, rows[i].target_cents);
+  });
+});
+
+test("with no forecast in the months, the closed line stops at the as-of month and nothing is added", () => {
+  const bare = structuredClone(doc);
+  bare.monthly.Enterprise = bare.monthly.Enterprise.map(({ forecast_cents, ...rest }) => rest);
+  const c = cellDrawer(bare, "Enterprise", "closed").cumulative;
+  assert.equal(c.hasForecast, false);
+  assert.ok(c.months.every((m) => m.forecastTo === null));
+  assert.equal(c.end.forecast, null);
+  assert.equal(c.end.closed, doc.grid.Enterprise.closed_to_date_cents);
+});
+
+test("a month with no target ends the target line there instead of guessing", () => {
+  const gap = structuredClone(doc);
+  gap.monthly.SMB[3].target_cents = { status: "unavailable", reason: "no target stated" };
+  const c = cellDrawer(gap, "SMB", "closed").cumulative;
+  assert.ok(typeof c.months[2].targetTo === "number");
+  assert.ok(c.months.slice(3).every((m) => m.targetTo === null));
+  assert.equal(c.end.target, null);
+  assert.match(c.months[3].title, /target not available/);
+});
+
+test("the scale is the tallest running total, labelled like the monthly chart's", () => {
+  const c = cellDrawer(doc, "Enterprise", "forecast").cumulative;
+  const top = Math.max(...c.months.flatMap((m) => [m.closedTo, m.forecastTo, m.targetTo].filter((v) => v !== null)));
+  assert.equal(c.scale.cents, top);
+  assert.equal(c.scale.text, `$${(top / 1e8).toFixed(1)}M`);
+  for (const m of c.months) for (const v of Object.values(m.pct)) assert.ok(v === null || (v >= 0 && v <= 100));
+  assert.ok(c.months.some((m) => m.pct.target === 100 || m.pct.closed === 100 || m.pct.forecast === 100));
+});
+
+test("hover names the month, its own closed and target, and the running totals", () => {
+  const c = cellDrawer(doc, "Enterprise", "forecast").cumulative;
+  const may = c.months.find((m) => m.month === "2025-05");
+  assert.match(may.title, /^May 2025: /);
+  assert.ok(may.title.includes(`closed ${fmtMillions(19210000)}`));
+  assert.ok(may.title.includes(`target ${fmtMillions(16157372)}`));
+  assert.ok(may.title.includes(`closed so far ${fmtMillions(may.closedTo)}`));
+  assert.ok(may.title.includes(`target so far ${fmtMillions(may.targetTo)}`));
+  const aug = c.months.find((m) => m.month === "2025-08");
+  assert.ok(aug.title.includes(`forecast ${fmtMillions(22454005)}`));
+  assert.ok(aug.title.includes(`forecast so far ${fmtMillions(aug.forecastTo)}`));
+  assert.ok(!aug.title.includes("closed so far"));
+});
+
+test("only the cells whose chart shows closed money have a burn-up", () => {
+  assert.equal(cellDrawer(doc, "SMB", "target").cumulative, null);
+  assert.equal(cellDrawer(doc, "SMB", "plan").cumulative, null);
+});

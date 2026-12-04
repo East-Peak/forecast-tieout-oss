@@ -61,11 +61,12 @@ function renderExpansion(doc, v, r) {
 }
 
 export function dealsHtml(doc) {
-  const tab = (id, label) => `<button type="button" data-action="deals" data-value="${id}" data-key="deals:${id}" aria-pressed="${ui.deals === id}">${label}</button>`;
-  const table = cellDrawer(doc, "Total", ui.deals === "closed" ? "closed" : "forecast").table;
+  const tab = ui.page.tab;
+  const button = (id, label) => `<button type="button" data-action="deals" data-value="${id}" data-key="deals:${id}" aria-pressed="${tab === id}">${label}</button>`;
+  const table = cellDrawer(doc, "Total", tab === "closed" ? "closed" : "forecast", { segmentColumn: true }).table;
   return `<main class="page"><h1>The deals behind the grid: closed to date, and the open ones the forecast counts on.</h1>
-    <div class="path"><div class="period" role="group" aria-label="Deals">${tab("closed", "Closed won")}${tab("open", "Open")}</div></div>
-    <div class="panel">${renderTable(table)}</div></main>`;
+    <div class="path"><div class="period" role="group" aria-label="Deals">${button("closed", "Closed won")}${button("open", "Open")}</div></div>
+    <div class="panel">${renderTable(table, "page")}</div></main>`;
 }
 
 export function assumptionsHtml(doc) {

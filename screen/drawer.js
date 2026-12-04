@@ -1,11 +1,15 @@
 // The drawer's content: one renderer per kind of cell. Models come from model.js and funnel-model.js; this lays them out.
 import { cellDrawer, itemDrawer, arrangeTable } from "./model.js";
 import { figuresDrawer } from "./funnel-model.js";
+import { nextSort } from "./deals-model.js";
 
 const CAP = 100; // rows painted before "show all"
 
-/** What the open drawer remembers between renders: its table's sort and filter, the what-if, the open "how". */
-export const ui = { table: {}, how: false, support: false, active: null, small: false, unused: false, item: null, deals: "closed", segment: null };
+/**
+ * What the open drawer remembers between renders: its table's sort and filters, the what-if, the open "how".
+ * `page` and `chart` mirror the URL hash (screen.js sets them before each render); `menu` is the open filter menu.
+ */
+export const ui = { table: {}, how: false, support: false, active: null, small: false, unused: false, item: null, segment: null, page: null, chart: "monthly", menu: null };
 
 export const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -18,20 +22,59 @@ export function show(cell) {
   return esc(cell.text);
 }
 
-const COL_WIDTH = { id: "106px", source: "minmax(0,1.3fr)", stage: "minmax(0,1fr)", created: "74px", closed: "74px", cycle: "48px", days: "48px", age: "40px", amount: "74px", prob: "54px", expected: "88px" };
+const COL_WIDTH = { id: "106px", segment: "92px", source: "minmax(0,1.3fr)", stage: "minmax(0,1fr)", created: "74px", closed: "74px", cycle: "48px", days: "48px", age: "40px", amount: "74px", prob: "54px", expected: "88px" };
 Object.assign(COL_WIDTH, {
   month: "72px", ramped: "64px", open: "64px", load: "44px", admissions: "72px", exits: "64px", used: "60px",
   start: "92px", months: "74px", tenured: "86px", opps: "56px", sourced: "70px", employment: "88px", assignment: "100px",
   opportunities: "88px", role: "44px", segment: "minmax(0,1fr)", planned: "88px", slip: "84px", employed: "64px", short: "88px",
 });
-const SORT_FIRST = { id: "asc", source: "asc", stage: "asc", month: "asc", start: "asc", planned: "asc", employment: "asc", assignment: "asc", role: "asc", segment: "asc" };
+// the deal table in the drawer has 420px, not a page: these widths leave the amount in view
+const FIT_WIDTH = { id: "110px", source: "minmax(0,1.2fr)", stage: "minmax(0,1fr)", closed: "82px", cycle: "40px", amount: "62px", expected: "72px" };
 
 function head(title, subtitle) {
   return `<div class="dhead"><div class="grow"><div class="small">${esc(subtitle)}</div><h2 id="dtitle">${esc(title)}</h2></div>
     <button type="button" class="close" data-action="close" aria-label="Close"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 2l10 10M12 2L2 12"/></svg></button></div>`;
 }
 
-function renderChart(chart, key) {
+/** The "Monthly | Cumulative" switch, styled like the page's "To date | Full year". */
+function chartSwitch() {
+  const b = (value, label) => `<button type="button" data-action="chart" data-value="${value}" data-key="chart:${value}" aria-pressed="${ui.chart === value}">${label}</button>`;
+  return `<div class="period mc-mode" role="group" aria-label="Chart">${b("monthly", "Monthly")}${b("cumulative", "Cumulative")}</div>`;
+}
+
+/** The burn-up: closed so far (solid), the forecast so far (dashed), the target so far, one point per month column. */
+function renderBurnUp(c) {
+  const n = c.months.length;
+  const X = (i) => (((i + 0.5) / n) * 100).toFixed(2);
+  const Y = (pct) => (100 - pct).toFixed(2);
+  const line = (key) =>
+    c.months
+      .map((m, i) => (m.pct[key] === null ? null : `${X(i)},${Y(m.pct[key])}`))
+      .filter(Boolean);
+  const closed = line("closed");
+  const area = closed.length ? `<polygon class="area" points="${X(0)},100 ${closed.join(" ")} ${closed.at(-1).split(",")[0]},100"/>` : "";
+  const poly = (cls, pts) => (pts.length > 1 ? `<polyline class="${cls}" points="${pts.join(" ")}"/>` : "");
+  const svg = `<svg class="mc-cum" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${area}${poly("ln-target", line("target"))}${poly("ln-forecast", line("forecast"))}${poly("ln-closed", closed)}</svg>`;
+  const dot = (cls, pct) => (pct === null ? "" : `<i class="pt ${cls}" style="bottom:${pct}%"></i>`);
+  const cols = c.months
+    .map(
+      (m) => `<div class="mc-col ${m.closed ? "shut" : "ahead"}" title="${esc(m.title)}">
+        <div class="mc-bars">${dot("t", m.pct.target)}${m.closed ? dot("a", m.pct.closed) : dot("f", m.pct.forecast)}</div>
+        <div class="mc-l">${esc(m.label)}${m.fyTag ? `<b>${esc(m.fyTag)}</b>` : ""}</div></div>`,
+    )
+    .join("");
+  const key = [
+    `<span><i class="ks ks-line s-closed"></i>closed so far</span>`,
+    c.hasForecast ? `<span><i class="ks ks-line s-forecast"></i>forecast to year end</span>` : "",
+    `<span><i class="ks ks-line s-target"></i>target so far</span>`,
+  ].join("");
+  return `<div class="chart"><div class="mc-head"><span class="mc-top">${esc(c.scale.text)}</span>${chartSwitch()}</div>
+    <div class="mchart cum">${svg}${cols}</div>
+    <div class="key mc-key">${key}</div></div>`;
+}
+
+function renderChart(chart, key, cumulative = null) {
+  if (cumulative && ui.chart === "cumulative") return renderBurnUp(cumulative);
   const bar = (b) =>
     b.kind === "na"
       ? `<i class="b na" title="${esc(b.reason)}"></i>`
@@ -47,24 +90,72 @@ function renderChart(chart, key) {
   const legend = key
     .map((k) => `<span><i class="ks ks-${k.shape} ${k.role}"></i>${esc(k.text)}</span>`)
     .join("");
-  return `<div class="chart"><div class="mc-top">${esc(chart.scale.text)}</div>
+  const top = cumulative
+    ? `<div class="mc-head"><span class="mc-top">${esc(chart.scale.text)}</span>${chartSwitch()}</div>`
+    : `<div class="mc-top">${esc(chart.scale.text)}</div>`;
+  return `<div class="chart">${top}
     <div class="mchart mode-${chart.mode}">${cols}</div>
     <div class="key mc-key">${legend}${chart.mode === "target" ? "<span>light months are open</span>" : ""}</div></div>`;
 }
 
-export function renderTable(table) {
-  const t = ui.table;
-  const a = arrangeTable(table, { sortKey: t.sortKey, dir: t.dir, filter: t.filter, limit: t.all ? 0 : CAP });
-  const tpl = `style="grid-template-columns:${a.columns.map((c) => COL_WIDTH[c.key]).join(" ")}"`;
-  const th = a.columns
+const CARET = `<svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3.5l3 3 3-3"/></svg>`;
+
+/** One small labeled button per filter; its menu is a group of checkboxes, so Tab, Space and Escape do what they should. */
+function renderControl(c, scope) {
+  const id = `fm-${scope}-${c.id}`;
+  const open = ui.menu === `${scope}:${c.id}`;
+  const where = `data-scope="${scope}" data-field="${c.id}"`;
+  const options = c.options
+    .map(
+      (o) => `<label class="fopt"><input type="checkbox" ${where} data-action="ftoggle" data-value="${esc(o.value)}" data-key="fopt:${scope}:${c.id}:${esc(o.value)}"${o.selected ? " checked" : ""}><span>${esc(o.label)}</span><span class="n">${o.count}</span></label>`,
+    )
+    .join("");
+  const menu = open
+    ? `<div class="fmenu" id="${id}" role="group" aria-label="${esc(c.label)}">${options}${c.selected ? `<button type="button" class="fclear" ${where} data-action="fclear" data-key="fclear:${scope}:${c.id}">Clear ${esc(c.label.toLowerCase())}</button>` : ""}</div>`
+    : "";
+  return `<div class="fwrap"><button type="button" class="fbtn${c.selected ? " on" : ""}" ${where} data-action="fmenu" data-key="fbtn:${scope}:${c.id}" aria-expanded="${open}" aria-controls="${id}">${esc(c.label)}${c.selected ? `<b>${c.selected}</b>` : ""}${CARET}</button>${menu}</div>`;
+}
+
+/** The bar over a deals table: the filters, a search, the summary at right; below it one removable chip per active filter. */
+function renderFilterBar(a, scope, compact) {
+  const controls = a.bar.controls.map((c) => renderControl(c, scope)).join("");
+  const search = compact
+    ? ""
+    : `<input type="search" class="fsearch" data-scope="${scope}" data-key="fq:${scope}" value="${esc(a.bar.query)}" placeholder="Find an ID" aria-label="Search by opportunity ID" autocomplete="off" spellcheck="false">`;
+  const chips = a.bar.chips
+    .map(
+      (c) => `<span class="chip has-x">${esc(c.label)}<button type="button" class="x" data-action="fclear" data-scope="${scope}" data-field="${c.field}" data-key="chip:${scope}:${c.field}" aria-label="Remove ${esc(c.label)}">&times;</button></span>`,
+    )
+    .join("");
+  const row = a.bar.active
+    ? `<div class="fchips"><span class="label">Filters</span>${chips}<button type="button" class="tool" data-action="fclearall" data-scope="${scope}" data-key="fclearall:${scope}">Clear all</button></div>`
+    : "";
+  return `<div class="fbar"><div class="fcontrols">${controls}${search}</div><span class="small tline" aria-live="polite">${esc(a.total.line)}</span></div>${row}`;
+}
+
+/**
+ * A table of deals or of evidence rows. Deal tables (they have filter fields) take their filters and sort from the
+ * hash on the page and from `ui.table` in the drawer; the evidence tables keep their one row of filter buttons.
+ */
+export function renderTable(table, scope = "drawer") {
+  const page = scope === "page";
+  const t = page ? { sort: ui.page.sort, filters: ui.page.filters, all: ui.table.all } : ui.table;
+  const a = arrangeTable(table, { sortKey: t.sort?.key, dir: t.sort?.dir, filter: t.filter, filters: table.fields ? (t.filters ?? {}) : undefined, limit: t.all ? 0 : CAP });
+  const deals = !!table.fields;
+  const fit = deals && !page;
+  const columns = fit ? a.columns.filter((c) => !c.wide) : a.columns;
+  const widths = fit ? { ...COL_WIDTH, ...FIT_WIDTH } : COL_WIDTH;
+  const tpl = `style="grid-template-columns:${columns.map((c) => widths[c.key]).join(" ")}"`;
+  const th = columns
     .map((c) => {
       const on = a.sortKey === c.key;
-      return `<button type="button" class="th${c.align ? " r" : ""}" data-action="sort" data-key="${c.key}" aria-sort="${on ? (a.dir === "asc" ? "ascending" : "descending") : "none"}"${c.hint ? ` title="${esc(c.hint)}"` : ""}>${esc(c.label)}${on ? (a.dir === "asc" ? " ↑" : " ↓") : ""}</button>`;
+      const next = nextSort({ key: a.sortKey, dir: a.dir }, c.key);
+      return `<button type="button" class="th${c.align ? " r" : ""}" data-action="sort" data-scope="${scope}" data-key="${c.key}" data-dir="${next.dir}" aria-sort="${on ? (a.dir === "asc" ? "ascending" : "descending") : "none"}"${c.hint ? ` title="${esc(c.hint)}"` : ""}>${esc(c.label)}${on ? (a.dir === "asc" ? " ↑" : " ↓") : ""}</button>`;
     })
     .join("");
   const rows = a.rows
     .map(
-      (r) => `<div class="deal" ${tpl}>${a.columns
+      (r) => `<div class="deal" ${tpl}>${columns
         .map((c) => {
           const cell = r.cells[c.key];
           const cls = `${c.align ? "r " : ""}${c.key === "id" ? "id" : c.key === "amount" || c.key === "expected" ? "amt" : "small"}`;
@@ -77,18 +168,22 @@ export function renderTable(table) {
         .join("")}</div>`,
     )
     .join("");
-  const filters =
-    a.filterOptions.length > 1
-      ? `<span class="seg filters" role="group" aria-label="Filter">${a.filterOptions
+  const filters = deals
+    ? renderFilterBar(a, scope, !page)
+    : a.filterOptions.length > 1
+      ? `<div class="dealtools"><span class="seg filters" role="group" aria-label="Filter">${a.filterOptions
           .map((o) => `<button type="button" data-action="filter" data-value="${esc(o.value ?? "")}" aria-pressed="${a.filter === o.value}">${esc(o.label)} ${o.count}${o.expected ? ` <span class="fx">${esc(o.expected.text)}</span>` : ""}</button>`)
-          .join("")}</span>`
-      : "";
-  return `<div class="dtable">
-    <div class="dealtools">${filters}<span class="grow"></span><span class="small tline">${esc(a.total.line)}</span></div>
+          .join("")}</span><span class="grow"></span><span class="small tline">${esc(a.total.line)}</span></div>`
+      : `<div class="dealtools"><span class="grow"></span><span class="small tline">${esc(a.total.line)}</span></div>`;
+  const empty = a.matching
+    ? ""
+    : `<div class="fempty">No deals match these filters. <button type="button" class="tool" data-action="fclearall" data-scope="${scope}" data-key="fclearall-empty:${scope}">Clear all</button></div>`;
+  return `<div class="dealbox">${filters}
+    <div class="dtable${fit ? " fit" : ""}">
     ${a.note ? `<div class="small">${esc(a.note)}</div>` : ""}
     <div class="deal h" ${tpl}>${th}</div>${rows}
     ${a.hidden ? `<button type="button" class="link more" data-action="showall">Show all ${a.matching}</button>` : ""}
-  </div>`;
+    </div>${empty}</div>`;
 }
 
 function renderComposition(c) {
@@ -111,8 +206,8 @@ function renderCellDrawer(d) {
   return `${head(d.title, d.subtitle)}
     <div class="rates two">${figs}</div>
     ${d.composition ? renderComposition(d.composition) : ""}${note}
-    ${renderChart(d.chart, d.key)}
-    ${d.table ? renderTable(d.table) : ""}`;
+    ${renderChart(d.chart, d.key, d.cumulative)}
+    ${d.table ? renderTable(d.table, "drawer") : ""}`;
 }
 
 function renderToggle(t) {
