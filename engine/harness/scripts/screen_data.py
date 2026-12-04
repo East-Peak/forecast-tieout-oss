@@ -7,6 +7,8 @@ Schema 2 adds the rows behind every number: the monthly series, the forecast's c
 and evidence and a what-if for every item the engine can trace.
 Schema 3 adds `sensitivity`: the bridge's forecast and every item's dollars three ways, with each fitted
 prior strength at its best and at either end of its own 95% interval (not a confidence interval).
+Schema 4 adds `funnel`: segments down, the eight funnel stages across, each cell's actual, forecast and plan
+(see `funnel_data.py`).
 """
 
 import argparse
@@ -72,6 +74,7 @@ from engine.harness.planning.workload import (
     estimate_ceilings,
     ramped_heads_by_month,
 )
+from engine.harness.scripts import funnel_data
 from engine.harness.scripts import report_common as rc
 from engine.harness.scripts.backtest_dev import (
     HELD_OUT_SEEDS,
@@ -81,7 +84,7 @@ from engine.harness.scripts.backtest_dev import (
     generate_company,
 )
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 FISCAL_YEAR_START_MONTH = 2
 ROUNDING_TOLERANCE_CENTS = 100
 RATE_TOLERANCE = 1e-9
@@ -497,6 +500,14 @@ def grid_blocks(b: GapBridge, book: dict) -> dict:
             "comparable": x.comparable,
         }
     return out
+
+
+def funnel_blocks(raw: dict | None, b: GapBridge | None, by_item: dict) -> dict:
+    """The funnel: every row's cells across the eight stages, from the supplied sources and the bridge's items."""
+    if raw is None:
+        return unavailable("the funnel's inputs were not supplied")
+    items = [_item_entry(i, None) for i in b.items]
+    return funnel_data.funnel_block(raw, items, set(by_item))
 
 
 # ---- the item behind the screen ------------------------------------------------------------------
@@ -1828,6 +1839,56 @@ def _deal_checks(doc: dict) -> list[dict]:
     return checks
 
 
+def _funnel_checks(doc: dict) -> list[dict]:
+    """The funnel's children against their parents for every additive stage, its bookings against the grid,
+    and its won deals against the deal rows."""
+    funnel = doc["funnel"]
+    if not _usable(funnel):
+        return []
+    rows = {r["id"]: r for r in funnel["rows"]}
+    children = {}
+    for r in funnel["rows"]:
+        children.setdefault(r["parent"], []).append(r)
+    checks = []
+    for stage in funnel_data.MEASURED:
+        unit = "cents" if stage == "bookings" else "count"
+        for field in ("actual", "forecast", "plan"):
+            gaps = []
+            for parent, kids in ((p, k) for p, k in children.items() if p):
+                cells = [
+                    rows[parent]["cells"][stage],
+                    *(k["cells"][stage] for k in kids),
+                ]
+                values = [c[field] for c in cells]
+                if (
+                    field == "plan"
+                ):  # lines of different bases (stated, implied) do not add
+                    if None in values or len({c["plan_basis"] for c in cells}) > 1:
+                        continue
+                elif values[0] is None or all(v is None for v in values[1:]):
+                    continue
+                gaps.append(abs(sum(v or 0 for v in values[1:]) - values[0]))
+            checks.append(_check(f"funnel_children_sum_to_parent:{stage}:{field}", max(gaps, default=0), 0,
+                                 0 if unit == "cents" else RATE_TOLERANCE, unit=unit, compared=len(gaps),
+                                 reason="no parent had every child's figure"))  # fmt: skip
+    for s, g in doc["grid"].items():
+        cells = rows["total" if s == "Total" else s]["cells"]
+        for field, grid_field, label in (("actual", "closed_to_date_cents", "actual_equals_grid_closed_to_date"),
+                                         ("plan", "target_cents", "plan_equals_grid_target"),
+                                         ("forecast", "forecast_cents", "forecast_equals_grid_forecast")):  # fmt: skip
+            checks.append(
+                _check(
+                    f"funnel_bookings_{label}:{s}",
+                    cells["bookings"][field] or 0,
+                    g[grid_field],
+                )
+            )
+        if _usable(doc["deals"]):
+            checks.append(_check(f"funnel_won_deals_equals_closed_won_rows:{s}", cells["won_deals"]["actual"] or 0,
+                                 len(_rows_of(doc["deals"]["closed_won"], s)), unit="count"))  # fmt: skip
+    return checks
+
+
 def run_checks(doc: dict) -> list[dict]:
     """Every reconciliation of the document: arithmetic within it, and its figures against separate sources."""
     grid, bridge, checks = doc["grid"], doc["bridge"], []
@@ -1885,6 +1946,7 @@ def run_checks(doc: dict) -> list[dict]:
         + _open_expectation_checks(doc)
         + _independent_checks(doc)
         + _sensitivity_checks(doc)
+        + _funnel_checks(doc)
     )
 
 
@@ -1966,6 +2028,7 @@ def assemble(
         "reconciliation_sources": sources,
         "sensitivity": sensitivity_block(sensitivity),
     }
+    doc["funnel"] = funnel_blocks(explore.get("funnel"), b, doc["evidence_by_item"])
     _link_items(doc)
     doc["checks"] = run_checks(doc)
     doc["check_summary"] = {
@@ -3005,11 +3068,21 @@ def build(root: Path, variant: str, seed: int, sensitivity: bool = False) -> dic
         plan.frozen_on, replace(ForecastOptions(), known_at=freeze.known_at),
     )  # fmt: skip
     inputs = {**_item_inputs(b, mid), **_nondeal_inputs(b, mid, plan, fc)}
+    months = _fiscal_months(b)
     explore = {
         "monthly": _monthly(b, fc, tie),
         "composition": _composition(b, fc),
         "deals": _deals(b, mid, book, fc),
         "evidence": inputs,
+        "funnel": funnel_data.sources(
+            root,
+            rc.MID_YEAR,
+            months,
+            [m for m in months if month_closed_by(m, rc.MID_YEAR)],
+            plan.lines,
+            fc,
+            tie.forecast,
+        ),
     }
     return assemble(
         {"variant": variant, "seed": seed, "commit": _commit()},
