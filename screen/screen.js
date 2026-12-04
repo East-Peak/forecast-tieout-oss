@@ -3,10 +3,11 @@ import { buildView, checksView, fmtDate, toggleScenario } from "./model.js";
 import { toggleValue, clearField, setQuery, emptyFilters, switchTab } from "./deals-model.js";
 import { ui, esc, drawerModel, drawerHtml } from "./drawer.js";
 import { openingTable } from "./series-drawer.js";
+import { orderOf, dimensionName, moveDimension, nudge, orderText, expandAll, expandLabel, expandedChips } from "./pivot-model.js";
 import { installTips } from "./tip.js";
 import { sidebarHtml } from "./shell.js";
 import { dealsHtml, assumptionsHtml, checksHtml } from "./views.js";
-import { forecastUses, cellFigures, cellTitle, drawerFor, visibleStages, funnelRows, toggleLane, splitNext, drillChips, encodeHash, decodeHash, headline, displayLabel, legendLabels } from "./funnel-model.js";
+import { forecastUses, cellFigures, cellTitle, drawerFor, visibleStages, funnelRows, toggleLane, encodeHash, decodeHash, headline, displayLabel, legendLabels, gridLevel } from "./funnel-model.js";
 import { resolvePeriod, periodList, hierarchyView } from "./period-model.js";
 
 installTips();
@@ -54,24 +55,29 @@ function renderTopbar() {
   </header>`;
 }
 
+const GRIP = `<svg class="grip" aria-hidden="true" width="8" height="14" viewBox="0 0 8 14" fill="currentColor"><circle cx="2" cy="3" r="1.1"/><circle cx="6" cy="3" r="1.1"/><circle cx="2" cy="7" r="1.1"/><circle cx="6" cy="7" r="1.1"/><circle cx="2" cy="11" r="1.1"/><circle cx="6" cy="11" r="1.1"/></svg>`;
+
+/** The pivot: the row dimensions as chips that drag to reorder, then one chip per expanded row, then the expand controls. */
 function renderPath() {
-  const chips = drillChips(grid, state.lanes);
-  const html = chips
-    .map((c, i) => {
-      const x = c.id ? `<button type="button" class="x" data-action="lane" data-id="${esc(c.id)}" data-key="chip:${esc(c.id)}" aria-label="Remove ${esc(c.label)}">&times;</button>` : "";
-      return `${i ? '<span class="sep" aria-hidden="true">&rsaquo;</span>' : ""}<span class="chip${c.last ? " last" : ""}${c.id ? " has-x" : ""}">${esc(c.label)}${x}</span>`;
-    })
+  const order = orderOf(state.hierarchy);
+  const dims = order
+    .map((d, i) => `${i ? '<span class="sep" aria-hidden="true">&rsaquo;</span>' : ""}<button type="button" class="dim" data-dim="${d}" data-key="dim:${d}" aria-label="${dimensionName(d)}, row split ${i + 1} of ${order.length}. Alt plus left or right arrow moves it.">${GRIP}${dimensionName(d)}<span class="nudge" aria-hidden="true"><i data-nudge="-1" title="Move left">&lsaquo;</i><i data-nudge="1" title="Move right">&rsaquo;</i></span></button>`)
+    .join("");
+  const chips = expandedChips(grid, state.lanes)
+    .map((c) => `<span class="chip has-x${c.last ? " last" : ""}">${esc(c.label)}<button type="button" class="x" data-action="lane" data-id="${esc(c.id)}" data-key="chip:${esc(c.id)}" aria-label="Remove ${esc(c.label)}">&times;</button></span>`)
     .join("");
   const stages = visibleStages(funnel, state.all);
-  return `<div class="path"><span class="label">Rows</span>${html}
-    <button type="button" class="tool dashed" data-action="split" data-key="split">+ Split by</button>
+  return `<div class="path"><span class="label">Rows</span><div class="dims" id="dims">${dims}</div>${chips ? `<span class="vr" aria-hidden="true"></span>${chips}` : ""}
+    <span class="note" id="pivot-note">${esc(ui.note ?? "")}</span><span class="sr" aria-live="polite">${esc(ui.live ?? "")}</span>
     <span class="grow"></span>
+    <button type="button" class="textbtn" data-action="expandall" data-key="expandall">${esc(expandLabel(grid))}</button>
+    <button type="button" class="textbtn" data-action="collapse" data-key="collapse">Collapse all</button>
     <button type="button" class="tool" data-action="columns" data-key="columns" aria-pressed="${state.all}">Columns: ${stages.length} of ${funnel.stages.length}</button></div>`;
 }
 
 function renderCell(row, stage, byId) {
   const cell = row.cells[stage.id];
-  const f = cellFigures(cell, stage, period, row.level, row.cells);
+  const f = cellFigures(cell, stage, period, gridLevel(row), row.cells);
   const open = state.cell?.row === row.id && state.cell.stage === stage.id;
   const lines = cellTitle(grid, row, stage, period);
   const bar = f.bar
@@ -245,7 +251,8 @@ function choosePeriod(id) {
 
 const actions = {
   lane: (el) => go({ lanes: toggleLane(grid, state.lanes, el.dataset.id) }),
-  split: () => go({ lanes: splitNext(grid, state.lanes) }),
+  expandall: () => go({ lanes: expandAll(grid) }),
+  collapse: () => go({ lanes: [] }),
   columns: () => go({ all: !state.all }),
   period(el) {
     ui.menu = null;
@@ -350,6 +357,78 @@ document.addEventListener("input", (event) => {
   if (!box) return;
   clearTimeout(typing);
   typing = setTimeout(() => setTable(box.dataset.scope, { filters: setQuery(tableFilters(box.dataset.scope), box.value) }, { replace: true, keepMenu: true }), 200);
+});
+
+// ---- the pivot: drag a dimension chip, or Alt plus an arrow, to reorder the rows -------------------------------
+
+/** Apply a move: a new order is a new hierarchy (collapsed to its top level); an order the data lacks snaps back with a note. */
+function applyPivot(result, dim) {
+  ui.note = result.note;
+  ui.live = `${orderText(result.order)}${result.note ? `. ${result.note}` : ""}`;
+  clearTimeout(applyPivot.timer);
+  if (result.note) applyPivot.timer = setTimeout(() => { ui.note = null; render(); }, 3500);
+  if (result.hierarchy !== state.hierarchy) go({ hierarchy: result.hierarchy, lanes: [], cell: null });
+  else render();
+  $app.querySelector(`[data-key="dim:${dim}"]`)?.focus();
+}
+
+let drag = null;
+const chipsOf = () => [...document.querySelectorAll("#dims .dim")];
+
+document.addEventListener("pointerdown", (event) => {
+  const chip = event.target.closest(".dim");
+  if (!chip || event.button) return;
+  if (event.target.closest("[data-nudge]")) return;
+  drag = { dim: chip.dataset.dim, x: event.clientX, on: false, chip, id: event.pointerId, to: null };
+  try { chip.setPointerCapture(event.pointerId); } catch { /* a synthetic pointer has nothing to capture */ }
+});
+
+document.addEventListener("pointermove", (event) => {
+  if (!drag) return;
+  if (!drag.on && Math.abs(event.clientX - drag.x) < 5) return;
+  if (!drag.on) {
+    drag.on = true;
+    drag.chip.classList.add("dragging");
+    document.getElementById("dims").classList.add("moving");
+  }
+  const others = chipsOf().filter((c) => c !== drag.chip);
+  drag.to = others.filter((c) => {
+    const r = c.getBoundingClientRect();
+    return r.left + r.width / 2 < event.clientX;
+  }).length;
+  const box = document.getElementById("dims").getBoundingClientRect();
+  const edge = drag.to === 0 ? others[0].getBoundingClientRect().left - 4 : others[drag.to - 1].getBoundingClientRect().right + 4;
+  document.getElementById("dims").style.setProperty("--drop", `${edge - box.left}px`);
+});
+
+function endDrag(event, apply) {
+  if (!drag) return;
+  const done = drag;
+  drag = null;
+  done.chip.classList.remove("dragging");
+  document.getElementById("dims")?.classList.remove("moving");
+  if (done.on) {
+    done.chip.dataset.dragged = "1";
+    setTimeout(() => delete done.chip.dataset.dragged, 0);
+    if (apply) applyPivot(moveDimension(orderOf(state.hierarchy), done.dim, done.to), done.dim);
+  }
+}
+document.addEventListener("pointerup", (e) => endDrag(e, true));
+document.addEventListener("pointercancel", (e) => endDrag(e, false));
+
+// the small move buttons shown on a focused chip, and Alt plus an arrow on it
+document.addEventListener("click", (event) => {
+  const step = event.target.closest("[data-nudge]");
+  if (!step) return;
+  const dim = step.closest(".dim").dataset.dim;
+  applyPivot(nudge(orderOf(state.hierarchy), dim, Number(step.dataset.nudge)), dim);
+});
+
+document.addEventListener("keydown", (event) => {
+  const chip = event.target.closest?.(".dim");
+  if (!chip || !event.altKey || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+  event.preventDefault();
+  applyPivot(nudge(orderOf(state.hierarchy), chip.dataset.dim, event.key === "ArrowLeft" ? -1 : 1), chip.dataset.dim);
 });
 
 document.addEventListener("keydown", (event) => {

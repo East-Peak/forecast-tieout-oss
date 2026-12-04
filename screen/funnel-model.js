@@ -38,7 +38,11 @@ const signedPct = (ratio) => {
 // where a CRM rate exists when its row is too coarse to show one
 const RATE_GRAIN = { mql_to_opportunity: { depth: 3, name: "source" }, win_rate: { depth: 2, name: "source group" }, sales_cycle_median: { depth: 2, name: "source group" } };
 
+/** A row's level as the grid reads it: the top rows of the source group order are not source groups of a segment. */
+export const gridLevel = (row) => (row.hierarchy === "source_group" && row.level === "source_group" ? "group_top" : row.level);
+
 const coarserThan = (level, stageId) => {
+  if (level === "group_top") return stageId === "mql_to_opportunity" ? "by source" : "by segment";
   const grain = RATE_GRAIN[stageId];
   return grain && (level === "total" || level === "segment") && LEVEL_DEPTH[level] < grain.depth ? `by ${grain.name}` : "";
 };
@@ -105,7 +109,10 @@ export function visibleStages(funnel, all) {
 
 // ---- rows and the drill -------------------------------------------------------------------------
 
-const SPLIT_NAME = { segment: "source group", source_group: "source" };
+const LEVEL_NAME = { segment: "segment", source_group: "source group", source: "source" };
+
+/** What opening a row splits it by: the level of the rows beneath it, in whichever order the grid is in. */
+export const splitName = (funnel, row) => LEVEL_NAME[funnel.rows.find((r) => r.parent === row.id)?.level] ?? "";
 
 const childrenOf = (funnel, id) => funnel.rows.filter((r) => r.parent === id);
 const canOpen = (funnel, row) => row.level !== "total" && childrenOf(funnel, row.id).length > 0;
@@ -114,14 +121,14 @@ const canOpen = (funnel, row) => row.level !== "total" && childrenOf(funnel, row
 export function funnelRows(funnel, lanes) {
   const open = new Set(lanes);
   const out = [];
-  const walk = (row) => {
+  const walk = (row, depth = 0) => {
     const expandable = canOpen(funnel, row);
     const isOpen = expandable && open.has(row.id);
-    const what = SPLIT_NAME[row.level];
+    const what = splitName(funnel, row);
     const name = rowScope(funnel, row).crumb;
     const tip = !expandable ? null : isOpen ? `Hide the ${what}s of ${name}` : `Split ${name} by ${what}`;
-    out.push({ ...row, indent: Math.max(0, LEVEL_DEPTH[row.level] - 1), expandable, open: isOpen, tip });
-    if (row.level === "total" || (expandable && open.has(row.id))) childrenOf(funnel, row.id).forEach(walk);
+    out.push({ ...row, indent: Math.max(0, depth - 1), expandable, open: isOpen, tip });
+    if (row.level === "total" || (expandable && open.has(row.id))) childrenOf(funnel, row.id).forEach((c) => walk(c, depth + 1));
   };
   funnel.rows.filter((r) => r.parent === null).forEach(walk);
   return out;
@@ -150,8 +157,8 @@ export function splitNext(funnel, lanes) {
 export function drillChips(funnel, lanes) {
   const open = funnelRows(funnel, lanes).filter((r) => r.open);
   const byId = new Map(funnel.rows.map((r) => [r.id, r]));
-  const name = (r) => (r.level === "source_group" ? `${byId.get(r.parent).label}, ${displayLabel(r)}` : displayLabel(r));
-  const chips = [{ id: null, label: "Segment" }, ...open.map((r) => ({ id: r.id, label: `${name(r)} by ${SPLIT_NAME[r.level]}` }))];
+  const name = (r) => (byId.get(r.parent)?.level !== "total" ? `${byId.get(r.parent).label}, ${displayLabel(r)}` : displayLabel(r));
+  const chips = [{ id: null, label: "Segment" }, ...open.map((r) => ({ id: r.id, label: `${name(r)} by ${splitName(funnel, r)}` }))];
   return chips.map((c, i) => ({ ...c, last: i === chips.length - 1 }));
 }
 

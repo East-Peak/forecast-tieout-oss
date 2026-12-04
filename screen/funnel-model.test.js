@@ -23,6 +23,7 @@ import {
   displayLabel,
   forecastUses,
   legendLabels,
+  gridLevel,
 } from "./funnel-model.js";
 
 const fixture = JSON.parse(readFileSync(new URL("./funnel-test.fixture.json", import.meta.url)));
@@ -650,4 +651,23 @@ test("the legend names the period beside Actual, Forecast and Plan", () => {
   assert.deepEqual(legendLabels(P("full")), { actual: "Actual to date", forecast: "Annual forecast", plan: "Annual plan" });
   assert.deepEqual(legendLabels(P("q2")), { actual: "Actual, Q2", forecast: "Forecast, Q2", plan: "Plan, Q2" });
   assert.deepEqual(legendLabels("full"), legendLabels(P("full")));
+});
+
+test("the top rows of the source group order show a dash with the grain a rate is stated at", () => {
+  const grp = hierarchyView(real, "source_group");
+  const top = grp.rows.find((r) => r.id === "group:Marketing");
+  assert.equal(gridLevel(top), "group_top");
+  assert.equal(gridLevel(realRow("Enterprise/Marketing")), "source_group");
+  const f = (id) => cellFigures(top.cells[id], realStage(id), "full", gridLevel(top), top.cells);
+  assert.equal(f("win_rate").text, "–");
+  assert.equal(f("win_rate").left, "by segment");
+  assert.equal(f("sales_cycle_median").left, "by segment");
+  assert.equal(f("mql_to_opportunity").left, "by source");
+});
+
+test("rows are indented by how deep they sit, whichever order the grid is in", () => {
+  const grp = hierarchyView(real, "source_group");
+  const rows = funnelRows(grp, ["group:Marketing", "group:Marketing/Enterprise"]);
+  const indent = (id) => rows.find((r) => r.id === id).indent;
+  assert.deepEqual([indent("group:total"), indent("group:Marketing"), indent("group:Marketing/Enterprise"), indent("group:Marketing/Enterprise/Paid")], [0, 0, 1, 2]);
 });
