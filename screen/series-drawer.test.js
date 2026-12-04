@@ -90,14 +90,13 @@ test("the drawer names the period and shows the figures for it", () => {
   const row = grid.rows.find((r) => r.id === "Enterprise");
   const m = seriesDrawer(doc, grid, row, stage("won_deals"), P("q2"), {});
   assert.equal(m.period.id, "q2");
-  assert.deepEqual(m.boxes.map((b) => b.label), ["Actual Q2", "Plan Q2"]);
+  assert.deepEqual(m.boxes.map((b) => b.label), ["Actual", "Plan"]);
 });
 
 test("a sub-year period opens the opportunity list on that period's created months, as a removable filter", () => {
   assert.deepEqual(openingTable("opportunities_created", P("full")), {});
   assert.deepEqual(openingTable("opportunities_created", P("todate")), {});
-  assert.deepEqual(openingTable("won_deals", P("q2")), {});
-  const open = openingTable("opportunities_created", P("q2"));
+    const open = openingTable("opportunities_created", P("q2"));
   assert.deepEqual(open.filters.month, ["202505", "202506", "202507"]);
   const grid = hierarchyView(funnel);
   const row = grid.rows.find((r) => r.id === "Enterprise");
@@ -154,4 +153,20 @@ test("opportunities are bucketed by the date they are counted on; the table stil
   assert.equal(a.cells.created.mark, true);
   assert.equal(t.rows.find((r) => r.id === "b").cells.created.mark, undefined);
   assert.equal(t.rows.find((r) => r.id === "c").cells.created.mark, undefined, "counted the day it was created: no mark");
+});
+
+test("won deals open on the period's close months too, so the list agrees with the figure", () => {
+  const grid = hierarchyView(funnel);
+  const row = grid.rows.find((r) => r.id === "Enterprise");
+  for (const [id, kind] of [["q2", "won_deals"], ["q2", "bookings"]]) {
+    const open = openingTable(kind, P(id));
+    assert.deepEqual(open.filters.month, ["202505", "202506", "202507"], `${id} ${kind}`);
+    const m = seriesDrawer(doc, grid, row, stage(kind), P(id), {});
+    const listed = arrangeTable(m.records.table, { filters: open.filters }).matching;
+    const closedInQ2 = doc.deals.closed_won.filter((d) => d.segment === "Enterprise" && ["2025-05", "2025-06", "2025-07"].includes(d.closed.slice(0, 7))).length;
+    assert.equal(listed, closedInQ2, `${id} ${kind}`);
+  }
+  assert.deepEqual(openingTable("won_deals", P("full")), {});
+  const q3 = seriesDrawer(doc, grid, row, stage("won_deals"), P("q3"), {});
+  assert.equal(arrangeTable(q3.records.table, { filters: openingTable("won_deals", P("q3")).filters }).matching, 0, "a period ahead lists none, not all");
 });

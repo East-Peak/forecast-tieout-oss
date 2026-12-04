@@ -47,10 +47,11 @@ export function seriesDrawer(doc, grid, row, stage, period, opts = {}, known = n
 const slug = (text) => String(text).toLowerCase().replace(/[^a-z0-9]/g, "");
 
 /**
- * The state a table starts in when its drawer opens. Opportunities for a quarter or a month open on that period's
- * created months, as a filter the person can remove; for the year to date or the full year they open on all of them.
+ * The state a table starts in when its drawer opens. Opportunities, won deals and bookings for a quarter or a month open
+ * on that period's months (created, or closed), as a filter the person can remove; for the year to date or the full year
+ * they open on all of them.
  */
 export function openingTable(stageId, period) {
-  if (stageId !== "opportunities_created" || period.kind === "todate" || period.kind === "full") return {};
+  if (!["opportunities_created", "won_deals", "bookings"].includes(stageId) || period.kind === "todate" || period.kind === "full") return {};
   return { filters: { ...emptyFilters(), month: period.months.map(slug) } };
 }

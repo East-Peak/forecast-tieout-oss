@@ -24,6 +24,8 @@ import {
   forecastUses,
   legendLabels,
   gridLevel,
+  scopeText,
+  columnScope,
 } from "./funnel-model.js";
 
 const fixture = JSON.parse(readFileSync(new URL("./funnel-test.fixture.json", import.meta.url)));
@@ -617,7 +619,7 @@ test("the hover lines and the drawer's boxes name the period", () => {
   assert.ok(lines.some((l) => /^Actual Q2 /.test(l)), lines.join("|"));
   assert.ok(lines.some((l) => /^Plan Q2 /.test(l)), lines.join("|"));
   const d = figuresDrawer(segView, row, realStage("won_deals"), P("q3"));
-  assert.deepEqual(d.boxes.map((b) => b.label), ["Forecast Q3", "Plan Q3"]);
+  assert.deepEqual(d.boxes.map((b) => b.label), ["Forecast", "Plan"]);
 });
 
 test("the hash carries the period and the row order", () => {
@@ -646,12 +648,6 @@ test("in the source group order, lanes open from the group rows", () => {
   assert.equal(funnelRows(view, []).length, 5);
 });
 
-test("the legend names the period beside Actual, Forecast and Plan", () => {
-  assert.deepEqual(legendLabels(P("todate")), { actual: "Actual to date", forecast: "Forecast", plan: "Plan to date" });
-  assert.deepEqual(legendLabels(P("full")), { actual: "Actual to date", forecast: "Annual forecast", plan: "Annual plan" });
-  assert.deepEqual(legendLabels(P("q2")), { actual: "Actual, Q2", forecast: "Forecast, Q2", plan: "Plan, Q2" });
-  assert.deepEqual(legendLabels("full"), legendLabels(P("full")));
-});
 
 test("the top rows of the source group order show a dash with the grain a rate is stated at", () => {
   const grp = hierarchyView(real, "source_group");
@@ -674,16 +670,30 @@ test("rows are indented by how deep they sit, whichever order the grid is in", (
 
 // ---- scope marks and the missing forecast --------------------------------------------------------------
 
-const scoped = { excluded: ["Big Co"], excluded_actual: 2, note: "Leaves out two enterprise renewals" };
+const scoped = { excluded: ["Enterprise / Unknown", "Mid-Market / Unknown"], excluded_actual: 114, covered_lanes: 12, note: "The run does not forecast MQLs for Enterprise / Unknown, Mid-Market / Unknown; jargon the page must not show." };
+const planScoped = { excluded: ["Enterprise / Unknown"], note: "The plan does not plan MQLs for Enterprise / Unknown." };
 
-test("a forecast or plan with a scope carries its note, for the quiet mark and its tooltip", () => {
-  const c = cell({ actual: 40, forecast: 120, plan: 100, plan_to_date: 50, plan_basis: "stated", forecast_scope: scoped, plan_scope: { excluded: ["x"], note: "Plan covers three of four lines" } });
-  const f = cellFigures(c, stage("won_deals"), "full");
-  assert.equal(f.forecastNote, "Leaves out two enterprise renewals");
-  assert.equal(f.planNote, "Plan covers three of four lines");
+test("the scope text is built from the fields, in the page's words, never from the data's own note", () => {
+  assert.equal(scopeText("forecast", scoped, stage("mqls")), "Excludes future MQLs with no source recorded. Their 114 to date are counted.");
+  assert.equal(scopeText("plan", planScoped, stage("mqls")), "The plan has no MQLs with no source recorded.");
+  assert.equal(scopeText("forecast", { ...scoped, covered_lanes: 0, excluded_actual: 3 }, stage("mqls")), "Not forecast: MQLs with no source recorded. Their 3 to date are counted.");
+  assert.equal(scopeText("forecast", { excluded: ["SMB / Unknown"] }, stage("won_deals")), "Excludes future won deals with no source recorded.");
+  assert.equal(scopeText("forecast", { excluded: ["Mid-Market / Events", "SMB / Paid"], excluded_actual: 7 }, stage("mqls")), "Excludes future MQLs for Mid-Market, Events and SMB, Paid. Their 7 to date are counted.");
+  assert.equal(scopeText("plan", { excluded: ["Mid-Market / Events"] }, stage("bookings")), "The plan has no bookings for Mid-Market, Events.");
+  assert.ok(!/run does not|jargon|Unknown/.test(scopeText("forecast", scoped, stage("mqls"))));
+});
+
+test("a forecast or plan with a scope carries its built text, for the tooltip", () => {
+  const c = cell({ actual: 40, forecast: 120, plan: 100, plan_to_date: 50, plan_basis: "stated", forecast_scope: scoped, plan_scope: planScoped });
+  const f = cellFigures(c, stage("mqls"), "full");
+  assert.equal(f.forecastNote, "Excludes future MQLs with no source recorded. Their 114 to date are counted.");
+  assert.equal(f.planNote, "The plan has no MQLs with no source recorded.");
+  assert.equal(f.forecastSig, "Unknown");
+  assert.equal(f.planSig, "Unknown");
   const none = cellFigures(cell({ actual: 40, forecast: 120, plan: 100, plan_basis: "stated" }), stage("won_deals"), "full");
   assert.equal(none.forecastNote, null);
   assert.equal(none.planNote, null);
+  assert.equal(none.forecastSig, null);
 });
 
 test("a null scope is no mark", () => {
@@ -692,17 +702,19 @@ test("a null scope is no mark", () => {
 });
 
 test("a scope is marked only where the figure it is about is shown", () => {
-  const c = cell({ actual: 40, forecast: 120, plan: null, plan_basis: "absent", forecast_scope: scoped, plan_scope: { excluded: [], note: "n" } });
-  assert.equal(cellFigures(c, stage("won_deals"), "full").planNote, null, "no plan, nothing to mark");
+  const c = cell({ actual: 40, forecast: 120, plan: null, plan_basis: "absent", forecast_scope: scoped, plan_scope: planScoped });
+  assert.equal(cellFigures(c, stage("mqls"), "full").planNote, null, "no plan, nothing to mark");
 });
 
-test("a leaf with no forecast says so, with the note as its tooltip, as no plan is said", () => {
-  const c = cell({ actual: 40, forecast: null, plan: 100, plan_basis: "stated", monthly_note: "the run has no forecast for this row" });
-  const f = cellFigures(c, stage("won_deals"), "full");
+test("a leaf with no forecast says so, with the built text as its tooltip, as no plan is said", () => {
+  const c = cell({ actual: 40, forecast: null, plan: 100, plan_basis: "stated", monthly_note: "the run has no forecast for 2025-08", forecast_scope: { excluded: ["SMB / Unknown"], excluded_actual: 73, covered_lanes: 0 } });
+  const f = cellFigures(c, stage("mqls"), "full");
   assert.equal(f.left, "no forecast");
-  assert.equal(f.noForecastNote, "the run has no forecast for this row");
-  const todate = cellFigures(c, stage("won_deals"), "todate");
-  assert.equal(todate.left, "no forecast");
+  assert.equal(f.noForecastNote, "Not forecast: MQLs with no source recorded. Their 73 to date are counted.");
+  assert.equal(cellFigures(c, stage("mqls"), "todate").left, "no forecast");
+  const bare = cellFigures(cell({ actual: 40, forecast: null, plan: 100, plan_basis: "stated", monthly_note: "the run has no forecast for 2025-08" }), stage("won_deals"), "full");
+  assert.equal(bare.left, "no forecast");
+  assert.equal(bare.noForecastNote, null, "the data's own note is jargon: no tooltip rather than that");
 });
 
 test("no forecast is not said for a closed quarter, where none is expected, nor for a rate", () => {
@@ -713,10 +725,32 @@ test("no forecast is not said for a closed quarter, where none is expected, nor 
   assert.notEqual(rate.left, "no forecast");
 });
 
-test("the drawer's boxes carry the scope notes, and one short line says them", () => {
-  const row = { cells: { won_deals: cell({ actual: 40, forecast: 120, plan: 100, plan_to_date: 50, plan_basis: "stated", forecast_scope: scoped }) }, level: "segment", id: "X", label: "X", parent: "total" };
+test("the drawer's boxes carry the built scope text, and one short line says it", () => {
+  const row = { cells: { mqls: cell({ actual: 40, forecast: 120, plan: 100, plan_to_date: 50, plan_basis: "stated", forecast_scope: scoped }) }, level: "segment", id: "X", label: "X", parent: "total" };
   const grid = { rows: [{ id: "total", label: "Total", level: "total", parent: null, cells: {} }, row] };
-  const d = figuresDrawer(grid, row, stage("won_deals"), "full");
-  assert.equal(d.boxes.find((b) => b.label === "Annual forecast").note, "Leaves out two enterprise renewals");
-  assert.deepEqual(d.scopeNotes, ["Leaves out two enterprise renewals"]);
+  const d = figuresDrawer(grid, row, stage("mqls"), "full");
+  assert.equal(d.boxes.find((b) => b.label === "Annual forecast").note, "Excludes future MQLs with no source recorded. Their 114 to date are counted.");
+  assert.deepEqual(d.scopeNotes, ["Excludes future MQLs with no source recorded. Their 114 to date are counted."]);
+});
+
+test("a column with the same exclusion in every row gets one mark in its header; a row that differs keeps its own", () => {
+  const withScope = (forecast_scope, plan_scope = null) => ({ cells: { mqls: cell({ actual: 5, forecast: 9, plan: 8, plan_basis: "stated", forecast_scope, plan_scope }) } });
+  const same = (n) => ({ excluded: [`Seg${n} / Unknown`], excluded_actual: n });
+  const rows = [withScope(same(1), planScoped), withScope(same(2), planScoped), withScope({ excluded: ["Seg3 / Events"] }), withScope(null)];
+  const col = columnScope(rows, stage("mqls"));
+  assert.equal(col.forecast.sig, "Unknown");
+  assert.equal(col.forecast.text, "Excludes future MQLs with no source recorded. Their counts to date are included.");
+  assert.equal(col.plan.text, "The plan has no MQLs with no source recorded.");
+  assert.equal(columnScope([withScope(null)], stage("mqls")).forecast, null);
+  assert.equal(columnScope([], stage("mqls")).plan, null);
+});
+
+test("the legend names the period once, and leaves out what the period has none of", () => {
+  assert.deepEqual(legendLabels(P("todate")), { period: null, actual: "Actual to date", forecast: "Forecast", plan: "Plan to date" });
+  assert.deepEqual(legendLabels(P("full")), { period: null, actual: "Actual to date", forecast: "Annual forecast", plan: "Annual plan" });
+  assert.deepEqual(legendLabels(P("q2")), { period: "Q2", actual: "Actual", forecast: null, plan: "Plan" });
+  assert.deepEqual(legendLabels(P("202503")), { period: "Mar 2025", actual: "Actual", forecast: null, plan: "Plan" });
+  assert.deepEqual(legendLabels(P("q3")), { period: "Q3", actual: null, forecast: "Forecast", plan: "Plan" });
+  assert.deepEqual(legendLabels({ ...P("q2"), months: P("q2").months, closed: ["2025-05", "2025-06"], ahead: ["2025-07"], hasAhead: true }), { period: "Q2", actual: "Actual", forecast: "Forecast", plan: "Plan" });
+  assert.deepEqual(legendLabels("full"), legendLabels(P("full")));
 });

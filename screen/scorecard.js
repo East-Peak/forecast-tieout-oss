@@ -2,6 +2,7 @@
 import { installTips } from "./tip.js";
 import { sidebarHtml } from "./shell.js";
 import { buildScorecard } from "./scorecard-model.js";
+import { checksView } from "./model.js";
 
 installTips();
 
@@ -16,17 +17,12 @@ const esc = (s) =>
 const shell = (inner) => `<div class="shell">${sidebarHtml({
   current: "accuracy",
   href: (view) => (view === "funnel" ? "index.html" : `index.html#${view}`),
+  checksPending: true,
   note: "Synthetic companies",
 })}<div class="main">${inner}</div></div>`;
 
 function topbar() {
-  return `<header class="topbar">
-    <div class="planpill">Forecast accuracy</div>
-    <span class="grow"></span>
-    <div class="period" role="group" aria-label="What to look at">
-      <a href="index.html">Funnel</a><a href="scorecard.html" aria-current="page">Synthetic companies</a>
-    </div>
-  </header>`;
+  return `<header class="topbar"><div class="planpill">Forecast accuracy</div></header>`;
 }
 
 function figure(value, tone, title, sub = "") {
@@ -123,6 +119,19 @@ function page(v) {
   </main>`;
 }
 
+/** The check count lives in the main document; fetch it after the page has drawn and fill the reserved place in. */
+async function fillChecks() {
+  try {
+    const res = await fetch("data/demand_limited_1.json");
+    if (!res.ok) return;
+    const c = checksView(await res.json());
+    const slot = document.querySelector("[data-checks]");
+    if (slot) slot.textContent = `${c.passing} of ${c.total}`;
+  } catch {
+    /* the count is a convenience; the link works without it */
+  }
+}
+
 async function main() {
   let doc = null;
   try {
@@ -132,6 +141,7 @@ async function main() {
     doc = null;
   }
   $app.innerHTML = shell(doc ? page(buildScorecard(doc)) : `${topbar()}<p class="failure">Forecast accuracy is unavailable.</p>`);
+  fillChecks();
 }
 
 main();

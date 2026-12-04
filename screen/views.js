@@ -1,6 +1,7 @@
 // The tie-out pages behind the sidebar: deals, plan assumptions with the gap bridge, checks. Same view models as ever.
 import { buildView, segmentDetail, cellDrawer, checksView } from "./model.js";
 import { ui, esc, show, pctStyle, renderTable } from "./drawer.js";
+import { checkFamilies } from "./checks-model.js";
 
 function renderItem(v, it, d, extra = "") {
   const live = it.live;
@@ -88,13 +89,21 @@ export function assumptionsHtml(doc) {
     <div class="panel">${renderExpansion(doc, v, row)}</div><div class="foot">${unused}${firm}</div></main>`;
 }
 
+const CHECK_WORD = { ok: "Passed", failed: "Failed", skipped: "Skipped" };
+
+/** The checks, grouped into families: one row each with how many passed; failed and skipped ones lead, open. */
 export function checksHtml(doc) {
   const c = checksView(doc);
-  const what = (i) => (i.status === "failed" ? `differs by ${esc(i.difference)} ${esc(i.unit)}` : i.status === "skipped" ? `skipped${i.reason ? `, ${esc(i.reason)}` : ""}` : "");
-  const items = c.items
-    .map((i) => `<li class="${i.status === "failed" ? "fail" : i.status === "skipped" ? "skip" : ""}"${i.basis ? ` title="${esc(i.basis)}"` : ""}>${esc(i.name)}${what(i) ? `: ${what(i)}` : ""}${i.kind === "independent" ? " (independent)" : ""}</li>`)
-    .join("");
+  const detail = (m) =>
+    m.status === "failed" ? `differs by ${esc(m.difference)} ${esc(m.unit)}` : m.status === "skipped" ? `skipped${m.reason ? `, ${esc(m.reason)}` : ""}` : "";
+  const member = (m) =>
+    `<li class="${m.status === "ok" ? "" : m.status}"${m.basis ? ` title="${esc(m.basis)}"` : ""}><span>${esc(m.label)}${m.kind === "independent" ? ` <i class="indep" title="Compares two separately calculated sources">independent</i>` : ""}</span><span class="cd">${detail(m)}</span></li>`;
+  const family = (f) => {
+    const row = `<span class="cl">${esc(f.label)}</span><span class="cn">${f.passed} of ${f.total}</span><span class="cs ${f.status}">${CHECK_WORD[f.status]}</span>`;
+    if (f.total === 1 && f.members[0].label === "All") return `<div class="cfam single ${f.status}"><div class="csum">${row}</div></div>`;
+    return `<details class="cfam ${f.status}"${f.open ? " open" : ""}><summary class="csum">${row}</summary><ul class="cmem">${f.members.map(member).join("")}</ul></details>`;
+  };
   return `<main class="page"><h1>${esc(c.text)}.</h1>
     <p class="small" style="margin-top:8px">${c.independent} of them compare independently calculated sources.</p>
-    <ul class="plainlist checks">${items}</ul></main>`;
+    <div class="cfams">${checkFamilies(c.items).map(family).join("")}</div></main>`;
 }

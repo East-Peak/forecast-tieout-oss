@@ -280,6 +280,7 @@ export function checksView(doc) {
     independent,
     text: `${summary.ok} of ${total} checks pass${summary.skipped > 0 ? `, ${summary.skipped} skipped` : ""}`,
     items: doc.checks.map((c) => ({
+      raw: c.name,
       name: readable(c.name),
       ok: c.ok,
       status: c.status,
@@ -750,7 +751,7 @@ function closedTable(doc, name, { segmentColumn = false, sources = null } = {}) 
     rows,
     defaultSort: { key: "closed", dir: "desc" },
     filterField: "source",
-    fields: dealFields(doc, name, { id: "month", label: "Close month", byValue: true, labelOf: (m) => `${MONTHS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}` }),
+    fields: dealFields(doc, name, { id: "month", label: "Close month", byValue: true, all: doc.monthly[name].map((m) => m.month), labelOf: (m) => `${MONTHS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}` }),
     note: later.length ? `${fmtMillions(laterCents)} booked this month; excluded from bookings to date.` : null,
   });
 }

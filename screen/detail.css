@@ -307,3 +307,24 @@ button.mc-col:hover { background: var(--mist); }
 .rec-tabs button { height: 24px; padding: 0 9px; font-size: 12px; }
 .scopeline { margin-top: -10px; color: var(--ink-2); }
 .qdot { display: inline-block; width: 4px; height: 4px; margin-left: 3px; border-radius: 50%; background: var(--ink-3); vertical-align: 5px; cursor: help; }
+
+/* the checks page: one row per family, its members under it */
+.cfams { margin-top: 16px; max-width: 820px; border: 1px solid var(--line); border-radius: var(--radius-panel); overflow: hidden; }
+.cfam { border-top: 1px solid var(--line); }
+.cfam:first-child { border-top: 0; }
+.csum { display: grid; grid-template-columns: minmax(0, 1fr) 72px 72px; gap: 12px; align-items: center; min-height: 40px; padding: 0 14px 0 34px; list-style: none; cursor: pointer; position: relative; }
+.cfam.single .csum { cursor: default; }
+details.cfam > summary::-webkit-details-marker { display: none; }
+details.cfam > summary::before { content: ""; position: absolute; left: 14px; top: 16px; width: 6px; height: 6px; border-right: 1.4px solid var(--ink-3); border-bottom: 1.4px solid var(--ink-3); transform: rotate(-45deg); transition: transform 120ms ease; }
+details.cfam[open] > summary::before { transform: rotate(45deg); top: 14px; }
+.csum:hover { background: var(--mist); }
+.cl { font-weight: 500; }
+.cn { text-align: right; color: var(--ink-2); }
+.cs { text-align: right; font-size: 12px; color: var(--ahead-text); }
+.cs.failed { color: var(--behind-text); font-weight: 500; }
+.cs.skipped { color: var(--ink-3); }
+.cmem { margin: 0; padding: 0 14px 8px 34px; list-style: none; }
+.cmem li { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink-2); }
+.cmem li.failed { color: var(--behind-text); font-weight: 500; }
+.cmem .cd { white-space: nowrap; }
+.indep { font-style: normal; font-size: 11px; color: var(--ink-3); margin-left: 6px; cursor: help; }

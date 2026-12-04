@@ -7,7 +7,7 @@ import { orderOf, dimensionName, moveDimension, nudge, orderText, expandAll, exp
 import { installTips } from "./tip.js";
 import { sidebarHtml } from "./shell.js";
 import { dealsHtml, assumptionsHtml, checksHtml } from "./views.js";
-import { forecastUses, cellFigures, cellTitle, drawerFor, visibleStages, funnelRows, toggleLane, encodeHash, decodeHash, headline, displayLabel, legendLabels, gridLevel } from "./funnel-model.js";
+import { forecastUses, cellFigures, cellTitle, drawerFor, visibleStages, funnelRows, toggleLane, encodeHash, decodeHash, headline, displayLabel, legendLabels, gridLevel, columnScope } from "./funnel-model.js";
 import { resolvePeriod, periodList, hierarchyView } from "./period-model.js";
 
 installTips();
@@ -69,16 +69,15 @@ function renderPath() {
   const stages = visibleStages(funnel, state.all);
   return `<div class="path"><span class="label">Rows</span><div class="dims" id="dims">${dims}</div>${chips}
     <span class="note" id="pivot-note">${esc(ui.note ?? "")}</span><span class="sr" aria-live="polite">${esc(ui.live ?? "")}</span>
-    <span class="grow"></span>
-    <button type="button" class="textbtn" data-action="expandall" data-key="expandall">${esc(expandLabel(grid))}</button>
+    <span class="pathtools"><button type="button" class="textbtn" data-action="expandall" data-key="expandall">${esc(expandLabel(grid))}</button>
     <button type="button" class="textbtn" data-action="collapse" data-key="collapse">Collapse all</button>
-    <button type="button" class="tool" data-action="columns" data-key="columns" aria-pressed="${state.all}">Columns: ${stages.length} of ${funnel.stages.length}</button></div>`;
+    <button type="button" class="tool" data-action="columns" data-key="columns" aria-pressed="${state.all}">Columns: ${stages.length} of ${funnel.stages.length}</button></span></div>`;
 }
 
-/** A figure with a scope or a missing forecast carries a quiet dotted underline, and its note on hover. */
-const tipOf = (note) => (note ? ` class="scoped" title="${esc(note)}"` : "");
+/** A figure whose exclusion differs from its column's (or a missing forecast) carries a faint dot, and its note on hover. */
+const dot = (note) => (note ? ` class="sd" title="${esc(note)}"` : "");
 
-function renderCell(row, stage, byId) {
+function renderCell(row, stage, col) {
   const cell = row.cells[stage.id];
   const f = cellFigures(cell, stage, period, gridLevel(row), row.cells);
   const open = state.cell?.row === row.id && state.cell.stage === stage.id;
@@ -90,35 +89,40 @@ function renderCell(row, stage, byId) {
       aria-expanded="${open}" aria-label="${esc(lines.join(". "))}" title="${esc(lines.join("\n"))}">
     <span class="figline"><span class="fig">${esc(f.text)}${f.fy && f.text !== "–" ? `<span class="fytag" title="This is a full-year figure; it is not available by month.">FY</span>` : ""}</span><span class="pct">${esc(f.pct)}</span></span>
     ${bar}
-    <span class="subs${f.left ? "" : " solo"}">${f.left ? `<span${tipOf(f.forecastNote ?? f.noForecastNote)}>${esc(f.left)}</span>` : ""}<span${f.planNote ? ` class="scoped" title="${esc(f.planNote)}"` : f.why ? ` title="${esc(f.why)}"` : ""}>${esc(f.right)}</span></span>
+    <span class="subs${f.left ? "" : " solo"}">${f.left ? `<span${dot(f.noForecastNote ?? (f.forecastSig !== col?.forecast?.sig ? f.forecastNote : null))}>${esc(f.left)}</span>` : ""}<span${f.planNote && f.planSig !== col?.plan?.sig ? dot(f.planNote) : f.why ? ` title="${esc(f.why)}"` : ""}>${esc(f.right)}</span></span>
   </button>`;
 }
 
-function renderRow(row, stages) {
+function renderRow(row, stages, cols) {
   const name = row.level === "total" ? "All segments" : displayLabel(row);
   const cls = `lane${row.indent > 0 ? " sub" : ""}`;
   const chev = `<svg class="chev" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"></path></svg>`;
   const lane = row.expandable
     ? `<button type="button" class="${cls}" style="--indent:${row.indent}" data-action="lane" data-id="${esc(row.id)}" data-key="lane:${esc(row.id)}" aria-expanded="${row.open}" title="${esc(row.tip)}">${chev}${esc(name)}</button>`
     : `<div class="${cls}" style="--indent:${row.indent}"><span class="chev"></span>${esc(name)}</div>`;
-  return `<div class="row${row.level === "total" ? " total" : ""}">${lane}${stages.map((s) => renderCell(row, s)).join("")}</div>`;
+  return `<div class="row${row.level === "total" ? " total" : ""}">${lane}${stages.map((s) => renderCell(row, s, cols[s.id])).join("")}</div>`;
 }
 
 function renderGrid() {
   const stages = visibleStages(funnel, state.all);
   const rows = funnelRows(grid, state.lanes);
+  const cols = Object.fromEntries(stages.map((s) => [s.id, columnScope(rows, s)]));
+  // an exclusion most rows of a column share is said once, by a faint dot beside the column's name
+  const head = (s) => {
+    const note = [cols[s.id].forecast?.text, cols[s.id].plan?.text].filter(Boolean).join(" ");
+    return `<span>${esc(s.label)}${note ? `<i class="sd cmark" tabindex="0" title="${esc(note)}"></i>` : ""}</span>`;
+  };
   return `<div class="gridbox" id="gridbox"><div class="gridinner" style="--n:${stages.length}">
-    <div class="row head"><span></span>${stages.map((s) => `<span>${esc(s.label)}</span>`).join("")}</div>
-    ${rows.map((r) => renderRow(r, stages)).join("")}
+    <div class="row head"><span></span>${stages.map(head).join("")}</div>
+    ${rows.map((r) => renderRow(r, stages, cols)).join("")}
   </div></div>`;
 }
 
 function renderLegend() {
   const names = legendLabels(period);
+  const item = (cls, text) => (text ? `<span><i class="key-bar ${cls}"></i>${esc(text)}</span>` : "");
   return `<div class="legend">
-    <span><i class="key-bar"></i>${esc(names.actual)}</span>
-    <span><i class="key-bar hatch"></i>${esc(names.forecast)}</span>
-    <span><i class="key-bar track"></i>${esc(names.plan)}</span>
+    ${names.period ? `<b class="lper">${esc(names.period)}</b>` : ""}${item("", names.actual)}${item("hatch", names.forecast)}${item("track", names.plan)}
     <span><i class="key-dot" style="background:var(--ahead)"></i>On track</span>
     <span><i class="key-dot" style="background:var(--behind)"></i>Behind ≥5%</span>
     <details class="info"><summary aria-label="How to read the grid">i</summary><div class="pop">
@@ -447,8 +451,14 @@ document.addEventListener("keydown", (event) => {
   closeDrawer();
 });
 
+/** A drawer that opens from the address (a reload, the back button) starts its list as a click would. */
+function startTable() {
+  ui.table = state.cell ? openingTable(state.cell.stage, resolvePeriod(funnel.window, state.period)) : {};
+}
+
 window.addEventListener("popstate", () => {
   state = decodeHash(location.hash, funnel);
+  startTable();
   ui.item = null;
   ui.menu = null;
   render();
@@ -463,6 +473,7 @@ try {
   funnel = doc.funnel;
   if (!funnel) throw new Error("the document has no funnel block");
   state = decodeHash(location.hash, funnel);
+  startTable();
   render();
 } catch (err) {
   $app.innerHTML = `<p class="failure">Data unavailable. Reload to try again.</p>`;

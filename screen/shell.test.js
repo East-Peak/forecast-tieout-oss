@@ -18,3 +18,10 @@ test("a page without the check count shows the link alone", () => {
   const html = sidebarHtml({ current: "funnel", href: hrefs });
   assert.ok(!html.includes('class="count"'));
 });
+
+test("a page that fills the check count in later reserves its place, so nothing shifts", () => {
+  const html = sidebarHtml({ current: "accuracy", href: hrefs, checksPending: true });
+  assert.match(html, /<span class="count pending" data-checks[^>]*>[^<]*<\/span>/);
+  const filled = sidebarHtml({ current: "accuracy", href: hrefs, checks: "712 of 712" });
+  assert.ok(filled.includes("712 of 712") && !filled.includes("pending"));
+});

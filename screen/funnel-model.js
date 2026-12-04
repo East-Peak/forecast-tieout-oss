@@ -52,6 +52,46 @@ const isModeled = (stage) => stage.kind === "rate" || stage.kind === "days";
 const figureOf = (cell, stage) => (isModeled(stage) ? (cell.modeled ?? null) : cell.actual);
 const lowerBound = (cell, stage) => stage.id === "opportunities_created" && cell.actual !== null && !!cell.actual_note;
 
+// ---- scope: what a forecast or a plan leaves out ------------------------------------------------
+
+/** An excluded lane is "Segment / Source"; the source nobody recorded reads as such. */
+const lastPart = (label) => label.split(" / ").pop();
+const lowerFirst = (text) => (/^[A-Z]{2}/.test(text) ? text : `${text.charAt(0).toLowerCase()}${text.slice(1)}`);
+const who = (labels) => {
+  const parts = [...new Set(labels.map(lastPart))];
+  if (parts.length === 1 && parts[0] === "Unknown" && labels.every((l) => lastPart(l) === "Unknown")) return "with no source recorded";
+  const pretty = labels.map((l) => l.split(" / ").join(", "));
+  return `for ${pretty.length < 2 ? pretty[0] : `${pretty.slice(0, -1).join(", ")} and ${pretty.at(-1)}`}`;
+};
+
+/** Two excluded lanes that differ only in the segment share a signature: the source they have in common. */
+const scopeSig = (scope) => (scope?.excluded?.length ? [...new Set(scope.excluded.map(lastPart))].sort().join("|") : null);
+
+/** What the forecast or the plan leaves out, in the page's words, built from the scope's fields (never the data's note). */
+export function scopeText(kind, scope, stage) {
+  const what = lowerFirst(stage.label);
+  const group = who(scope.excluded);
+  if (kind === "plan") return `The plan has no ${what} ${group}.`;
+  const to = scope.excluded_actual != null ? ` Their ${count(scope.excluded_actual)} to date are counted.` : "";
+  return scope.covered_lanes === 0 ? `Not forecast: ${what} ${group}.${to}` : `Excludes future ${what} ${group}.${to}`;
+}
+
+/** The exclusion most rows of a column share, as one note for its header; a kind no row has is null. */
+export function columnScope(rows, stage) {
+  const pick = (kind, key) => {
+    const sigs = rows.map((r) => scopeSig(r.cells[stage.id]?.[key])).filter(Boolean);
+    if (!sigs.length) return null;
+    const tally = new Map();
+    for (const sig of sigs) tally.set(sig, (tally.get(sig) ?? 0) + 1);
+    const sig = [...tally].sort((a, b) => b[1] - a[1])[0][0];
+    const labels = sig.split("|").map((part) => `X / ${part}`);
+    const what = lowerFirst(stage.label);
+    const group = who(labels);
+    return { sig, text: kind === "plan" ? `The plan has no ${what} ${group}.` : `Excludes future ${what} ${group}. Their counts to date are included.` };
+  };
+  return { forecast: pick("forecast", "forecast_scope"), plan: pick("plan", "plan_scope") };
+}
+
 /** What one cell draws: the figure, its verdict against plan, a bar, and the two lines beneath. `level` is the row's. */
 export function cellFigures(cell, stage, period, level = "source", cells = null) {
   const p = asPeriod(period);
@@ -81,9 +121,11 @@ export function cellFigures(cell, stage, period, level = "source", cells = null)
     right: has ? "no plan" : "",
     why,
     fy: pv.fy,
-    forecastNote: has && (hasLine || aheadOnly) ? (cell.forecast_scope?.note ?? null) : null,
-    planNote: has && plan !== null ? (cell.plan_scope?.note ?? null) : null,
-    noForecastNote: noForecast ? (cell.monthly_note ?? cell.forecast_scope?.note ?? null) : null,
+    forecastNote: has && (hasLine || aheadOnly) && cell.forecast_scope?.excluded?.length ? scopeText("forecast", cell.forecast_scope, stage) : null,
+    forecastSig: has && (hasLine || aheadOnly) ? scopeSig(cell.forecast_scope) : null,
+    planNote: has && plan !== null && cell.plan_scope?.excluded?.length ? scopeText("plan", cell.plan_scope, stage) : null,
+    planSig: has && plan !== null ? scopeSig(cell.plan_scope) : null,
+    noForecastNote: noForecast && cell.forecast_scope?.excluded?.length ? scopeText("forecast", cell.forecast_scope, stage) : null,
   };
   if (!has || plan === null || plan === 0) return out;
   const open = pv.open;
@@ -278,12 +320,15 @@ export function headline(funnel, period) {
   return `${lead} against a plan of ${show(pv.plan, "cents")}, ${standing}.`;
 }
 
-/** The three legend labels, naming the period they are read for. */
+/**
+ * The legend's labels. A sub-year period is named once (`period`) and the items are bare; what the period has none of is
+ * left out: no forecast item where every month is closed, no actual item where none is.
+ */
 export function legendLabels(period) {
   const p = asPeriod(period);
-  if (p.kind === "todate") return { actual: "Actual to date", forecast: "Forecast", plan: "Plan to date" };
-  if (p.kind === "full") return { actual: "Actual to date", forecast: "Annual forecast", plan: "Annual plan" };
-  return { actual: `Actual, ${p.short}`, forecast: `Forecast, ${p.short}`, plan: `Plan, ${p.short}` };
+  if (p.kind === "todate") return { period: null, actual: "Actual to date", forecast: "Forecast", plan: "Plan to date" };
+  if (p.kind === "full") return { period: null, actual: "Actual to date", forecast: "Annual forecast", plan: "Annual plan" };
+  return { period: p.short, actual: p.closed.length ? "Actual" : null, forecast: p.ahead.length ? "Forecast" : null, plan: "Plan" };
 }
 
 // ---- the values behind a cell -------------------------------------------------------------------
@@ -333,13 +378,13 @@ export function figuresDrawer(funnel, row, stage, period) {
   const plan = pv.plan;
   const implied = cell.plan_basis === "implied" && plan !== null;
   const when = sub ? ` ${p.short}` : "";
-  const planLabel = implied ? (toDate ? "Implied plan YTD" : `Implied plan${when}`) : toDate ? "Plan to date" : sub ? `Plan${when}` : "Annual plan";
+  const planLabel = implied ? (toDate ? "Implied plan YTD" : "Implied plan") : toDate ? "Plan to date" : sub ? "Plan" : "Annual plan";
   const value = isModeled(stage) ? figureOf(cell, stage) : pv.value;
   const forecast = pv.forecast ?? (sub ? null : cell.forecast);
   const boxes = [
-    ...(value === null ? [] : [{ label: isModeled(stage) ? "Estimate" : `Actual${when || (toDate ? " to date" : " to date")}`, text: `${lowerBound(cell, stage) ? "≥" : ""}${fmt(value)}` }]),
-    ...(forecast === null ? [] : [{ label: sub ? `Forecast${when}` : "Annual forecast", text: fmt(forecast), ...(cell.forecast_scope?.note ? { note: cell.forecast_scope.note } : {}) }]),
-    { label: planLabel, text: plan === null ? "Not stated" : fmt(plan), ...(plan !== null && cell.plan_scope?.note ? { note: cell.plan_scope.note } : {}) },
+    ...(value === null ? [] : [{ label: isModeled(stage) ? "Estimate" : sub ? "Actual" : "Actual to date", text: `${lowerBound(cell, stage) ? "≥" : ""}${fmt(value)}` }]),
+    ...(forecast === null ? [] : [{ label: sub ? "Forecast" : "Annual forecast", text: fmt(forecast), ...(cell.forecast_scope?.excluded?.length ? { note: scopeText("forecast", cell.forecast_scope, stage) } : {}) }]),
+    { label: planLabel, text: plan === null ? "Not stated" : fmt(plan), ...(plan !== null && cell.plan_scope?.excluded?.length ? { note: scopeText("plan", cell.plan_scope, stage) } : {}) },
   ];
   const scopeNotes = [...new Set(boxes.map((b) => b.note).filter(Boolean))];
   const first = isModeled(stage) ? cell.modeled_note : cell.actual_note;

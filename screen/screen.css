@@ -21,8 +21,8 @@
 .planpill span { font-weight: 400; color: var(--ink-3); }
 .asof { font-size: 13px; color: var(--ink-2); }
 .period { display: flex; padding: 2px; border-radius: var(--radius-control); background: var(--hover); }
-.period button, .period a { display: flex; align-items: center; height: 28px; padding: 0 10px; border: 0; border-radius: 4px; background: transparent; font-size: 13px; color: var(--ink-2); cursor: pointer; }
-.period button[aria-pressed="true"], .period a[aria-current="page"] { background: var(--paper); font-weight: 500; color: var(--ink); }
+.period button { display: flex; align-items: center; height: 28px; padding: 0 10px; border: 0; border-radius: 4px; background: transparent; font-size: 13px; color: var(--ink-2); cursor: pointer; }
+.period button[aria-pressed="true"] { background: var(--paper); font-weight: 500; color: var(--ink); }
 .alert { margin: 16px 24px 0; padding: 10px 14px; border-radius: var(--radius-control); background: var(--behind-wash); color: var(--behind-text); font-weight: 500; }
 .alert ul { margin: 4px 0 0; padding-left: 18px; font-weight: 400; }
 
@@ -166,3 +166,14 @@ button.lane[aria-expanded="true"] .chev { transform: rotate(90deg); color: var(-
 
 /* a figure with a scope or a missing forecast: a quiet dotted underline, its note on hover */
 .scoped { text-decoration: underline dotted; text-decoration-color: var(--ink-3); text-underline-offset: 3px; cursor: help; }
+
+/* a faint dot: a note is behind this figure, on hover; the header dot says what a whole column shares */
+.sd::after { content: ""; display: inline-block; width: 3px; height: 3px; margin-left: 3px; border-radius: 50%; background: var(--ink-3); vertical-align: 5px; }
+.sd { cursor: help; }
+.cmark { margin-left: 4px; font-style: normal; outline-offset: 2px; }
+.lper { font-weight: 600; color: var(--ink); }
+.nav .count.pending { min-width: 66px; text-align: right; }
+
+/* the strip's right-hand controls: at the right of the row, or, with the drawer open, a row of their own at the right */
+.pathtools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+@media (min-width: 776px) { .main.with-drawer .pathtools { flex-basis: 100%; justify-content: flex-end; } }
