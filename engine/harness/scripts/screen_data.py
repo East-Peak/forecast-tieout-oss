@@ -1864,13 +1864,20 @@ def _children_sum_checks(funnel_rows: list[dict], prefix: str) -> list[dict]:
                 ):  # lines of different bases (stated, implied) do not add
                     if None in values or len({c["plan_basis"] for c in cells}) > 1:
                         continue
-                else:  # a missing figure passes only where the cell is marked not applicable
-                    missing = [
-                        c for c in cells if c[field] is None and not c["not_applicable"]
-                    ]
-                    if missing or all(c["not_applicable"] for c in cells):
-                        if missing:
-                            gaps.append(1)
+                else:
+                    kids_cells = cells[1:]
+                    if all(c["not_applicable"] for c in cells):
+                        continue
+                    gone = any(
+                        c[field] is None and not c["not_applicable"] for c in kids_cells
+                    )
+                    if (
+                        values[0] is None
+                    ):  # a parent is null only because a child that should contribute is
+                        gaps.append(0 if gone else 1)
+                        continue
+                    if gone:  # a figure over a child with none is built from part of its parts
+                        gaps.append(1)
                         continue
                 gaps.append(abs(sum(v or 0 for v in values[1:]) - (values[0] or 0)))
             checks.append(_check(f"{prefix}:{stage}:{field}", max(gaps, default=0), 0,
@@ -1909,23 +1916,37 @@ def _leaf_checks(funnel_rows: list[dict]) -> list[dict]:
                    reason="the funnel has no source rows")]  # fmt: skip
 
 
+def _belongs(path: dict, record: dict) -> bool:
+    """Whether an opportunity record is one of the row whose segment, source group and source `path` names."""
+    return all(record[field] == path[level] for level, field in (("segment", "segment"), ("source_group", "source_group"), ("source", "source")) if level in path)  # fmt: skip
+
+
 def _record_checks(funnel: dict) -> list[dict]:
-    """Opportunities created at every row against the count of opportunity records that belong to the row."""
+    """Opportunities created at every row against the count of opportunity records that belong to the row, over the
+    year to date and month by month (records grouped by the month they were counted in, which is not their CRM
+    created date, against the monthly actual)."""
     records = funnel["records"]["opportunities"]
     rows = {r["id"]: r for r in funnel["rows"]}
-    gaps = []
+    as_of = date.fromisoformat(funnel["window"]["as_of"])
+    gaps, monthly = [], []
     for r in funnel["rows"]:
-        actual = r["cells"]["opportunities_created"]["actual"]
-        if actual is None:
+        cell = r["cells"]["opportunities_created"]
+        if cell["actual"] is None:
             continue
-        p = _path(rows, r)
-        mine = sum(
-            all(rec[field] == p[level] for level, field in (("segment", "segment"), ("source_group", "source_group"), ("source", "source")) if level in p)
-            for rec in records
-        )  # fmt: skip
-        gaps.append(abs(mine - actual))
-    return [_check("funnel_opportunity_records_equal_opportunities_created", max(gaps, default=0), 0, unit="count",
-                   compared=len(gaps), reason="no row had an opportunities_created actual")]  # fmt: skip
+        mine = [rec for rec in records if _belongs(_path(rows, r), rec)]
+        gaps.append(abs(len(mine) - cell["actual"]))
+        for e in cell["monthly"]:
+            if month_closed_by(e["month"], as_of) and e["actual"] is not None:
+                counted = sum(
+                    (rec.get("counted") or "")[:7] == e["month"] for rec in mine
+                )
+                monthly.append(abs(counted - e["actual"]))
+    return [
+        _check("funnel_opportunity_records_equal_opportunities_created", max(gaps, default=0), 0, unit="count",
+               compared=len(gaps), reason="no row had an opportunities_created actual"),
+        _check("funnel_opportunity_records_by_counted_month_equal_monthly_actual", max(monthly, default=0), 0,
+               unit="count", compared=len(monthly), reason="no row had a monthly opportunities_created actual"),
+    ]  # fmt: skip
 
 
 def _monthly_funnel_checks(funnel: dict) -> list[dict]:
@@ -1956,9 +1977,17 @@ def _monthly_funnel_checks(funnel: dict) -> list[dict]:
                     if None in have
                     else abs(sum(have) - c["actual"])
                 )
-                if c["forecast"] is not None:
-                    ahead = sum(e["forecast"] or 0 for e in entries if not closed(e))
-                    gaps["forecast"].append(max(abs(c["forecast"]), 1) if None in have else abs(sum(have) + ahead - c["forecast"]))  # fmt: skip
+                coming = [e["forecast"] for e in entries if not closed(e)]
+                if (
+                    c["forecast"] is not None
+                ):  # a year's forecast needs every month behind it
+                    gaps["forecast"].append(max(abs(c["forecast"]), 1) if None in have or None in coming else abs(sum(have) + sum(coming) - c["forecast"]))  # fmt: skip
+                elif (
+                    entries and None not in have and None not in coming
+                ):  # months all there, but no year
+                    gaps["forecast"].append(1)
+                else:
+                    gaps["forecast"].append(0)
             if (
                 c["plan"] is not None
                 and entries
@@ -1991,11 +2020,21 @@ def _monthly_funnel_checks(funnel: dict) -> list[dict]:
                     if (field == "actual") != closed(e) and field != "plan":
                         continue  # actuals sit in closed months, forecasts in months ahead
                     values = [k["monthly"][i][field] for k in mine]
-                    if e[field] is None or (field == "plan" and None in values):
-                        continue
-                    if field == "actual" and any(v is None and not k["not_applicable"] for v, k in zip(values, mine, strict=True)):  # fmt: skip
-                        found.append(1)
-                        continue
+                    if field == "plan":
+                        if e[field] is None or None in values:
+                            continue
+                    else:
+                        if all(c["not_applicable"] for c in [top, *mine]):
+                            continue
+                        gone = any(v is None and not k["not_applicable"] for v, k in zip(values, mine, strict=True))  # fmt: skip
+                        if (
+                            e[field] is None
+                        ):  # null only because a contributing child's month is
+                            found.append(0 if gone else 1)
+                            continue
+                        if gone:
+                            found.append(1)
+                            continue
                     found.append(abs(sum(v or 0 for v in values) - e[field]))
             checks.append(_check(f"funnel_monthly_children_sum_to_parent:{stage}:{field}", max(found, default=0), 0,
                                  rounded if field == "plan" else exact, unit=unit, compared=len(found), reason="no parent had every child's month"))  # fmt: skip
@@ -2017,10 +2056,11 @@ def _funnel_checks(doc: dict) -> list[dict]:
         for field, grid_field, label in (("actual", "closed_to_date_cents", "actual_equals_grid_closed_to_date"),
                                          ("plan", "target_cents", "plan_equals_grid_target"),
                                          ("forecast", "forecast_cents", "forecast_equals_grid_forecast")):  # fmt: skip
-            checks.append(
+            shown = cells["bookings"][field]
+            checks.append(  # a cell the funnel could not state disagrees with the grid's figure: one cent over it
                 _check(
                     f"funnel_bookings_{label}:{s}",
-                    cells["bookings"][field] or 0,
+                    g[grid_field] + 1 if shown is None else shown,
                     g[grid_field],
                 )
             )

@@ -112,13 +112,19 @@ def implied_by_month(year, to_date):
 
 
 def opportunity_records():
+    """Records counted in the months the monthly actuals say; the first of each lane was admitted on the last day of
+    its month and created the day after, so the CRM date and the counted date differ."""
     rows = []
     for lane, values in MEASURED.items():
         segment, source = (p.split("=")[1] for p in lane.split(";"))
+        in_first = spread(values[1], CLOSED)[CLOSED[0]]
         for i in range(values[1]):
+            month = CLOSED[0] if i < in_first else CLOSED[1]
+            counted = f"{month}-28" if i == 0 else f"{month}-14"
+            created = f"{CLOSED[1]}-01" if i == 0 else counted
             rows.append({"id": f"{lane}#{i}", "segment": segment, "source": source, "source_group": GROUP[source],
-                         "created": "2025-03-05", "status": "open", "stage": "Proposal", "closed": None,
-                         "amount_cents": 1000})  # fmt: skip
+                         "created": created, "counted": counted, "status": "open", "stage": "Proposal",
+                         "closed": None, "amount_cents": 1000})  # fmt: skip
     return rows
 
 
@@ -297,7 +303,6 @@ def test_forecast_is_actual_plus_the_engines_months_ahead_summed_over_the_lanes_
     b = block()
     assert cell(b, "Alpha", "won_deals")["forecast"] == 3 + 2.0 + 1.0 + 0.0
     assert cell(b, "total", "won_deals")["forecast"] == 5 + 6.0
-    assert cell(b, "Alpha/Unknown/Unknown", "mqls")["forecast"] == 4
     assert cell(b, "Alpha/Marketing/Paid", "mqls")["forecast"] == 60 + 30.0
 
 
@@ -342,9 +347,13 @@ def test_a_plan_stated_for_part_of_the_window_is_not_summed_and_the_implied_run_
     assert "plan-inputs run" in c["plan_note"]
 
 
-def test_implied_values_sum_the_runs_lanes_and_skip_a_lane_with_no_value():
-    c = cell(block(), "Alpha", "mqls")
+def test_implied_values_sum_the_runs_lanes_and_skip_only_a_lane_the_stage_does_not_apply_to():
+    c = cell(block(), "Alpha/Marketing", "mqls")
     assert (c["plan"], c["plan_to_date"], c["plan_basis"]) == (300.0, 120.0, "implied")
+    c = cell(
+        block(), "Alpha", "mqls"
+    )  # Unknown applies to MQLs and the plan run has none for it
+    assert c["plan"] is None and c["plan_basis"] == "absent"
 
 
 def test_a_stated_rate_is_the_value_over_every_month_and_never_implied_or_blended():
@@ -448,6 +457,14 @@ def test_closed_months_sum_to_the_cell_actual_and_closed_plus_ahead_to_its_forec
                 continue
             closed = sum(e["actual"] for e in c["monthly"] if e["actual"] is not None)
             assert closed == pytest.approx(c["actual"]), (r["id"], stage)
+            if (
+                c["forecast"] is None
+            ):  # a year is stated only when every month behind it is
+                assert any(e["forecast"] is None for e in c["monthly"][6:]), (
+                    r["id"],
+                    stage,
+                )
+                continue
             ahead = sum(e["forecast"] or 0 for e in c["monthly"])
             assert closed + ahead == pytest.approx(c["forecast"]), (r["id"], stage)
 
@@ -470,9 +487,9 @@ def test_a_derived_plan_is_summed_month_by_month_with_the_cells_formula():
 
 def test_an_implied_plan_is_the_plan_runs_month_summed_over_the_rows_lanes():
     b = block()
-    plan = series(b, "Alpha", "mqls", "plan")
+    plan = series(b, "Alpha/Marketing", "mqls", "plan")
     assert plan == [60.0, 60.0, 0, 0, 0, 0, 90.0, 90.0, 0, 0, 0, 0]
-    assert sum(plan) == pytest.approx(cell(b, "Alpha", "mqls")["plan"])
+    assert sum(plan) == pytest.approx(cell(b, "Alpha/Marketing", "mqls")["plan"])
     assert sum(
         series(b, "Alpha/Marketing", "opportunities_created", "plan")
     ) == pytest.approx(100.0)
@@ -591,7 +608,208 @@ def test_the_average_deal_of_a_source_group_is_its_bookings_over_its_won_deals()
 def test_the_block_carries_the_opportunity_records_it_was_given():
     records = block()["records"]["opportunities"]
     assert len(records) == 62
-    assert set(records[0]) == {"id", "segment", "source", "source_group", "created", "status", "stage", "closed", "amount_cents"}  # fmt: skip
+    assert set(records[0]) == {"id", "segment", "source", "source_group", "created", "counted", "status", "stage", "closed", "amount_cents"}  # fmt: skip
+
+
+# ---- a figure is never built from part of its parts ----------------------------------------------
+
+
+def without(src, month, stage, lane=PAID):
+    """The source with one lane's figure for one month ahead missing (the annual figure goes with it)."""
+    src["ahead_by_month"][month][lane][stage] = None
+    src["ahead"][lane][stage] = None
+    return src
+
+
+def test_a_lane_with_no_forecast_for_a_month_makes_every_parent_month_and_year_null_and_names_it():
+    c = lambda row, stage="won_deals": cell(
+        block(without(sources(), "2025-08", "won_deals")), row, stage
+    )
+    assert c("Alpha/Marketing/Paid")["monthly"][6]["forecast"] is None
+    for row in ("Alpha/Marketing", "Alpha", "total", "group:Marketing"):
+        got = c(row)
+        assert got["monthly"][6]["forecast"] is None and got["forecast"] is None, row
+        assert "2025-08" in got["monthly_note"] and "Paid" in got["monthly_note"], row
+        assert got["monthly"][7]["forecast"] is not None  # only the month that lacks it
+    assert (
+        c("Alpha/Sales")["monthly"][6]["forecast"] is not None
+    )  # a row without the lane is whole
+
+
+def test_an_average_deal_is_null_wherever_its_bookings_or_won_deals_are_incomplete():
+    got = cell(
+        block(without(sources(), "2025-08", "won_deals")), "Alpha", "average_deal"
+    )
+    assert got["monthly"][6]["forecast"] is None and got["forecast"] is None
+    assert got["monthly"][7]["forecast"] is not None
+    got = cell(
+        block(without(sources(), "2025-08", "bookings")), "Alpha", "average_deal"
+    )
+    assert got["monthly"][6]["forecast"] is None and got["forecast"] is None
+
+
+def test_a_child_that_does_not_apply_never_nulls_its_parent_but_one_that_should_contribute_does():
+    b = block()
+    assert cell(b, "Alpha/Marketing", "mqls")["forecast"] == 90.0  # Paid only
+    assert (
+        cell(b, "Alpha/Unknown/Unknown", "mqls")["forecast"] is None
+    )  # applicable, and the run has none
+    assert cell(b, "Alpha", "mqls")["forecast"] is None
+    assert "Unknown" in cell(b, "Alpha", "mqls")["monthly_note"]
+    assert (
+        cell(b, "Alpha/Sales", "mqls")["actual"] is None
+    )  # not applicable: nothing missing, nothing summed
+
+
+def test_an_implied_plan_is_null_where_a_lane_that_should_contribute_has_no_plan_run_figure():
+    src = sources()
+    for m in YEAR:
+        src["implied_by_month"][m][PAID]["won_deals"] = None
+    src["implied"]["year"][PAID].pop("won_deals")
+    src["implied"]["to_date"][PAID].pop("won_deals")
+    c = cell(block(src), "Alpha/Marketing", "won_deals")
+    assert c["plan_basis"] == "absent" and c["plan"] is None
+    assert all(e["plan"] is None for e in c["monthly"]) and "plan:" in c["monthly_note"]
+
+
+def test_a_parent_with_a_figure_over_a_child_that_has_none_fails_the_checks_and_so_does_the_reverse():
+    for field, index in (("forecast", 7), ("actual", 0)):
+        broken = copy.deepcopy(block())
+        kid = cell(broken, "Alpha/Marketing/Paid", "won_deals")
+        kid["monthly"][index][field] = None
+        found = checks(broken)
+        assert (
+            found["funnel_monthly_children_sum_to_parent:won_deals:" + field]["status"]
+            == "failed"
+        ), field
+    broken = copy.deepcopy(block())
+    cell(broken, "Alpha/Marketing/Paid", "won_deals")["forecast"] = None
+    assert (
+        checks(broken)["funnel_children_sum_to_parent:won_deals:forecast"]["status"]
+        == "failed"
+    )
+    reverse = copy.deepcopy(block())
+    top = cell(reverse, "Alpha", "won_deals")
+    top["forecast"] = None
+    top["monthly"][7]["forecast"] = None
+    found = checks(reverse)
+    assert (
+        found["funnel_children_sum_to_parent:won_deals:forecast"]["status"] == "failed"
+    )
+    assert (
+        found["funnel_monthly_children_sum_to_parent:won_deals:forecast"]["status"]
+        == "failed"
+    )
+
+
+def test_a_cell_with_a_figure_and_a_month_ahead_missing_fails_the_closed_plus_ahead_check():
+    broken = copy.deepcopy(block())
+    cell(broken, "Alpha/Marketing/Paid", "won_deals")["monthly"][7]["forecast"] = None
+    assert (
+        checks(broken)["funnel_monthly_closed_plus_ahead_sums_to_forecast:won_deals"][
+            "status"
+        ]
+        == "failed"
+    )
+    whole = copy.deepcopy(block())
+    paid = cell(whole, "Alpha/Marketing/Paid", "won_deals")
+    paid["forecast"] = None
+    assert (
+        checks(whole)["funnel_monthly_closed_plus_ahead_sums_to_forecast:won_deals"][
+            "status"
+        ]
+        == "failed"
+    )
+
+
+# ---- a month the run does not cover -----------------------------------------------------------------
+
+
+def fake_run(months=("2025-08", "2025-09"), actual=("2025-07",)):
+    import numpy as np
+
+    n = len(months)
+    return SimpleNamespace(
+        lanes=(PAID,), months=months, actual_months=actual,
+        mqls=np.full((1, n), 1.5), admissions=np.full((1, n), 2.5), wins=np.full((1, n), 0.5),
+        bookings=np.full((1, n), 10.0), actual_bookings_cents=np.array([[700]]),
+    )  # fmt: skip
+
+
+def test_a_month_the_run_does_not_cover_is_null_not_zero_and_its_year_is_null():
+    got = funnel_data.lane_figures(fake_run(), ["2025-07", "2025-08", "2025-09"])[PAID]
+    assert got["bookings"] == 700 + 1000 + 1000
+    got = funnel_data.lane_figures(fake_run(), ["2025-09", "2025-10"])[PAID]
+    assert got == {
+        "mqls": None,
+        "opportunities_created": None,
+        "won_deals": None,
+        "bookings": None,
+    }
+    covered = funnel_data.lane_figures(fake_run(), ["2025-09"])[PAID]
+    assert covered["bookings"] == 1000 and covered["won_deals"] == 0.5
+    assert (
+        funnel_data.lane_figures(fake_run(), ["2025-06", "2025-07"])[PAID]["bookings"]
+        is None
+    )
+
+
+def test_a_year_month_with_no_bookings_figure_leaves_the_annual_forecast_null_and_the_grid_check_catches_it():
+    src = sources()
+    for lane in LANES:
+        src["ahead_by_month"]["2026-01"][lane]["bookings"] = None
+        src["ahead"][lane]["bookings"] = None
+    b = block(src)
+    c = cell(b, "Alpha", "bookings")
+    assert c["forecast"] is None and c["monthly"][11]["forecast"] is None
+    assert "2026-01" in c["monthly_note"]
+    assert cell(b, "Alpha", "average_deal")["forecast"] is None
+    assert (
+        checks(b)["funnel_bookings_forecast_equals_grid_forecast:Alpha"]["status"]
+        == "failed"
+    )
+
+
+# ---- one date basis for records and monthly actuals ---------------------------------------------------
+
+
+def test_each_record_carries_the_date_it_was_counted_on_beside_its_crm_created_date():
+    records = block()["records"]["opportunities"]
+    assert any(r["counted"][:7] != r["created"][:7] for r in records)
+
+
+def test_records_grouped_by_counted_month_equal_the_monthly_actual_of_every_row_and_pass():
+    assert (
+        checks(block())[
+            "funnel_opportunity_records_by_counted_month_equal_monthly_actual"
+        ]["status"]
+        == "ok"
+    )
+
+
+def test_an_admission_and_a_creation_in_different_months_is_counted_where_it_was_admitted():
+    funnel = block()
+    admitted_in_february = [r for r in funnel["records"]["opportunities"] if r["counted"][:7] == "2025-02" and r["created"][:7] == "2025-03"]  # fmt: skip
+    assert (
+        admitted_in_february
+    )  # counted in February's actual though the CRM created it in March
+    feb = cell(funnel, "total", "opportunities_created")["monthly"][0]["actual"]
+    assert feb == len(
+        [r for r in funnel["records"]["opportunities"] if r["counted"][:7] == "2025-02"]
+    )
+
+
+def test_a_record_counted_in_the_wrong_month_fails_the_per_month_check_but_a_changed_crm_date_does_not():
+    name = "funnel_opportunity_records_by_counted_month_equal_monthly_actual"
+    moved = copy.deepcopy(block())
+    moved["records"]["opportunities"][0]["counted"] = "2025-04-02"
+    assert checks(moved)[name]["status"] == "failed"
+    redated = copy.deepcopy(block())
+    redated["records"]["opportunities"][0]["created"] = "2025-05-09"
+    assert checks(redated)[name]["status"] == "ok"
+    gone = copy.deepcopy(block())
+    gone["records"]["opportunities"][0]["counted"] = None
+    assert checks(gone)[name]["status"] == "failed"
 
 
 # ---- the checks ----------------------------------------------------------------------------------
@@ -768,7 +986,7 @@ def seed_one():
 
 def test_seed_one_funnel_reconciles_to_the_grid_and_the_deals(seed_one):
     names = [c for c in seed_one["checks"] if c["name"].startswith("funnel_")]
-    assert len(names) == 70 and all(c["status"] == "ok" for c in names), [
+    assert len(names) == 71 and all(c["status"] == "ok" for c in names), [
         c for c in names if c["status"] != "ok"
     ]
     funnel = seed_one["funnel"]
@@ -849,12 +1067,15 @@ def test_seed_one_opportunity_records_are_the_counted_opportunities_by_segment_a
     records = seed_one["funnel"]["records"]["opportunities"]
     assert len(records) == 804 and len({r["id"] for r in records}) == 804
     assert {r["status"] for r in records} <= {"open", "won", "lost"}
+    assert all(
+        r["counted"] and "2025-02-01" <= r["counted"] <= "2025-07-31" for r in records
+    )
     for r in records:
         assert r["closed"] is None if r["status"] == "open" else r["closed"] is not None
     months = {}
     for r in records:
-        months[r["segment"], r["created"][:7]] = (
-            months.get((r["segment"], r["created"][:7]), 0) + 1
+        months[r["segment"], r["counted"][:7]] = (
+            months.get((r["segment"], r["counted"][:7]), 0) + 1
         )
     enterprise = cell(seed_one["funnel"], "Enterprise", "opportunities_created")[
         "monthly"

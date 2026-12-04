@@ -23,6 +23,7 @@ from engine.harness.catalog import load_catalog
 from engine.harness.contract.keys import parse_lane_key
 from engine.harness.evidence import load
 from engine.harness.evidence.lanes import make_asof
+from engine.harness.evidence.snapshot_builder import _demand_status
 from engine.harness.planning.plan_assumptions import SOURCE_GROUP
 from engine.harness.planning.tieout import _cell_cents
 from engine.harness.query import query, records
@@ -150,9 +151,12 @@ def _sum(values):
     return sum(found) if found else None
 
 
-def _over(table: dict, lanes: list, metric: str):
-    """One figure summed over the lanes of a row."""
-    return _sum(table[lane].get(metric) for lane in lanes)
+def _complete(table: dict, lanes: list, stage: str, applies) -> tuple:
+    """(the stage's figure summed over the lanes of a row, the lanes missing it). A lane the stage does not apply to
+    adds nothing; any other lane without a figure leaves the sum None: a total is never built from part of its parts."""
+    found = [(lane, table[lane].get(stage)) for lane in lanes if applies(stage, lane)]
+    gone = [lane for lane, v in found if v is None]
+    return (None if gone or not found else sum(v for _, v in found)), gone
 
 
 def _whole(values):
@@ -347,44 +351,51 @@ def _average_deal(cells: dict) -> None:
 RATE_MONTHLY_NOTE = "a rate or median is one figure for the year, not a monthly series"
 
 
-def _monthly_note(cell: dict, closed: set, ratio: bool = False) -> str | None:
+def _lane_name(lane: str) -> str:
+    return " / ".join(parse_lane_key(lane).values())
+
+
+def _named(months: list[str], missing: dict) -> str:
+    """The months, each with the model lanes the run has no figure for in it."""
+    return ", ".join(
+        f"{m} ({', '.join(_lane_name(x) for x in missing[m])})" if missing.get(m) else m
+        for m in months
+    )
+
+
+def _monthly_note(
+    cell: dict, closed: set, ratio: bool = False, missing: dict | None = None
+) -> str | None:
     """Why any month of a volume or money cell is null (the source did not yield it), or None when the series is whole.
-    `ratio` marks the average deal, whose months are null where no deal was won (or expected)."""
+    `missing` maps a month ahead to the contributing model lanes the run has no figure for in it. `ratio` marks the
+    average deal, whose months are null where no deal was won (or expected) or its bookings or wins are incomplete."""
     if cell["monthly"] is None:
         return RATE_MONTHLY_NOTE
+    missing = missing or {}
     parts = []
     entries = cell["monthly"]
     if cell["actual"] is None:
         parts.append(cell["actual_note"] or "no actual to date")
-    elif ratio:
-        gone = [
-            e["month"] for e in entries if e["month"] in closed and e["actual"] is None
-        ]
-        if gone:
-            parts.append("no deal won in " + ", ".join(gone))
-        gone = [
-            e["month"]
-            for e in entries
-            if e["month"] not in closed and e["forecast"] is None
-        ]
-        if gone:
-            parts.append("no deal expected in " + ", ".join(gone))
     else:
         gone = [
             e["month"] for e in entries if e["month"] in closed and e["actual"] is None
         ]
         if gone:
-            parts.append("no measured actual for " + ", ".join(gone))
-        if cell["forecast"] is None:
+            parts.append(
+                ("no deal won in " if ratio else "no measured actual for ")
+                + ", ".join(gone)
+            )
+        gone = [
+            e["month"]
+            for e in entries
+            if e["month"] not in closed and e["forecast"] is None
+        ]
+        if gone and ratio:
+            parts.append("no average forecast for " + ", ".join(gone) + ": no deal expected, or the bookings or won deals are not complete in the run")  # fmt: skip
+        elif gone:
+            parts.append("the run has no forecast for " + _named(gone, missing) + ", so the year's forecast is not stated")  # fmt: skip
+        elif cell["forecast"] is None:
             parts.append("the run has no forecast for this row")
-        else:
-            gone = [
-                e["month"]
-                for e in entries
-                if e["month"] not in closed and e["forecast"] is None
-            ]
-            if gone:
-                parts.append("the run has no forecast for " + ", ".join(gone))
     gone = [e["month"] for e in entries if e["plan"] is None]
     if gone:
         parts.append(
@@ -410,7 +421,14 @@ def funnel_block(src: dict, items: list[dict], evidence_ids: set) -> dict:
     kids = defaultdict(list)
     for r in rows:
         kids[r.parent].append(r)
-    cells = {}
+    cells, gaps = {}, {}
+
+    def applies(stage: str, lane: str) -> bool:
+        """False where the lane's source is marked not applicable for the stage (MQLs of a Sales source)."""
+        m = members[lane]
+        return not src["actual"].get(
+            (stage, "source", (m["segment"], m["source"])), (None, None, False)
+        )[2]
 
     def build(row: Row) -> None:
         mine = [
@@ -431,16 +449,24 @@ def funnel_block(src: dict, items: list[dict], evidence_ids: set) -> dict:
                     where, (None, "the query returned no cell", False)
                 )
                 cell.update(actual=value, actual_note=note, not_applicable=na)
+                ahead, _ = _complete(src["ahead"], mine, stage, applies)
                 if stage == "bookings":
-                    cell["forecast"] = _over(src["ahead"], mine, stage)
-                elif value is not None:
-                    cell["forecast"] = value + (_over(src["ahead"], mine, stage) or 0)
+                    cell["forecast"] = ahead
+                elif value is not None and ahead is not None:
+                    cell["forecast"] = value + ahead
                 implied = (
-                    *(_over(src["implied"][when], mine, stage) for when in ("year", "to_date")),
-                    {m: _over(src["implied_by_month"][m], mine, stage) for m in year},
+                    *(_complete(src["implied"][when], mine, stage, applies)[0] for when in ("year", "to_date")),
+                    {m: _complete(src["implied_by_month"][m], mine, stage, applies)[0] for m in year},
                 )  # fmt: skip
                 actual_by = src["actual_monthly"].get(where, {})
-                ahead_by = {m: _over(src["ahead_by_month"][m], mine, stage) for m in ahead_months}  # fmt: skip
+                found = {
+                    m: _complete(src["ahead_by_month"][m], mine, stage, applies)
+                    for m in ahead_months
+                }
+                ahead_by = {m: figure for m, (figure, _) in found.items()}
+                gaps[row.id, stage] = {
+                    m: lanes_gone for m, (_, lanes_gone) in found.items()
+                }
             else:
                 cell.update(
                     _evidence_cell(
@@ -468,13 +494,15 @@ def funnel_block(src: dict, items: list[dict], evidence_ids: set) -> dict:
                     {"month": m,
                      "actual": actual_by.get(m) if m in closed else None,
                      "plan": by_month.get(m),
-                     "forecast": None if m in closed or cell["forecast"] is None or stage == "average_deal" else ahead_by.get(m)}
+                     "forecast": None if m in closed or stage == "average_deal" or (stage != "bookings" and cell["actual"] is None) else ahead_by.get(m)}
                     for m in year
                 ]  # fmt: skip
             built[stage] = cell
         _average_deal(built)
         for stage, cell in built.items():
-            cell["monthly_note"] = _monthly_note(cell, closed, stage == "average_deal")
+            cell["monthly_note"] = _monthly_note(
+                cell, closed, stage == "average_deal", gaps.get((row.id, stage))
+            )
 
     by_dims = {}
     for row in reversed(
@@ -605,9 +633,46 @@ def admissions_monthly(snapshot, months) -> dict:
     return out
 
 
+def admission_dates(asof) -> dict[str, str]:
+    """The day each opportunity is counted on in the snapshot's admissions (so in the monthly actual), by the
+    snapshot builder's own rule: the day its demand episode was admitted when the leads and their dispositions can be
+    read exactly, else (and for a deal no lead converted into) its CRM creation day."""
+    created = {
+        opp: str(made)[:10]
+        for opp, made in asof._rows(
+            "SELECT opportunity_id, created_at FROM asof_opportunity(?, ?) WHERE type = 'New Business'",
+            asof.t,
+            asof.k,
+        )
+    }
+    episodes = asof._rows(
+        """SELECT e.lead_id, e.offer_seq, e.offered_on, e.outcome, e.outcome_at, e.reason_class,
+                  l.converted_opportunity_id
+           FROM asof_demand_episode(?, ?) e LEFT JOIN asof_lead(?, ?) l ON l.lead_id = e.lead_id
+           ORDER BY e.lead_id, e.offer_seq""",
+        asof.t, asof.k, asof.t, asof.k,
+    )  # fmt: skip
+    if _demand_status(asof, episodes)[0] != "exact":
+        return created
+    converted = {e[6] for e in episodes if e[6] is not None} | {
+        r[0]
+        for r in asof._rows(
+            "SELECT converted_opportunity_id FROM asof_lead(?, ?) WHERE converted_opportunity_id IS NOT NULL",
+            asof.t,
+            asof.k,
+        )
+    }
+    counted = {opp: day for opp, day in created.items() if opp not in converted}
+    for *_, outcome, at, _, opp in episodes:
+        if outcome == "admitted" and opp is not None and at is not None:
+            counted[opp] = str(at)[:10]
+    return counted
+
+
 def opportunity_records(root, as_of: date, start: date) -> list[dict]:
     """The opportunities the evidence layer counts as created over [start, as_of] (its `opportunities_created`
-    records), with their state as known at the as-of date: the CRM extract's own fields, never the generator's."""
+    records), with their state as known at the as-of date: the CRM extract's own fields, never the generator's.
+    `created` is the CRM creation day; `counted` the day the snapshot's admissions (and so the monthly actual) count it on."""
     store, catalog = _store(root, as_of)
     known_at = _known_at(as_of)
     where = {}
@@ -621,11 +686,15 @@ def opportunity_records(root, as_of: date, start: date) -> list[dict]:
         asof.k,
         list(where),
     )
-    status = {"Closed Won": "won", "Closed Lost": "lost"}
+    status, counted = (
+        {"Closed Won": "won", "Closed Lost": "lost"},
+        admission_dates(asof),
+    )
     return sorted(
         (
             {"id": opp, "segment": where[opp][0], "source": where[opp][1],
              "source_group": SOURCE_GROUP.get(where[opp][1], UNKNOWN), "created": str(created)[:10],
+             "counted": counted.get(opp),
              "status": status.get(stage, "open"), "stage": stage,
              "closed": str(close)[:10] if stage in status and close is not None else None,
              "amount_cents": None if cents is None else int(cents)}
@@ -636,18 +705,22 @@ def opportunity_records(root, as_of: date, start: date) -> list[dict]:
 
 
 def lane_figures(fc, months) -> dict:
-    """Per model lane, the run's expected MQLs, opportunities and wins over `months` (None where the lane has none),
-    and its bookings in cents (measured closed months plus the forecast's)."""
+    """Per model lane, the run's expected MQLs, opportunities and wins over `months`, and its bookings in cents
+    (measured closed months plus the forecast's). A figure is None unless the run has it for every one of the
+    months: a month the run does not cover is not a zero, and a partial sum is not a figure."""
     columns = [p for p, m in enumerate(fc.months) if m in months]
+    covered = len(columns) == len(months)
+    uncovered = any(m not in fc.months and m not in fc.actual_months for m in months)
 
     def expected(table, i):
-        if table is None or not columns or np.isnan(table[i, columns]).all():
+        if table is None or not covered or np.isnan(table[i, columns]).any():
             return None
-        return float(np.nansum(table[i, columns]))
+        return float(table[i, columns].sum())
 
     return {
         lane: {"mqls": expected(fc.mqls, i), "opportunities_created": expected(fc.admissions, i),
-               "won_deals": expected(fc.wins, i), "bookings": sum(_cell_cents(fc, [i], m) for m in months)}
+               "won_deals": expected(fc.wins, i),
+               "bookings": None if uncovered else sum(_cell_cents(fc, [i], m) for m in months)}
         for i, lane in enumerate(fc.lanes)
     }  # fmt: skip
 
