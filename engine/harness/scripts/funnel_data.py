@@ -151,10 +151,11 @@ def _sum(values):
     return sum(found) if found else None
 
 
-def _complete(table: dict, lanes: list, stage: str, applies) -> tuple:
-    """(the stage's figure summed over the lanes of a row, the lanes missing it). A lane the stage does not apply to
-    adds nothing; any other lane without a figure leaves the sum None: a total is never built from part of its parts."""
-    found = [(lane, table[lane].get(stage)) for lane in lanes if applies(stage, lane)]
+def _complete(table: dict, lanes: list, stage: str) -> tuple:
+    """(the stage's figure summed over `lanes`, the lanes missing it). A lane without a figure leaves the sum None:
+    a total is never built from part of its parts. Lanes a stage does not apply to or a run does not cover are
+    left out of `lanes` by the caller."""
+    found = [(lane, table[lane].get(stage)) for lane in lanes]
     gone = [lane for lane, v in found if v is None]
     return (None if gone or not found else sum(v for _, v in found)), gone
 
@@ -351,6 +352,12 @@ def _average_deal(cells: dict) -> None:
 RATE_MONTHLY_NOTE = "a rate or median is one figure for the year, not a monthly series"
 
 
+def _source(lane: str) -> tuple:
+    """The (segment, source) a model lane is, the key of its source row in the queries."""
+    m = _members(lane)
+    return m["segment"], m["source"]
+
+
 def _lane_name(lane: str) -> str:
     return " / ".join(parse_lane_key(lane).values())
 
@@ -374,8 +381,11 @@ def _monthly_note(
     missing = missing or {}
     parts = []
     entries = cell["monthly"]
+    sealed = cell["forecast_scope"] and cell["forecast_scope"]["covered_lanes"] == 0
     if cell["actual"] is None:
         parts.append(cell["actual_note"] or "no actual to date")
+    elif sealed:  # every lane of the row is one the run does not forecast
+        parts.append(cell["forecast_scope"]["note"])
     else:
         gone = [
             e["month"] for e in entries if e["month"] in closed and e["actual"] is None
@@ -405,6 +415,38 @@ def _monthly_note(
     return "; ".join(parts) or None
 
 
+def _forecast_scope(src: dict, stage: str, out: list, cover: list) -> dict:
+    """The lanes of a row the run never forecasts for `stage`, their actual to date (counted in the row's forecast,
+    with nothing further assumed) and the sentence that says so."""
+    label = next(label for s, label, *_ in STAGES if s == stage)
+    names = ", ".join(_lane_name(x) for x in out)
+    actuals = [
+        src["actual"].get((stage, "source", _source(x)), (None,))[0] for x in out
+    ]
+    shown = None if None in actuals else sum(actuals)
+    note = (
+        f"The run does not forecast {label} for {names}; their {shown:g} to date are included, nothing further is assumed."
+        if cover
+        else f"The run does not forecast {label} for {names}: no forecast, and none is assumed."
+    )
+    return {
+        "excluded": [_lane_name(x) for x in out],
+        "excluded_actual": shown,
+        "covered_lanes": len(cover),
+        "note": note,
+    }
+
+
+def _plan_scope(stage: str, out: list, cover: list) -> dict:
+    label = next(label for s, label, *_ in STAGES if s == stage)
+    names = ", ".join(_lane_name(x) for x in out)
+    note = f"The plan does not plan {label} for {names}."
+    return {
+        "excluded": [_lane_name(x) for x in out],
+        "note": note + ("" if cover else " No plan figure is stated."),
+    }
+
+
 def funnel_block(src: dict, items: list[dict], evidence_ids: set) -> dict:
     """The block from the sources, the bridge's item entries (with their evidence values) and the ids of the evidence views."""
     lanes = list(src["ahead"])
@@ -422,12 +464,12 @@ def funnel_block(src: dict, items: list[dict], evidence_ids: set) -> dict:
     for r in rows:
         kids[r.parent].append(r)
     cells, gaps = {}, {}
+    scope = {k: src.get("out_of_scope", {}).get(k, {}) for k in ("forecast", "plan")}
 
     def applies(stage: str, lane: str) -> bool:
         """False where the lane's source is marked not applicable for the stage (MQLs of a Sales source)."""
-        m = members[lane]
         return not src["actual"].get(
-            (stage, "source", (m["segment"], m["source"])), (None, None, False)
+            (stage, "source", _source(lane)), (None, None, False)
         )[2]
 
     def build(row: Row) -> None:
@@ -441,7 +483,7 @@ def funnel_block(src: dict, items: list[dict], evidence_ids: set) -> dict:
             cell = {"actual": None, "actual_note": None, "forecast": None, "plan": None, "plan_to_date": None,
                     "plan_basis": None, "plan_note": None, "basis": None, "evidence_id": None,
                     "modeled": None, "modeled_note": None, "not_applicable": False,
-                    "monthly": None, "monthly_note": None}  # fmt: skip
+                    "monthly": None, "monthly_note": None, "forecast_scope": None, "plan_scope": None}  # fmt: skip
             actual_by = {}
             if stage in MEASURED:
                 where = (stage, row.level, tuple(row.dims.values()))
@@ -449,18 +491,31 @@ def funnel_block(src: dict, items: list[dict], evidence_ids: set) -> dict:
                     where, (None, "the query returned no cell", False)
                 )
                 cell.update(actual=value, actual_note=note, not_applicable=na)
-                ahead, _ = _complete(src["ahead"], mine, stage, applies)
+                live = [lane for lane in mine if applies(stage, lane)]
+                out_f = [
+                    lane for lane in live if lane in scope["forecast"].get(stage, ())
+                ]
+                out_p = [lane for lane in live if lane in scope["plan"].get(stage, ())]
+                cover_f, cover_p = (
+                    [x for x in live if x not in out_f],
+                    [x for x in live if x not in out_p],
+                )
+                ahead, _ = _complete(src["ahead"], cover_f, stage)
                 if stage == "bookings":
                     cell["forecast"] = ahead
                 elif value is not None and ahead is not None:
-                    cell["forecast"] = value + ahead
+                    cell["forecast"] = (
+                        value + ahead
+                    )  # the row's actual already holds the excluded lanes' to date
+                if out_f:
+                    cell["forecast_scope"] = _forecast_scope(src, stage, out_f, cover_f)
                 implied = (
-                    *(_complete(src["implied"][when], mine, stage, applies)[0] for when in ("year", "to_date")),
-                    {m: _complete(src["implied_by_month"][m], mine, stage, applies)[0] for m in year},
+                    *(_complete(src["implied"][when], cover_p, stage)[0] for when in ("year", "to_date")),
+                    {m: _complete(src["implied_by_month"][m], cover_p, stage)[0] for m in year},
                 )  # fmt: skip
                 actual_by = src["actual_monthly"].get(where, {})
                 found = {
-                    m: _complete(src["ahead_by_month"][m], mine, stage, applies)
+                    m: _complete(src["ahead_by_month"][m], cover_f, stage)
                     for m in ahead_months
                 }
                 ahead_by = {m: figure for m, (figure, _) in found.items()}
@@ -486,6 +541,14 @@ def funnel_block(src: dict, items: list[dict], evidence_ids: set) -> dict:
                 by_month = {
                     m: None if v is None else round(v) for m, v in by_month.items()
                 }
+            if (
+                stage in MEASURED
+                and out_p
+                and (basis == "implied" or (basis == "absent" and not cover_p))
+            ):
+                cell["plan_scope"] = _plan_scope(stage, out_p, cover_p)
+                if basis == "absent":
+                    note = cell["plan_scope"]["note"]
             cell.update(
                 plan=plan_value, plan_to_date=to_date, plan_basis=basis, plan_note=note
             )
@@ -725,6 +788,24 @@ def lane_figures(fc, months) -> dict:
     }  # fmt: skip
 
 
+def out_of_scope(run, roles: dict) -> dict:
+    """The lanes the run's own structure leaves out of a stage, as opposed to lanes it fails to cover. MQLs drive only
+    a lane whose role is `mql` (the run fills `mqls` for those and leaves NaN elsewhere), so a lane is out of scope for
+    MQLs when its declared role is not `mql`, the run does not list it unavailable, and it has no MQL figure in any
+    month. A lane of role `mql` that has none, or has some months, is incomplete, never out of scope."""
+    if run.mqls is None:
+        return {}
+    return {
+        "mqls": {
+            lane
+            for i, lane in enumerate(run.lanes)
+            if roles[lane] != "mql"
+            and lane not in run.unavailable
+            and np.isnan(run.mqls[i]).all()
+        }
+    }
+
+
 def sources(
     root,
     as_of: date,
@@ -734,8 +815,9 @@ def sources(
     forecast,
     implied,
     snapshot,
+    roles: dict,
 ) -> dict:
-    """What `funnel_block` reads. `forecast` is the current run (the grid's forecast); `implied` the tie-out's
+    """What `funnel_block` reads. `roles` is each model lane's declared role (mql, bdr, ae_self, run_rate), from the run's options. `forecast` is the current run (the grid's forecast); `implied` the tie-out's
     run from the plan's inputs; `snapshot` the evidence snapshot whose admissions are the opportunities to date. Months ahead are the run's own months in the fiscal year after the as-of date."""
     first, last = year[0], year[-1]
     start = date(int(first[:4]), int(first[5:]), 1)
@@ -762,6 +844,7 @@ def sources(
         "ahead_by_month": {m: lane_figures(forecast, [m]) for m in months_ahead},
         "implied": {"year": lane_figures(implied, year), "to_date": lane_figures(implied, to_date)},
         "implied_by_month": {m: lane_figures(implied, [m]) for m in year},
+        "out_of_scope": {"forecast": out_of_scope(forecast, roles), "plan": out_of_scope(implied, roles)},
         "records": {"opportunities": opportunity_records(root, as_of, start)},
         "plan_lines": list(plan_lines),
     }  # fmt: skip

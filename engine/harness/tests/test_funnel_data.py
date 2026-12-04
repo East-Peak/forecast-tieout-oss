@@ -219,6 +219,8 @@ def test_every_cell_carries_the_documented_fields():
         "not_applicable",
         "monthly",
         "monthly_note",
+        "forecast_scope",
+        "plan_scope",
     }
     assert all(set(c) == keys for r in block()["rows"] for c in r["cells"].values())
 
@@ -812,6 +814,159 @@ def test_a_record_counted_in_the_wrong_month_fails_the_per_month_check_but_a_cha
     assert checks(gone)[name]["status"] == "failed"
 
 
+# ---- a lane the run never covers is out of scope, not incomplete -------------------------------------
+
+
+def scoped(**over):
+    """The sources with the Unknown source out of scope for MQLs in both runs (the run's roles leave it out)."""
+    src = sources(**over)
+    src["out_of_scope"] = {"forecast": {"mqls": {UNKNOWN}}, "plan": {"mqls": {UNKNOWN}}}
+    return src
+
+
+def test_a_lane_the_run_never_forecasts_adds_its_actual_to_date_and_nothing_further_and_says_so():
+    b = block(scoped())
+    c = cell(b, "Alpha", "mqls")
+    assert c["actual"] == 64 and c["forecast"] == 64 + 30.0
+    scope = c["forecast_scope"]
+    assert (scope["excluded"], scope["excluded_actual"]) == (["Alpha / Unknown"], 4)
+    assert "4 to date" in scope["note"] and "nothing further" in scope["note"]
+    assert [e["forecast"] for e in c["monthly"][6:8]] == [
+        15.0,
+        15.0,
+    ]  # months ahead carry the covered lanes
+    assert c["monthly_note"] is None or "forecast" not in c["monthly_note"]
+    assert cell(b, "Alpha/Marketing", "mqls")["forecast_scope"] is None
+    assert (
+        cell(b, "total", "mqls")["forecast"] == 64 + 30.0 + 40 + 20.0
+    )  # Alpha and Beta, Paid ahead only
+
+
+def test_the_out_of_scope_lanes_own_row_has_actual_only_and_no_forecast_with_a_note_not_a_forecast_of_zero_more():
+    c = cell(block(scoped()), "Alpha/Unknown/Unknown", "mqls")
+    assert c["actual"] == 4 and c["forecast"] is None
+    assert c["forecast_scope"]["excluded_actual"] == 4
+    assert all(e["forecast"] is None for e in c["monthly"][6:])
+    assert "does not forecast" in c["monthly_note"]
+
+
+def test_a_plan_over_lanes_the_plan_run_does_not_cover_sums_the_covered_ones_and_names_the_others():
+    b = block(scoped())
+    c = cell(b, "Alpha", "mqls")
+    assert (c["plan"], c["plan_to_date"], c["plan_basis"]) == (300.0, 120.0, "implied")
+    assert (
+        c["plan_scope"]["excluded"] == ["Alpha / Unknown"]
+        and "does not plan" in c["plan_scope"]["note"]
+    )
+    assert sum(e["plan"] for e in c["monthly"]) == pytest.approx(300.0)
+    leaf = cell(b, "Alpha/Unknown/Unknown", "mqls")
+    assert (
+        leaf["plan"] is None
+        and leaf["plan_basis"] == "absent"
+        and "does not plan" in leaf["plan_note"]
+    )
+    assert cell(b, "Alpha/Marketing", "mqls")["plan_scope"] is None
+
+
+def test_a_lane_that_is_in_scope_but_missing_a_month_still_nulls_the_parent_even_beside_an_out_of_scope_one():
+    src = scoped()
+    src["ahead_by_month"]["2025-08"][PAID]["mqls"] = None
+    src["ahead"][PAID]["mqls"] = None
+    c = cell(block(src), "Alpha", "mqls")
+    assert (
+        c["forecast"] is None
+        and c["monthly"][6]["forecast"] is None
+        and c["monthly"][7]["forecast"] is not None
+    )
+    assert "2025-08" in c["monthly_note"] and "Paid" in c["monthly_note"]
+
+
+def test_the_review_scenarios_still_null_when_nothing_is_out_of_scope():
+    b = block(without(sources(), "2025-08", "won_deals"))
+    assert cell(b, "Alpha", "won_deals")["forecast"] is None
+    assert cell(b, "Alpha", "won_deals")["forecast_scope"] is None
+    assert (
+        cell(b, "Alpha", "mqls")["forecast"] is None
+    )  # Unknown has none and is not declared out of scope
+
+
+def run_with(roles, mqls, unavailable=None):
+    import numpy as np
+
+    return SimpleNamespace(
+        lanes=tuple(roles),
+        mqls=np.array(mqls, dtype=float),
+        unavailable=unavailable or {},
+    )
+
+
+def test_a_lane_is_out_of_scope_only_when_its_role_leaves_mqls_out_and_the_run_has_none_in_any_month():
+    nan = float("nan")
+    roles = {PAID: "mql", BDR: "bdr", UNKNOWN: "run_rate", BETA_PAID: "run_rate"}
+    run = run_with(roles, [[1, 2], [nan, nan], [nan, nan], [3, nan]])
+    assert funnel_data.out_of_scope(run, roles) == {
+        "mqls": {BDR, UNKNOWN}
+    }  # BETA_PAID has a figure in a month
+    failed = run_with(roles, [[nan, nan]] * 4, {PAID: "no offers per MQL estimate"})
+    assert funnel_data.out_of_scope(failed, roles) == {
+        "mqls": {BDR, UNKNOWN, BETA_PAID}
+    }  # PAID: an MQL lane
+    listed = run_with(
+        roles,
+        [[1, 2], [nan, nan], [nan, nan], [nan, nan]],
+        {UNKNOWN: "the run failed this lane"},
+    )
+    assert UNKNOWN not in funnel_data.out_of_scope(listed, roles)["mqls"]
+
+
+def test_a_funnel_with_a_scoped_exclusion_passes_every_check():
+    found = checks(block(scoped()))
+    assert all(c["status"] in ("ok", "skipped") for c in found.values()), [c for c in found.values() if c["status"] == "failed"]  # fmt: skip
+    assert found["funnel_forecast_scope_matches_children"]["status"] == "ok"
+    assert found["funnel_children_sum_to_parent:mqls:forecast"]["status"] == "ok"
+
+
+def test_a_scope_exclusion_that_does_not_match_the_children_fails():
+    for field, change in (
+        ("forecast_scope", {"excluded": [], "excluded_actual": 0, "note": "x"}),
+    ):
+        broken = copy.deepcopy(block(scoped()))
+        cell(broken, "Alpha", "mqls")[field] = change
+        assert (
+            checks(broken)["funnel_forecast_scope_matches_children"]["status"]
+            == "failed"
+        )
+    broken = copy.deepcopy(block(scoped()))
+    cell(broken, "Alpha", "mqls")["forecast_scope"] = None
+    assert (
+        checks(broken)["funnel_forecast_scope_matches_children"]["status"] == "failed"
+    )
+    broken = copy.deepcopy(block(scoped()))
+    cell(broken, "Alpha", "mqls")["plan_scope"] = None
+    assert checks(broken)["funnel_plan_scope_matches_children"]["status"] == "failed"
+
+
+def test_a_parent_forecast_that_leaves_out_the_excluded_actual_or_a_child_out_of_scope_with_a_figure_fails():
+    broken = copy.deepcopy(block(scoped()))
+    cell(broken, "Alpha", "mqls")["forecast"] -= 4
+    assert (
+        checks(broken)["funnel_children_sum_to_parent:mqls:forecast"]["status"]
+        == "failed"
+    )
+    broken = copy.deepcopy(block(scoped()))
+    cell(broken, "Alpha/Unknown/Unknown", "mqls")["monthly"][7]["forecast"] = 1.0
+    assert (
+        checks(broken)["funnel_forecast_scope_matches_children"]["status"] == "failed"
+    )
+    broken = copy.deepcopy(block(scoped()))
+    cell(broken, "Alpha/Unknown/Unknown", "mqls")["forecast"] = (
+        4  # a forecast of nothing further, claimed as scope
+    )
+    assert (
+        checks(broken)["funnel_forecast_scope_matches_children"]["status"] == "failed"
+    )
+
+
 # ---- the checks ----------------------------------------------------------------------------------
 
 GRID = {"Total": {"closed_to_date_cents": 500, "target_cents": 1800, "forecast_cents": 1950},
@@ -986,7 +1141,7 @@ def seed_one():
 
 def test_seed_one_funnel_reconciles_to_the_grid_and_the_deals(seed_one):
     names = [c for c in seed_one["checks"] if c["name"].startswith("funnel_")]
-    assert len(names) == 71 and all(c["status"] == "ok" for c in names), [
+    assert len(names) == 75 and all(c["status"] == "ok" for c in names), [
         c for c in names if c["status"] != "ok"
     ]
     funnel = seed_one["funnel"]
@@ -1100,3 +1255,21 @@ def test_seed_one_source_group_rows_sum_and_their_leaves_are_the_segment_orders(
             sum(r["cells"][stage]["actual"] for r in top)
             == cell(funnel, "total", stage)["actual"]
         )
+
+
+def test_seed_one_mqls_without_a_source_are_out_of_scope_and_every_other_mql_figure_is_stated(
+    seed_one,
+):
+    funnel = seed_one["funnel"]
+    total = cell(funnel, "total", "mqls")
+    assert total["forecast"] == pytest.approx(4650.55688875705)
+    assert total["forecast_scope"]["excluded_actual"] == 114
+    assert sorted(total["forecast_scope"]["excluded"]) == [
+        "Enterprise / Unknown",
+        "Mid-Market / Unknown",
+        "SMB / Unknown",
+    ]
+    assert [round(cell(funnel, s, "mqls")["plan"], 1) for s in ("Enterprise", "Mid-Market", "SMB")] == [107.5, 1777.0, 3162.1]  # fmt: skip
+    leaf = cell(funnel, "Enterprise/Unknown/Unknown", "mqls")
+    assert leaf["actual"] == 3 and leaf["forecast"] is None and leaf["plan"] is None
+    assert cell(funnel, "Enterprise/Marketing", "mqls")["forecast_scope"] is None

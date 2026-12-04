@@ -1842,8 +1842,23 @@ def _deal_checks(doc: dict) -> list[dict]:
     return checks
 
 
-def _children_sum_checks(funnel_rows: list[dict], prefix: str) -> list[dict]:
-    """For each additive stage and field: every parent's figure against the sum of its children's, in one row order."""
+def _sealed(cell: dict) -> bool:
+    """A cell whose every lane is one the run does not forecast (out of scope): it holds an actual and no forecast."""
+    scope = cell.get("forecast_scope")
+    return bool(scope) and scope.get("covered_lanes") == 0
+
+
+def _plan_sealed(cell: dict) -> bool:
+    """A cell whose every lane is one the plan does not plan: no plan figure, and a scope that says why."""
+    return cell.get("plan_scope") is not None and cell["plan"] is None
+
+
+def _children_sum_checks(
+    funnel_rows: list[dict], prefix: str, scope_prefix: str
+) -> list[dict]:
+    """For each additive stage and field: every parent's figure against the sum of its children's, in one row order.
+    An out-of-scope child adds its actual to a parent's forecast (and nothing to its plan), and each scope a parent
+    carries must be the union of its children's."""
     rows = {r["id"]: r for r in funnel_rows}
     children = {}
     for r in funnel_rows:
@@ -1862,28 +1877,78 @@ def _children_sum_checks(funnel_rows: list[dict], prefix: str) -> list[dict]:
                 if (
                     field == "plan"
                 ):  # lines of different bases (stated, implied) do not add
-                    if None in values or len({c["plan_basis"] for c in cells}) > 1:
+                    live = [c for c in cells[1:] if not _plan_sealed(c)]
+                    if values[0] is None or any(c["plan"] is None for c in live) or len({c["plan_basis"] for c in [cells[0], *live]}) > 1:  # fmt: skip
                         continue
+                    gaps.append(abs(sum(c["plan"] for c in live) - values[0]))
+                    continue
+                if all(c["not_applicable"] for c in cells):
+                    continue
+                parts, gone = [], False
+                for c in cells[1:]:
+                    if c[field] is not None:
+                        parts.append(c[field])
+                    elif field == "forecast" and _sealed(c) and c["actual"] is not None:
+                        parts.append(
+                            c["actual"]
+                        )  # nothing is forecast for it: what has happened stays in
+                    elif not c["not_applicable"]:
+                        gone = True
+                if (
+                    values[0] is None
+                ):  # a parent is null only because a child that should contribute is (or none is covered)
+                    covered = field == "forecast" and _sealed(cells[0]) and all(_sealed(c) or c["not_applicable"] for c in cells[1:])  # fmt: skip
+                    gaps.append(0 if gone or covered else 1)
+                elif (
+                    gone
+                ):  # a figure over a child with none is built from part of its parts
+                    gaps.append(1)
                 else:
-                    kids_cells = cells[1:]
-                    if all(c["not_applicable"] for c in cells):
-                        continue
-                    gone = any(
-                        c[field] is None and not c["not_applicable"] for c in kids_cells
-                    )
-                    if (
-                        values[0] is None
-                    ):  # a parent is null only because a child that should contribute is
-                        gaps.append(0 if gone else 1)
-                        continue
-                    if gone:  # a figure over a child with none is built from part of its parts
-                        gaps.append(1)
-                        continue
-                gaps.append(abs(sum(v or 0 for v in values[1:]) - (values[0] or 0)))
+                    gaps.append(abs(sum(parts) - values[0]))
             checks.append(_check(f"{prefix}:{stage}:{field}", max(gaps, default=0), 0,
                                  0 if unit == "cents" else RATE_TOLERANCE, unit=unit, compared=len(gaps),
                                  reason="no parent had every child's figure"))  # fmt: skip
-    return checks
+    return checks + _scope_checks(funnel_rows, rows, children, scope_prefix)
+
+
+def _scope_checks(
+    funnel_rows: list[dict], rows: dict, children: dict, scope_prefix: str
+) -> list[dict]:
+    """A parent's forecast scope is the union of its children's (excluded lanes and their actual), its plan scope too
+    where its plan and its children's are all the plan run's; a cell with no covered lane has no forecast in any month."""
+    wrong = {"forecast": [], "plan": []}
+    for parent, kids in ((p, k) for p, k in children.items() if p):
+        for stage in funnel_data.MEASURED:
+            top, mine = rows[parent]["cells"][stage], [k["cells"][stage] for k in kids]
+            have = [c["forecast_scope"] for c in mine if c["forecast_scope"]]
+            names = sorted(n for sc in have for n in sc["excluded"])
+            actuals = [sc["excluded_actual"] for sc in have]
+            got = top["forecast_scope"]
+            if not have:
+                wrong["forecast"].append(int(got is not None))
+            else:
+                wrong["forecast"].append(int(got is None or sorted(got["excluded"]) != names or None in actuals or got["excluded_actual"] != sum(actuals)))  # fmt: skip
+            if all(c["plan_basis"] in ("implied", "absent") for c in [top, *mine]):
+                names = sorted(
+                    n
+                    for c in mine
+                    if c["plan_scope"]
+                    for n in c["plan_scope"]["excluded"]
+                )
+                got = top["plan_scope"]
+                wrong["plan"].append(
+                    int(sorted(got["excluded"]) != names if got else bool(names))
+                )
+    for r in funnel_rows:
+        for stage in funnel_data.MEASURED:
+            c = r["cells"][stage]
+            if _sealed(c):  # out of scope means no figure, in any month
+                wrong["forecast"].append(int(c["forecast"] is not None or any(e["forecast"] is not None for e in c["monthly"])))  # fmt: skip
+    return [
+        _check(f"{scope_prefix}_{kind}_scope_matches_children", sum(found), 0, unit="count", compared=len(found),
+               reason="no row carried or needed a scope")
+        for kind, found in wrong.items()
+    ]  # fmt: skip
 
 
 def _path(rows: dict, row: dict) -> dict:
@@ -2021,16 +2086,23 @@ def _monthly_funnel_checks(funnel: dict) -> list[dict]:
                         continue  # actuals sit in closed months, forecasts in months ahead
                     values = [k["monthly"][i][field] for k in mine]
                     if field == "plan":
+                        live = [
+                            v
+                            for v, k in zip(values, mine, strict=True)
+                            if not _plan_sealed(k)
+                        ]
+                        values = live
                         if e[field] is None or None in values:
                             continue
                     else:
                         if all(c["not_applicable"] for c in [top, *mine]):
                             continue
-                        gone = any(v is None and not k["not_applicable"] for v, k in zip(values, mine, strict=True))  # fmt: skip
+                        gone = any(v is None and not k["not_applicable"] and not (field == "forecast" and _sealed(k)) for v, k in zip(values, mine, strict=True))  # fmt: skip
                         if (
                             e[field] is None
                         ):  # null only because a contributing child's month is
-                            found.append(0 if gone else 1)
+                            sealed = field == "forecast" and _sealed(top) and all(_sealed(k) or k["not_applicable"] for k in mine)  # fmt: skip
+                            found.append(0 if gone or sealed else 1)
                             continue
                         if gone:
                             found.append(1)
@@ -2050,7 +2122,9 @@ def _funnel_checks(doc: dict) -> list[dict]:
         return []
     by_order = lambda order: [r for r in funnel["rows"] if r["hierarchy"] == order]
     rows = {r["id"]: r for r in funnel["rows"]}
-    checks = _children_sum_checks(by_order("segment"), "funnel_children_sum_to_parent")
+    checks = _children_sum_checks(
+        by_order("segment"), "funnel_children_sum_to_parent", "funnel"
+    )
     for s, g in doc["grid"].items():
         cells = rows["total" if s == "Total" else s]["cells"]
         for field, grid_field, label in (("actual", "closed_to_date_cents", "actual_equals_grid_closed_to_date"),
@@ -2070,7 +2144,9 @@ def _funnel_checks(doc: dict) -> list[dict]:
     return (
         checks
         + _children_sum_checks(
-            by_order("source_group"), "funnel_source_group_children_sum_to_parent"
+            by_order("source_group"),
+            "funnel_source_group_children_sum_to_parent",
+            "funnel_source_group",
         )
         + _leaf_checks(funnel["rows"])
         + _record_checks(funnel)
@@ -3272,6 +3348,7 @@ def build(root: Path, variant: str, seed: int, sensitivity: bool = False) -> dic
             fc,
             tie.forecast,
             mid.snapshot,
+            {lane: _lane_role(_estimate_options(), lane) for lane in fc.lanes},
         ),
     }
     return assemble(
