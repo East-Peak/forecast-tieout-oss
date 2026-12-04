@@ -49,3 +49,148 @@ export function cellFigures(cell, stage, period) {
 export function visibleStages(funnel, all) {
   return funnel.stages.filter((s) => all || !HIDDEN_BY_DEFAULT.has(s.id));
 }
+
+// ---- rows and the drill -------------------------------------------------------------------------
+
+const LEVEL_DEPTH = { total: 0, segment: 1, source_group: 2, source: 3 };
+const SPLIT_NAME = { segment: "source group", source_group: "source" };
+
+const childrenOf = (funnel, id) => funnel.rows.filter((r) => r.parent === id);
+const canOpen = (funnel, row) => row.level !== "total" && childrenOf(funnel, row.id).length > 0;
+
+/** The rows to draw, depth first: a lane's children follow it only while it is open and every lane above it is. */
+export function funnelRows(funnel, lanes) {
+  const open = new Set(lanes);
+  const out = [];
+  const walk = (row) => {
+    const expandable = canOpen(funnel, row);
+    out.push({ ...row, indent: Math.max(0, LEVEL_DEPTH[row.level] - 1), expandable, open: expandable && open.has(row.id) });
+    if (row.level === "total" || (expandable && open.has(row.id))) childrenOf(funnel, row.id).forEach(walk);
+  };
+  funnel.rows.filter((r) => r.parent === null).forEach(walk);
+  return out;
+}
+
+const below = (funnel, id) => childrenOf(funnel, id).flatMap((c) => [c.id, ...below(funnel, c.id)]);
+
+/** Open a lane, or close it and everything under it. A lane with nothing under it stays as it was. */
+export function toggleLane(funnel, lanes, id) {
+  const row = funnel.rows.find((r) => r.id === id);
+  if (!row || !canOpen(funnel, row)) return lanes;
+  if (!lanes.includes(id)) return [...lanes, id];
+  const gone = new Set([id, ...below(funnel, id)]);
+  return lanes.filter((l) => !gone.has(l));
+}
+
+/** "Split by": open every lane at the shallowest level that still has closed lanes. */
+export function splitNext(funnel, lanes) {
+  const closed = funnelRows(funnel, lanes).filter((r) => r.expandable && !r.open);
+  if (!closed.length) return lanes;
+  const level = Math.min(...closed.map((r) => LEVEL_DEPTH[r.level]));
+  return [...lanes, ...closed.filter((r) => LEVEL_DEPTH[r.level] === level).map((r) => r.id)];
+}
+
+/** The path above the grid: the row split, then one chip per open lane; the last one carries the highlighter. */
+export function drillChips(funnel, lanes) {
+  const open = funnelRows(funnel, lanes).filter((r) => r.open);
+  const byId = new Map(funnel.rows.map((r) => [r.id, r]));
+  const name = (r) => (r.level === "source_group" ? `${byId.get(r.parent).label}, ${r.label}` : r.label);
+  const chips = [{ id: null, label: "Segment" }, ...open.map((r) => ({ id: r.id, label: `${name(r)} by ${SPLIT_NAME[r.level]}` }))];
+  return chips.map((c, i) => ({ ...c, last: i === chips.length - 1 }));
+}
+
+// ---- state in the URL hash ----------------------------------------------------------------------
+// A plain name, letters, digits and hyphens: "lanes-enterprise-cell-enterprise-bookings-todate".
+
+export const slug = (id) => id.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+const WORDS = new Set(["lanes", "cell", "todate", "columns", "deals", "assumptions", "checks"]);
+const VIEWS = ["deals", "assumptions", "checks"];
+
+export function encodeHash({ lanes, cell, period, all, view }, funnel) {
+  const slugOf = (id) => slug(funnel.rows.find((r) => r.id === id)?.id ?? id);
+  const parts = [
+    ...(VIEWS.includes(view) ? [view] : []),
+    ...(lanes.length ? ["lanes", ...lanes.map(slugOf)] : []),
+    ...(cell ? ["cell", slugOf(cell.row), slug(cell.stage)] : []),
+    ...(period === "todate" ? ["todate"] : []),
+    ...(all ? ["columns"] : []),
+  ];
+  return parts.join("-");
+}
+
+export function decodeHash(hash, funnel) {
+  const tokens = hash.replace(/^#/, "").split("-");
+  const rows = new Map(funnel.rows.map((r) => [slug(r.id), r]));
+  const stages = new Map(funnel.stages.map((s) => [slug(s.id), s.id]));
+  const state = { lanes: [], cell: null, period: "full", all: false, view: "funnel" };
+  for (let i = 0; i < tokens.length; i++) {
+    const word = tokens[i];
+    if (VIEWS.includes(word)) state.view = word;
+    else if (word === "todate") state.period = "todate";
+    else if (word === "columns") state.all = true;
+    else if (word === "lanes") {
+      while (i + 1 < tokens.length && !WORDS.has(tokens[i + 1])) {
+        const row = rows.get(tokens[++i]);
+        if (row && !state.lanes.includes(row.id)) state.lanes.push(row.id);
+      }
+    } else if (word === "cell") {
+      const row = rows.get(tokens[i + 1]);
+      const stage = stages.get(tokens[i + 2]);
+      if (row && stage) state.cell = { row: row.id, stage };
+      i += 2;
+    }
+  }
+  const byId = new Map(funnel.rows.map((r) => [r.id, r]));
+  if (state.cell) {
+    // a cell is drawn only inside open lanes: open the ones above it
+    for (let p = byId.get(byId.get(state.cell.row).parent); p && p.level !== "total"; p = byId.get(p.parent)) {
+      if (!state.lanes.includes(p.id)) state.lanes.push(p.id);
+    }
+  }
+  const order = funnel.rows.map((r) => r.id);
+  state.lanes.sort((x, y) => order.indexOf(x) - order.indexOf(y));
+  return state;
+}
+
+// ---- which drawer a cell opens ------------------------------------------------------------------
+
+/** `known` holds what the document can show: the evidence ids it has views for, and the names in its grid. */
+export function drawerFor(row, stageId, known) {
+  const cell = row.cells[stageId];
+  if (cell.evidence_id && known.evidence.has(cell.evidence_id)) return { kind: "item", id: cell.evidence_id };
+  const segment = row.level === "total" ? "Total" : row.level === "segment" ? row.label : null;
+  if (known.grid.has(segment)) {
+    if (stageId === "won_deals") return { kind: "cell", segment, cell: "closed" };
+    if (stageId === "bookings") return { kind: "cell", segment, cell: "forecast" };
+  }
+  return { kind: "figures" };
+}
+
+// ---- the sentence -----------------------------------------------------------------------------
+
+const list = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+const are = (names) => (names.length === 1 ? "is" : "are");
+
+/** One sentence on bookings against plan: the total, then which segments are behind and which are ahead. */
+export function headline(funnel, period) {
+  const bookings = funnel.stages.find((s) => s.id === "bookings");
+  const figures = (row) => cellFigures(row.cells.bookings, bookings, period);
+  const total = funnel.rows.find((r) => r.level === "total");
+  const t = figures(total);
+  const held = period === "todate" ? total.cells.bookings.actual : total.cells.bookings.forecast;
+  const lead = period === "todate" ? `Bookings to date are ${t.text}` : `Bookings are forecast at ${show(held, "cents")}`;
+  if (t.verdict === "none") return `${lead}${period === "todate" ? "" : " for the year"}; the plan states no figure to hold them against.`;
+  const against = period === "todate" ? total.cells.bookings.plan_to_date : total.cells.bookings.plan;
+  const share = Math.abs(Math.round((held / against - 1) * 100));
+  const standing = share === 0 ? "on plan" : `${share}% ${held < against ? "behind" : "ahead"}`;
+  const segments = funnel.rows.filter((r) => r.level === "segment");
+  const behind = segments.filter((r) => figures(r).verdict === "behind").map((r) => r.label);
+  const ahead = segments.filter((r) => figures(r).verdict === "ahead").map((r) => r.label);
+  const split = !behind.length
+    ? "every segment is at or above plan"
+    : !ahead.length
+      ? `${list(behind)} ${are(behind)} behind`
+      : `${list(behind)} ${are(behind)} behind, ${list(ahead)} ${are(ahead)} ahead`;
+  return `${lead} against a plan of ${show(against, "cents")}, ${standing}; ${split}.`;
+}

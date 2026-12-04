@@ -2,7 +2,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { cellFigures, visibleStages } from "./funnel-model.js";
+import {
+  cellFigures,
+  visibleStages,
+  funnelRows,
+  toggleLane,
+  splitNext,
+  drillChips,
+  slug,
+  encodeHash,
+  decodeHash,
+  drawerFor,
+  headline,
+} from "./funnel-model.js";
 
 const fixture = JSON.parse(readFileSync(new URL("./funnel.fixture.json", import.meta.url)));
 const stage = (id) => fixture.stages.find((s) => s.id === id);
@@ -106,4 +118,192 @@ test("six columns by default, all eight on request, always in the funnel's order
   assert.deepEqual(visibleStages(fixture, false).map((s) => s.id), ["mqls", "opportunities_created", "win_rate", "won_deals", "average_deal", "bookings"]);
   assert.equal(visibleStages(fixture, true).length, 8);
   assert.deepEqual(visibleStages(fixture, true).map((s) => s.id), fixture.stages.map((s) => s.id));
+});
+
+// ---- the rows and the drill ---------------------------------------------------------------------
+
+const ids = (rows) => rows.map((r) => r.id);
+
+test("at rest: the total and the three segments", () => {
+  assert.deepEqual(ids(funnelRows(fixture, [])), ["total", "enterprise", "mid-market", "smb"]);
+});
+
+test("an expanded lane shows its children in place, indented a level deeper", () => {
+  const rows = funnelRows(fixture, ["enterprise"]);
+  assert.deepEqual(ids(rows).slice(0, 6), ["total", "enterprise", "enterprise.marketing", "enterprise.sales", "enterprise.partner", "mid-market"]);
+  const [total, ent, marketing] = rows;
+  assert.deepEqual([total.indent, ent.indent, marketing.indent], [0, 0, 1]);
+  assert.equal(ent.open, true);
+  assert.equal(ent.expandable, true);
+  assert.equal(total.expandable, false);
+});
+
+test("every lane that has children expands, a source does not", () => {
+  const all = fixture.rows.filter((r) => r.level !== "total").map((r) => r.id);
+  const rows = funnelRows(fixture, all);
+  assert.equal(rows.length, fixture.rows.length);
+  const source = rows.find((r) => r.level === "source");
+  assert.equal(source.expandable, false);
+  assert.equal(source.indent, 2);
+  for (const r of fixture.rows.filter((r) => r.level === "segment" || r.level === "source_group")) {
+    assert.equal(rows.find((x) => x.id === r.id).expandable, true, r.id);
+  }
+});
+
+test("an expanded lane under a closed parent is not drawn", () => {
+  assert.deepEqual(ids(funnelRows(fixture, ["enterprise.marketing"])), ["total", "enterprise", "mid-market", "smb"]);
+});
+
+test("toggling a lane opens it; toggling again closes it and everything under it", () => {
+  const opened = toggleLane(fixture, toggleLane(fixture, [], "enterprise"), "enterprise.marketing");
+  assert.deepEqual(opened, ["enterprise", "enterprise.marketing"]);
+  assert.deepEqual(toggleLane(fixture, opened, "enterprise"), []);
+  assert.deepEqual(toggleLane(fixture, ["smb", "enterprise"], "smb"), ["enterprise"]);
+});
+
+test("toggling a lane that cannot open changes nothing", () => {
+  assert.deepEqual(toggleLane(fixture, [], "total"), []);
+  assert.deepEqual(toggleLane(fixture, [], "enterprise.marketing.abm"), []);
+  assert.deepEqual(toggleLane(fixture, [], "nope"), []);
+});
+
+test("split by opens every lane at the shallowest level still closed", () => {
+  const one = splitNext(fixture, []);
+  assert.deepEqual(one, ["enterprise", "mid-market", "smb"]);
+  const two = splitNext(fixture, one);
+  assert.deepEqual(two.filter((id) => id.split(".").length === 2).sort(), fixture.rows.filter((r) => r.level === "source_group").map((r) => r.id).sort());
+  assert.deepEqual(splitNext(fixture, ["enterprise"]), ["enterprise", "mid-market", "smb"]);
+});
+
+test("the path: the segment chip alone at rest, with the highlighter on it", () => {
+  assert.deepEqual(drillChips(fixture, []), [{ id: null, label: "Segment", last: true }]);
+});
+
+test("the path lists each open lane, the last chip is the one underlined, each lane's chip removes that lane", () => {
+  const chips = drillChips(fixture, ["enterprise", "enterprise.marketing"]);
+  assert.deepEqual(chips, [
+    { id: null, label: "Segment", last: false },
+    { id: "enterprise", label: "Enterprise by source group", last: false },
+    { id: "enterprise.marketing", label: "Enterprise, Marketing by source", last: true },
+  ]);
+});
+
+test("the path skips lanes that are open but hidden under a closed parent", () => {
+  assert.deepEqual(drillChips(fixture, ["enterprise.marketing"]).map((c) => c.label), ["Segment"]);
+});
+
+// ---- state in the URL hash ----------------------------------------------------------------------
+
+const rest = { lanes: [], cell: null, period: "full", all: false, view: "funnel" };
+
+test("a lane's slug is letters and digits only", () => {
+  assert.equal(slug("mid-market"), "midmarket");
+  assert.equal(slug("enterprise.marketing"), "enterprisemarketing");
+  assert.equal(slug("win_rate"), "winrate");
+  const slugs = fixture.rows.map((r) => slug(r.id));
+  assert.equal(new Set(slugs).size, slugs.length);
+});
+
+test("the grid at rest has an empty hash", () => {
+  assert.equal(encodeHash(rest, fixture), "");
+  assert.deepEqual(decodeHash("", fixture), rest);
+  assert.deepEqual(decodeHash("#", fixture), rest);
+});
+
+test("lanes and the open cell are a plain name", () => {
+  const state = { ...rest, lanes: ["enterprise", "enterprise.marketing"], cell: { row: "enterprise.marketing", stage: "win_rate" } };
+  const hash = encodeHash(state, fixture);
+  assert.equal(hash, "lanes-enterprise-enterprisemarketing-cell-enterprisemarketing-winrate");
+  assert.deepEqual(decodeHash(`#${hash}`, fixture), state);
+});
+
+test("period, columns and view round-trip", () => {
+  const state = { lanes: ["smb"], cell: { row: "total", stage: "bookings" }, period: "todate", all: true, view: "funnel" };
+  const hash = encodeHash(state, fixture);
+  assert.match(hash, /^[a-z0-9-]+$/);
+  assert.deepEqual(decodeHash(hash, fixture), state);
+  for (const view of ["deals", "assumptions", "checks"]) {
+    assert.deepEqual(decodeHash(encodeHash({ ...rest, view }, fixture), fixture), { ...rest, view });
+  }
+  assert.equal(encodeHash({ ...rest, view: "deals" }, fixture), "deals");
+});
+
+test("whatever is in the hash, decoding gives a usable state", () => {
+  for (const junk of ["lanes-nope-smb", "cell-smb", "cell-smb-nope", "cell-nope-bookings", "%3Cscript%3E", "lanes", "a-b-c", "../x", "lanes-enterprisemarketing"]) {
+    const s = decodeHash(junk, fixture);
+    assert.ok(Array.isArray(s.lanes) && ["full", "todate"].includes(s.period), junk);
+    assert.ok(s.cell === null || (fixture.rows.some((r) => r.id === s.cell.row) && fixture.stages.some((x) => x.id === s.cell.stage)), junk);
+  }
+  assert.deepEqual(decodeHash("lanes-nope-smb", fixture).lanes, ["smb"]);
+  assert.equal(decodeHash("cell-smb", fixture).cell, null);
+});
+
+test("an open cell opens its lane's ancestors so it can be seen", () => {
+  const s = decodeHash("cell-enterprisemarketingabm-bookings", fixture);
+  assert.deepEqual(s.cell, { row: "enterprise.marketing.abm", stage: "bookings" });
+  assert.deepEqual(s.lanes, ["enterprise", "enterprise.marketing"]);
+});
+
+// ---- which drawer a cell opens ------------------------------------------------------------------
+
+const known = { evidence: new Set(["win_rate|segment=Enterprise;source.group=Marketing"]), grid: new Set(["Total", "Enterprise", "Mid-Market", "SMB"]) };
+const rowOf = (id) => fixture.rows.find((r) => r.id === id);
+
+test("a cell that is a plan assumption opens its evidence", () => {
+  assert.deepEqual(drawerFor(rowOf("enterprise.marketing"), "win_rate", known), { kind: "item", id: "win_rate|segment=Enterprise;source.group=Marketing" });
+});
+
+test("deals won open the closed deals; bookings open the month chart and the open deals", () => {
+  assert.deepEqual(drawerFor(rowOf("enterprise"), "won_deals", known), { kind: "cell", segment: "Enterprise", cell: "closed" });
+  assert.deepEqual(drawerFor(rowOf("total"), "won_deals", known), { kind: "cell", segment: "Total", cell: "closed" });
+  assert.deepEqual(drawerFor(rowOf("smb"), "bookings", known), { kind: "cell", segment: "SMB", cell: "forecast" });
+});
+
+test("a cell with nothing further behind it opens its own figures", () => {
+  assert.deepEqual(drawerFor(rowOf("enterprise"), "mqls", known), { kind: "figures" });
+  assert.deepEqual(drawerFor(rowOf("enterprise.marketing"), "bookings", known), { kind: "figures" });
+  assert.deepEqual(drawerFor(rowOf("mid-market.marketing"), "win_rate", { ...known, evidence: new Set() }), { kind: "figures" });
+});
+
+// ---- the one sentence -----------------------------------------------------------------------------
+
+test("the sentence names the segments that are behind and the ones that are ahead", () => {
+  assert.equal(
+    headline(fixture, "full"),
+    "Bookings are forecast at $12.20M against a plan of $13.57M, 10% behind; Enterprise is behind, Mid-Market and SMB are ahead.",
+  );
+});
+
+test("to date it reads the actuals against the plan to date", () => {
+  assert.equal(
+    headline(fixture, "todate"),
+    "Bookings to date are $5.82M against a plan of $5.25M, 11% ahead; Enterprise is behind, Mid-Market and SMB are ahead.",
+  );
+});
+
+test("when every segment is on or above plan the sentence says so; with no plan it says only what is booked", () => {
+  const ahead = structuredClone(fixture);
+  for (const r of ahead.rows) if (r.level === "segment" || r.level === "total") r.cells.bookings.forecast = r.cells.bookings.plan * 1.1;
+  assert.match(headline(ahead, "full"), /every segment is at or above plan/);
+  const bare = structuredClone(fixture);
+  for (const r of bare.rows) r.cells.bookings.plan = r.cells.bookings.plan_to_date = null;
+  assert.equal(headline(bare, "full"), "Bookings are forecast at $12.20M for the year; the plan states no figure to hold them against.");
+});
+
+// ---- the fixture itself ---------------------------------------------------------------------------
+
+test("the fixture is shaped as the spec says, and its segments add up to the total", () => {
+  assert.deepEqual(fixture.stages.map((s) => s.id), ["mqls", "mql_to_opportunity", "opportunities_created", "win_rate", "sales_cycle_median", "won_deals", "average_deal", "bookings"]);
+  const byId = new Map(fixture.rows.map((r) => [r.id, r]));
+  for (const r of fixture.rows) {
+    assert.ok(r.parent === null || byId.has(r.parent), r.id);
+    assert.deepEqual(Object.keys(r.cells), fixture.stages.map((s) => s.id), r.id);
+  }
+  // the segments make the total; Enterprise's source groups make Enterprise. (The spike's source groups under
+  // Mid-Market and SMB fall a little short of their segments: some deals carry no source group.)
+  for (const [parent, stageId, field] of [["total", "bookings", "actual"], ["total", "bookings", "forecast"], ["total", "won_deals", "actual"], ["enterprise", "bookings", "actual"], ["enterprise", "won_deals", "actual"]]) {
+    const kids = fixture.rows.filter((r) => r.parent === parent);
+    const sum = kids.reduce((a, k) => a + k.cells[stageId][field], 0);
+    assert.ok(Math.abs(sum - byId.get(parent).cells[stageId][field]) <= 1, `${parent} ${stageId} ${field}`);
+  }
 });
