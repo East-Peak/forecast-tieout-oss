@@ -1,6 +1,7 @@
 // Rendering and events. Every figure comes from the view models; this file only lays them out.
-import { buildView, fmtDate, arrangeTable, toggleScenario } from "./model.js";
+import { buildView, checksView, fmtDate, arrangeTable, toggleScenario } from "./model.js";
 import { ui, esc, drawerModel, drawerHtml } from "./drawer.js";
+import { dealsHtml, assumptionsHtml, checksHtml } from "./views.js";
 import { cellFigures, cellTitle, drawerFor, visibleStages, funnelRows, toggleLane, splitNext, drillChips, encodeHash, decodeHash, headline } from "./funnel-model.js";
 
 const DATA = "data/demand_limited_1.json";
@@ -8,6 +9,9 @@ const FIXTURE = "funnel.fixture.json"; // stands in until the document carries i
 
 const ICONS = {
   funnel: `<rect x="2" y="3" width="12" height="10" rx="1.5"></rect><path d="M2 6.5h12M2 10h12M6 3v10"></path>`,
+  deals: `<path d="M3 4h10M3 8h10M3 12h6"></path>`,
+  assumptions: `<path d="M3 5h6M12 5h1M3 11h1M7 11h6"></path><circle cx="10.5" cy="5" r="1.5"></circle><circle cx="5.5" cy="11" r="1.5"></circle>`,
+  checks: `<path d="M3 8.5l3 3 7-7"></path>`,
   accuracy: `<circle cx="8" cy="8" r="5.5"></circle><circle cx="8" cy="8" r="2"></circle>`,
 };
 const icon = (name) => `<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">${ICONS[name]}</svg>`;
@@ -20,13 +24,16 @@ let state = null; // what the hash says: { lanes, cell, period, all, view }
 // ---- the page -----------------------------------------------------------------------------------
 
 function renderSidebar() {
-  const link = (href, name, label, current, extra = "") =>
-    `<a class="nav" href="${href}"${current ? ' aria-current="page"' : ""} data-key="nav:${name}">${icon(name)}${label}${extra}</a>`;
+  const checks = checksView(doc);
+  const href = (view) => `#${encodeHash({ ...state, view, cell: null }, funnel)}`;
+  const link = (view, label, extra = "") =>
+    `<a class="nav" href="${href(view)}"${state.view === view ? ' aria-current="page"' : ""} data-key="nav:${view}">${icon(view)}${label}${extra}</a>`;
   return `<nav class="side" aria-label="Views">
     <div class="wordmark"><img src="ep-icon.svg" alt="">Forecast Tieout</div>
-    ${link("#", "funnel", "Funnel", true)}
+    ${link("funnel", "Funnel")}${link("deals", "Deals")}${link("assumptions", "Plan assumptions")}
     <div class="group">Trust</div>
-    ${link("scorecard.html", "accuracy", "Forecast accuracy", false)}
+    <a class="nav" href="scorecard.html" data-key="nav:accuracy">${icon("accuracy")}Forecast accuracy</a>
+    ${link("checks", "Checks", `<span class="count">${checks.passing} of ${checks.total}</span>`)}
     <span class="grow"></span>
     <div class="note">${doc.meta.synthetic ? "Synthetic company" : ""}</div>
   </nav>`;
@@ -36,7 +43,7 @@ function renderTopbar() {
   const m = doc.meta;
   const period = (id, label) => `<button type="button" data-action="period" data-value="${id}" data-key="period:${id}" aria-pressed="${state.period === id}">${label}</button>`;
   return `<header class="topbar">
-    <div class="plan">${esc(`FY${String(m.fiscal_year).slice(-2)} plan ${m.plan_version.split("-").pop()}`)} <span>frozen ${esc(fmtDate(m.freeze_date, false))}</span></div>
+    <div class="planpill">${esc(`FY${String(m.fiscal_year).slice(-2)} plan ${m.plan_version.split("-").pop()}`)} <span>frozen ${esc(fmtDate(m.freeze_date, false))}</span></div>
     <span class="asof">As of ${esc(fmtDate(funnel.window.as_of, true))}</span>
     <span class="grow"></span>
     <div class="period" role="group" aria-label="Period">${period("todate", "To date")}${period("full", "Full year")}</div>
@@ -114,9 +121,20 @@ function renderAlert() {
   return `<div class="alert" role="alert">${esc(failing.text)}<ul>${list}</ul></div>`;
 }
 
+function renderPage() {
+  if (state.view === "deals") return dealsHtml(doc);
+  if (state.view === "assumptions") return assumptionsHtml(doc);
+  if (state.view === "checks") return checksHtml(doc);
+  return `<main class="page"><h1>${esc(headline(funnel, state.period))}</h1>${renderPath()}${renderGrid()}${renderLegend()}</main>`;
+}
+
 /** The open drawer and what it needs: from the open cell in the hash, or an assumption opened in the bridge view. */
 function currentDrawer() {
-  if (!state.cell) return null;
+  if (ui.item) {
+    const drawer = { kind: "item", id: ui.item };
+    return { drawer, model: drawerModel(doc, funnel, drawer, {}), ctx: {} };
+  }
+  if (!state.cell || state.view !== "funnel") return null;
   const row = funnel.rows.find((r) => r.id === state.cell.row);
   const stage = funnel.stages.find((s) => s.id === state.cell.stage);
   const known = { evidence: new Set([...Object.keys(doc.evidence_by_item ?? {}), ...Object.keys(doc.scenario_by_item ?? {})]), grid: new Set(Object.keys(doc.grid)) };
@@ -148,10 +166,10 @@ function render() {
   const keep = { grid: document.getElementById("gridbox")?.scrollLeft ?? 0, drawer: $app.querySelector(".drawer")?.scrollTop ?? 0 };
   const open = currentDrawer();
   $app.innerHTML = `<div class="shell">${renderSidebar()}<div class="main">${renderTopbar()}${renderAlert()}
-    <main class="page"><h1>${esc(headline(funnel, state.period))}</h1>${renderPath()}${renderGrid()}${renderLegend()}</main></div>
+    ${renderPage()}</div>
     ${open ? drawerHtml(open.drawer, open.model) : ""}</div>`;
   const box = document.getElementById("gridbox");
-  box.scrollLeft = keep.grid;
+  if (box) box.scrollLeft = keep.grid;
   const panel = $app.querySelector(".drawer");
   if (panel) panel.scrollTop = keep.drawer;
   revealCell(keep.grid);
@@ -168,6 +186,14 @@ function go(change) {
 }
 
 function closeDrawer() {
+  if (ui.item) {
+    const key = `item:${ui.item}`;
+    ui.item = null;
+    ui.table = {};
+    render();
+    $app.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
+    return;
+  }
   if (!state.cell) return;
   const key = `cell:${state.cell.row}:${state.cell.stage}`;
   ui.table = {};
@@ -201,6 +227,31 @@ const actions = {
     if (!same) $app.querySelector(".close")?.focus();
   },
   close: closeDrawer,
+  item(el) {
+    ui.item = el.dataset.itemId;
+    ui.table = {};
+    ui.how = false;
+    ui.support = false;
+    render();
+    $app.querySelector(".close")?.focus();
+  },
+  deals(el) {
+    ui.deals = el.dataset.value;
+    ui.table = {};
+    render();
+  },
+  segment(el) {
+    ui.segment = el.dataset.value;
+    render();
+  },
+  small() {
+    ui.small = !ui.small;
+    render();
+  },
+  unused() {
+    ui.unused = !ui.unused;
+    render();
+  },
   scenario(el) {
     ui.active = toggleScenario(ui.active, el.dataset.id, el.dataset.value);
     render();
@@ -243,6 +294,7 @@ document.addEventListener("keydown", (event) => {
 
 window.addEventListener("popstate", () => {
   state = decodeHash(location.hash, funnel);
+  ui.item = null;
   render();
 });
 

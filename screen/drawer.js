@@ -5,14 +5,14 @@ import { figuresDrawer } from "./funnel-model.js";
 const CAP = 100; // rows painted before "show all"
 
 /** What the open drawer remembers between renders: its table's sort and filter, the what-if, the open "how". */
-export const ui = { table: {}, how: false, support: false, active: null };
+export const ui = { table: {}, how: false, support: false, active: null, small: false, unused: false, item: null, deals: "closed", segment: null };
 
 export const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const pctStyle = (left, width) => `left:${left}%;width:${width}%`;
+export const pctStyle = (left, width) => `left:${left}%;width:${width}%`;
 
 /** A figure, or a quiet "not available" with its reason on hover. */
-function show(cell) {
+export function show(cell) {
   if (cell.kind === "na") return `<span class="na" title="${esc(cell.reason)}">${esc(cell.text)}</span>`;
   if (cell.kind === "substituted") return `<span title="${esc(cell.reason)}">${esc(cell.text)}*</span>`;
   return esc(cell.text);
@@ -52,7 +52,7 @@ function renderChart(chart, key) {
     <div class="key mc-key">${legend}${chart.mode === "target" ? "<span>light months are open</span>" : ""}</div></div>`;
 }
 
-function renderTable(table) {
+export function renderTable(table) {
   const t = ui.table;
   const a = arrangeTable(table, { sortKey: t.sortKey, dir: t.dir, filter: t.filter, limit: t.all ? 0 : CAP });
   const tpl = `style="grid-template-columns:${a.columns.map((c) => COL_WIDTH[c.key]).join(" ")}"`;

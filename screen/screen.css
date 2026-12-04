@@ -17,8 +17,8 @@
 /* the top bar */
 .main { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; }
 .topbar { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 52px; padding: 8px 24px; background: var(--paper); border-bottom: 1px solid var(--line); }
-.plan { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-control); font-size: 13px; font-weight: 500; }
-.plan span { font-weight: 400; color: var(--ink-3); }
+.planpill { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-control); font-size: 13px; font-weight: 500; }
+.planpill span { font-weight: 400; color: var(--ink-3); }
 .asof { font-size: 13px; color: var(--ink-2); }
 .period { display: flex; padding: 2px; border-radius: var(--radius-control); background: var(--hover); }
 .period button { height: 28px; padding: 0 10px; border: 0; border-radius: 4px; background: transparent; font-size: 13px; color: var(--ink-2); cursor: pointer; }
@@ -96,3 +96,6 @@ button.lane:hover { background: var(--hover); }
   .topbar, .page { padding-left: 16px; padding-right: 16px; }
   .drawer { top: 0; }
 }
+.panel { margin-top: 12px; }
+.panel .expand { border: 1px solid var(--line); border-radius: var(--radius-panel); padding: 18px 16px 20px; }
+.foot { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
