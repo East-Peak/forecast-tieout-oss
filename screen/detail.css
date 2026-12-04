@@ -277,7 +277,7 @@ button.item, button.inrow { cursor: pointer; }
 .drawer .fbar { justify-content: flex-start; }
 
 /* the monthly chart's switch and the burn-up behind it */
-.mc-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.mc-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .mc-head .mc-top { margin-bottom: 0; }
 .mc-mode button { height: 24px; padding: 0 9px; font-size: 12px; }
 .mchart.cum .mc-bars { overflow: visible; }

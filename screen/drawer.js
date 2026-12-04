@@ -29,6 +29,8 @@ Object.assign(COL_WIDTH, {
   opportunities: "88px", role: "44px", segment: "minmax(0,1fr)", planned: "88px", slip: "84px", employed: "64px", short: "88px",
 });
 // the deal table in the drawer has 420px, not a page: these widths leave the amount in view
+// on the Deals page the segment is a short label, not the column that takes the slack
+const PAGE_WIDTH = { segment: "104px", prob: "80px" };
 const FIT_WIDTH = { id: "110px", source: "minmax(0,1.2fr)", stage: "minmax(0,1fr)", closed: "82px", cycle: "40px", amount: "62px", expected: "72px" };
 
 function head(title, subtitle) {
@@ -64,9 +66,9 @@ function renderBurnUp(c) {
     )
     .join("");
   const key = [
-    `<span><i class="ks ks-line s-closed"></i>closed so far</span>`,
+    `<span><i class="ks ks-line s-closed"></i>closed to date</span>`,
     c.hasForecast ? `<span><i class="ks ks-line s-forecast"></i>forecast to year end</span>` : "",
-    `<span><i class="ks ks-line s-target"></i>target so far</span>`,
+    `<span><i class="ks ks-line s-target"></i>target</span>`,
   ].join("");
   return `<div class="chart"><div class="mc-head"><span class="mc-top">${esc(c.scale.text)}</span>${chartSwitch()}</div>
     <div class="mchart cum">${svg}${cols}</div>
@@ -144,7 +146,7 @@ export function renderTable(table, scope = "drawer") {
   const deals = !!table.fields;
   const fit = deals && !page;
   const columns = fit ? a.columns.filter((c) => !c.wide) : a.columns;
-  const widths = fit ? { ...COL_WIDTH, ...FIT_WIDTH } : COL_WIDTH;
+  const widths = fit ? { ...COL_WIDTH, ...FIT_WIDTH } : deals ? { ...COL_WIDTH, ...PAGE_WIDTH } : COL_WIDTH;
   const tpl = `style="grid-template-columns:${columns.map((c) => widths[c.key]).join(" ")}"`;
   const th = columns
     .map((c) => {
