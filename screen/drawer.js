@@ -123,11 +123,13 @@ function renderToggle(t) {
       return `<button type="button" data-action="scenario" data-value="${p.key}" data-id="${esc(t.id)}" aria-pressed="${pressed}">${esc(p.label)} ${text}</button>`;
     })
     .join("");
+  const words = [`${t.sentence}.`, t.elsewhere ? "Turning this on replaces the other what-if." : "", t.baseline ?? ""].filter(Boolean);
   return `<div class="toggle${t.on ? " on" : ""}">
     <span class="small">What if it ran</span>
     <span class="seg" role="group" aria-label="What if">${pos}</span>
-    <button type="button" class="btn" data-action="reset"${ui.active ? "" : " disabled"}>Reset</button>
-    <span class="small" style="flex-basis:100%"${t.baseline ? ` title="${esc(t.baseline)}"` : ""}>${t.on ? `${esc(t.addBack.text)} to the forecast. ` : ""}${esc(t.sentence)}.${t.elsewhere ? " Turning this on replaces the other what-if." : ""}</span>
+    ${ui.active ? `<button type="button" class="btn" data-action="reset">Reset</button>` : ""}
+    ${t.on ? `<span class="small">${esc(t.addBack.text)} to the forecast.</span>` : ""}
+    <details class="info"><summary aria-label="What this what-if does">i</summary><div class="pop">${words.map((w) => `<p>${esc(w)}</p>`).join("")}</div></details>
   </div>`;
 }
 
@@ -156,7 +158,7 @@ function boxHtml(b, i, d) {
   const big = b.na
     ? `<span class="big na" title="${esc(b.reason)}">${esc(b.text)}</span>`
     : `<span class="big${b.wide ? " wide" : ""}"${b.hint ? ` title="${esc(b.hint)}"` : ""}>${esc(b.text)}</span>`;
-  return `<div${b.low ? ' class="low"' : ""}><span class="label"${b.labelHint ? ` title="${esc(b.labelHint)}"` : ""}>${esc(b.label)}</span>${unlike}${big}<span class="small">${esc(b.sub)}</span></div>`;
+  return `<div${b.tone && b.tone !== "neutral" ? ` class="${b.tone}"` : ""}><span class="label"${b.labelHint ? ` title="${esc(b.labelHint)}"` : ""}>${esc(b.label)}</span>${unlike}${big}<span class="small">${esc(b.sub)}</span></div>`;
 }
 
 // ---- the charts of the input drawers ------------------------------------------------------------
