@@ -20,6 +20,16 @@ function running(values, start = 0) {
 
 const label = (i, month) => (i % 3 === 0 ? MONTH_NAMES[Number(month.slice(5)) - 1] : MONTH_NAMES[Number(month.slice(5)) - 1][0]);
 const long = (month) => `${MONTH_NAMES[Number(month.slice(5)) - 1]} ${month.slice(0, 4)}`;
+const STEPS = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
+
+/** The smallest clean number at or above `max`, for the top of a chart. */
+export function niceTop(max) {
+  if (!(max > 0)) return 1;
+  const power = 10 ** Math.floor(Math.log10(max));
+  const step = STEPS.find((k) => k * power >= max - 1e-9 * max);
+  return Number((step * power).toPrecision(12));
+}
+
 const axisText = (scale, unit) => (unit === "cents" ? (scale >= 1e7 ? `$${(scale / 1e8).toFixed(1)}M` : fmtThousands(scale)) : show(scale, unit));
 
 /** The chart for one cell and period, or null where the cell has no months (a rate or a median). */
@@ -47,7 +57,7 @@ export function seriesView(cells, stage, period, mode = "monthly") {
       title: `${long(m.month)}: ${parts.join(", ")}`,
     };
   });
-  const scale = Math.max(1, ...months.flatMap((m) => [m.bars[0].value, m.tick.value]).filter((v) => v !== null));
+  const scale = niceTop(Math.max(1, ...months.flatMap((m) => [m.bars[0].value, m.tick.value]).filter((v) => v !== null)));
   for (const m of months) {
     for (const b of [m.bars[0], m.tick]) if (b.value !== null) b.pct = (b.value / scale) * 100;
   }
@@ -72,7 +82,7 @@ function cumulativeOf(monthly, months, closedYear, unit) {
   const ahead = hasForecast ? running(monthly.slice(last + 1).map((m) => num(m.forecast)), startAt) : [];
   const forecastTo = monthly.map((_, i) => (!hasForecast || i < last ? null : i === last ? closedTo[last] : ahead[i - last - 1]));
   const known = [...closedTo, ...targetTo, ...forecastTo].filter((v) => v !== null);
-  const scale = Math.max(1, ...known);
+  const scale = niceTop(Math.max(1, ...known));
   const pct = (v) => (v === null ? null : (v / scale) * 100);
   const so = (name, v) => (v === null ? `${name} so far not available` : `${name} so far ${fmt(v)}`);
   const rows = monthly.map((m, i) => {

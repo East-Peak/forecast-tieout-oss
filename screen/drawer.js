@@ -152,7 +152,7 @@ export function renderTable(table, scope = "drawer") {
             const mark = cell.imputed ? `<span title="${esc(cell.reason)}">*</span>` : "";
             return `<div class="${cls} exp"${cell.detail ? ` title="${esc(cell.detail)}"` : ""}><i class="ebar" style="width:${r.bar ?? 0}%"></i><span>${esc(cell.text)}${mark}</span></div>`;
           }
-          return `<div class="${cls}"${cell.detail ? ` title="${esc(cell.detail)}"` : ""}>${cell.kind === "na" ? show(cell) : esc(cell.text)}</div>`;
+          return `<div class="${cls}"${cell.detail ? ` title="${esc(cell.detail)}"` : ""}>${cell.kind === "na" ? show(cell) : esc(cell.text)}${cell.mark ? '<i class="qdot" aria-hidden="true"></i>' : ""}</div>`;
         })
         .join("")}</div>`,
     )
@@ -378,21 +378,29 @@ function renderItemDrawer(d) {
   return `${head(d.title, d.subtitle)}<div class="rates${d.hasEvidence ? "" : " two"}">${boxes}</div>${body}`;
 }
 
+/** The figures at the top of a cell drawer; one with a scope carries a dotted underline and its note on hover. */
+const boxesHtml = (boxes) =>
+  boxes
+    .map((b) => `<div><span class="label${b.note ? " scoped" : ""}"${b.note ? ` title="${esc(b.note)}"` : ""}>${esc(b.label)}</span><span class="big">${esc(b.text)}</span></div>`)
+    .join("");
+
+const scopeLine = (notes) => (notes?.length ? `<div class="small scopeline">${notes.map(esc).join(" ")}</div>` : "");
+
 function renderFigures(d) {
-  const boxes = d.boxes.map((b) => `<div><span class="label">${esc(b.label)}</span><span class="big">${esc(b.text)}</span></div>`).join("");
-  return `${head(d.title, `${d.crumb} · ${d.period.name}`)}<div class="rates${d.boxes.length === 2 ? " two" : ""}">${boxes}</div>
+  const boxes = boxesHtml(d.boxes);
+  return `${head(d.title, `${d.crumb} · ${d.period.name}`)}<div class="rates${d.boxes.length === 2 ? " two" : ""}">${boxes}</div>${scopeLine(d.scopeNotes)}
     ${d.notes.map((n) => `<div class="small">${esc(n)}.</div>`).join("")}`;
 }
 
 /** The drawer behind a volume or money cell: the figures for the period, the chart, then the records. */
 function renderSeriesDrawer(d) {
-  const boxes = d.boxes.map((b) => `<div><span class="label">${esc(b.label)}</span><span class="big">${esc(b.text)}</span></div>`).join("");
+  const boxes = boxesHtml(d.boxes);
   const tabs = d.records?.options.length
     ? `<div class="period rec-tabs" role="group" aria-label="Records">${d.records.options.map((o) => `<button type="button" data-action="records" data-value="${o.id}" data-key="rec:${o.id}" aria-pressed="${d.records.current === o.id}">${esc(o.label)}</button>`).join("")}</div>`
     : "";
   const link = d.evidenceId ? `<button type="button" class="link" data-action="item" data-item-id="${esc(d.evidenceId)}" data-key="item:${esc(d.evidenceId)}">Plan assumption</button>` : "";
   return `${head(d.title, `${d.subtitle ? `${d.subtitle} · ` : ""}${d.period.name}`)}
-    <div class="rates${d.boxes.length === 2 ? " two" : ""}">${boxes}</div>
+    <div class="rates${d.boxes.length === 2 ? " two" : ""}">${boxes}</div>${scopeLine(d.scopeNotes)}
     ${d.composition ? renderComposition(d.composition) : ""}
     ${d.chart ? renderMonths(d.chart) : ""}
     ${d.notes.map((n) => `<div class="small">${esc(n.charAt(0).toUpperCase() + n.slice(1))}.</div>`).join("")}${link}

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { seriesDrawer, openingTable } from "./series-drawer.js";
-import { arrangeTable } from "./model.js";
+import { arrangeTable, opportunitiesTable } from "./model.js";
 import { drawerFor } from "./funnel-model.js";
 import { resolvePeriod, hierarchyView } from "./period-model.js";
 import { emptyFilters } from "./deals-model.js";
@@ -103,7 +103,7 @@ test("a sub-year period opens the opportunity list on that period's created mont
   const row = grid.rows.find((r) => r.id === "Enterprise");
   const m = seriesDrawer(doc, grid, row, stage("opportunities_created"), P("q2"), {});
   const a = arrangeTable(m.records.table, { filters: open.filters });
-  const created = funnel.records.opportunities.filter((r) => r.segment === "Enterprise" && ["2025-05", "2025-06", "2025-07"].includes(r.created.slice(0, 7))).length;
+  const created = funnel.records.opportunities.filter((r) => r.segment === "Enterprise" && ["2025-05", "2025-06", "2025-07"].includes((r.counted ?? r.created).slice(0, 7))).length;
   assert.equal(a.matching, created);
   assert.deepEqual(a.bar.chips.map((c) => c.label), ["Created month: 3 selected"]);
 });
@@ -138,4 +138,20 @@ test("the open deals listed behind a source group are exactly its sources' open 
   const want = doc.deals.open.filter((x) => x.segment === "Mid-Market" && sources.includes(x.source_lane.split("=").pop())).length;
   assert.ok(want > 0);
   assert.equal(m.records.table.rows.length, want);
+});
+
+test("opportunities are bucketed by the date they are counted on; the table still shows when they were created", () => {
+  const rec = (id, created, counted) => ({ id, segment: "SMB", source: "Paid", source_group: "Marketing", created, ...(counted ? { counted } : {}), status: "open", stage: "Discovery", closed: null, amount_cents: 100000 });
+  const records = [rec("a", "2025-05-31", "2025-06-01"), rec("b", "2025-06-10"), rec("c", "2025-07-02", "2025-07-02")];
+  const t = opportunitiesTable(records, { segment: "SMB", sources: null }, ["2025-05", "2025-06", "2025-07"]);
+  const june = arrangeTable(t, { filters: { ...emptyFilters(), month: ["202506"] } });
+  assert.deepEqual(june.rows.map((r) => r.id).sort(), ["a", "b"]);
+  const may = arrangeTable(t, { filters: { ...emptyFilters(), month: ["202505"] } });
+  assert.equal(may.matching, 0);
+  const a = t.rows.find((r) => r.id === "a");
+  assert.equal(a.cells.created.text, "May 31, 2025");
+  assert.equal(a.cells.created.detail, "Counted in Jun 2025");
+  assert.equal(a.cells.created.mark, true);
+  assert.equal(t.rows.find((r) => r.id === "b").cells.created.mark, undefined);
+  assert.equal(t.rows.find((r) => r.id === "c").cells.created.mark, undefined, "counted the day it was created: no mark");
 });

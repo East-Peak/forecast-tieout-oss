@@ -803,6 +803,7 @@ export function opportunitiesTable(records, scope, months) {
   const mine = records.filter((r) => (scope.segment === "Total" || r.segment === scope.segment) && (!scope.sources || scope.sources.includes(r.source)));
   const rows = mine.map((r) => {
     const amt = amountCell(r.amount_cents);
+    const counted = r.counted && r.counted !== r.created ? r.counted : null;
     return {
       id: r.id,
       cents: amt.cents,
@@ -810,13 +811,13 @@ export function opportunitiesTable(records, scope, months) {
         id: { kind: "value", text: r.id },
         segment: { kind: "value", text: r.segment },
         source: { kind: "value", text: r.source },
-        created: { kind: "value", text: fmtDate(r.created, true) },
+        created: counted ? { kind: "value", text: fmtDate(r.created, true), detail: `Counted in ${MONTHS[Number(counted.slice(5, 7)) - 1]} ${counted.slice(0, 4)}`, mark: true } : { kind: "value", text: fmtDate(r.created, true) },
         status: { kind: "value", text: status(r.status) },
         stage: { kind: "value", text: r.stage },
         amount: amt.cell,
       },
       sort: { id: r.id, segment: r.segment, source: r.source, created: r.created, status: r.status, stage: r.stage, amount: amt.cents },
-      tags: { segment: r.segment, source: r.source, status: status(r.status), month: isoMonth(r.created), band: bandOf(amt.cents) },
+      tags: { segment: r.segment, source: r.source, status: status(r.status), month: isoMonth(r.counted ?? r.created), band: bandOf(amt.cents) },
     };
   });
   const columns = [

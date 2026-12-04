@@ -64,16 +64,19 @@ function renderPath() {
     .map((d, i) => `${i ? '<span class="sep" aria-hidden="true">&rsaquo;</span>' : ""}<button type="button" class="dim" data-dim="${d}" data-key="dim:${d}" aria-label="${dimensionName(d)}, row split ${i + 1} of ${order.length}. Alt plus left or right arrow moves it.">${GRIP}${dimensionName(d)}<span class="nudge" aria-hidden="true"><i data-nudge="-1" title="Move left">&lsaquo;</i><i data-nudge="1" title="Move right">&rsaquo;</i></span></button>`)
     .join("");
   const chips = expandedChips(grid, state.lanes)
-    .map((c) => `<span class="chip has-x${c.last ? " last" : ""}">${esc(c.label)}<button type="button" class="x" data-action="lane" data-id="${esc(c.id)}" data-key="chip:${esc(c.id)}" aria-label="Remove ${esc(c.label)}">&times;</button></span>`)
+    .map((c, i) => `<span class="chip has-x${c.last ? " last" : ""}${i === 0 ? " first" : ""}">${esc(c.label)}<button type="button" class="x" data-action="lane" data-id="${esc(c.id)}" data-key="chip:${esc(c.id)}" aria-label="Remove ${esc(c.label)}">&times;</button></span>`)
     .join("");
   const stages = visibleStages(funnel, state.all);
-  return `<div class="path"><span class="label">Rows</span><div class="dims" id="dims">${dims}</div>${chips ? `<span class="vr" aria-hidden="true"></span>${chips}` : ""}
+  return `<div class="path"><span class="label">Rows</span><div class="dims" id="dims">${dims}</div>${chips}
     <span class="note" id="pivot-note">${esc(ui.note ?? "")}</span><span class="sr" aria-live="polite">${esc(ui.live ?? "")}</span>
     <span class="grow"></span>
     <button type="button" class="textbtn" data-action="expandall" data-key="expandall">${esc(expandLabel(grid))}</button>
     <button type="button" class="textbtn" data-action="collapse" data-key="collapse">Collapse all</button>
     <button type="button" class="tool" data-action="columns" data-key="columns" aria-pressed="${state.all}">Columns: ${stages.length} of ${funnel.stages.length}</button></div>`;
 }
+
+/** A figure with a scope or a missing forecast carries a quiet dotted underline, and its note on hover. */
+const tipOf = (note) => (note ? ` class="scoped" title="${esc(note)}"` : "");
 
 function renderCell(row, stage, byId) {
   const cell = row.cells[stage.id];
@@ -87,13 +90,13 @@ function renderCell(row, stage, byId) {
       aria-expanded="${open}" aria-label="${esc(lines.join(". "))}" title="${esc(lines.join("\n"))}">
     <span class="figline"><span class="fig">${esc(f.text)}${f.fy && f.text !== "–" ? `<span class="fytag" title="This is a full-year figure; it is not available by month.">FY</span>` : ""}</span><span class="pct">${esc(f.pct)}</span></span>
     ${bar}
-    <span class="subs${f.left ? "" : " solo"}">${f.left ? `<span>${esc(f.left)}</span>` : ""}<span${f.why ? ` title="${esc(f.why)}"` : ""}>${esc(f.right)}</span></span>
+    <span class="subs${f.left ? "" : " solo"}">${f.left ? `<span${tipOf(f.forecastNote ?? f.noForecastNote)}>${esc(f.left)}</span>` : ""}<span${f.planNote ? ` class="scoped" title="${esc(f.planNote)}"` : f.why ? ` title="${esc(f.why)}"` : ""}>${esc(f.right)}</span></span>
   </button>`;
 }
 
 function renderRow(row, stages) {
   const name = row.level === "total" ? "All segments" : displayLabel(row);
-  const cls = `lane${row.level === "source_group" || row.level === "source" ? " sub" : ""}`;
+  const cls = `lane${row.indent > 0 ? " sub" : ""}`;
   const chev = `<svg class="chev" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"></path></svg>`;
   const lane = row.expandable
     ? `<button type="button" class="${cls}" style="--indent:${row.indent}" data-action="lane" data-id="${esc(row.id)}" data-key="lane:${esc(row.id)}" aria-expanded="${row.open}" title="${esc(row.tip)}">${chev}${esc(name)}</button>`
@@ -136,7 +139,7 @@ function renderPage() {
   if (state.view === "deals") return dealsHtml(doc);
   if (state.view === "assumptions") return assumptionsHtml(doc);
   if (state.view === "checks") return checksHtml(doc);
-  return `<main class="page"><h1>${esc(headline(grid, period))}</h1>${renderPath()}${renderGrid()}${renderLegend()}</main>`;
+  return `<main class="page funnel-page"><h1>${esc(headline(grid, period))}</h1>${renderPath()}${renderGrid()}${renderLegend()}</main>`;
 }
 
 /** The open drawer and what it needs: from the open cell in the hash, or an assumption opened in the bridge view. */
@@ -185,7 +188,7 @@ function render() {
   const old = document.getElementById("gridbox");
   const keep = { grid: old?.scrollLeft ?? 0, room: old?.style.getPropertyValue("--room") ?? "", drawer: $app.querySelector(".drawer")?.scrollTop ?? 0 };
   const open = currentDrawer();
-  $app.innerHTML = `<div class="shell">${renderSidebar()}<div class="main${open && state.view !== "funnel" ? " with-drawer" : ""}">${renderTopbar()}${renderAlert()}
+  $app.innerHTML = `<div class="shell">${renderSidebar()}<div class="main${open ? " with-drawer" : ""}">${renderTopbar()}${renderAlert()}
     ${renderPage()}</div>
     ${open ? drawerHtml(open.drawer, open.model) : ""}</div>`;
   const box = document.getElementById("gridbox");

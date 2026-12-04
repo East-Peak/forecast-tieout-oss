@@ -63,7 +63,10 @@ export function cellFigures(cell, stage, period, level = "source", cells = null)
   const value = modeled ? figureOf(cell, stage) : aheadOnly ? pv.forecast : pv.value;
   const has = value !== null;
   const basis = cell.basis ? `${count(cell.basis.count)} ${cell.basis.noun}` : "";
-  const left = aheadOnly ? "Forecast" : pv.lineForecast !== null && pv.lineForecast !== undefined ? `Forecast ${brief(pv.lineForecast, stage.unit)}` : basis;
+  const hasLine = pv.lineForecast !== null && pv.lineForecast !== undefined;
+  // a row the run has no forecast for says so, where a forecast would have shown (not in a closed period, which expects none)
+  const noForecast = !modeled && has && !aheadOnly && !hasLine && (!sub || p.hasAhead);
+  const left = aheadOnly ? "Forecast" : hasLine ? `Forecast ${brief(pv.lineForecast, stage.unit)}` : noForecast ? "no forecast" : basis;
   const plan = pv.plan;
   const why = !has ? (modeled ? (cell.modeled_note ?? cell.actual_note) : cell.actual_note) ?? cell.plan_note
     : lowerBound(cell, stage) ? cell.actual_note
@@ -78,6 +81,9 @@ export function cellFigures(cell, stage, period, level = "source", cells = null)
     right: has ? "no plan" : "",
     why,
     fy: pv.fy,
+    forecastNote: has && (hasLine || aheadOnly) ? (cell.forecast_scope?.note ?? null) : null,
+    planNote: has && plan !== null ? (cell.plan_scope?.note ?? null) : null,
+    noForecastNote: noForecast ? (cell.monthly_note ?? cell.forecast_scope?.note ?? null) : null,
   };
   if (!has || plan === null || plan === 0) return out;
   const open = pv.open;
@@ -332,10 +338,11 @@ export function figuresDrawer(funnel, row, stage, period) {
   const forecast = pv.forecast ?? (sub ? null : cell.forecast);
   const boxes = [
     ...(value === null ? [] : [{ label: isModeled(stage) ? "Estimate" : `Actual${when || (toDate ? " to date" : " to date")}`, text: `${lowerBound(cell, stage) ? "≥" : ""}${fmt(value)}` }]),
-    ...(forecast === null ? [] : [{ label: sub ? `Forecast${when}` : "Annual forecast", text: fmt(forecast) }]),
-    { label: planLabel, text: plan === null ? "Not stated" : fmt(plan) },
+    ...(forecast === null ? [] : [{ label: sub ? `Forecast${when}` : "Annual forecast", text: fmt(forecast), ...(cell.forecast_scope?.note ? { note: cell.forecast_scope.note } : {}) }]),
+    { label: planLabel, text: plan === null ? "Not stated" : fmt(plan), ...(plan !== null && cell.plan_scope?.note ? { note: cell.plan_scope.note } : {}) },
   ];
+  const scopeNotes = [...new Set(boxes.map((b) => b.note).filter(Boolean))];
   const first = isModeled(stage) ? cell.modeled_note : cell.actual_note;
   const notes = [first, forecastUses(cell, stage), implied ? null : sub && plan === null ? (cell.monthly_note ?? cell.plan_note) : cell.plan_note].filter(Boolean);
-  return { crumb: path.join(" › ") || "All segments", title: stage.label, period: p, boxes, notes };
+  return { crumb: path.join(" › ") || "All segments", title: stage.label, period: p, boxes, scopeNotes, notes };
 }

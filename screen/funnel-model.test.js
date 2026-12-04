@@ -671,3 +671,52 @@ test("rows are indented by how deep they sit, whichever order the grid is in", (
   const indent = (id) => rows.find((r) => r.id === id).indent;
   assert.deepEqual([indent("group:total"), indent("group:Marketing"), indent("group:Marketing/Enterprise"), indent("group:Marketing/Enterprise/Paid")], [0, 0, 1, 2]);
 });
+
+// ---- scope marks and the missing forecast --------------------------------------------------------------
+
+const scoped = { excluded: ["Big Co"], excluded_actual: 2, note: "Leaves out two enterprise renewals" };
+
+test("a forecast or plan with a scope carries its note, for the quiet mark and its tooltip", () => {
+  const c = cell({ actual: 40, forecast: 120, plan: 100, plan_to_date: 50, plan_basis: "stated", forecast_scope: scoped, plan_scope: { excluded: ["x"], note: "Plan covers three of four lines" } });
+  const f = cellFigures(c, stage("won_deals"), "full");
+  assert.equal(f.forecastNote, "Leaves out two enterprise renewals");
+  assert.equal(f.planNote, "Plan covers three of four lines");
+  const none = cellFigures(cell({ actual: 40, forecast: 120, plan: 100, plan_basis: "stated" }), stage("won_deals"), "full");
+  assert.equal(none.forecastNote, null);
+  assert.equal(none.planNote, null);
+});
+
+test("a null scope is no mark", () => {
+  const f = cellFigures(cell({ actual: 40, forecast: 120, plan: 100, plan_basis: "stated", forecast_scope: null, plan_scope: null }), stage("won_deals"), "full");
+  assert.equal(f.forecastNote, null);
+});
+
+test("a scope is marked only where the figure it is about is shown", () => {
+  const c = cell({ actual: 40, forecast: 120, plan: null, plan_basis: "absent", forecast_scope: scoped, plan_scope: { excluded: [], note: "n" } });
+  assert.equal(cellFigures(c, stage("won_deals"), "full").planNote, null, "no plan, nothing to mark");
+});
+
+test("a leaf with no forecast says so, with the note as its tooltip, as no plan is said", () => {
+  const c = cell({ actual: 40, forecast: null, plan: 100, plan_basis: "stated", monthly_note: "the run has no forecast for this row" });
+  const f = cellFigures(c, stage("won_deals"), "full");
+  assert.equal(f.left, "no forecast");
+  assert.equal(f.noForecastNote, "the run has no forecast for this row");
+  const todate = cellFigures(c, stage("won_deals"), "todate");
+  assert.equal(todate.left, "no forecast");
+});
+
+test("no forecast is not said for a closed quarter, where none is expected, nor for a rate", () => {
+  const row = realRow("Enterprise");
+  const q2 = cellFigures(row.cells.won_deals, realStage("won_deals"), P("q2"), row.level, row.cells);
+  assert.equal(q2.left, "");
+  const rate = cellFigures(cell({ modeled: 0.2, plan: 0.3, plan_basis: "stated" }), stage("win_rate"), "full");
+  assert.notEqual(rate.left, "no forecast");
+});
+
+test("the drawer's boxes carry the scope notes, and one short line says them", () => {
+  const row = { cells: { won_deals: cell({ actual: 40, forecast: 120, plan: 100, plan_to_date: 50, plan_basis: "stated", forecast_scope: scoped }) }, level: "segment", id: "X", label: "X", parent: "total" };
+  const grid = { rows: [{ id: "total", label: "Total", level: "total", parent: null, cells: {} }, row] };
+  const d = figuresDrawer(grid, row, stage("won_deals"), "full");
+  assert.equal(d.boxes.find((b) => b.label === "Annual forecast").note, "Leaves out two enterprise renewals");
+  assert.deepEqual(d.scopeNotes, ["Leaves out two enterprise renewals"]);
+});

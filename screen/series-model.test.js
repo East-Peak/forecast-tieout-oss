@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { seriesView } from "./series-model.js";
+import { seriesView, niceTop } from "./series-model.js";
 import { resolvePeriod, hierarchyView } from "./period-model.js";
 
 const doc = JSON.parse(readFileSync(new URL("./data/demand_limited_1.json", import.meta.url)));
@@ -23,12 +23,29 @@ test("twelve months, closed ones carry the actual, the ones ahead the forecast, 
   assert.equal(v.months[0].tick.value, m[0].plan);
 });
 
-test("bars and ticks share one scale: the tallest is the top of the chart", () => {
+test("bars and ticks share one scale: a clean top, with the tallest at or under it", () => {
   const v = view("Enterprise", "bookings");
   const all = v.months.flatMap((m) => [...m.bars.map((b) => b.value), m.tick.value]).filter((x) => typeof x === "number");
-  assert.equal(v.scale.value, Math.max(...all));
-  assert.ok(v.months.every((m) => m.bars.every((b) => b.pct === undefined || (b.pct >= 0 && b.pct <= 100))));
-  assert.ok(v.months.some((m) => m.bars[0].pct === 100 || m.tick.pct === 100));
+  assert.ok(v.scale.value >= Math.max(...all));
+  assert.equal(v.scale.value, niceTop(Math.max(...all)));
+  assert.ok(v.months.every((m) => m.bars.every((b) => b.pct >= 0 && b.pct <= 100)));
+  assert.ok(Math.max(...v.months.flatMap((m) => [m.bars[0].pct, m.tick.pct])) > 50, "the tallest mark stays most of the way up");
+});
+
+test("the top of the chart is a clean number: 1, 1.5, 2, 2.5, 3, 4, 5, 6 or 8 times a power of ten", () => {
+  assert.equal(niceTop(6.6), 8);
+  assert.equal(niceTop(176), 200);
+  assert.equal(niceTop(54_130_000), 60_000_000);
+  assert.equal(niceTop(100), 100);
+  assert.equal(niceTop(0.4), 0.4);
+  assert.equal(niceTop(0), 1);
+  assert.equal(niceTop(7), 8);
+});
+
+test("the axis label of a count is a whole clean number, never a fraction like 6.6", () => {
+  for (const [r, id] of [["Enterprise", "won_deals"], ["Enterprise/Marketing", "opportunities_created"], ["total", "mqls"]]) {
+    assert.match(view(r, id).scale.text, /^[\d,]+$/, `${r} ${id}`);
+  }
 });
 
 test("counts read as counts on the axis and money as dollars", () => {

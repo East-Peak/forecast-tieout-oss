@@ -77,9 +77,9 @@ button.lane[aria-expanded="true"] .chev { transform: rotate(90deg); color: var(-
 .bar .hatch { background: repeating-linear-gradient(160deg, var(--fill) 0 2px, transparent 2px 4px); }
 .subs { display: flex; width: 100%; justify-content: space-between; gap: 0 6px; font-size: 11px; line-height: 14px; color: var(--ink-3); }
 
-.subs span { min-height: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* where a cell is too narrow for one line, every cell stacks forecast over plan, so every row is as tall as the rest */
-@container (max-width: 139px) { .subs { flex-direction: column; } .subs.solo { align-items: flex-end; } }
+.subs span { min-height: 14px; white-space: nowrap; }
+/* where the forecast and the plan do not fit one line, every cell stacks forecast over plan, so every row is as tall as the rest and no figure is cut */
+@container (max-width: 179px) { .subs { flex-direction: column; } .subs.solo { align-items: flex-end; } }
 
 /* the legend and the info control */
 .legend { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; font-size: 12px; line-height: 16px; color: var(--ink-2); }
@@ -142,17 +142,27 @@ button.lane[aria-expanded="true"] .chev { transform: rotate(90deg); color: var(-
 .dim:focus-visible .nudge, .dim:focus-within .nudge { display: inline-flex; }
 .dim .nudge i { display: block; width: 16px; height: 18px; border-radius: 4px; font-style: normal; font-size: 15px; line-height: 16px; text-align: center; color: var(--ink-2); cursor: pointer; }
 .dim .nudge i:hover { background: var(--line); }
-.vr { align-self: stretch; width: 1px; margin: 4px 4px; background: var(--line-strong); }
+.chip.first { position: relative; margin-left: 10px; }
+.chip.first::before { content: ""; position: absolute; left: -11px; top: 4px; bottom: 4px; width: 1px; background: var(--line-strong); }
 .textbtn { height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius-control); background: transparent; font-size: 13px; color: var(--ink-2); cursor: pointer; }
 .textbtn:hover { background: var(--hover); color: var(--ink); }
 .path .note { font-size: 12px; color: var(--ink-2); }
 .path .note:empty { display: none; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* a page that is not the grid makes room for the open drawer, so nothing sits under it */
+/* with the drawer open, what sits left of it wraps in the room it has; the grid keeps its width and scrolls */
 @media (min-width: 776px) {
   .main.with-drawer .page { padding-right: calc(560px + 24px); }
-  .main.with-drawer .panel .expand { grid-template-columns: minmax(0, 1fr); overflow-x: auto; }
+  .main.with-drawer .page.funnel-page { padding-right: 24px; }
+  .main.with-drawer .funnel-page > :not(.gridbox) { margin-right: 560px; }
+  .main.with-drawer .panel .expand { grid-template-columns: minmax(0, 1fr); }
+  /* the assumptions list drops its small bar column to fit the room: every value stays in view */
+  .main.with-drawer .items .cols { grid-template-columns: minmax(80px, 1.2fr) 40px 116px 150px; gap: 6px; min-width: 0; }
+  .main.with-drawer .items .cols .rng, .main.with-drawer .items .cols .ibarcell { display: none; }
+  .main.with-drawer .items .imeta { white-space: normal; overflow: visible; text-overflow: clip; }
 }
 
 .subs.solo { justify-content: flex-end; }
+
+/* a figure with a scope or a missing forecast: a quiet dotted underline, its note on hover */
+.scoped { text-decoration: underline dotted; text-decoration-color: var(--ink-3); text-underline-offset: 3px; cursor: help; }

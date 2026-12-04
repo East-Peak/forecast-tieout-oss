@@ -35,6 +35,7 @@ export function seriesDrawer(doc, grid, row, stage, period, opts = {}, known = n
     subtitle: scope.crumb || "All segments",
     period,
     boxes: base.boxes,
+    scopeNotes: base.scopeNotes,
     notes: base.notes,
     chart: seriesView(row.cells, stage, period, opts.mode ?? "monthly"),
     composition,
