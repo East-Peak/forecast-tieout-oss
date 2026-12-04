@@ -126,10 +126,10 @@ function renderToggle(t) {
   const words = [`${t.sentence}.`, t.elsewhere ? "Turning this on replaces the other what-if." : "", t.baseline ?? ""].filter(Boolean);
   return `<div class="toggle${t.on ? " on" : ""}">
     <span class="small">What if it ran</span>
-    <span class="seg" role="group" aria-label="What if">${pos}</span>
-    ${ui.active ? `<button type="button" class="btn" data-action="reset">Reset</button>` : ""}
+    <div class="tgl"><span class="seg" role="group" aria-label="What if">${pos}</span>
+      ${ui.active ? `<button type="button" class="btn" data-action="reset">Reset</button>` : ""}
+      <details class="info"><summary aria-label="What this what-if does">i</summary><div class="pop">${words.map((w) => `<p>${esc(w)}</p>`).join("")}</div></details></div>
     ${t.on ? `<span class="small">${esc(t.addBack.text)} to the forecast.</span>` : ""}
-    <details class="info"><summary aria-label="What this what-if does">i</summary><div class="pop">${words.map((w) => `<p>${esc(w)}</p>`).join("")}</div></details>
   </div>`;
 }
 
@@ -309,7 +309,7 @@ function renderItemDrawer(d) {
 function renderFigures(d) {
   const boxes = d.boxes.map((b) => `<div><span class="label">${esc(b.label)}</span><span class="big">${esc(b.text)}</span></div>`).join("");
   return `${head(d.title, d.crumb)}<div class="rates${d.boxes.length === 2 ? " two" : ""}">${boxes}</div>
-    ${d.note ? `<div class="small">${esc(d.note)}.</div>` : ""}<div class="small">${esc(d.line)}</div>`;
+    ${d.notes.map((n) => `<div class="small">${esc(n)}.</div>`).join("")}<div class="small">${esc(d.line)}</div>`;
 }
 
 /** The view model behind the open drawer, or null when the document has nothing for it. */

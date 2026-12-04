@@ -2,10 +2,9 @@
 import { buildView, checksView, fmtDate, arrangeTable, toggleScenario } from "./model.js";
 import { ui, esc, drawerModel, drawerHtml } from "./drawer.js";
 import { dealsHtml, assumptionsHtml, checksHtml } from "./views.js";
-import { cellFigures, cellTitle, drawerFor, visibleStages, funnelRows, toggleLane, splitNext, drillChips, encodeHash, decodeHash, headline } from "./funnel-model.js";
+import { cellFigures, cellTitle, drawerFor, visibleStages, funnelRows, toggleLane, splitNext, drillChips, encodeHash, decodeHash, headline, displayLabel } from "./funnel-model.js";
 
 const DATA = "data/demand_limited_1.json";
-const FIXTURE = "funnel.fixture.json"; // stands in until the document carries its own funnel block
 
 const ICONS = {
   funnel: `<rect x="2" y="3" width="12" height="10" rx="1.5"></rect><path d="M2 6.5h12M2 10h12M6 3v10"></path>`,
@@ -82,7 +81,7 @@ function renderCell(row, stage, byId) {
 }
 
 function renderRow(row, stages) {
-  const name = row.level === "total" ? "All segments" : row.label;
+  const name = row.level === "total" ? "All segments" : displayLabel(row);
   const cls = `lane${row.level === "source_group" || row.level === "source" ? " sub" : ""}`;
   const chev = row.expandable ? (row.open ? "▾" : "▸") : "";
   const lane = row.expandable
@@ -149,30 +148,35 @@ function currentDrawer() {
 }
 
 /** With the drawer over the grid's right side, make room to scroll the open cell clear of it. */
-function revealCell(scrolled) {
+function revealCell() {
   const box = document.getElementById("gridbox");
   const cell = box?.querySelector('.cell[aria-expanded="true"]');
   const drawer = $app.querySelector(".drawer");
   if (!cell || !drawer || window.innerWidth < 776) return;
   const need = cell.getBoundingClientRect().right + 16 - drawer.getBoundingClientRect().left;
-  if (need > 0) {
-    box.style.setProperty("--room", `${need + scrolled}px`);
-    box.scrollLeft = scrolled + need;
-  }
+  if (need <= 0) return;
+  // scroll by whole columns, so the next column sits flush against the lane names
+  const target = Math.ceil((box.scrollLeft + need) / cell.offsetWidth) * cell.offsetWidth;
+  box.style.setProperty("--room", `${target}px`);
+  box.scrollLeft = target;
 }
 
 function render() {
   const focus = document.activeElement?.dataset?.key;
-  const keep = { grid: document.getElementById("gridbox")?.scrollLeft ?? 0, drawer: $app.querySelector(".drawer")?.scrollTop ?? 0 };
+  const old = document.getElementById("gridbox");
+  const keep = { grid: old?.scrollLeft ?? 0, room: old?.style.getPropertyValue("--room") ?? "", drawer: $app.querySelector(".drawer")?.scrollTop ?? 0 };
   const open = currentDrawer();
   $app.innerHTML = `<div class="shell">${renderSidebar()}<div class="main">${renderTopbar()}${renderAlert()}
     ${renderPage()}</div>
     ${open ? drawerHtml(open.drawer, open.model) : ""}</div>`;
   const box = document.getElementById("gridbox");
-  if (box) box.scrollLeft = keep.grid;
+  if (box) {
+    if (keep.room && $app.querySelector(".drawer")) box.style.setProperty("--room", keep.room);
+    box.scrollLeft = keep.grid;
+  }
   const panel = $app.querySelector(".drawer");
   if (panel) panel.scrollTop = keep.drawer;
-  revealCell(keep.grid);
+  revealCell();
   if (focus) $app.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus();
 }
 
@@ -304,7 +308,8 @@ try {
   const res = await fetch(DATA);
   if (!res.ok) throw new Error(`${res.status}`);
   doc = await res.json();
-  funnel = doc.funnel ?? (await (await fetch(FIXTURE)).json());
+  funnel = doc.funnel;
+  if (!funnel) throw new Error("the document has no funnel block");
   state = decodeHash(location.hash, funnel);
   render();
 } catch (err) {

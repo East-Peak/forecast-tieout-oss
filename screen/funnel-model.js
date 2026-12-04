@@ -5,6 +5,11 @@ const MINUS = "−";
 const BEHIND_AT = 0.05; // behind plan by this share or more reads as behind
 const HIDDEN_BY_DEFAULT = new Set(["mql_to_opportunity", "sales_cycle_median"]);
 
+const IMPLIED = "what the plan's own inputs imply";
+
+/** A lane's name on screen: the source nobody recorded reads as such. */
+export const displayLabel = (row) => (row.label === "Unknown" && (row.level === "source_group" || row.level === "source") ? "No source recorded" : row.label);
+
 const LEVEL_DEPTH = { total: 0, segment: 1, source_group: 2, source: 3 };
 const round1 = (n) => Math.round(n * 10) / 10;
 
@@ -44,7 +49,7 @@ export function cellFigures(cell, stage, period, level = "source") {
   const open = forecast !== null && !toDate; // a forecast is held against the plan for the year
   const basis = cell.basis ? `${count(cell.basis.count)} ${cell.basis.noun}` : "";
   const left = forecast !== null ? `fcst ${brief(forecast, stage.unit)}` : basis;
-  const out = { text: hasActual ? fmt(cell.actual) : "–", pct: "", verdict: "none", bar: null, left: hasActual ? left : coarserThan(level, stage.id), right: hasActual ? "no plan" : "", why: cell.plan_note };
+  const out = { text: hasActual ? fmt(cell.actual) : "–", pct: "", verdict: "none", bar: null, left: hasActual ? left : coarserThan(level, stage.id), right: hasActual ? "no plan" : "", why: hasActual ? (cell.plan_basis === "implied" ? IMPLIED : cell.plan_note) : (cell.actual_note ?? cell.plan_note) };
   if (!hasActual || plan === null || plan === 0) return out;
   const measured = open ? forecast : cell.actual;
   const ratio = measured / plan;
@@ -106,7 +111,7 @@ export function splitNext(funnel, lanes) {
 export function drillChips(funnel, lanes) {
   const open = funnelRows(funnel, lanes).filter((r) => r.open);
   const byId = new Map(funnel.rows.map((r) => [r.id, r]));
-  const name = (r) => (r.level === "source_group" ? `${byId.get(r.parent).label}, ${r.label}` : r.label);
+  const name = (r) => (r.level === "source_group" ? `${byId.get(r.parent).label}, ${displayLabel(r)}` : displayLabel(r));
   const chips = [{ id: null, label: "Segment" }, ...open.map((r) => ({ id: r.id, label: `${name(r)} by ${SPLIT_NAME[r.level]}` }))];
   return chips.map((c, i) => ({ ...c, last: i === chips.length - 1 }));
 }
@@ -214,16 +219,17 @@ export function cellTitle(funnel, row, stage, period) {
   const cell = row.cells[stage.id];
   const fmt = (n) => show(n, stage.unit);
   const parent = funnel.rows.find((r) => r.id === row.parent);
-  const where = row.level === "source_group" ? `${parent.label}, ${row.label}` : row.label;
+  const where = row.level === "source_group" ? `${parent.label}, ${displayLabel(row)}` : displayLabel(row);
   const lines = [`${where}: ${stage.label}`];
-  if (cell.actual === null) return [...lines, `Not measured: ${cell.plan_note ?? "no value at this grain"}`];
+  if (cell.actual === null) return [...lines, `Not measured: ${cell.actual_note ?? cell.plan_note ?? "no value at this grain"}`];
   const basis = cell.basis ? ` (${count(cell.basis.count)} ${cell.basis.noun})` : "";
-  lines.push(cell.evidence_id ? `The CRM shows ${fmt(cell.actual)}${basis}` : `Actual to date ${fmt(cell.actual)}`);
+  const note = cell.actual_note ? ` (${cell.actual_note})` : "";
+  lines.push(cell.evidence_id ? `The CRM shows ${fmt(cell.actual)}${basis}` : `Actual to date ${fmt(cell.actual)}${note}`);
   if (cell.forecast !== null) lines.push(`Forecast for the year ${fmt(cell.forecast)}`);
   const toDate = period === "todate";
   const plan = toDate ? cell.plan_to_date : cell.plan;
   const name = cell.evidence_id ? "Plan" : toDate ? "Plan to date" : "Plan for the year";
-  lines.push(plan === null ? `No plan${cell.plan_note ? `: ${cell.plan_note}` : ""}` : `${name} ${fmt(plan)}`);
+  lines.push(plan === null ? `No plan${cell.plan_note ? `: ${cell.plan_note}` : ""}` : `${name} ${fmt(plan)}${cell.plan_basis === "implied" ? ` (${IMPLIED})` : ""}`);
   return lines;
 }
 
@@ -235,13 +241,16 @@ export function figuresDrawer(funnel, row, stage, period) {
   const fmt = (n) => show(n, stage.unit);
   const byId = new Map(funnel.rows.map((r) => [r.id, r]));
   const path = [];
-  for (let r = row; r && r.level !== "total"; r = byId.get(r.parent)) path.unshift(r.label);
+  for (let r = row; r && r.level !== "total"; r = byId.get(r.parent)) path.unshift(displayLabel(r));
   const toDate = period === "todate";
   const plan = toDate ? cell.plan_to_date : cell.plan;
+  const implied = cell.plan_basis === "implied" && plan !== null;
+  const planLabel = implied ? `${IMPLIED[0].toUpperCase()}${IMPLIED.slice(1)}${toDate ? ", to date" : ""}` : toDate ? "Plan to date" : "Plan for the year";
   const boxes = [
     ...(cell.actual === null ? [] : [{ label: "Actual to date", text: fmt(cell.actual) }]),
     ...(cell.forecast === null ? [] : [{ label: "Forecast for the year", text: fmt(cell.forecast) }]),
-    { label: toDate ? "Plan to date" : "Plan for the year", text: plan === null ? "Not stated" : fmt(plan) },
+    { label: planLabel, text: plan === null ? "Not stated" : fmt(plan) },
   ];
-  return { crumb: path.join(" › ") || "All segments", title: stage.label, boxes, note: cell.plan_note, line: "Nothing further sits behind this number." };
+  const notes = [cell.actual_note, implied ? null : cell.plan_note].filter(Boolean);
+  return { crumb: path.join(" › ") || "All segments", title: stage.label, boxes, notes, line: "Nothing further sits behind this number." };
 }
