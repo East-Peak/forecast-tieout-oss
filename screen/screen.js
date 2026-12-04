@@ -2,7 +2,7 @@
 import { buildView, checksView, fmtDate, arrangeTable, toggleScenario } from "./model.js";
 import { ui, esc, drawerModel, drawerHtml } from "./drawer.js";
 import { dealsHtml, assumptionsHtml, checksHtml } from "./views.js";
-import { cellFigures, cellTitle, drawerFor, visibleStages, funnelRows, toggleLane, splitNext, drillChips, encodeHash, decodeHash, headline, displayLabel } from "./funnel-model.js";
+import { forecastUses, cellFigures, cellTitle, drawerFor, visibleStages, funnelRows, toggleLane, splitNext, drillChips, encodeHash, decodeHash, headline, displayLabel } from "./funnel-model.js";
 
 const DATA = "data/demand_limited_1.json";
 
@@ -144,7 +144,7 @@ function currentDrawer() {
     drawer = { kind: "figures" };
     model = drawerModel(doc, funnel, drawer, ctx);
   }
-  return { drawer, model, ctx };
+  return { drawer, model, ctx, lead: forecastUses(row.cells[stage.id], stage) };
 }
 
 /** With the drawer over the grid's right side, make room to scroll the open cell clear of it. */
@@ -153,11 +153,14 @@ function revealCell() {
   const cell = box?.querySelector('.cell[aria-expanded="true"]');
   const drawer = $app.querySelector(".drawer");
   if (!cell || !drawer || window.innerWidth < 776) return;
-  const need = cell.getBoundingClientRect().right + 16 - drawer.getBoundingClientRect().left;
-  if (need <= 0) return;
-  // scroll by whole columns, so the next column sits flush against the lane names
-  const target = Math.ceil((box.scrollLeft + need) / cell.offsetWidth) * cell.offsetWidth;
-  box.style.setProperty("--room", `${target}px`);
+  const room = () => cell.getBoundingClientRect().right + 16 - drawer.getBoundingClientRect().left;
+  if (room() <= 0) return;
+  // the room to scroll makes the grid keep its basis width, so measure the columns again, then
+  // scroll by whole columns: the next one sits flush against the lane names
+  const basis = parseFloat(getComputedStyle(box.firstElementChild).flexBasis);
+  box.style.setProperty("--room", `${box.clientWidth}px`);
+  const target = Math.ceil((box.scrollLeft + room()) / cell.offsetWidth) * cell.offsetWidth;
+  box.style.setProperty("--room", `${Math.max(0, target + box.clientWidth - basis)}px`);
   box.scrollLeft = target;
 }
 
@@ -168,7 +171,7 @@ function render() {
   const open = currentDrawer();
   $app.innerHTML = `<div class="shell">${renderSidebar()}<div class="main">${renderTopbar()}${renderAlert()}
     ${renderPage()}</div>
-    ${open ? drawerHtml(open.drawer, open.model) : ""}</div>`;
+    ${open ? drawerHtml(open.drawer, open.model, open.lead) : ""}</div>`;
   const box = document.getElementById("gridbox");
   if (box) {
     if (keep.room && $app.querySelector(".drawer")) box.style.setProperty("--room", keep.room);

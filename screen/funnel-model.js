@@ -39,28 +39,50 @@ const coarserThan = (level, stageId) => {
   return grain && (level === "total" || level === "segment") && LEVEL_DEPTH[level] < grain.depth ? `by ${grain.name}` : "";
 };
 
+// a rate or a cycle has no in-year actual (it would be censored); its figure is the engine's modeled value
+const isModeled = (stage) => stage.kind === "rate" || stage.kind === "days";
+const figureOf = (cell, stage) => (isModeled(stage) ? (cell.modeled ?? null) : cell.actual);
+const lowerBound = (cell, stage) => stage.id === "opportunities_created" && cell.actual !== null && !!cell.actual_note;
+
 /** What one cell draws: the figure, its verdict against plan, a bar, and the two lines beneath. `level` is the row's. */
 export function cellFigures(cell, stage, period, level = "source") {
   const toDate = period === "todate";
   const plan = toDate ? cell.plan_to_date : cell.plan;
   const fmt = (n) => show(n, stage.unit);
-  const hasActual = cell.actual !== null;
+  const value = figureOf(cell, stage);
+  const has = value !== null;
   const forecast = cell.forecast;
   const open = forecast !== null && !toDate; // a forecast is held against the plan for the year
   const basis = cell.basis ? `${count(cell.basis.count)} ${cell.basis.noun}` : "";
   const left = forecast !== null ? `fcst ${brief(forecast, stage.unit)}` : basis;
-  const out = { text: hasActual ? fmt(cell.actual) : "–", pct: "", verdict: "none", bar: null, left: hasActual ? left : coarserThan(level, stage.id), right: hasActual ? "no plan" : "", why: hasActual ? (cell.plan_basis === "implied" ? IMPLIED : cell.plan_note) : (cell.actual_note ?? cell.plan_note) };
-  if (!hasActual || plan === null || plan === 0) return out;
-  const measured = open ? forecast : cell.actual;
-  const ratio = measured / plan;
+  const why = !has ? (isModeled(stage) ? (cell.modeled_note ?? cell.actual_note) : cell.actual_note) ?? cell.plan_note
+    : lowerBound(cell, stage) ? cell.actual_note
+    : cell.plan_basis === "implied" ? IMPLIED : cell.plan_note;
+  const out = {
+    text: has ? `${lowerBound(cell, stage) ? "≥" : ""}${fmt(value)}` : "–",
+    pct: "",
+    verdict: "none",
+    bar: null,
+    left: has ? left : cell.not_applicable ? "" : coarserThan(level, stage.id),
+    right: has ? "no plan" : "",
+    why,
+  };
+  if (!has || plan === null || plan === 0) return out;
+  const ratio = (open ? forecast : value) / plan;
   const better = stage.kind === "days" ? 1 - ratio : ratio - 1;
   return {
     ...out,
     pct: signedPct(ratio),
     verdict: better <= -BEHIND_AT + 1e-9 ? "behind" : "ahead",
-    bar: { solid: round1(Math.min(100, (cell.actual / plan) * 100)), hatch: open ? round1(Math.min(100, (forecast / plan) * 100)) : 0 },
+    bar: { solid: round1(Math.min(100, (value / plan) * 100)), hatch: open ? round1(Math.min(100, (forecast / plan) * 100)) : 0 },
     right: `plan ${brief(plan, stage.unit)}`,
   };
+}
+
+/** Where the forecast leans on an estimate that differs from the shown actual: a line for the drawer and hover. */
+export function forecastUses(cell, stage) {
+  if (stage.id !== "average_deal" || cell.modeled == null) return null;
+  return `The forecast uses ${show(cell.modeled, stage.unit)}${cell.basis ? `, estimated from ${count(cell.basis.count)} ${cell.basis.noun}` : ""}`;
 }
 
 /** The columns to draw: the funnel's order, with the two secondary stages only when asked for. */
@@ -221,16 +243,21 @@ export function cellTitle(funnel, row, stage, period) {
   const parent = funnel.rows.find((r) => r.id === row.parent);
   const where = row.level === "source_group" ? `${parent.label}, ${displayLabel(row)}` : displayLabel(row);
   const lines = [`${where}: ${stage.label}`];
-  if (cell.actual === null) return [...lines, `Not measured: ${cell.actual_note ?? cell.plan_note ?? "no value at this grain"}`];
+  const value = figureOf(cell, stage);
+  if (value === null) {
+    const why = isModeled(stage) ? (cell.modeled_note ?? cell.actual_note) : cell.actual_note;
+    return [...lines, `Not measured: ${why ?? cell.plan_note ?? "no value at this grain"}`];
+  }
   const basis = cell.basis ? ` (${count(cell.basis.count)} ${cell.basis.noun})` : "";
-  const note = cell.actual_note ? ` (${cell.actual_note})` : "";
-  lines.push(cell.evidence_id ? `The CRM shows ${fmt(cell.actual)}${basis}` : `Actual to date ${fmt(cell.actual)}${note}`);
+  const note = cell.actual_note && !isModeled(stage) ? ` (${cell.actual_note})` : "";
+  lines.push(isModeled(stage) ? `Running at, as modeled ${fmt(value)}${basis}` : `Actual to date ${lowerBound(cell, stage) ? "≥" : ""}${fmt(value)}${note}`);
   if (cell.forecast !== null) lines.push(`Forecast for the year ${fmt(cell.forecast)}`);
   const toDate = period === "todate";
   const plan = toDate ? cell.plan_to_date : cell.plan;
-  const name = cell.evidence_id ? "Plan" : toDate ? "Plan to date" : "Plan for the year";
+  const name = isModeled(stage) ? "Plan" : toDate ? "Plan to date" : "Plan for the year";
   lines.push(plan === null ? `No plan${cell.plan_note ? `: ${cell.plan_note}` : ""}` : `${name} ${fmt(plan)}${cell.plan_basis === "implied" ? ` (${IMPLIED})` : ""}`);
-  return lines;
+  const uses = forecastUses(cell, stage);
+  return uses ? [...lines, uses] : lines;
 }
 
 // ---- the drawer for a cell with nothing further behind it ----------------------------------------
@@ -246,11 +273,13 @@ export function figuresDrawer(funnel, row, stage, period) {
   const plan = toDate ? cell.plan_to_date : cell.plan;
   const implied = cell.plan_basis === "implied" && plan !== null;
   const planLabel = implied ? `${IMPLIED[0].toUpperCase()}${IMPLIED.slice(1)}${toDate ? ", to date" : ""}` : toDate ? "Plan to date" : "Plan for the year";
+  const value = figureOf(cell, stage);
   const boxes = [
-    ...(cell.actual === null ? [] : [{ label: "Actual to date", text: fmt(cell.actual) }]),
+    ...(value === null ? [] : [{ label: isModeled(stage) ? "Running at, as modeled" : "Actual to date", text: `${lowerBound(cell, stage) ? "≥" : ""}${fmt(value)}` }]),
     ...(cell.forecast === null ? [] : [{ label: "Forecast for the year", text: fmt(cell.forecast) }]),
     { label: planLabel, text: plan === null ? "Not stated" : fmt(plan) },
   ];
-  const notes = [cell.actual_note, implied ? null : cell.plan_note].filter(Boolean);
+  const first = isModeled(stage) ? cell.modeled_note : cell.actual_note;
+  const notes = [first, forecastUses(cell, stage), implied ? null : cell.plan_note].filter(Boolean);
   return { crumb: path.join(" › ") || "All segments", title: stage.label, boxes, notes, line: "Nothing further sits behind this number." };
 }

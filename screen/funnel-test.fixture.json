@@ -70,18 +70,24 @@
      "plan_basis": "derived",
      "plan_note": "sum of the stated mqls lines of 9 lanes that name no segment or source (no stated total line)",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "mql_to_opportunity": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states mql_to_opportunity only at source",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "not_applicable": false
     },
     "opportunities_created": {
      "actual": 804,
@@ -92,29 +98,38 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "win_rate": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for win_rate at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states win_rate only at segment x source.group",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for win_rate at this level",
+     "not_applicable": false
     },
     "sales_cycle_median": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for sales_cycle_median at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states sales_cycle_median only at segment x source.group",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for sales_cycle_median at this level",
+     "not_applicable": false
     },
     "won_deals": {
      "actual": 212,
@@ -125,7 +140,10 @@
      "plan_basis": "derived",
      "plan_note": "sum of the stated won_deals lines: Enterprise + Mid-Market + SMB",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "average_deal": {
      "actual": 2747358,
@@ -136,7 +154,10 @@
      "plan_basis": "derived",
      "plan_note": "plan bookings / plan won deals of this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for average_deal at this level",
+     "not_applicable": false
     },
     "bookings": {
      "actual": 582440000,
@@ -147,7 +168,10 @@
      "plan_basis": "derived",
      "plan_note": "sum of the stated bookings lines: Enterprise + Mid-Market + SMB",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     }
    }
   },
@@ -166,18 +190,24 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "mql_to_opportunity": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states mql_to_opportunity only at source",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "not_applicable": false
     },
     "opportunities_created": {
      "actual": 35,
@@ -188,29 +218,38 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "win_rate": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for win_rate at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states win_rate only at segment x source.group",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for win_rate at this level",
+     "not_applicable": false
     },
     "sales_cycle_median": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for sales_cycle_median at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states sales_cycle_median only at segment x source.group",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for sales_cycle_median at this level",
+     "not_applicable": false
     },
     "won_deals": {
      "actual": 7,
@@ -221,7 +260,10 @@
      "plan_basis": "stated",
      "plan_note": null,
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "average_deal": {
      "actual": 16037143,
@@ -232,7 +274,10 @@
      "plan_basis": "derived",
      "plan_note": "plan bookings / plan won deals of this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for average_deal at this level",
+     "not_applicable": false
     },
     "bookings": {
      "actual": 112260000,
@@ -243,7 +288,10 @@
      "plan_basis": "stated",
      "plan_note": null,
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     }
    }
   },
@@ -262,18 +310,24 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "mql_to_opportunity": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states mql_to_opportunity only at source",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "not_applicable": false
     },
     "opportunities_created": {
      "actual": 16,
@@ -284,11 +338,14 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "win_rate": {
-     "actual": 0.13297803548875597,
-     "actual_note": null,
+     "actual": null,
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": 0.28,
      "plan_to_date": 0.28,
@@ -298,11 +355,14 @@
       "count": 56.0,
       "noun": "deals"
      },
-     "evidence_id": "win_rate|segment=Enterprise;source.group=Marketing"
+     "evidence_id": "win_rate|segment=Enterprise;source.group=Marketing",
+     "modeled": 0.13297803548875597,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "sales_cycle_median": {
-     "actual": 207.05357142857142,
-     "actual_note": null,
+     "actual": null,
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": 250.0,
      "plan_to_date": 250.0,
@@ -312,7 +372,10 @@
       "count": 8.0,
       "noun": "won deals"
      },
-     "evidence_id": "sales_cycle_median|segment=Enterprise;source.group=Marketing"
+     "evidence_id": "sales_cycle_median|segment=Enterprise;source.group=Marketing",
+     "modeled": 207.05357142857142,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "won_deals": {
      "actual": 4,
@@ -323,11 +386,14 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "average_deal": {
-     "actual": 23517739.29555817,
-     "actual_note": null,
+     "actual": 19320000,
+     "actual_note": "bookings over deals won",
      "forecast": 19742844,
      "plan": 58000000.0,
      "plan_to_date": 58000000.0,
@@ -337,7 +403,10 @@
       "count": 16.0,
       "noun": "won deals"
      },
-     "evidence_id": "average_deal|segment=Enterprise;source.group=Marketing"
+     "evidence_id": "average_deal|segment=Enterprise;source.group=Marketing",
+     "modeled": 23517739.29555817,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "bookings": {
      "actual": 77280000,
@@ -348,7 +417,10 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     }
    }
   },
@@ -367,18 +439,24 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "mql_to_opportunity": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states mql_to_opportunity only at source",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "not_applicable": false
     },
     "opportunities_created": {
      "actual": 11,
@@ -389,29 +467,38 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "win_rate": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for win_rate at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states win_rate only at segment x source.group",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for win_rate at this level",
+     "not_applicable": false
     },
     "sales_cycle_median": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for sales_cycle_median at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states sales_cycle_median only at segment x source.group",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for sales_cycle_median at this level",
+     "not_applicable": false
     },
     "won_deals": {
      "actual": 2,
@@ -422,7 +509,10 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "average_deal": {
      "actual": 15920000,
@@ -433,7 +523,10 @@
      "plan_basis": "derived",
      "plan_note": "plan bookings / plan won deals of this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for average_deal at this level",
+     "not_applicable": false
     },
     "bookings": {
      "actual": 31840000,
@@ -444,7 +537,10 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     }
    }
   },
@@ -463,18 +559,24 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "mql_to_opportunity": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states mql_to_opportunity only at source",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "not_applicable": false
     },
     "opportunities_created": {
      "actual": 5,
@@ -485,29 +587,38 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "win_rate": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for win_rate at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states win_rate only at segment x source.group",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for win_rate at this level",
+     "not_applicable": false
     },
     "sales_cycle_median": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for sales_cycle_median at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states sales_cycle_median only at segment x source.group",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for sales_cycle_median at this level",
+     "not_applicable": false
     },
     "won_deals": {
      "actual": 2,
@@ -518,7 +629,10 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "average_deal": {
      "actual": 22720000,
@@ -529,7 +643,10 @@
      "plan_basis": "derived",
      "plan_note": "plan bookings / plan won deals of this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for average_deal at this level",
+     "not_applicable": false
     },
     "bookings": {
      "actual": 45440000,
@@ -540,7 +657,10 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     }
    }
   },
@@ -559,18 +679,24 @@
      "plan_basis": "absent",
      "plan_note": "the plan states mqls only at program",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": true
     },
     "mql_to_opportunity": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states mql_to_opportunity only at source",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "not_applicable": false
     },
     "opportunities_created": {
      "actual": 14,
@@ -581,11 +707,14 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "win_rate": {
-     "actual": 0.09279045074640373,
-     "actual_note": null,
+     "actual": null,
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": 0.13,
      "plan_to_date": 0.13,
@@ -595,11 +724,14 @@
       "count": 49.0,
       "noun": "deals"
      },
-     "evidence_id": "win_rate|segment=Enterprise;source.group=Sales"
+     "evidence_id": "win_rate|segment=Enterprise;source.group=Sales",
+     "modeled": 0.09279045074640373,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "sales_cycle_median": {
-     "actual": 152.24489795918367,
-     "actual_note": null,
+     "actual": null,
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": 265.0,
      "plan_to_date": 265.0,
@@ -609,7 +741,10 @@
       "count": 3.0,
       "noun": "won deals"
      },
-     "evidence_id": "sales_cycle_median|segment=Enterprise;source.group=Sales"
+     "evidence_id": "sales_cycle_median|segment=Enterprise;source.group=Sales",
+     "modeled": 152.24489795918367,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "won_deals": {
      "actual": 2,
@@ -620,11 +755,14 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "average_deal": {
-     "actual": 17999517.24036193,
-     "actual_note": null,
+     "actual": 11530000,
+     "actual_note": "bookings over deals won",
      "forecast": 16399233,
      "plan": 58000000.0,
      "plan_to_date": 58000000.0,
@@ -634,7 +772,10 @@
       "count": 6.0,
       "noun": "won deals"
      },
-     "evidence_id": "average_deal|segment=Enterprise;source.group=Sales"
+     "evidence_id": "average_deal|segment=Enterprise;source.group=Sales",
+     "modeled": 17999517.24036193,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "bookings": {
      "actual": 23060000,
@@ -645,7 +786,10 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     }
    }
   },
@@ -664,18 +808,24 @@
      "plan_basis": "absent",
      "plan_note": "the plan states mqls only at program",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": true
     },
     "mql_to_opportunity": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states mql_to_opportunity only at source",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "not_applicable": false
     },
     "opportunities_created": {
      "actual": 5,
@@ -686,29 +836,38 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "win_rate": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for win_rate at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states win_rate only at segment x source.group",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for win_rate at this level",
+     "not_applicable": false
     },
     "sales_cycle_median": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for sales_cycle_median at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states sales_cycle_median only at segment x source.group",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for sales_cycle_median at this level",
+     "not_applicable": false
     },
     "won_deals": {
      "actual": 2,
@@ -719,7 +878,10 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "average_deal": {
      "actual": 11530000,
@@ -730,7 +892,10 @@
      "plan_basis": "derived",
      "plan_note": "plan bookings / plan won deals of this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for average_deal at this level",
+     "not_applicable": false
     },
     "bookings": {
      "actual": 23060000,
@@ -741,7 +906,10 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     }
    }
   },
@@ -760,18 +928,24 @@
      "plan_basis": "absent",
      "plan_note": "the plan states mqls only at program",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": true
     },
     "mql_to_opportunity": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states mql_to_opportunity only at source",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "not_applicable": false
     },
     "opportunities_created": {
      "actual": 5,
@@ -782,11 +956,14 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "win_rate": {
-     "actual": 0.14953037961865986,
-     "actual_note": null,
+     "actual": null,
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": 0.21,
      "plan_to_date": 0.21,
@@ -796,11 +973,14 @@
       "count": 14.0,
       "noun": "deals"
      },
-     "evidence_id": "win_rate|segment=Enterprise;source.group=Partner"
+     "evidence_id": "win_rate|segment=Enterprise;source.group=Partner",
+     "modeled": 0.14953037961865986,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "sales_cycle_median": {
-     "actual": 196.0,
-     "actual_note": null,
+     "actual": null,
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": 265.0,
      "plan_to_date": 265.0,
@@ -810,7 +990,10 @@
       "count": 2.0,
       "noun": "won deals"
      },
-     "evidence_id": "sales_cycle_median|segment=Enterprise;source.group=Partner"
+     "evidence_id": "sales_cycle_median|segment=Enterprise;source.group=Partner",
+     "modeled": 196.0,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "won_deals": {
      "actual": 1,
@@ -821,11 +1004,14 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "average_deal": {
-     "actual": 19434769.6746331,
-     "actual_note": null,
+     "actual": 11920000,
+     "actual_note": "bookings over deals won",
      "forecast": 13851657,
      "plan": 58000000.0,
      "plan_to_date": 58000000.0,
@@ -835,7 +1021,10 @@
       "count": 3.0,
       "noun": "won deals"
      },
-     "evidence_id": "average_deal|segment=Enterprise;source.group=Partner"
+     "evidence_id": "average_deal|segment=Enterprise;source.group=Partner",
+     "modeled": 19434769.6746331,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "bookings": {
      "actual": 11920000,
@@ -846,7 +1035,10 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     }
    }
   },
@@ -865,18 +1057,24 @@
      "plan_basis": "absent",
      "plan_note": "the plan states mqls only at program",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": true
     },
     "mql_to_opportunity": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states mql_to_opportunity only at source",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "not_applicable": false
     },
     "opportunities_created": {
      "actual": 5,
@@ -887,29 +1085,38 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "win_rate": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for win_rate at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states win_rate only at segment x source.group",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for win_rate at this level",
+     "not_applicable": false
     },
     "sales_cycle_median": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for sales_cycle_median at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states sales_cycle_median only at segment x source.group",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for sales_cycle_median at this level",
+     "not_applicable": false
     },
     "won_deals": {
      "actual": 1,
@@ -920,7 +1127,10 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "average_deal": {
      "actual": 11920000,
@@ -931,7 +1141,10 @@
      "plan_basis": "derived",
      "plan_note": "plan bookings / plan won deals of this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for average_deal at this level",
+     "not_applicable": false
     },
     "bookings": {
      "actual": 11920000,
@@ -942,7 +1155,10 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     }
    }
   },
@@ -961,18 +1177,24 @@
      "plan_basis": "absent",
      "plan_note": "the plan states mqls only at program",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "mql_to_opportunity": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states mql_to_opportunity only at source",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "not_applicable": false
     },
     "opportunities_created": {
      "actual": 0,
@@ -983,29 +1205,38 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "win_rate": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for win_rate at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states win_rate only at segment x source.group",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for win_rate at this level",
+     "not_applicable": false
     },
     "sales_cycle_median": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for sales_cycle_median at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states sales_cycle_median only at segment x source.group",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for sales_cycle_median at this level",
+     "not_applicable": false
     },
     "won_deals": {
      "actual": 0,
@@ -1016,7 +1247,10 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "average_deal": {
      "actual": null,
@@ -1027,7 +1261,10 @@
      "plan_basis": "absent",
      "plan_note": "the plan states average_deal only at segment x source.group",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for average_deal at this level",
+     "not_applicable": false
     },
     "bookings": {
      "actual": 0,
@@ -1038,7 +1275,10 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     }
    }
   },
@@ -1057,18 +1297,24 @@
      "plan_basis": "absent",
      "plan_note": "the plan states mqls only at program",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "mql_to_opportunity": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states mql_to_opportunity only at source",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "not_applicable": false
     },
     "opportunities_created": {
      "actual": 0,
@@ -1079,29 +1325,38 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "win_rate": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for win_rate at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states win_rate only at segment x source.group",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for win_rate at this level",
+     "not_applicable": false
     },
     "sales_cycle_median": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for sales_cycle_median at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states sales_cycle_median only at segment x source.group",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for sales_cycle_median at this level",
+     "not_applicable": false
     },
     "won_deals": {
      "actual": 0,
@@ -1112,7 +1367,10 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "average_deal": {
      "actual": null,
@@ -1123,7 +1381,10 @@
      "plan_basis": "absent",
      "plan_note": "the plan states average_deal only at segment x source.group",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for average_deal at this level",
+     "not_applicable": false
     },
     "bookings": {
      "actual": 0,
@@ -1134,7 +1395,10 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     }
    }
   },
@@ -1153,18 +1417,24 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "mql_to_opportunity": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states mql_to_opportunity only at source",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "not_applicable": false
     },
     "opportunities_created": {
      "actual": 272,
@@ -1175,29 +1445,38 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "win_rate": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for win_rate at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states win_rate only at segment x source.group",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for win_rate at this level",
+     "not_applicable": false
     },
     "sales_cycle_median": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for sales_cycle_median at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states sales_cycle_median only at segment x source.group",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for sales_cycle_median at this level",
+     "not_applicable": false
     },
     "won_deals": {
      "actual": 72,
@@ -1208,7 +1487,10 @@
      "plan_basis": "stated",
      "plan_note": null,
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "average_deal": {
      "actual": 4232222,
@@ -1219,7 +1501,10 @@
      "plan_basis": "derived",
      "plan_note": "plan bookings / plan won deals of this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for average_deal at this level",
+     "not_applicable": false
     },
     "bookings": {
      "actual": 304720000,
@@ -1230,7 +1515,10 @@
      "plan_basis": "stated",
      "plan_note": null,
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     }
    }
   },
@@ -1249,18 +1537,24 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "mql_to_opportunity": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states mql_to_opportunity only at source",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "not_applicable": false
     },
     "opportunities_created": {
      "actual": 219,
@@ -1271,11 +1565,14 @@
      "plan_basis": "stated",
      "plan_note": null,
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "win_rate": {
-     "actual": 0.266079909107848,
-     "actual_note": null,
+     "actual": null,
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": 0.28,
      "plan_to_date": 0.28,
@@ -1285,11 +1582,14 @@
       "count": 694.0,
       "noun": "deals"
      },
-     "evidence_id": "win_rate|segment=Mid-Market;source.group=Marketing"
+     "evidence_id": "win_rate|segment=Mid-Market;source.group=Marketing",
+     "modeled": 0.266079909107848,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "sales_cycle_median": {
-     "actual": 77.2593659942363,
-     "actual_note": null,
+     "actual": null,
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": 75.0,
      "plan_to_date": 75.0,
@@ -1299,7 +1599,10 @@
       "count": 161.0,
       "noun": "won deals"
      },
-     "evidence_id": "sales_cycle_median|segment=Mid-Market;source.group=Marketing"
+     "evidence_id": "sales_cycle_median|segment=Mid-Market;source.group=Marketing",
+     "modeled": 77.2593659942363,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "won_deals": {
      "actual": 58,
@@ -1310,11 +1613,14 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "average_deal": {
-     "actual": 4159410.187173758,
-     "actual_note": null,
+     "actual": 4308448,
+     "actual_note": "bookings over deals won",
      "forecast": 4243847,
      "plan": 4050000.0,
      "plan_to_date": 4050000.0,
@@ -1324,7 +1630,10 @@
       "count": 197.0,
       "noun": "won deals"
      },
-     "evidence_id": "average_deal|segment=Mid-Market;source.group=Marketing"
+     "evidence_id": "average_deal|segment=Mid-Market;source.group=Marketing",
+     "modeled": 4159410.187173758,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "bookings": {
      "actual": 249890000,
@@ -1335,7 +1644,10 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     }
    }
   },
@@ -1354,18 +1666,24 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "mql_to_opportunity": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states mql_to_opportunity only at source",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "not_applicable": false
     },
     "opportunities_created": {
      "actual": 97,
@@ -1376,29 +1694,38 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "win_rate": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for win_rate at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states win_rate only at segment x source.group",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for win_rate at this level",
+     "not_applicable": false
     },
     "sales_cycle_median": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for sales_cycle_median at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states sales_cycle_median only at segment x source.group",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for sales_cycle_median at this level",
+     "not_applicable": false
     },
     "won_deals": {
      "actual": 22,
@@ -1409,7 +1736,10 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "average_deal": {
      "actual": 3796818,
@@ -1420,7 +1750,10 @@
      "plan_basis": "derived",
      "plan_note": "plan bookings / plan won deals of this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for average_deal at this level",
+     "not_applicable": false
     },
     "bookings": {
      "actual": 83530000,
@@ -1431,7 +1764,10 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     }
    }
   },
@@ -1450,18 +1786,24 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "mql_to_opportunity": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states mql_to_opportunity only at source",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "not_applicable": false
     },
     "opportunities_created": {
      "actual": 497,
@@ -1472,29 +1814,38 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "win_rate": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for win_rate at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states win_rate only at segment x source.group",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for win_rate at this level",
+     "not_applicable": false
     },
     "sales_cycle_median": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for sales_cycle_median at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states sales_cycle_median only at segment x source.group",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for sales_cycle_median at this level",
+     "not_applicable": false
     },
     "won_deals": {
      "actual": 133,
@@ -1505,7 +1856,10 @@
      "plan_basis": "stated",
      "plan_note": null,
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "average_deal": {
      "actual": 1244060,
@@ -1516,7 +1870,10 @@
      "plan_basis": "derived",
      "plan_note": "plan bookings / plan won deals of this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for average_deal at this level",
+     "not_applicable": false
     },
     "bookings": {
      "actual": 165460000,
@@ -1527,7 +1884,10 @@
      "plan_basis": "stated",
      "plan_note": null,
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     }
    }
   },
@@ -1546,18 +1906,24 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "mql_to_opportunity": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states mql_to_opportunity only at source",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "not_applicable": false
     },
     "opportunities_created": {
      "actual": 293,
@@ -1568,11 +1934,14 @@
      "plan_basis": "stated",
      "plan_note": null,
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "win_rate": {
-     "actual": 0.24042036133516737,
-     "actual_note": null,
+     "actual": null,
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": 0.32,
      "plan_to_date": 0.32,
@@ -1582,11 +1951,14 @@
       "count": 1010.0,
       "noun": "deals"
      },
-     "evidence_id": "win_rate|segment=SMB;source.group=Marketing"
+     "evidence_id": "win_rate|segment=SMB;source.group=Marketing",
+     "modeled": 0.24042036133516737,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "sales_cycle_median": {
-     "actual": 35.72673267326733,
-     "actual_note": null,
+     "actual": null,
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": 35.0,
      "plan_to_date": 35.0,
@@ -1596,7 +1968,10 @@
       "count": 222.0,
       "noun": "won deals"
      },
-     "evidence_id": "sales_cycle_median|segment=SMB;source.group=Marketing"
+     "evidence_id": "sales_cycle_median|segment=SMB;source.group=Marketing",
+     "modeled": 35.72673267326733,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "won_deals": {
      "actual": 64,
@@ -1607,11 +1982,14 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "average_deal": {
-     "actual": 1339462.7052545284,
-     "actual_note": null,
+     "actual": 1306250,
+     "actual_note": "bookings over deals won",
      "forecast": 1297320,
      "plan": 1350000.0,
      "plan_to_date": 1350000.0,
@@ -1621,7 +1999,10 @@
       "count": 238.0,
       "noun": "won deals"
      },
-     "evidence_id": "average_deal|segment=SMB;source.group=Marketing"
+     "evidence_id": "average_deal|segment=SMB;source.group=Marketing",
+     "modeled": 1339462.7052545284,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "bookings": {
      "actual": 83600000,
@@ -1632,7 +2013,10 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     }
    }
   },
@@ -1651,18 +2035,24 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "mql_to_opportunity": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states mql_to_opportunity only at source",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for mql_to_opportunity at this level",
+     "not_applicable": false
     },
     "opportunities_created": {
      "actual": 191,
@@ -1673,29 +2063,38 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "win_rate": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for win_rate at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states win_rate only at segment x source.group",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for win_rate at this level",
+     "not_applicable": false
     },
     "sales_cycle_median": {
      "actual": null,
-     "actual_note": "the engine states no evidence value for sales_cycle_median at this level",
+     "actual_note": "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
      "forecast": null,
      "plan": null,
      "plan_to_date": null,
      "plan_basis": "absent",
      "plan_note": "the plan states sales_cycle_median only at segment x source.group",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for sales_cycle_median at this level",
+     "not_applicable": false
     },
     "won_deals": {
      "actual": 46,
@@ -1706,7 +2105,10 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     },
     "average_deal": {
      "actual": 1225870,
@@ -1717,7 +2119,10 @@
      "plan_basis": "derived",
      "plan_note": "plan bookings / plan won deals of this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": "the engine states no evidence value for average_deal at this level",
+     "not_applicable": false
     },
     "bookings": {
      "actual": 56390000,
@@ -1728,7 +2133,10 @@
      "plan_basis": "implied",
      "plan_note": "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row",
      "basis": null,
-     "evidence_id": null
+     "evidence_id": null,
+     "modeled": null,
+     "modeled_note": null,
+     "not_applicable": false
     }
    }
   }

@@ -975,7 +975,7 @@ export function evidenceView(doc, evidenceId) {
     counts,
     boxes: [
       { label: "The plan assumed", text: plan.text, sub: plan.source, hint: plan.hint, low: false, tone: "neutral" },
-      { label: "Running at, modeled", text: modeled.text, sub: counts.text, hint: modeled.hint ?? estimator, low: low(modeledValue), tone: tone(modeledValue) },
+      { label: "Running at, as modeled", text: modeled.text, sub: counts.text, hint: modeled.hint ?? estimator, low: low(modeledValue), tone: tone(modeledValue) },
       { label: `Running at, ${raw.label}`, text: raw.text, sub: raw.detail, hint: raw.hint, low: low(ev.raw_resolved_rate?.value), tone: tone(ev.raw_resolved_rate?.value) },
     ],
     notLikeForLike: notLikeOf(ev),
@@ -1505,7 +1505,7 @@ function inputEvidence(doc, item, ev) {
     subtitle: `${seg ?? "All segments"}${lane ? ` · ${lane}` : ""}`,
     boxes: [
       inputBox("The plan assumed", fmtValue(ev.plan_value, unit), { sub: [item.owner, fmtDate(doc.meta.freeze_date, false)].filter(Boolean).join(", "), hint: ev.plan_basis, absent: NA, reason: "the plan states no value" }),
-      inputBox("Running at, modeled", fmtValue(ev.evidence_value, unit), { sub: b.modeled, hint: ev.modeled_basis, absent: "not identified", reason: ev.evidence_note ?? "the evidence has no estimate" }),
+      inputBox("Running at, as modeled", fmtValue(ev.evidence_value, unit), { sub: b.modeled, hint: ev.modeled_basis, absent: "not identified", reason: ev.evidence_note ?? "the evidence has no estimate" }),
       inputBox(`Running at, ${b.raw.label}`, rawText, { sub: b.raw.sub, absent: NA, reason: b.raw.reason ?? ev.raw.reason ?? "no raw figure in the document" }),
     ],
     notLikeForLike: notLikeOf(ev),

@@ -18,11 +18,12 @@ import {
   cellTitle,
   figuresDrawer,
   displayLabel,
+  forecastUses,
 } from "./funnel-model.js";
 
 const fixture = JSON.parse(readFileSync(new URL("./funnel-test.fixture.json", import.meta.url)));
 const stage = (id) => fixture.stages.find((s) => s.id === id);
-const cell = (over = {}) => ({ actual: null, forecast: null, plan: null, plan_to_date: null, plan_basis: "absent", plan_note: null, actual_note: null, basis: null, evidence_id: null, ...over });
+const cell = (over = {}) => ({ actual: null, forecast: null, plan: null, plan_to_date: null, plan_basis: "absent", plan_note: null, actual_note: null, modeled: null, modeled_note: null, not_applicable: false, basis: null, evidence_id: null, ...over });
 
 // ---- one cell ---------------------------------------------------------------------------------
 
@@ -52,7 +53,7 @@ test("behind by exactly 5% is behind; just inside is ahead", () => {
 });
 
 test("a rate is the CRM value against the stated plan, with the deals behind it", () => {
-  const f = cellFigures(cell({ actual: 0.14, plan: 0.28, plan_to_date: 0.28, plan_basis: "stated", basis: { count: 56, noun: "deals" } }), stage("win_rate"), "full");
+  const f = cellFigures(cell({ modeled: 0.14, plan: 0.28, plan_to_date: 0.28, plan_basis: "stated", basis: { count: 56, noun: "deals" } }), stage("win_rate"), "full");
   assert.equal(f.text, "14%");
   assert.equal(f.pct, "−50%");
   assert.equal(f.verdict, "behind");
@@ -62,12 +63,12 @@ test("a rate is the CRM value against the stated plan, with the deals behind it"
 });
 
 test("fewer days is better: the percent keeps its sign, the verdict follows the direction", () => {
-  const f = cellFigures(cell({ actual: 207, plan: 250, plan_to_date: 250, plan_basis: "stated", basis: { count: 8, noun: "won deals" } }), stage("sales_cycle_median"), "full");
+  const f = cellFigures(cell({ modeled: 207, plan: 250, plan_to_date: 250, plan_basis: "stated", basis: { count: 8, noun: "won deals" } }), stage("sales_cycle_median"), "full");
   assert.equal(f.text, "207 d");
   assert.equal(f.pct, "−17%");
   assert.equal(f.verdict, "ahead");
   assert.equal(f.left, "8 won deals");
-  const slow = cellFigures(cell({ actual: 300, plan: 250, plan_basis: "stated" }), stage("sales_cycle_median"), "full");
+  const slow = cellFigures(cell({ modeled: 300, plan: 250, plan_basis: "stated" }), stage("sales_cycle_median"), "full");
   assert.equal(slow.pct, "+20%");
   assert.equal(slow.verdict, "behind");
   assert.equal(slow.bar.solid, 100);
@@ -125,6 +126,38 @@ test("a rate blank at the total or a segment says which grain has it", () => {
   assert.equal(cellFigures(blank, stage("win_rate"), "full", "segment").right, "");
 });
 
+test("a rate's figure is the engine's modeled value; its actual is null by design", () => {
+  const f = cellFigures(cell({ actual: null, actual_note: "not shown to date", modeled: 0.133, plan: 0.28, plan_basis: "stated", basis: { count: 56, noun: "deals" } }), stage("win_rate"), "full");
+  assert.equal(f.text, "13.3%");
+  assert.equal(f.verdict, "behind");
+  const none = cellFigures(cell({ actual_note: "not shown to date", modeled_note: "no value at this level" }), stage("win_rate"), "full", "segment");
+  assert.equal(none.text, "–");
+  assert.equal(none.left, "by source group");
+  assert.equal(none.why, "no value at this level");
+});
+
+test("a stage that does not apply is a dash with its note, and no grain hint", () => {
+  const f = cellFigures(cell({ not_applicable: true, actual_note: "not applicable: the metric is not defined for this member" }), stage("mqls"), "full", "source");
+  assert.deepEqual([f.text, f.left, f.right, f.why], ["–", "", "", "not applicable: the metric is not defined for this member"]);
+});
+
+test("opportunities carry a lower bound when the document says so", () => {
+  const f = cellFigures(cell({ actual: 35, forecast: 75, plan: 55, plan_basis: "implied", actual_note: "at least: some leads never reached an extract" }), stage("opportunities_created"), "full");
+  assert.equal(f.text, "≥35");
+  assert.equal(f.why, "at least: some leads never reached an extract");
+  assert.equal(cellFigures(cell({ actual: 35, forecast: 75, plan: 55, plan_basis: "implied" }), stage("opportunities_created"), "full").text, "35");
+});
+
+test("an average deal's estimate, where the forecast uses one, is a line of its own", () => {
+  const row = fixture.rows.find((r) => r.id === "Enterprise/Marketing");
+  assert.equal(forecastUses(row.cells.average_deal, stage("average_deal")), "The forecast uses $235K, estimated from 16 won deals");
+  assert.equal(forecastUses(fixture.rows.find((r) => r.id === "Enterprise").cells.average_deal, stage("average_deal")), null);
+  assert.equal(forecastUses(row.cells.win_rate, stage("win_rate")), null);
+  const lines = cellTitle(fixture, row, stage("average_deal"), "full");
+  assert.equal(lines[1], "Actual to date $193K (bookings over deals won)");
+  assert.equal(lines.at(-1), "The forecast uses $235K, estimated from 16 won deals");
+});
+
 test("a zero plan gives no ratio", () => {
   assert.equal(cellFigures(cell({ actual: 3, forecast: 3, plan: 0, plan_basis: "stated" }), stage("won_deals"), "full").verdict, "none");
 });
@@ -141,7 +174,7 @@ test("six columns by default, all eight on request, always in the funnel's order
 
 test("hovering a cell lists every value behind it", () => {
   const row = fixture.rows.find((r) => r.id === "Enterprise/Marketing");
-  assert.deepEqual(cellTitle(fixture, row, stage("win_rate"), "full"), ["Enterprise, Marketing: Win rate", "The CRM shows 13.3% (56 deals)", "Plan 28%"]);
+  assert.deepEqual(cellTitle(fixture, row, stage("win_rate"), "full"), ["Enterprise, Marketing: Win rate", "Running at, as modeled 13.3% (56 deals)", "Plan 28%"]);
   const won = fixture.rows.find((r) => r.id === "Enterprise");
   assert.deepEqual(cellTitle(fixture, won, stage("won_deals"), "full"), ["Enterprise: Won deals", "Actual to date 7", "Forecast for the year 13", "Plan for the year 9.4"]);
   assert.deepEqual(cellTitle(fixture, won, stage("won_deals"), "todate").slice(-1), ["Plan to date 3.7"]);
@@ -200,6 +233,8 @@ test("the drawer follows the period, the total reads as all segments, and the no
   const blank = figuresDrawer(fixture, total, stage("win_rate"), "full");
   assert.deepEqual(blank.boxes, [{ label: "Plan for the year", text: "Not stated" }]);
   assert.deepEqual(blank.notes, ["the engine states no evidence value for win_rate at this level", "the plan states win_rate only at segment x source.group"]);
+  const rate = figuresDrawer(fixture, fixture.rows.find((r) => r.id === "Enterprise/Marketing"), stage("win_rate"), "full");
+  assert.deepEqual(rate.boxes.map((b) => b.label), ["Running at, as modeled", "Plan for the year"]);
 });
 
 // ---- the rows and the drill ---------------------------------------------------------------------

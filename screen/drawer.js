@@ -319,7 +319,9 @@ export function drawerModel(doc, funnel, drawer, { row, stage, period }) {
   return figuresDrawer(funnel, row, stage, period);
 }
 
-export function drawerHtml(drawer, model) {
-  const inner = drawer.kind === "item" ? renderItemDrawer(model) : drawer.kind === "cell" ? renderCellDrawer(model) : renderFigures(model);
+export function drawerHtml(drawer, model, lead = null) {
+  let inner = drawer.kind === "item" ? renderItemDrawer(model) : drawer.kind === "cell" ? renderCellDrawer(model) : renderFigures(model);
+  // a line under the heading, where the forecast leans on an estimate other than the figure shown
+  if (lead) inner = inner.replace(/(<div class="dhead">[\s\S]*?<\/button><\/div>)/, `$1<div class="small lead">${esc(lead)}.</div>`);
   return `<aside class="drawer" role="dialog" aria-modal="false" aria-labelledby="dtitle">${inner}</aside>`;
 }
