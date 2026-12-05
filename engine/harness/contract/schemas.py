@@ -650,6 +650,134 @@ _OBJECTS = [
         "of the loss. A correction of the close keeps the row; a reopening clears it (the row is gone); a later loss draws a new one. "
         "Absent from an estate means loss reasons are unavailable.",
     ),
+    ObjectSchema(
+        "QuotaSeat",
+        PLAN,
+        ("SeatId",),
+        (
+            F("SeatId", "id", "Seat id, in the quota namespace (QS-...)"),
+            F(
+                "Segment",
+                "string",
+                "Segment the seat sells in",
+                choices=("SMB", "Mid-Market", "Enterprise"),
+            ),
+            F(
+                "Team",
+                "string",
+                "AE team of the seat; it gives a vacant seat a manager for rollups (join PersonManager through the team's manager)",
+            ),
+            F(
+                "Source",
+                "string",
+                "Why the seat exists on the plan date: an employee that day, a requisition open that day, or a hire the plan added",
+                choices=("employee", "requisition", "plan_added"),
+            ),
+            F(
+                "SourceKey",
+                "string",
+                "The person id of the employee, the requisition id, or the plan's added-hire key (PLAN-AE-<segment>)",
+            ),
+            F(
+                "PlannedStart",
+                "date",
+                "The exact planned start date; the plan date for an employee",
+            ),
+        ),
+        "The AE seat ledger of the plan date, for quotas: the employees that day, the requisitions open that day and the hires the plan added, each with its source key "
+        "and planned start. It is never inferred from the finished roster or from monthly headcount differences, and a person who leaves later or a requisition opened later is not in it. "
+        "AE seats only: BDRs have no quota. Absent from an estate means quotas are unavailable.",
+    ),
+    ObjectSchema(
+        "QuotaPlan",
+        PLAN,
+        ("Id",),
+        (
+            F("Id", "id", "Segment-quarter plan id (QP-...)"),
+            F(
+                "Segment",
+                "string",
+                "Segment",
+                choices=("SMB", "Mid-Market", "Enterprise"),
+            ),
+            F(
+                "FiscalQuarter",
+                "string",
+                "Fiscal quarter, for example FY25-Q1 (the fiscal year starts February 1)",
+            ),
+            F(
+                "PlanTargetCents",
+                "cents",
+                "The plan's new-business bookings target of the segment for the quarter",
+            ),
+            F(
+                "OverAssignmentPct",
+                "int",
+                "Whole percent by which quotas are over-assigned beyond the target; one synthetic assumption per company, drawn between 10 and 30. It is a synthetic assumption, not a measurement",
+            ),
+            F(
+                "RampSchedule",
+                "string",
+                "The quota ramp by tenure day from the seat-holder's start: days 1-30 at 0 percent, 31-90 at 50, after that 100. A synthetic assumption",
+            ),
+            F(
+                "BaseQuotaCents",
+                "cents",
+                "Quota of a fully ramped seat for the quarter, frozen at the plan date and rounded to $5,000; null means no seat had any weight, so there is no base quota",
+                nullable=True,
+            ),
+            F(
+                "AssignedTotalCents",
+                "cents",
+                "Sum of revision 1 of the segment's seats for the quarter, reported beside the target and not forced to equal it",
+            ),
+            F("RecordedAt", "datetime", "The plan date"),
+        ),
+        "The plan-date allocation of a segment's quarterly target to seats: base quota = target x (1 + over-assignment) / weighted seat-quarters, "
+        "where a seat's weight is its quota-ramp-weighted days over the quarter's days. This weight is the extension's own and independent of the plan's ramped-heads figure. "
+        "The assigned total is reported beside the target, not forced to it. Absent from an estate means quotas are unavailable.",
+    ),
+    ObjectSchema(
+        "QuotaAssignment",
+        PLAN,
+        ("Id",),
+        (
+            F("Id", "id", "One interval of one revision of one seat-quarter (QA-...)"),
+            F("SeatId", "id", "The seat", ref="QuotaSeat"),
+            F("FiscalQuarter", "string", "Fiscal quarter, for example FY25-Q1"),
+            F(
+                "Revision",
+                "int",
+                "1 on the plan date; each later revision replaces the schedule of this seat-quarter whole",
+            ),
+            F(
+                "RecordedAt",
+                "datetime",
+                "When the revision became known: the plan date, a hire's start day, a departure's last day",
+            ),
+            F(
+                "PersonId",
+                "id",
+                "people.person_id of the holder; null means the seat is vacant in this interval",
+                nullable=True,
+                ref="people",
+            ),
+            F("EffectiveFrom", "date", "First day of the interval"),
+            F("EffectiveTo", "date", "Last day of the interval (inclusive)"),
+            F("QuotaCents", "cents", "Quota carried by the interval, whole cents"),
+            F(
+                "Basis",
+                "string",
+                "full: one holder at 100 percent for the whole quarter; ramping: below 100 percent; prorated: 100 percent for part of the quarter; vacant: no holder",
+                choices=("full", "ramping", "prorated", "vacant"),
+            ),
+        ),
+        "Quota assignments as revisions. A revision is the complete interval schedule of one seat for one quarter and replaces the earlier revision whole. "
+        "To read quota at a cutoff, take for each seat-quarter the latest revision recorded at or before the cutoff and sum its intervals; earlier revisions stay, so revision 1 (as planned) and the latest known (as carried) are both readable. "
+        "An extract holds only revisions recorded by its date: a departure is invisible in every row recorded before its last day. "
+        "Synthetic policies: vacant before a planned start carries zero; a planned seat still vacant after its planned start carries its planned quota; after a departure the seat carries zero (departure relief) until a backfill is matched to its predecessor's seat on the backfill's start day, when the ramp restarts. "
+        "A hire that matches no seat has no quota. Absent from an estate means quotas are unavailable.",
+    ),
 ]
 
 SCHEMAS = {s.name: s for s in _OBJECTS}
@@ -658,7 +786,14 @@ SCHEMAS = {s.name: s for s in _OBJECTS}
 CONTRACT_LAYER = ("Contract", "Subscription", "OpportunityLineItem")
 # The sales-org extension objects (reporting line, industry, loss reasons): separate objects so
 # that no existing object gains a field or a row; an estate without them has them unavailable.
-SALES_ORG = ("PersonManager", "AccountIndustry", "OpportunityLossReason")
+SALES_ORG = (
+    "PersonManager",
+    "AccountIndustry",
+    "OpportunityLossReason",
+    "QuotaSeat",
+    "QuotaPlan",
+    "QuotaAssignment",
+)
 SYSTEMS: dict[str, tuple[str, ...]] = {}
 for _s in _OBJECTS:
     SYSTEMS[_s.system] = (*SYSTEMS.get(_s.system, ()), _s.name)

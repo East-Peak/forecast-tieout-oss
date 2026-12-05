@@ -55,7 +55,11 @@ def test_a_store_loads_the_extension_objects_and_an_estate_without_them_loads_to
             "SELECT DISTINCT object FROM extract_object"
         ).fetchall()
     }
-    assert set(SALES_ORG) <= got
+    assert {
+        "PersonManager",
+        "AccountIndustry",
+        "OpportunityLossReason",
+    } <= got  # the quotas are in the plan file
     from datetime import UTC, datetime
 
     from engine.harness.contract.manifest import build_manifest, write_manifest

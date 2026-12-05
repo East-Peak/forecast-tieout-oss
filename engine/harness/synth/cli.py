@@ -21,6 +21,7 @@ from .observable import build_observable
 from .params import VARIANTS, CompanyParams, Intervention
 from .people import day_of
 from .plan import build_plan, plan_extract_folders, write_plan_files
+from .quotas import quotas_from_plan, write_quota_files
 from .records import default_extract_dates, write_extracts
 from .run import Company, run_company
 from .truth import save_truth
@@ -60,6 +61,14 @@ def generate(
         )
         if built:
             write_plan_files(out, dates, params.plan_date, built.lines)
+            write_quota_files(
+                out,
+                dates,
+                params.plan_date,
+                quotas_from_plan(
+                    company, built.lines, built.manifest["added_requisitions"]
+                ),
+            )
     truth = out / "truth"
     truth.mkdir(parents=True, exist_ok=True)
     save_truth(company.truth, truth / "omniscient_snapshot.json")

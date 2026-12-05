@@ -6,14 +6,18 @@ each recording day, draws only from its own keyed stream, and gives no existing 
 row. The over-assignment, the ramp and the departure relief are synthetic assumptions of ours.
 """
 
+import json
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from fractions import Fraction
+from pathlib import Path
 
+from ..contract.keys import lane_key
 from .params import SEGMENTS, CompanyParams, SalesOrgParams
 from .people import Person, requisition_rows
-from .plan import split_exact
+from .plan import month_firsts, split_exact
 from .rng import Streams
+from .run import Company
 from .sim import ts
 
 # When, on the day it is known, each recording is made (the extract of a day is cut at 23:00 UTC).
@@ -115,6 +119,9 @@ class QuotaBuild:
     assignments: tuple[dict, ...]  # every revision of every seat-quarter, oldest first
     seat_of: dict[str, str]  # person id -> seat id, for matched AEs
     unmatched: tuple[str, ...]  # hires inside the quota window that match no seat
+    recorded_at: (
+        str  # the plan date's moment: when the ledger and revision 1 were recorded
+    )
 
 
 def _iso(day: int) -> str:
@@ -380,7 +387,12 @@ def build_quotas(
                 labels = day_labels(seat.planned_start.toordinal(), stays, q, ramp)
                 record(seat, q, moment, labels)
     return QuotaBuild(
-        tuple(seats), tuple(plans), tuple(assignments), seat_of, unmatched
+        tuple(seats),
+        tuple(plans),
+        tuple(assignments),
+        seat_of,
+        unmatched,
+        plan_moment,
     )
 
 
@@ -466,3 +478,85 @@ def quota_problems(
         if got != list(range(1, len(got) + 1)):
             problems.append(f"{seat} {label}: revisions {got} are not 1, 2, 3...")
     return problems
+
+
+def quota_rows(b: QuotaBuild, when: date) -> dict[str, list[dict]]:
+    """The quota objects of an extract on `when` (cut at 23:00 UTC): only rows recorded by then."""
+    cutoff = f"{when.isoformat()}T23:00:00Z"
+    return {
+        "QuotaSeat": [s.row() for s in b.seats] if b.recorded_at <= cutoff else [],
+        "QuotaPlan": [r for r in b.plans if r["RecordedAt"] <= cutoff],
+        "QuotaAssignment": [r for r in b.assignments if r["RecordedAt"] <= cutoff],
+    }
+
+
+def write_quota_files(
+    out: Path, dates: list[date], plan_date: date, b: QuotaBuild
+) -> None:
+    """The quota objects in the plan file of every extract on or after the plan date, beside the
+    plan lines (the plan file's manifest is rewritten to list them)."""
+    from ..contract.manifest import build_manifest, write_manifest
+    from .records import extract_folder
+
+    for when in dates:
+        if when < plan_date:
+            continue
+        folder = extract_folder(out, when) / "plan_file"
+        folder.mkdir(parents=True, exist_ok=True)
+        for name, rows in quota_rows(b, when).items():
+            (folder / f"{name}.jsonl").write_text(
+                "".join(json.dumps(r) + "\n" for r in rows)
+            )
+        stamp = datetime(when.year, when.month, when.day, 23, tzinfo=UTC)
+        write_manifest(folder, build_manifest(folder, "plan_file", stamp))
+
+
+def plan_year_quarters(plan_date: date) -> tuple[Quarter, ...]:
+    """The four fiscal quarters of the plan's year (the fiscal year starts February 1; the plan
+    covers the one that starts after the plan date, as the plan writer does)."""
+    this_fy = plan_date.year if plan_date.month >= 2 else plan_date.year - 1
+    plan_fy = this_fy + 1
+    months = month_firsts(date(plan_fy, 2, 1), 15)
+    return tuple(
+        Quarter(
+            f"FY{plan_fy % 100:02d}-Q{k + 1}",
+            months[3 * k],
+            months[3 * k + 3] - timedelta(days=1),
+        )
+        for k in range(4)
+    )
+
+
+def segment_quarter_targets(
+    lines: list[dict], quarters: tuple[Quarter, ...]
+) -> dict[tuple[str, str], int]:
+    """Cents by (segment, quarter label): the plan's `bookings` target lines of each segment's
+    months, summed by quarter. Other roles, metrics and lanes are not targets and are ignored."""
+    lane = {lane_key({"segment": s}): s for s in SEGMENTS}
+    out: dict[tuple[str, str], int] = {}
+    for x in lines:
+        if x["metric"] != "bookings" or x["role"] != "target" or x["lane"] not in lane:
+            continue
+        month = date.fromisoformat(x["period"])
+        for q in quarters:
+            if q.first <= month <= q.last:
+                key = (lane[x["lane"]], q.label)
+                out[key] = out.get(key, 0) + int(x["value"])
+    return out
+
+
+def quotas_from_plan(
+    company: Company, lines: list[dict], added: list[dict]
+) -> QuotaBuild:
+    """The company's quotas from its frozen plan (its lines and its added requisitions)."""
+    plan_date = company.params.plan_date
+    quarters = plan_year_quarters(plan_date)
+    return build_quotas(
+        company.sim.people,
+        company.params,
+        plan_date,
+        quarters,
+        segment_quarter_targets(lines, quarters),
+        added,
+        draw_over_assignment(company.params.sales_org, Streams(company.seed)),
+    )

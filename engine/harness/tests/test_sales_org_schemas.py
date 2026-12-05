@@ -7,10 +7,14 @@ from engine.harness.contract.schemas import SALES_ORG, SCHEMAS, SYSTEMS
 
 
 def test_the_extension_objects_are_named_and_each_is_its_own_object():
-    assert SALES_ORG == ("PersonManager", "AccountIndustry", "OpportunityLossReason")
+    assert SALES_ORG == (
+        "PersonManager", "AccountIndustry", "OpportunityLossReason",
+        "QuotaSeat", "QuotaPlan", "QuotaAssignment",
+    )  # fmt: skip
     assert set(SALES_ORG) <= set(SCHEMAS)
     assert "PersonManager" in SYSTEMS["people_system"]
     assert {"AccountIndustry", "OpportunityLossReason"} <= set(SYSTEMS["salesforce"])
+    assert {"QuotaSeat", "QuotaPlan", "QuotaAssignment"} <= set(SYSTEMS["plan_file"])
 
 
 def test_no_existing_object_gained_a_field():

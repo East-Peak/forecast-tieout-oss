@@ -17,7 +17,8 @@ What is compared, keyed so a difference names its place:
 
 Manifests and whole-file hashes are not compared: they change by construction.
 
-The sales-org extension's objects (PersonManager, AccountIndustry, OpportunityLossReason) are new
+The sales-org extension's objects (PersonManager, AccountIndustry, OpportunityLossReason and the
+quotas' QuotaSeat, QuotaPlan, QuotaAssignment) are new
 files, so they are never in a reference projection: `default_objects` leaves them out and the
 comparison of a later commit passes the reference's digest file as `--objects`.
 
