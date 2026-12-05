@@ -4,6 +4,7 @@ import { slug, emptyDeals, encodeDeals, readDealsToken, finishDeals, DEAL_WORDS 
 import { normalizeOrder } from "./lane-order.js";
 import { periodValues, periodWord, readPeriodWord, resolvePeriod, hierarchyView } from "./period-model.js";
 import { ORDERS, DEFAULT_DIMS, dimsWords, readDims, hierarchyOf } from "./orders.js";
+import { filterWords, readFilter, normalizeFilters, visibleIds, NOTHING_MATCHES } from "./filter-model.js";
 
 export { slug };
 
@@ -16,7 +17,7 @@ const IMPLIED = "calculated from the plan's inputs";
 /** A lane's name on screen: the source nobody recorded reads as such. */
 /** The total row's name: it totals whatever the rows below it are. */
 const TOTALS = { segment: "All segments", source_group: "All source groups", source: "All sources" };
-export const totalLabel = (row) => TOTALS[ORDERS[row.hierarchy ?? "segment"][0]];
+export const totalLabel = (row) => (row.selected ? "Selected" : TOTALS[ORDERS[row.hierarchy ?? "segment"][0]]);
 
 export const displayLabel = (row) => (row.label === "Unknown" && (row.level === "source_group" || row.level === "source") ? "No source recorded" : row.label);
 
@@ -333,13 +334,13 @@ export function drillChips(funnel, lanes) {
 // ---- state in the URL hash ----------------------------------------------------------------------
 // A plain name, letters, digits and hyphens: "lanes-enterprise-cell-enterprise-bookings-todate".
 
-const WORDS = new Set(["lanes", "order", "cell", "todate", "period", "rows", "columns", "cumulative", "deals", "assumptions", "checks", ...DEAL_WORDS]);
+const WORDS = new Set(["lanes", "order", "cell", "filter", "todate", "period", "rows", "columns", "cumulative", "deals", "assumptions", "checks", ...DEAL_WORDS]);
 const VIEWS = ["deals", "assumptions", "checks"];
 
 /** A lane's word in the hash: its id's letters and digits, less the order's own prefix (the first two orders' ids keep theirs). */
 const laneSlug = (row) => slug(row.id.startsWith(`${row.hierarchy}:`) ? row.id.slice(row.hierarchy.length + 1) : row.id);
 
-export function encodeHash({ lanes, cell, period, all, view, deals = emptyDeals(), chart = "monthly", hierarchy = "segment", dims = ORDERS[hierarchy], order = [] }, funnel) {
+export function encodeHash({ lanes, cell, period, all, view, deals = emptyDeals(), chart = "monthly", hierarchy = "segment", dims = ORDERS[hierarchy], order = [], filters = {} }, funnel) {
   const shown = hierarchyView(funnel, hierarchy, dims.length);
   const slugOf = (id) => laneSlug(shown.rows.find((r) => r.id === id) ?? { id, hierarchy });
   const laneOrder = normalizeOrder(shown, order);
@@ -355,6 +356,7 @@ export function encodeHash({ lanes, cell, period, all, view, deals = emptyDeals(
     ...periodWord(period),
     ...(all ? ["columns"] : []),
     ...(chart === "cumulative" ? ["cumulative"] : []),
+    ...filterWords(normalizeFilters(funnel, filters)),
     ...(early ? [] : words),
   ];
   return parts.join("-");
@@ -368,7 +370,7 @@ export function decodeHash(hash, funnel) {
   const rowList = hierarchyView(funnel, hierarchy, dims.length).rows;
   const rows = new Map(rowList.map((r) => [laneSlug({ ...r, hierarchy: r.hierarchy ?? hierarchy }), r]));
   const stages = new Map(funnel.stages.map((s) => [slug(s.id), s.id]));
-  const state = { lanes: [], cell: null, period: "full", all: false, view: "funnel", deals: emptyDeals(), chart: "monthly", hierarchy, dims, order: [] };
+  const state = { lanes: [], cell: null, period: "full", all: false, view: "funnel", deals: emptyDeals(), chart: "monthly", hierarchy, dims, order: [], filters: {} };
   for (let i = 0; i < tokens.length; i++) {
     const word = tokens[i];
     if (VIEWS.includes(word)) state.view = word;
@@ -378,6 +380,11 @@ export function decodeHash(hash, funnel) {
       if (funnel.window && readPeriodWord(tokens, i, funnel.window)) state.period = resolvePeriod(funnel.window, tokens[++i]).id;
     }
     else if (word === "columns") state.all = true;
+    else if (word === "filter") {
+      const read = readFilter(funnel, tokens, i);
+      state.filters = read.filters;
+      i += read.used;
+    }
     else if (word === "order") {
       while (i + 1 < tokens.length && !WORDS.has(tokens[i + 1])) {
         const row = rows.get(tokens[++i]);
@@ -402,14 +409,17 @@ export function decodeHash(hash, funnel) {
   }
   state.deals = finishDeals(state.deals);
   const byId = new Map(rowList.map((r) => [r.id, r]));
-  state.lanes = state.lanes.filter((id) => rowList.some((r) => r.parent === id)); // a lane opens only where there is something under it
+  const visible = visibleIds(funnel, hierarchy, dims.length, state.filters);
+  const shown = rowList.filter((r) => visible.has(r.id));
+  state.lanes = state.lanes.filter((id) => visible.has(id) && shown.some((r) => r.parent === id)); // a lane opens only where there is something under it
+  if (state.cell && !visible.has(state.cell.row)) state.cell = null;
   if (state.cell) {
     // a cell is drawn only inside open lanes: open the ones above it
     for (let p = byId.get(byId.get(state.cell.row).parent); p && p.level !== "total"; p = byId.get(p.parent)) {
       if (!state.lanes.includes(p.id)) state.lanes.push(p.id);
     }
   }
-  state.order = normalizeOrder({ rows: rowList }, state.order);
+  state.order = normalizeOrder({ rows: shown }, state.order);
   const order = rowList.map((r) => r.id);
   state.lanes.sort((x, y) => order.indexOf(x) - order.indexOf(y));
   return state;
@@ -443,17 +453,19 @@ export function drawerFor(row, stageId, known) {
 
 
 /** One sentence on bookings against plan for the period: the forecast or the actual, the plan, how far apart. */
-export function headline(funnel, period) {
+export function headline(funnel, period, selection = null) {
   const p = asPeriod(period);
   const bookings = funnel.stages.find((s) => s.id === "bookings");
   const total = funnel.rows.find((r) => r.level === "total");
+  if (total.cells.bookings.actual_note === NOTHING_MATCHES) return `${NOTHING_MATCHES}.`;
   const t = cellFigures(total.cells.bookings, bookings, p, "total", total.cells);
   const pv = periodValues(total.cells, bookings, p);
   const held = pv.open ? pv.forecast : pv.value;
   const sub = p.kind !== "todate" && p.kind !== "full";
   const named = sub ? ` in ${p.short}` : "";
-  const lead = p.kind === "todate" ? `Bookings to date are ${t.text}` : pv.open ? `Bookings${named} are forecast at ${show(held, "cents")}` : `Bookings${named} are ${t.text}`;
-  if (t.verdict === "none") return `${lead}. No ${p.kind === "todate" ? "plan to date" : sub ? `plan for ${p.short}` : "annual plan"} stated.`;
+  const who = selection ? ` for ${selection}` : "";
+  const lead = p.kind === "todate" ? `Bookings to date${who} are ${t.text}` : pv.open ? `Bookings${who}${named} are forecast at ${show(held, "cents")}` : `Bookings${who}${named} are ${t.text}`;
+  if (t.verdict === "none") return `${lead}. No ${p.kind === "todate" ? "plan to date" : sub ? `plan for ${p.short}` : "annual plan"} ${selection ? "available for this selection" : "stated"}.`;
   const share = Math.abs(Math.round((held / pv.plan - 1) * 100));
   const standing = share === 0 ? "on plan" : `${share}% ${held < pv.plan ? "behind" : "ahead"}`;
   return `${lead} against a plan of ${show(pv.plan, "cents")}, ${standing}.`;

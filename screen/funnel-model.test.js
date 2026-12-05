@@ -6,6 +6,7 @@ import { itemDrawer, cellDrawer } from "./model.js";
 import { emptyDeals, emptyFilters } from "./deals-model.js";
 import { ORDERS } from "./orders.js";
 import { resolvePeriod, hierarchyView } from "./period-model.js";
+import { filteredView, selectionText } from "./filter-model.js";
 import {
   cellFigures,
   visibleStages,
@@ -30,6 +31,7 @@ import {
   columnScope,
   hintFor,
   planSumNote,
+  show,
 } from "./funnel-model.js";
 
 const fixture = JSON.parse(readFileSync(new URL("./funnel-test.fixture.json", import.meta.url)));
@@ -334,7 +336,7 @@ test("the path skips lanes that are open but hidden under a closed parent", () =
 
 // ---- state in the URL hash ----------------------------------------------------------------------
 
-const rest = { lanes: [], cell: null, period: "full", all: false, view: "funnel", deals: emptyDeals(), chart: "monthly", hierarchy: "segment", dims: ["segment", "source_group", "source"], order: [] };
+const rest = { lanes: [], cell: null, period: "full", all: false, view: "funnel", deals: emptyDeals(), chart: "monthly", hierarchy: "segment", dims: ["segment", "source_group", "source"], order: [], filters: {} };
 
 test("a lane's slug is letters and digits only", () => {
   assert.equal(slug("Mid-Market"), "midmarket");
@@ -1080,4 +1082,84 @@ test("a plan-stated rate keeps its full-year treatment in a month view", () => {
   const lines = cellTitle(fixture, row, stage("win_rate"), P("q2"));
   assert.ok(lines.includes("A full-year figure; it is not available by month."));
   assert.ok(!lines.includes("Historical model estimate; it does not change with the period"));
+});
+
+// ---- filters in the hash, the sentence and the total's name -------------------------------------------------------
+
+const enc = (state) => encodeHash({ lanes: [], cell: null, period: "full", all: false, view: "funnel", ...state }, real);
+
+test("filters are written after the other words and before the row split; none writes nothing", () => {
+  assert.equal(enc({}), "");
+  assert.equal(enc({ filters: {} }), "");
+  assert.equal(enc({ filters: { segment: ["Enterprise", "SMB"] } }), "filter-segment-enterprise+smb");
+  assert.equal(enc({ filters: { segment: ["SMB"], source: ["Paid"] }, period: "q2", all: true }), "period-q2-columns-filter-segment-smb-source-paid");
+  assert.equal(enc({ filters: { source: ["Paid"] }, hierarchy: "source-segment", dims: ["source", "segment"] }), "filter-source-paid-rows-source-segment");
+  assert.equal(enc({ filters: { segment: ["Enterprise", "Mid-Market", "SMB"] } }), "");
+});
+
+test("filters read back, with the period, the open lanes, the open cell and the row split", () => {
+  const hash = enc({ filters: { segment: ["Enterprise", "SMB"], source_group: ["Marketing"] }, period: "q2", lanes: ["segment-source:SMB"], cell: { row: "segment-source:SMB", stage: "bookings" }, dims: ["segment", "source"], hierarchy: "segment-source" });
+  const s = decodeHash(hash, real);
+  assert.deepEqual(s.filters, { segment: ["Enterprise", "SMB"], source_group: ["Marketing"] });
+  assert.equal(s.period, "q2");
+  assert.deepEqual(s.dims, ["segment", "source"]);
+  assert.deepEqual(s.lanes, ["segment-source:SMB"]);
+  assert.deepEqual(s.cell, { row: "segment-source:SMB", stage: "bookings" });
+  assert.equal(enc({ ...s, view: "funnel" }), hash);
+  assert.deepEqual(decodeHash("", real).filters, {});
+});
+
+test("old links still read as they did, and filter words beside deals words are kept apart", () => {
+  for (const old of ["lanes-enterprise-cell-enterprise-bookings-todate", "rows-sourcegroup", "period-q2-columns-rows-source-segment", "deals-segment-enterprise"]) {
+    assert.deepEqual(decodeHash(old, real).filters, {}, old);
+  }
+  const both = decodeHash("deals-segment-enterprise-filter-source-paid", real);
+  assert.deepEqual(both.filters, { source: ["Paid"] });
+  assert.equal(both.deals.filters.segment.join(), "enterprise");
+});
+
+test("stale or unknown values in a link are ignored and drop out of the address", () => {
+  const s = decodeHash("filter-segment-enterprise+nowhere-source-nothing-period-q2", real);
+  assert.deepEqual(s.filters, { segment: ["Enterprise"] });
+  assert.equal(enc(s), "period-q2-filter-segment-enterprise");
+  assert.deepEqual(decodeHash("filter-segment-enterprise+midmarket+smb", real).filters, {});
+});
+
+test("a lane, a cell or a sibling order whose row the filter leaves out is dropped; the ones that remain stay", () => {
+  const s = decodeHash("lanes-enterprise-smb-order-smb-enterprise-cell-smb-bookings-filter-segment-enterprise", real);
+  assert.deepEqual(s.lanes, ["Enterprise"]);
+  assert.equal(s.cell, null);
+  assert.deepEqual(s.order, []);
+  const kept = decodeHash("lanes-enterprise-smb-order-smb-enterprise-filter-segment-enterprise+smb", real);
+  assert.deepEqual(kept.lanes, ["Enterprise", "SMB"]);
+  assert.deepEqual(kept.order, ["SMB", "Enterprise"]);
+});
+
+test("the total row of a selection is called Selected", () => {
+  const view = filteredView(real, "segment", 1, { segment: ["Enterprise", "SMB"] });
+  assert.equal(totalLabel(view.rows.find((r) => r.level === "total")), "Selected");
+  assert.equal(totalLabel(real.rows.find((r) => r.level === "total")), "All segments");
+});
+
+test("the sentence says which selection it describes", () => {
+  const f = { segment: ["Enterprise", "SMB"] };
+  const view = filteredView(real, "segment", 1, f);
+  const total = view.rows.find((r) => r.level === "total").cells.bookings;
+  const held = total.forecast;
+  const share = Math.abs(Math.round((held / total.plan - 1) * 100));
+  const want = `Bookings for Enterprise or SMB are forecast at ${show(held, "cents")} against a plan of ${show(total.plan, "cents")}, ${share}% ${held < total.plan ? "behind" : "ahead"}.`;
+  assert.equal(headline(view, "full", selectionText(f)), want);
+  assert.equal(headline(view, "full", ""), headline(view, "full", null));
+  assert.ok(headline(view, resolvePeriod(real.window, "q2"), selectionText(f)).startsWith("Bookings for Enterprise or SMB in Q2 are"));
+});
+
+test("the sentence says so when the selection has no plan", () => {
+  const f = { segment: ["Enterprise", "Mid-Market"], source_group: ["Marketing", "Sales"] };
+  const made = filteredView(real, "source_group", 1, f);
+  const planless = (c) => ({ ...c, plan: null, plan_to_date: null, plan_basis: "absent", monthly: c.monthly.map((m) => ({ ...m, plan: null })) });
+  const view = { ...made, rows: made.rows.map((r) => (r.level === "total" ? { ...r, cells: { ...r.cells, bookings: planless(r.cells.bookings) } } : r)) };
+  assert.match(headline(view, "full", selectionText(f)), /^Bookings for Enterprise or Mid-Market · Marketing or Sales are forecast at \$[\d.]+M\. No annual plan available for this selection\.$/);
+  assert.match(headline(view, "todate", "x"), /^Bookings to date for x are \$[\d.]+M\. No plan to date available for this selection\.$/);
+  const none = filteredView(real, "segment", 1, { source_group: ["Sales"], source: ["Paid"] });
+  assert.equal(headline(none, "full", "Sales · Paid"), "Nothing matches these filters.");
 });
