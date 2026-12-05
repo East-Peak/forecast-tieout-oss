@@ -56,6 +56,27 @@ every pre-existing object and ignores these three by design. The numbers behind 
 | `AccountIndustry` (salesforce), key `Id` | The industry of an account (one of eight), drawn once when the account is created from its segment at that time and never changed. | Not nullable. Industries are spread unevenly over segments, so any difference between industries in the data is a **mix effect**, not an industry effect; nothing is tilted by outcome or by any latent. |
 | `OpportunityLossReason` (salesforce), key `Id` | The **recorded reason** of a new-business loss, one row per loss episode while the opportunity is closed lost. It is what the record says, not the simulated cause. Drawn from the last open stage and the segment. A correction of the close keeps the row and the reason; a reopening clears it (the row is gone from later extracts); a second loss is episode 2 with a new draw. Renewal and expansion opportunities have none. | `Reason` null: the field is supported but was not filled in (about 15 percent of losses). |
 
+## Forecast-category objects (data dictionary)
+
+Two more objects in the salesforce extract, separate in the same way (no existing object gained a
+field or a row; a source without them has them **unavailable**). Drawn after the simulation from
+two new keyed streams (`fc_habit`, `fc_stale`); the numbers behind them
+(`SalesOrgParams.forecast_category`) are our own synthetic assumptions, not measurements. New-business
+opportunities only: renewals and expansions have none in this version.
+
+| Object, key `Id` | What a row is | What null means |
+|---|---|---|
+| `OpportunityForecastCategory` | The deal's category now (Pipeline, Best Case, Commit, Closed or Omitted; never null) and `SetDate`, the timestamp of its latest category-setting event. One row per deal from its first image; always equal to the replay of the history. Read as **exclusive synthetic category buckets**: each open deal in exactly one bucket, grouped by the CRM close date as known at the cutoff, for a fiscal quarter with stated dates; deleted deals are excluded as of their deletion. It represents no manager adjustment and no rep-submitted forecast number. By construction the categories follow stage, age, pushes and habit, never the eventual outcome. | Nothing is null. |
+| `OpportunityForecastCategoryHistory` | One row per category change, at the timestamp of the opportunity image that caused it (no other event times exist). The first row of a deal is its initialization, so the history alone replays every deal. Closed Won images set Closed and Closed Lost images set Omitted, at their own timestamp; a reopening sets a fresh open value; an owner change with no image (a handoff) creates no row. | `OldValue` null: the first row of a deal (its initialization). |
+
+The rule at an open image uses that image and earlier ones only: stage thresholds (Best Case from
+Proposal, Commit from Negotiation), shifted one stage earlier or later by the habit of the owner
+at that timestamp (reconstructed from the deal's first owner and its owner changes, one draw per
+person for life); one downgrade if the close date was pushed later twice or more between successive
+open images (closed-image corrections do not count, reopening does not reset) or the deal is older
+than twice its segment's declared cycle constant; clamped to the three open values. With a small
+probability an open image after an open image keeps the previous value (a rep who did not update).
+
 ## Notes for the generator builder
 
 - Emit each system's extract with `build_manifest` and check it with `validate_extract`; `extract_id` is derived from system and time.
