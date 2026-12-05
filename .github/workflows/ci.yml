@@ -23,6 +23,7 @@ jobs:
     outputs:
       screen: ${{ steps.diff.outputs.screen }}
       harness: ${{ steps.diff.outputs.harness }}
+      document: ${{ steps.diff.outputs.document }}
       app: ${{ steps.diff.outputs.app }}
     steps:
       - uses: actions/checkout@v4
@@ -51,8 +52,9 @@ jobs:
           flag() { if "${@:2}"; then echo "$1=true"; else echo "$1=false"; fi >> "$GITHUB_OUTPUT"; }
           # The screen reads the document the harness writes, so either one changing runs the screen tests.
           flag screen touched '^(screen|engine/harness)/'
-          # The harness suite also checks the committed screen document.
-          flag harness touched '^(engine/harness/|engine/requirements|screen/data/)'
+          flag harness touched '^(engine/harness/|engine/requirements)'
+          # The committed screen document must be what the engine writes: rebuilt here whenever either side changes.
+          flag document touched '^(engine/harness/|engine/requirements|screen/data/)'
           flag app outside_harness
 
   # The screen's own tests: seconds.
@@ -125,6 +127,49 @@ jobs:
               --as-of 2026-08-31 --plan engine/config/profiles/$c/plan.yaml \
               --out /tmp/tieout-report-plan/$c
           done
+
+  # Rebuilds the screen document on this image, the one place it is generated, and compares it with the committed
+  # file. The rebuilt file is uploaded either way, so a stale committed file is replaced from here, not from a laptop.
+  document:
+    needs: changes
+    if: needs.changes.outputs.document == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: engine/requirements-dev.txt
+
+      - name: Install Python deps
+        run: pip install -r engine/requirements-dev.txt
+
+      - name: Rebuild the screen document
+        run: |
+          mkdir -p "$RUNNER_TEMP/work" "$RUNNER_TEMP/out"
+          python -m engine.harness.scripts.screen_data --variant demand_limited --seed 1 \
+            --workdir "$RUNNER_TEMP/work" --sensitivity --out "$RUNNER_TEMP/out/demand_limited_1.json"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screen-document
+          path: ${{ runner.temp }}/out/demand_limited_1.json
+          retention-days: 3
+
+      - name: The committed document is the rebuilt one (apart from the commit it names)
+        run: |
+          python - "$RUNNER_TEMP/out/demand_limited_1.json" screen/data/demand_limited_1.json <<'PY'
+          import json, sys
+          new, old = (json.load(open(p)) for p in sys.argv[1:3])
+          for d in (new, old):
+              d.get("meta", {}).pop("commit", None)
+          differ = sorted(k for k in set(new) | set(old) if new.get(k) != old.get(k))
+          print("blocks that differ:", differ)
+          sys.exit(1 if differ else 0)
+          PY
 
   # The harness: contract, evidence, catalog and planning model. Independent of the other jobs.
   harness:
