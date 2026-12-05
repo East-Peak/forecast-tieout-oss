@@ -165,6 +165,35 @@ class SalesOrgParams:
             "Enterprise": (14, 18, 10, 16, 6, 20, 6, 10),
         }
     )
+    loss_reasons: tuple[str, ...] = (
+        "Price",
+        "Competitor",
+        "No decision",
+        "Timing",
+        "Missing capability",
+        "Went dark",
+    )
+    # relative weights over `loss_reasons`, by the last open stage before the loss: early losses
+    # lean to no decision and going dark, late ones to price and competitor
+    loss_by_stage: dict[str, tuple[float, ...]] = field(
+        default_factory=lambda: {
+            "Discovery": (4, 6, 22, 14, 8, 26),
+            "Evaluation": (8, 12, 20, 14, 16, 18),
+            "Proposal": (24, 22, 12, 12, 16, 6),
+            "Negotiation": (34, 28, 8, 12, 12, 2),
+        }
+    )
+    # a segment's multiplier on those weights
+    loss_segment_tilt: dict[str, tuple[float, ...]] = field(
+        default_factory=lambda: {
+            "SMB": (1.3, 0.8, 1.1, 1.0, 0.8, 1.2),
+            "Mid-Market": (1.0, 1.0, 1.0, 1.0, 1.0, 1.0),
+            "Enterprise": (0.9, 1.2, 1.0, 1.1, 1.3, 0.7),
+        }
+    )
+    p_reason_blank: float = (
+        0.15  # a loss whose reason field was never filled in (recorded as null)
+    )
 
 
 @dataclass(frozen=True)

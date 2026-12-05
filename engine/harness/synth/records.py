@@ -16,7 +16,12 @@ from ..contract.schemas import SYSTEMS
 from .contracts import book_rows, build_book
 from .people import day_of, requisition_rows
 from .run import Company
-from .sales_org import account_industry_rows, person_manager_rows, reporting_line
+from .sales_org import (
+    account_industry_rows,
+    loss_reason_rows,
+    person_manager_rows,
+    reporting_line,
+)
 from .sim import CLOSED_LOST, CLOSED_WON, Simulation, iso, sfid, ts
 
 HS_STAGE = {
@@ -249,6 +254,7 @@ class Writer:
             "Subscription": book["Subscription"],
             "OpportunityLineItem": book["OpportunityLineItem"],
             "AccountIndustry": account_industry_rows(sim, at),
+            "OpportunityLossReason": loss_reason_rows(sim, at),
             "_day": day,
         }
 

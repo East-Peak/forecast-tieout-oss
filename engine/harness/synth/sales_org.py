@@ -11,7 +11,7 @@ from datetime import date
 
 from .params import SalesOrgParams
 from .rng import Streams
-from .sim import pick
+from .sim import CLOSED_LOST, pick
 
 LEAD_DAYS = 30  # a manager is in the line this long before the first report starts
 LEADER, MANAGER_NAMES = (
@@ -127,6 +127,92 @@ def account_industry_rows(sim, at: str) -> list[dict]:
                     sim.p.sales_org, sim.streams, a.n, o.seg, o.created_day
                 ),
                 "CreatedDate": a.created,
+            }
+        )
+    return rows
+
+
+# ---- loss reasons ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class LossEpisode:
+    """One loss of a deal: when it was recorded and the last open stage it was recorded from."""
+
+    episode: int  # 1 for the first loss, 2 after a reopening and a second loss
+    recorded: str
+    last_open: str
+
+
+def loss_episodes(images) -> list[LossEpisode]:
+    """The loss episodes in a deal's stage images `(n, ts, stage, cents, close_day)`, oldest
+    first. An episode starts at a Closed Lost image that follows an open stage; further Closed
+    Lost images (a correction of the close) belong to the same episode; a reopening ends it. Only
+    images up to the loss are read, so nothing after it can alter the episode."""
+    episodes, previous = [], None
+    for _, when, stage, _, _ in images:
+        if stage == CLOSED_LOST and previous not in (None, CLOSED_LOST):
+            episodes.append(LossEpisode(len(episodes) + 1, when, previous))
+        previous = stage
+    return episodes
+
+
+def loss_reason(
+    p: SalesOrgParams,
+    streams: Streams,
+    opp: int,
+    episode: int,
+    last_open: str,
+    segment: str,
+    day: int,
+) -> str | None:
+    """The recorded reason of one loss episode, from its last open stage and segment; None when
+    the field was left unfilled (a draw of its own)."""
+    if streams.uniform("loss_blank", opp, episode, day=day) < p.p_reason_blank:
+        return None
+    weights = dict(
+        zip(
+            p.loss_reasons,
+            (
+                a * b
+                for a, b in zip(
+                    p.loss_by_stage[last_open],
+                    p.loss_segment_tilt[segment],
+                    strict=True,
+                )
+            ),
+            strict=True,
+        )
+    )
+    return pick(weights, streams.uniform("loss_reason", opp, episode, day=day))
+
+
+def loss_reason_rows(sim, at: str) -> list[dict]:
+    """`OpportunityLossReason` as extracted at `at`: one row for each new-business deal that is
+    closed lost at `at`, for its current episode. A reopened deal has none until it is lost again."""
+    rows = []
+    for o in sim.opps:
+        if o.created > at or (o.dead and o.dead <= at):
+            continue
+        shown = [i for i in o.images if i[1] <= at]
+        if not shown or shown[-1][2] != CLOSED_LOST:
+            continue
+        now = loss_episodes(shown)[-1]
+        rows.append(
+            {
+                "Id": f"a1LSX{o.n * 100 + now.episode:010d}",
+                "OpportunityId": f"006SY{o.n:010d}",
+                "Episode": now.episode,
+                "Reason": loss_reason(
+                    sim.p.sales_org,
+                    sim.streams,
+                    o.n,
+                    now.episode,
+                    now.last_open,
+                    o.seg,
+                    o.created_day,
+                ),
+                "CreatedDate": now.recorded,
             }
         )
     return rows
