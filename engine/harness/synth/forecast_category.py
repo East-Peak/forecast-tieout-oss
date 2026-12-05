@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from .rng import Streams
-from .sim import CLOSED_LOST, CLOSED_WON
+from .sim import CLOSED_LOST, CLOSED_WON, sfid
 
 PIPELINE, BEST_CASE, COMMIT, CLOSED, OMITTED = (
     "Pipeline",
@@ -117,3 +117,38 @@ def category_events(
             events.append(CategoryEvent(len(events) + 1, when, current, new))
             current = new
     return events
+
+
+def forecast_category_rows(sim, at: str) -> tuple[list[dict], list[dict]]:
+    """`OpportunityForecastCategory` and its history as extracted at `at`: for each new-business
+    deal created and not deleted by then, the events up to `at`; the current row is the replay of
+    those events (the category and the time of its latest event). A deal with no event yet has no
+    row. A deleted deal is absent from `at` on, with its history."""
+    p, current, history = sim.p.sales_org.forecast_category, [], []
+    for o in sim.opps:
+        if o.type != "New Business" or o.created > at or (o.dead and o.dead <= at):
+            continue
+        events = [
+            e for e in category_events(p, sim.streams, sim.p.stages, o) if e.when <= at
+        ]
+        if not events:
+            continue
+        history += [
+            {
+                "Id": f"a1FHX{o.n * 1000 + e.seq:010d}",
+                "OpportunityId": sfid("opp", o.n),
+                "OldValue": e.old,
+                "NewValue": e.new,
+                "CreatedDate": e.when,
+            }
+            for e in events
+        ]
+        current.append(
+            {
+                "Id": f"a1FCX{o.n:010d}",
+                "OpportunityId": sfid("opp", o.n),
+                "Category": events[-1].new,
+                "SetDate": events[-1].when,
+            }
+        )
+    return current, history

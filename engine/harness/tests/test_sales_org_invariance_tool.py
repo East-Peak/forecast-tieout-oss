@@ -4,7 +4,12 @@ design: the extension objects are new files, never part of the reference side's 
 import json
 from datetime import date
 
-from engine.harness.contract.schemas import CONTRACT_LAYER, SALES_ORG, SCHEMAS
+from engine.harness.contract.schemas import (
+    CONTRACT_LAYER,
+    FORECAST_CATEGORY,
+    SALES_ORG,
+    SCHEMAS,
+)
 from engine.harness.tests.contract_layer_baseline import (
     comparable_manifest,
     default_objects,
@@ -20,7 +25,7 @@ def test_the_default_projection_is_the_reference_objects_and_fields_without_the_
     objects = default_objects()
     older = {k: v for k, v in objects.items() if k not in CONTRACT_LAYER}
     assert older == load_baseline()["objects"]
-    assert set(objects) == set(SCHEMAS) - set(SALES_ORG)
+    assert set(objects) == set(SCHEMAS) - set(SALES_ORG) - set(FORECAST_CATEGORY)
 
 
 def test_extract_digests_cover_old_objects_and_skip_the_extension(tmp_path):
@@ -34,7 +39,7 @@ def test_extract_digests_cover_old_objects_and_skip_the_extension(tmp_path):
     digests = extract_digests(tmp_path)
     assert digests == extract_digests(tmp_path, default_objects())
     names = {k.rsplit("/", 1)[1] for k in digests}
-    assert not names & set(SALES_ORG)
+    assert not names & (set(SALES_ORG) | set(FORECAST_CATEGORY))
     assert {
         "Opportunity",
         "Account",
@@ -44,6 +49,12 @@ def test_extract_digests_cover_old_objects_and_skip_the_extension(tmp_path):
     } <= names
     # an extension file changing leaves every digest as it was; an old object changing does not
     (folder / "salesforce" / "AccountIndustry.jsonl").write_text("")
+    for (
+        name
+    ) in FORECAST_CATEGORY:  # the forecast-category files are written, and ignored too
+        path = folder / "salesforce" / f"{name}.jsonl"
+        assert path.exists()
+        path.write_text("")
     assert extract_digests(tmp_path) == digests
     accounts = folder / "salesforce" / "Account.jsonl"
     rows = [json.loads(x) for x in accounts.read_text().splitlines()]

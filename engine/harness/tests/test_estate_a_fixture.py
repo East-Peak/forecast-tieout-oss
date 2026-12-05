@@ -15,7 +15,12 @@ import pytest
 import yaml
 
 from engine.harness.contract.manifest import validate_extract
-from engine.harness.contract.schemas import CONTRACT_LAYER, SALES_ORG, SCHEMAS
+from engine.harness.contract.schemas import (
+    CONTRACT_LAYER,
+    FORECAST_CATEGORY,
+    SALES_ORG,
+    SCHEMAS,
+)
 
 ROOT = Path(__file__).resolve().parents[1] / "contract" / "fixtures" / "estate_a"
 E1, E2 = "extract_2025-04-30", "extract_2025-06-30"
@@ -68,13 +73,15 @@ def test_two_extracts_at_different_dates_and_every_object_is_covered():
         for f in (ROOT / e).iterdir()
         for n in json.loads((f / "manifest.json").read_text())["objects"]
     }
-    assert listed == set(SCHEMAS) - set(CONTRACT_LAYER) - set(
-        SALES_ORG
-    )  # it predates both
+    assert listed == set(SCHEMAS) - set(CONTRACT_LAYER) - set(SALES_ORG) - set(
+        FORECAST_CATEGORY
+    )  # it predates all three
 
 
 @pytest.mark.parametrize(
-    "absent", (CONTRACT_LAYER, SALES_ORG), ids=("contracts", "sales-org")
+    "absent",
+    (CONTRACT_LAYER, SALES_ORG, FORECAST_CATEGORY),
+    ids=("contracts", "sales-org", "forecast-category"),
 )
 def test_an_estate_without_an_extension_lists_none_of_its_objects(absent):
     for e in (E1, E2):

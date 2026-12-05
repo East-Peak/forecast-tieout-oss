@@ -174,12 +174,12 @@ def _rows(path: Path) -> list[dict]:
 def default_objects() -> dict[str, list[str]]:
     """Every object of the reference (the contract layer, commit 4684a2d) and its fields: the
     schemas without the sales-org extension, whose objects are new files compared by nothing."""
-    from engine.harness.contract.schemas import SALES_ORG, SCHEMAS
+    from engine.harness.contract.schemas import FORECAST_CATEGORY, SALES_ORG, SCHEMAS
 
     return {
         name: [f.name for f in s.fields]
         for name, s in SCHEMAS.items()
-        if name not in SALES_ORG
+        if name not in SALES_ORG + FORECAST_CATEGORY
     }
 
 

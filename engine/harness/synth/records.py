@@ -14,6 +14,7 @@ from pathlib import Path
 from ..contract.manifest import build_manifest, write_manifest
 from ..contract.schemas import SYSTEMS
 from .contracts import book_rows, build_book
+from .forecast_category import forecast_category_rows
 from .people import day_of, requisition_rows
 from .run import Company
 from .sales_org import (
@@ -237,6 +238,7 @@ class Writer:
                 }
                 for n, w, old, new, by in owner_rows
             ]
+        category, category_history = forecast_category_rows(sim, at)
         book = book_rows(self.book, at)
         opps += book["Opportunity"]
         opp_hist += book["OpportunityHistory"]
@@ -255,6 +257,8 @@ class Writer:
             "OpportunityLineItem": book["OpportunityLineItem"],
             "AccountIndustry": account_industry_rows(sim, at),
             "OpportunityLossReason": loss_reason_rows(sim, at),
+            "OpportunityForecastCategory": category,
+            "OpportunityForecastCategoryHistory": category_history,
             "_day": day,
         }
 

@@ -650,6 +650,58 @@ _OBJECTS = [
         "of the loss. A correction of the close keeps the row; a reopening clears it (the row is gone); a later loss draws a new one. "
         "Absent from an estate means loss reasons are unavailable.",
     ),
+    _sf(
+        "OpportunityForecastCategory",
+        ("Id",),
+        [
+            F("Id", "id", "Forecast category record id"),
+            F("OpportunityId", "id", "The new-business opportunity", ref="Opportunity"),
+            F(
+                "Category",
+                "string",
+                "The deal's category now, replayed from its history; never null",
+                choices=("Pipeline", "Best Case", "Commit", "Closed", "Omitted"),
+            ),
+            F(
+                "SetDate",
+                "datetime",
+                "Timestamp of the latest category-setting event (the image that caused it)",
+            ),
+        ],
+        "Exclusive synthetic category buckets: each new-business opportunity is in exactly one, from its first image. Closed Won is Closed and Closed Lost is Omitted. "
+        "Group them by the CRM close date as known at the cutoff, for a fiscal quarter with stated dates; deleted deals are excluded as of their deletion. "
+        "They represent no manager adjustment and no rep-submitted forecast number: by construction the categories follow stage, age, pushes and habit "
+        "(the owner's persistent early, neutral or late habit), never the eventual outcome. Renewals and expansions have none. "
+        "Absent from an estate means forecast categories are unavailable.",
+    ),
+    _sf(
+        "OpportunityForecastCategoryHistory",
+        ("Id",),
+        [
+            F("Id", "id", "Category change record id"),
+            F("OpportunityId", "id", "The new-business opportunity", ref="Opportunity"),
+            F(
+                "OldValue",
+                "string",
+                "The previous category; null on a deal's first row, which is its initialization",
+                nullable=True,
+                choices=("Pipeline", "Best Case", "Commit", "Closed", "Omitted"),
+            ),
+            F(
+                "NewValue",
+                "string",
+                "The category set",
+                choices=("Pipeline", "Best Case", "Commit", "Closed", "Omitted"),
+            ),
+            F(
+                "CreatedDate",
+                "datetime",
+                "Timestamp of the opportunity image that caused the change: the row's knowledge time; no other event times exist",
+            ),
+        ],
+        "One row per category change of a new-business opportunity, the first being its initialization, so the history alone is a replay of every deal, "
+        "including one whose category never changes. An owner change without an image (a handoff) creates no row. Absent from an estate means forecast categories are unavailable.",
+    ),
 ]
 
 SCHEMAS = {s.name: s for s in _OBJECTS}
@@ -659,6 +711,11 @@ CONTRACT_LAYER = ("Contract", "Subscription", "OpportunityLineItem")
 # The sales-org extension objects (reporting line, industry, loss reasons): separate objects so
 # that no existing object gains a field or a row; an estate without them has them unavailable.
 SALES_ORG = ("PersonManager", "AccountIndustry", "OpportunityLossReason")
+# The forecast-category extension's objects (gate 2): likewise separate, likewise unavailable when absent.
+FORECAST_CATEGORY = (
+    "OpportunityForecastCategory",
+    "OpportunityForecastCategoryHistory",
+)
 SYSTEMS: dict[str, tuple[str, ...]] = {}
 for _s in _OBJECTS:
     SYSTEMS[_s.system] = (*SYSTEMS.get(_s.system, ()), _s.name)
