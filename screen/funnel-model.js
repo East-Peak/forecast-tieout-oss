@@ -2,7 +2,8 @@
 import { fmtThousands, fmtValue } from "./model.js";
 import { slug, emptyDeals, encodeDeals, readDealsToken, finishDeals, DEAL_WORDS } from "./deals-model.js";
 import { normalizeOrder } from "./lane-order.js";
-import { periodValues, periodWord, readPeriodWord, resolvePeriod } from "./period-model.js";
+import { periodValues, periodWord, readPeriodWord, resolvePeriod, hierarchyView } from "./period-model.js";
+import { ORDERS, DEFAULT_DIMS, dimsWords, readDims, hierarchyOf } from "./orders.js";
 
 export { slug };
 
@@ -14,7 +15,8 @@ const IMPLIED = "calculated from the plan's inputs";
 
 /** A lane's name on screen: the source nobody recorded reads as such. */
 /** The total row's name: it totals whatever the rows below it are. */
-export const totalLabel = (row) => (row.hierarchy === "source_group" ? "All source groups" : "All segments");
+const TOTALS = { segment: "All segments", source_group: "All source groups", source: "All sources" };
+export const totalLabel = (row) => TOTALS[ORDERS[row.hierarchy ?? "segment"][0]];
 
 export const displayLabel = (row) => (row.label === "Unknown" && (row.level === "source_group" || row.level === "source") ? "No source recorded" : row.label);
 
@@ -42,11 +44,22 @@ const signedPct = (ratio) => {
 // where a CRM rate exists when its row is too coarse to show one
 const RATE_GRAIN = { mql_to_opportunity: { depth: 3, name: "source" }, win_rate: { depth: 2, name: "source group" }, sales_cycle_median: { depth: 2, name: "source group" } };
 
-/** A row's level as the grid reads it: the top rows of the source group order are not source groups of a segment. */
-export const gridLevel = (row) => (row.hierarchy === "source_group" && row.level === "source_group" ? "group_top" : row.level);
+const SOURCE_FIRST = new Set(["source-segment", "source_group-source-segment"]);
+
+/**
+ * A row's level as the grid reads it: a source group with no segment above it is not a source group of a segment, a
+ * source across segments is stated by segment, and a segment beneath a source is as fine as a row gets.
+ */
+export function gridLevel(row) {
+  const hierarchy = row.hierarchy ?? "segment";
+  if (row.level === "source_group" && hierarchy !== "segment") return "group_top";
+  if (SOURCE_FIRST.has(hierarchy)) return row.level === "source" ? "source_top" : row.level === "segment" ? "leaf" : row.level;
+  return row.level;
+}
 
 const coarserThan = (level, stageId) => {
   if (level === "group_top") return stageId === "mql_to_opportunity" ? "by source" : "by segment";
+  if (level === "source_top") return stageId === "mql_to_opportunity" ? "" : "by segment";
   const grain = RATE_GRAIN[stageId];
   return grain && (level === "total" || level === "segment") && LEVEL_DEPTH[level] < grain.depth ? `by ${grain.name}` : "";
 };
@@ -201,8 +214,8 @@ export function toggleLane(funnel, lanes, id) {
 export function splitNext(funnel, lanes) {
   const closed = funnelRows(funnel, lanes).filter((r) => r.expandable && !r.open);
   if (!closed.length) return lanes;
-  const level = Math.min(...closed.map((r) => LEVEL_DEPTH[r.level]));
-  return [...lanes, ...closed.filter((r) => LEVEL_DEPTH[r.level] === level).map((r) => r.id)];
+  const depth = Math.min(...closed.map((r) => r.indent));
+  return [...lanes, ...closed.filter((r) => r.indent === depth).map((r) => r.id)];
 }
 
 /** The path above the grid: the row split, then one chip per open lane; the last one carries the highlighter. */
@@ -220,12 +233,18 @@ export function drillChips(funnel, lanes) {
 const WORDS = new Set(["lanes", "order", "cell", "todate", "period", "rows", "columns", "cumulative", "deals", "assumptions", "checks", ...DEAL_WORDS]);
 const VIEWS = ["deals", "assumptions", "checks"];
 
-export function encodeHash({ lanes, cell, period, all, view, deals = emptyDeals(), chart = "monthly", hierarchy = "segment", order = [] }, funnel) {
-  const slugOf = (id) => slug(funnel.rows.find((r) => r.id === id)?.id ?? id);
-  const laneOrder = normalizeOrder({ rows: funnel.rows.filter((r) => (r.hierarchy ?? "segment") === hierarchy) }, order);
+/** A lane's word in the hash: its id's letters and digits, less the order's own prefix (the first two orders' ids keep theirs). */
+const laneSlug = (row) => slug(row.id.startsWith(`${row.hierarchy}:`) ? row.id.slice(row.hierarchy.length + 1) : row.id);
+
+export function encodeHash({ lanes, cell, period, all, view, deals = emptyDeals(), chart = "monthly", hierarchy = "segment", dims = ORDERS[hierarchy], order = [] }, funnel) {
+  const shown = hierarchyView(funnel, hierarchy, dims.length);
+  const slugOf = (id) => laneSlug(shown.rows.find((r) => r.id === id) ?? { id, hierarchy });
+  const laneOrder = normalizeOrder(shown, order);
+  const words = dimsWords(dims);
+  const early = words[1] === "sourcegroup"; // the old link word keeps its old place; the others come last, where no deals filter can run into them
   const parts = [
     ...(VIEWS.includes(view) ? [view] : []),
-    ...(hierarchy === "source_group" ? ["rows", "sourcegroup"] : []),
+    ...(early ? words : []),
     ...(lanes.length ? ["lanes", ...lanes.map(slugOf)] : []),
     ...(laneOrder.length ? ["order", ...laneOrder.map(slugOf)] : []),
     ...(cell ? ["cell", slugOf(cell.row), slug(cell.stage)] : []),
@@ -233,6 +252,7 @@ export function encodeHash({ lanes, cell, period, all, view, deals = emptyDeals(
     ...periodWord(period),
     ...(all ? ["columns"] : []),
     ...(chart === "cumulative" ? ["cumulative"] : []),
+    ...(early ? [] : words),
   ];
   return parts.join("-");
 }
@@ -240,16 +260,17 @@ export function encodeHash({ lanes, cell, period, all, view, deals = emptyDeals(
 export function decodeHash(hash, funnel) {
   const tokens = hash.replace(/^#/, "").split("-");
   const at = tokens.indexOf("rows");
-  const hierarchy = at >= 0 && tokens[at + 1] === "sourcegroup" ? "source_group" : "segment";
-  const rowList = funnel.rows.filter((r) => (r.hierarchy ?? "segment") === hierarchy);
-  const rows = new Map(rowList.map((r) => [slug(r.id), r]));
+  const dims = at >= 0 ? readDims(tokens, at).dims : [...DEFAULT_DIMS];
+  const hierarchy = hierarchyOf(dims);
+  const rowList = hierarchyView(funnel, hierarchy, dims.length).rows;
+  const rows = new Map(rowList.map((r) => [laneSlug({ ...r, hierarchy: r.hierarchy ?? hierarchy }), r]));
   const stages = new Map(funnel.stages.map((s) => [slug(s.id), s.id]));
-  const state = { lanes: [], cell: null, period: "full", all: false, view: "funnel", deals: emptyDeals(), chart: "monthly", hierarchy, order: [] };
+  const state = { lanes: [], cell: null, period: "full", all: false, view: "funnel", deals: emptyDeals(), chart: "monthly", hierarchy, dims, order: [] };
   for (let i = 0; i < tokens.length; i++) {
     const word = tokens[i];
     if (VIEWS.includes(word)) state.view = word;
     else if (word === "todate") state.period = "todate";
-    else if (word === "rows") i += tokens[i + 1] === "sourcegroup" ? 1 : 0;
+    else if (word === "rows") i += readDims(tokens, i).used;
     else if (word === "period") {
       if (funnel.window && readPeriodWord(tokens, i, funnel.window)) state.period = resolvePeriod(funnel.window, tokens[++i]).id;
     }
@@ -278,6 +299,7 @@ export function decodeHash(hash, funnel) {
   }
   state.deals = finishDeals(state.deals);
   const byId = new Map(rowList.map((r) => [r.id, r]));
+  state.lanes = state.lanes.filter((id) => rowList.some((r) => r.parent === id)); // a lane opens only where there is something under it
   if (state.cell) {
     // a cell is drawn only inside open lanes: open the ones above it
     for (let p = byId.get(byId.get(state.cell.row).parent); p && p.level !== "total"; p = byId.get(p.parent)) {
@@ -299,7 +321,8 @@ export function rowScope(funnel, row) {
   for (let r = row; r && r.level !== "total"; r = byId.get(r.parent)) chain.unshift(r);
   const below = (id) => funnel.rows.filter((r) => r.parent === id).flatMap((r) => (r.level === "source" ? [r.label] : below(r.id)));
   const grouped = chain.some((r) => r.level === "source_group" || r.level === "source");
-  const sources = row.level === "source" ? [row.label] : grouped ? below(row.id) : null;
+  const source = chain.find((r) => r.level === "source");
+  const sources = source ? [source.label] : grouped ? below(row.id) : null;
   return { segment: chain.find((r) => r.level === "segment")?.label ?? "Total", crumb: chain.map(displayLabel).join(" › "), sources };
 }
 

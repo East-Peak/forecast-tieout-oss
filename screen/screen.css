@@ -142,6 +142,13 @@ button.lane[aria-expanded="true"] .chev { transform: rotate(90deg); color: var(-
 .dim:focus-visible .nudge, .dim:focus-within .nudge { display: inline-flex; }
 .dim .nudge i { display: block; width: 16px; height: 18px; border-radius: 4px; font-style: normal; font-size: 15px; line-height: 16px; text-align: center; color: var(--ink-2); cursor: pointer; }
 .dim .nudge i:hover { background: var(--line); }
+.dim .rm { display: block; width: 16px; height: 18px; margin-right: -4px; border-radius: 4px; font-style: normal; font-size: 15px; line-height: 17px; text-align: center; color: var(--ink-3); cursor: pointer; }
+.dim .rm:hover { background: var(--line); color: var(--ink); }
+.addsplit { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px dashed var(--line-strong); border-radius: var(--radius-control); background: transparent; font-size: 13px; font-weight: 500; color: var(--ink-2); cursor: pointer; }
+.addsplit:hover { background: var(--hover); color: var(--ink); }
+.addwrap { margin-left: 2px; }
+.pmenu.addmenu { left: 0; right: auto; top: 34px; width: max-content; min-width: 200px; }
+.addmenu .pitem b, .addmenu .pitem span { white-space: nowrap; }
 .chip.first { position: relative; margin-left: 10px; }
 .chip.first::before { content: ""; position: absolute; left: -11px; top: 4px; bottom: 4px; width: 1px; background: var(--line-strong); }
 .textbtn { height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius-control); background: transparent; font-size: 13px; color: var(--ink-2); cursor: pointer; }

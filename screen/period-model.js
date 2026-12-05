@@ -118,9 +118,15 @@ export function readPeriodWord(tokens, i, window) {
   return next && resolvePeriod(window, next).id === next ? 1 : 0;
 }
 
-// ---- the two row orders ---------------------------------------------------------------------------
+// ---- the row orders -------------------------------------------------------------------------------
 
-/** The funnel with one row order's rows only (the document carries two). */
-export function hierarchyView(funnel, hierarchy = "segment") {
-  return { ...funnel, rows: funnel.rows.filter((r) => (r.hierarchy ?? "segment") === hierarchy) };
+/**
+ * The funnel with one row order's rows only (the document carries five), cut to the first `depth` levels below the total:
+ * the chips in use say how far a row can open.
+ */
+export function hierarchyView(funnel, hierarchy = "segment", depth = Infinity) {
+  const mine = funnel.rows.filter((r) => (r.hierarchy ?? "segment") === hierarchy);
+  const parentOf = new Map(mine.map((r) => [r.id, r.parent]));
+  const levels = (id) => (parentOf.get(id) == null ? 0 : 1 + levels(parentOf.get(id)));
+  return { ...funnel, rows: depth === Infinity ? mine : mine.filter((r) => levels(r.id) <= depth) };
 }

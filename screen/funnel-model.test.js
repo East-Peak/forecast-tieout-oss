@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { itemDrawer, cellDrawer } from "./model.js";
 import { emptyDeals, emptyFilters } from "./deals-model.js";
+import { ORDERS } from "./orders.js";
 import { resolvePeriod, hierarchyView } from "./period-model.js";
 import {
   cellFigures,
@@ -331,7 +332,7 @@ test("the path skips lanes that are open but hidden under a closed parent", () =
 
 // ---- state in the URL hash ----------------------------------------------------------------------
 
-const rest = { lanes: [], cell: null, period: "full", all: false, view: "funnel", deals: emptyDeals(), chart: "monthly", hierarchy: "segment", order: [] };
+const rest = { lanes: [], cell: null, period: "full", all: false, view: "funnel", deals: emptyDeals(), chart: "monthly", hierarchy: "segment", dims: ["segment", "source_group", "source"], order: [] };
 
 test("a lane's slug is letters and digits only", () => {
   assert.equal(slug("Mid-Market"), "midmarket");
@@ -463,16 +464,17 @@ test("the real funnel: every lane has a parent, a unique slug and a cell for eve
 });
 
 test("the real funnel: every lane opens, and every state round-trips through the hash", () => {
-  for (const hierarchy of ["segment", "source_group"]) {
-    const view = hierarchyView(real, hierarchy);
+  for (const hierarchy of ["segment", "source_group", "source_group-source-segment", "source-segment", "segment-source"]) {
+    const dims = ORDERS[hierarchy];
+    const view = hierarchyView(real, hierarchy, dims.length);
     const all = view.rows.filter((r) => r.level !== "total").map((r) => r.id);
     const order = view.rows.map((r) => r.id);
     const open = splitNext(view, splitNext(view, [])).sort((a, b) => order.indexOf(a) - order.indexOf(b));
-    const leaf = hierarchy === "segment" ? "Enterprise/Marketing" : "group:Marketing/Enterprise";
-    const state = { ...rest, hierarchy, lanes: open, cell: { row: leaf, stage: "win_rate" } };
+    const leaf = view.rows.find((r) => r.level !== "total" && r.parent !== view.rows[0].id).id;
+    const state = { ...rest, hierarchy, dims, lanes: open, cell: { row: leaf, stage: "win_rate" } };
     assert.deepEqual(decodeHash(encodeHash(state, real), real), state);
     assert.equal(funnelRows(view, all).length, view.rows.length);
-    for (const r of view.rows.filter((x) => x.level !== "total" && x.level !== "source")) {
+    for (const r of view.rows.filter((x) => x.level !== "total" && view.rows.some((c) => c.parent === x.id))) {
       assert.ok(funnelRows(view, [r.parent === view.rows[0].id ? r.id : r.parent, r.id]).some((x) => x.id === r.id && x.expandable), r.id);
     }
   }
@@ -632,8 +634,8 @@ test("the hash carries the period and the row order", () => {
   assert.equal(encodeHash({ ...rest, period: "q2" }, real), "period-q2");
   assert.equal(encodeHash({ ...rest, period: "todate" }, real), "todate");
   assert.equal(s("rows-sourcegroup").hierarchy, "source_group");
-  assert.equal(encodeHash({ ...rest, hierarchy: "source_group" }, real), "rows-sourcegroup");
-  const state = { ...rest, hierarchy: "source_group", lanes: ["group:Marketing"], period: "q3", cell: { row: "group:Marketing/Enterprise", stage: "bookings" } };
+  assert.equal(encodeHash({ ...rest, hierarchy: "source_group", dims: ORDERS.source_group }, real), "rows-sourcegroup");
+  const state = { ...rest, hierarchy: "source_group", dims: ORDERS.source_group, lanes: ["group:Marketing"], period: "q3", cell: { row: "group:Marketing/Enterprise", stage: "bookings" } };
   const back = decodeHash(encodeHash(state, real), real);
   assert.equal(back.hierarchy, "source_group");
   assert.deepEqual(back.cell, state.cell);
@@ -762,4 +764,102 @@ test("the total row is named for the row order: all segments, or all source grou
   const byGroup = { ...total, id: "group:total", hierarchy: "source_group" };
   assert.equal(totalLabel(byGroup), "All source groups");
   assert.equal(figuresDrawer(fixture, byGroup, stage("mqls"), "full").crumb, "All source groups");
+});
+
+// ---- any order of the chips ----------------------------------------------------------------------------
+
+const view = (hierarchy, depth = 3) => hierarchyView(real, hierarchy, depth);
+
+test("the total row is named for the dimension on top", () => {
+  const total = (h) => ({ ...fixture.rows[0], hierarchy: h });
+  assert.equal(totalLabel(total("segment")), "All segments");
+  assert.equal(totalLabel(total("segment-source")), "All segments");
+  assert.equal(totalLabel(total("source_group")), "All source groups");
+  assert.equal(totalLabel(total("source_group-source-segment")), "All source groups");
+  assert.equal(totalLabel(total("source-segment")), "All sources");
+});
+
+test("rows that span segments say a rate is stated by segment, and a segment under a source is not a coarse row", () => {
+  const bySource = view("source-segment");
+  const top = bySource.rows.find((r) => r.id === "source-segment:Paid");
+  assert.equal(gridLevel(top), "source_top");
+  const f = (id) => cellFigures(top.cells[id], realStage(id), "full", gridLevel(top), top.cells);
+  assert.equal(f("win_rate").text, "–");
+  assert.equal(f("win_rate").left, "by segment");
+  assert.equal(f("sales_cycle_median").left, "by segment");
+  assert.notEqual(f("mql_to_opportunity").text, "–");
+  const under = bySource.rows.find((r) => r.id === "source-segment:Paid/Enterprise");
+  assert.equal(gridLevel(under), "leaf");
+  assert.equal(cellFigures(under.cells.win_rate, realStage("win_rate"), "full", gridLevel(under), under.cells).left, "");
+  assert.equal(gridLevel(view("source_group-source-segment").rows.find((r) => r.id === "source_group-source-segment:Marketing")), "group_top");
+  assert.equal(gridLevel(view("segment-source").rows.find((r) => r.id === "segment-source:Enterprise")), "segment");
+});
+
+test("a source's lane scope is that source, whichever level it sits at; a segment under it adds the segment", () => {
+  const bySource = view("source-segment");
+  const get = (id) => bySource.rows.find((r) => r.id === id);
+  assert.deepEqual(rowScope(bySource, get("source-segment:Paid")), { segment: "Total", crumb: "Paid", sources: ["Paid"] });
+  assert.deepEqual(rowScope(bySource, get("source-segment:Paid/Enterprise")), { segment: "Enterprise", crumb: "Paid › Enterprise", sources: ["Paid"] });
+  const three = view("source_group-source-segment");
+  const t = (id) => three.rows.find((r) => r.id === id);
+  assert.equal(rowScope(three, t("source_group-source-segment:Marketing")).sources.includes("Paid"), true);
+  assert.deepEqual(rowScope(three, t("source_group-source-segment:Marketing/Paid/SMB")), { segment: "SMB", crumb: "Marketing › Paid › SMB", sources: ["Paid"] });
+  assert.deepEqual(rowScope(view("segment-source"), view("segment-source").rows.find((r) => r.id === "segment-source:Enterprise/Paid")), { segment: "Enterprise", crumb: "Enterprise › Paid", sources: ["Paid"] });
+});
+
+test("the hash writes the chosen order compactly, reads the old word, and writes nothing for the default", () => {
+  const state = (hierarchy, dims, more = {}) => ({ ...rest, hierarchy, dims, ...more });
+  assert.equal(encodeHash(state("segment", ORDERS.segment), real), "");
+  assert.equal(encodeHash(state("source-segment", ["source", "segment"]), real), "rows-source-segment");
+  assert.equal(encodeHash(state("segment-source", ["segment", "source"]), real), "rows-segment-source");
+  assert.equal(encodeHash(state("source_group-source-segment", ["source_group", "source", "segment"]), real), "rows-group-source-segment");
+  assert.equal(encodeHash(state("source_group", ["source_group"]), real), "rows-group");
+  assert.equal(encodeHash(state("segment", ["segment"]), real), "rows-segment");
+  assert.equal(encodeHash(state("source_group", ORDERS.source_group), real), "rows-sourcegroup");
+  const s = decodeHash("rows-source-segment", real);
+  assert.deepEqual([s.hierarchy, s.dims], ["source-segment", ["source", "segment"]]);
+  const old = decodeHash("rows-sourcegroup-lanes-groupmarketing", real);
+  assert.deepEqual([old.hierarchy, old.dims, old.lanes], ["source_group", ORDERS.source_group, ["group:Marketing"]]);
+  assert.deepEqual(decodeHash("", real).dims, ORDERS.segment);
+  assert.deepEqual(decodeHash("rows-source-group", real).dims, ["source"]);
+});
+
+test("lanes of a source first order are written without the order's prefix, and read back", () => {
+  const st = { ...rest, hierarchy: "source-segment", dims: ["source", "segment"], lanes: ["source-segment:Paid", "source-segment:Events"], cell: { row: "source-segment:Paid/Enterprise", stage: "bookings" } };
+  const hash = encodeHash(st, real);
+  assert.equal(hash, "lanes-paid-events-cell-paidenterprise-bookings-rows-source-segment");
+  assert.deepEqual(decodeHash(hash, real).lanes, ["source-segment:Paid", "source-segment:Events"]);
+  assert.deepEqual(decodeHash(hash, real).cell, { row: "source-segment:Paid/Enterprise", stage: "bookings" });
+});
+
+test("a link on a deeper row than the chips show is cut back to the chips", () => {
+  const s = decodeHash("rows-segment-source-lanes-enterprise-cell-enterprisepaid-bookings", real);
+  assert.deepEqual(s.dims, ["segment", "source"]);
+  assert.deepEqual(s.cell, { row: "segment-source:Enterprise/Paid", stage: "bookings" });
+  const one = decodeHash("rows-source-lanes-paid", real);
+  assert.deepEqual(one.lanes, []);
+});
+
+test("the rows part of the hash comes last, so a deals filter after it cannot be taken for a dimension", () => {
+  const st = { ...rest, view: "deals", hierarchy: "source-segment", dims: ["source", "segment"], deals: { ...emptyDeals(), filters: { ...emptyDeals().filters, segment: ["smb"] } } };
+  const hash = encodeHash(st, real);
+  assert.ok(hash.endsWith("rows-source-segment"), hash);
+  const back = decodeHash(hash, real);
+  assert.deepEqual(back.dims, ["source", "segment"]);
+  assert.deepEqual(back.deals.filters.segment, ["smb"]);
+});
+
+test("splitting the next level opens the shallowest closed lanes, in any order", () => {
+  const v = view("source-segment");
+  const one = splitNext(v, []);
+  assert.equal(one.length, 8);
+  assert.equal(splitNext(v, one).length, 8);
+});
+
+test("every lane of every order has a unique slug within its order", () => {
+  for (const h of Object.keys(ORDERS)) {
+    const v = view(h);
+    const slugs = v.rows.filter((r) => r.level !== "total").map((r) => slug(r.id.replace(`${h}:`, "")));
+    assert.equal(new Set(slugs).size, slugs.length, h);
+  }
 });

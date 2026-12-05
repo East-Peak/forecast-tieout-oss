@@ -160,5 +160,19 @@ test("the hierarchy view keeps one order's rows", () => {
   assert.ok(seg.rows.every((r) => r.hierarchy === "segment"));
   assert.ok(grp.rows.every((r) => r.hierarchy === "source_group"));
   assert.equal(hierarchyView(funnel).rows.length, seg.rows.length);
-  assert.equal(grp.rows[0].id, "group:total");
+  for (const h of ["source_group-source-segment", "source-segment", "segment-source"]) {
+    assert.ok(hierarchyView(funnel, h).rows.every((r) => r.hierarchy === h), h);
+  }
+});
+
+test("the hierarchy view stops at the depth of the chips in use", () => {
+  const depthOf = (view, r) => (r.parent === null ? 0 : 1 + depthOf(view, view.rows.find((x) => x.id === r.parent)));
+  for (const [h, depth] of [["segment", 1], ["segment", 2], ["source_group", 2], ["source-segment", 1], ["segment-source", 2]]) {
+    const view = hierarchyView(funnel, h, depth);
+    assert.ok(view.rows.length > 1 && view.rows.every((r) => depthOf(view, r) <= depth), `${h} ${depth}`);
+    assert.equal(Math.max(...view.rows.map((r) => depthOf(view, r))), depth, `${h} ${depth}`);
+  }
+  assert.equal(hierarchyView(funnel, "segment", 1).rows.length, 1 + 3);
+  assert.equal(hierarchyView(funnel, "segment").rows.length, 40);
+  assert.equal(hierarchyView(funnel, "source_group").rows[0].id, "group:total");
 });
