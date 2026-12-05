@@ -88,7 +88,7 @@ function addSplit() {
   const choices = addChoices(state.dims);
   const open = ui.menu === "addsplit";
   if (!choices.length) {
-    return `<div class="fwrap addwrap"><button type="button" class="addsplit" aria-disabled="true" aria-describedby="addsplit-why" data-action="addmenu" data-key="fbtn:addsplit" title="${esc(NO_SPLIT_LEFT)}"><span aria-hidden="true">+</span> Add split</button><span class="why${open ? " on" : ""}" id="addsplit-why" role="tooltip">${esc(NO_SPLIT_LEFT)}</span></div>`;
+    return `<div class="fwrap addwrap"><button type="button" class="addsplit" aria-disabled="true" aria-describedby="addsplit-why" data-action="addmenu" data-key="fbtn:addsplit"${open ? "" : ` title="${esc(NO_SPLIT_LEFT)}"`}><span aria-hidden="true">+</span> Add split</button><span class="why${open ? " on" : ""}" id="addsplit-why" role="tooltip">${esc(NO_SPLIT_LEFT)}</span></div>`;
   }
   const items = choices.map((c) => `<button type="button" class="pitem" role="menuitem" data-action="adddim" data-dim="${c.dim}" data-key="pitem:${c.dim}"><b>${esc(c.name)}</b>${c.hint ? `<span>${esc(c.hint)}</span>` : ""}</button>`).join("");
   return `<div class="fwrap addwrap"><button type="button" class="addsplit" data-action="addmenu" data-key="fbtn:addsplit" aria-haspopup="menu" aria-expanded="${open}"><span aria-hidden="true">+</span> Add split</button>${open ? `<div class="pmenu addmenu" role="menu" aria-label="Add split">${items}</div>` : ""}</div>`;
