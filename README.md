@@ -4,7 +4,7 @@ Does the plan tie out? Forecast Tieout takes a revenue plan and the CRM history 
 and shows where the plan's target, the plan's own inputs and the evidence disagree, in
 dollars, by segment, with the evidence behind every number.
 
-![The Enterprise gap, split into four parts that add up exactly, with the evidence behind the win-rate assumption open beside it](docs/screenshots/tieout-bridge.png)
+![The Plan assumptions page for Enterprise: the gap split into four parts that add up exactly, with the evidence behind the win-rate assumption open beside it](docs/screenshots/tieout-bridge.png)
 
 Live demo: https://revenue-trajectory.vercel.app/ (the screen) and https://revenue-trajectory.vercel.app/scorecard (how accurate the forecast is).
 
@@ -33,38 +33,60 @@ in Enterprise, of which $2.09M was in the plan from the start.
 
 A five-minute reading of the demo company is in [docs/walkthrough.md](docs/walkthrough.md).
 
-![Target, what the plan's own inputs imply, closed to date, forecast and gap, by segment](docs/screenshots/tieout-screen.png)
+![The funnel grid: segments down, funnel stages across, with actual to date, annual forecast and annual plan in every cell](docs/screenshots/tieout-screen.png)
 
-One page, `screen/`. For each segment: the target, what the plan's own inputs imply,
-bookings closed to date, the forecast, and the gap. Every underlined number
-opens what is behind it:
+One page, `screen/`, with a sidebar: Funnel, Deals, Plan assumptions, Forecast accuracy and
+Checks. The Funnel grid has the segments down the side and the funnel across: MQLs,
+opportunities created, win rate, won deals, average deal and bookings (two more columns,
+MQL to opportunity and sales cycle, sit behind the Columns button). Each cell shows the
+actual to date, the annual forecast and the annual plan, and how far the forecast is from
+the plan.
 
-- **The gap** opens the four-part bridge and the list of plan assumptions against
-  evidence, each with what it is worth this year.
+- **Period.** The control at the top right changes what the grid covers: the full year
+  with forecast, year to date, any fiscal quarter or any month. Cells recompute from their
+  monthly figures.
+- **Rows.** Click a segment to open its source groups, and a source group to open its
+  sources. Drag the Segment, Source group and Source chips to change the row order:
+  with Source group first, the rows regroup by source group and the total row reads "All
+  source groups". Drag a row label to move a lane among its siblings. The view is kept
+  in the URL, so a link opens the same grid.
+- **A cell** opens a drawer: the figures for the period, a chart of the cell's months
+  (monthly or cumulative, actual, forecast and plan), and the records behind it: opportunities,
+  won deals or open deals, with filters. A rate opens its evidence instead.
+  Bookings also show what the forecast is made of: bookings to date, open deals, and
+  modeled pipeline not yet created.
+
+![An Enterprise bookings cell open: its figures, the monthly chart and the won deals behind it](docs/screenshots/tieout-cell.png)
+
+- **Plan assumptions** has the bridge. For each segment it splits the gap to plan into
+  four parts that add up exactly, and lists the plan assumptions against evidence, each
+  with what it is worth this year.
 - **An assumption** opens the plan's value, the modeled value and the evidence for it:
-  deals, monthly flows, roster months or requisitions, depending on the input. A what-if
-  shows the forecast with that one assumption set to the plan's value, and three rows
-  show how much the estimate leans on the wider company where the segment's own history
-  is thin.
-- **Closed to date** opens the deals. **The forecast** opens its months and what it is
-  made of: bookings to date, open deals, and modeled pipeline not yet created.
+  deals, monthly flows, roster months or requisitions, depending on the input. A scenario
+  switch shows the forecast with that one assumption set to the plan's value, and three
+  rows show how much the estimate leans on the wider company where the segment's own
+  history is thin.
+- **Deals** lists closed won and open deals, with filters for segment, source, close
+  month, amount and stage, and a search by opportunity ID.
+- **Checks** groups the engine's reconciliation checks by family, with how many passed;
+  a failed one would lead the list.
 
 The engine computes every forecast, bridge and what-if; the page only formats them and
 works out shares of target. It reads one JSON document, which the engine writes only if
-every reconciliation check holds (637 of 637 in the demo). A figure the engine cannot
+every reconciliation check holds (712 of 712 in the demo). A figure the engine cannot
 support is shown in words with its reason, never as zero. The range around the forecast
-is on the scorecard, not yet on this page.
+is on the Forecast accuracy page, not yet on the grid.
 
 ## How accurate is the forecast
 
-![The scorecard: lean, typical miss and range for 40 synthetic companies, against three simple baselines](docs/screenshots/tieout-scorecard.png)
+![The Forecast accuracy page: high or low, average miss and range for 40 synthetic companies, against three simple baselines](docs/screenshots/tieout-scorecard.png)
 
 The forecast was scored on 40 generated companies that were held back while it was
 built: 20 where demand limits bookings and 20 where sales capacity does, at the plan date
 and at mid-year. They were scored once, at this version. The forecast sees only what the
 CRM held on each date; the generator's truth is read only by the scoring step.
 
-| | Lean | Typical miss | Run-rate miss | Outcomes inside the range (built to hold 16 of 20) |
+| | Lean | Average miss | Run-rate miss | Outcomes inside the range (built to hold 16 of 20) |
 |---|---|---|---|---|
 | Demand-limited, plan date | 3.5% high | 9.6% | 14.1% | 20 |
 | Demand-limited, mid-year | 1.1% high | 5.2% | 9.5% | 16 |
@@ -74,13 +96,13 @@ CRM held on each date; the generator's truth is read only by the scoring step.
 It beats the trailing run rate in every cell, and the plan target (28 to 39% miss) and
 stage-weighted pipeline (20 to 76%; it counts no pipeline not yet created) by much more.
 
-What this does not show, stated on the scorecard page as well:
+What this does not show, stated on the Forecast accuracy page as well:
 
 - The companies are synthetic and made by this project. The generator never imports
   the forecast model (a test enforces it), but both come from one author's view of how a
   sales funnel works. This shows the forecast recovers a known process. It does not show
   how it does on a real company.
-- On the 40 companies it was built against the forecast does better (typical miss 4.0%
+- On the 40 companies it was built against the forecast does better (average miss 4.0%
   and 5.6% at mid-year), as expected.
 - It runs high: past the 3% aim in three of four cells, and 17% high for Enterprise at
   the plan date in demand-limited companies.
