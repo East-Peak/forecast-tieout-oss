@@ -56,6 +56,41 @@ every pre-existing object and ignores these three by design. The numbers behind 
 | `AccountIndustry` (salesforce), key `Id` | The industry of an account (one of eight), drawn once when the account is created from its segment at that time and never changed. | Not nullable. Industries are spread unevenly over segments, so any difference between industries in the data is a **mix effect**, not an industry effect; nothing is tilted by outcome or by any latent. |
 | `OpportunityLossReason` (salesforce), key `Id` | The **recorded reason** of a new-business loss, one row per loss episode while the opportunity is closed lost. It is what the record says, not the simulated cause. Drawn from the last open stage and the segment. A correction of the close keeps the row and the reason; a reopening clears it (the row is gone from later extracts); a second loss is episode 2 with a new draw. Renewal and expansion opportunities have none. | `Reason` null: the field is supported but was not filled in (about 15 percent of losses). |
 
+## Quota objects (data dictionary)
+
+Three more objects of the same kind, in the `plan_file` system beside `plan_lines` (which is
+unchanged), written into every extract from the plan date on. Quotas are for AE seats only; BDRs
+have none, and a manager's quota is a sum on read, never stored. A source without them has quotas
+**unavailable**. They are drawn from one new keyed stream (`quota_over`), so no existing record or
+value moved; `tests/contract_layer_baseline.py` ignores them by design.
+
+| Object, key | What a row is | What null means |
+|---|---|---|
+| `QuotaSeat`, `SeatId` | A seat of the plan date's ledger: an employee that day, a requisition open that day, or a hire the plan added, with its `SourceKey` (person id, requisition id, or `PLAN-AE-<segment>`), exact `PlannedStart` (the plan date for an employee) and `Team`, which gives a vacant seat a manager for rollups. Never inferred from the finished roster or from headcount differences; someone who leaves later, or a requisition opened later, is not in it. | Not nullable. |
+| `QuotaPlan`, `Id` | One segment-quarter: the plan's bookings target, the over-assignment, the ramp schedule, the base quota of a fully ramped seat (frozen at the plan date, rounded to $5,000) and the assigned total of revision 1, reported beside the target and not forced to equal it. Base quota = target x (1 + over-assignment) / weighted seat-quarters, where a seat's weight is its quota-ramp-weighted days over the quarter's days (the extension's own weight, independent of the plan's ramped-heads figure). | `BaseQuotaCents` null: no seat had any weight that quarter, so there is no base quota (stated, not zero). |
+| `QuotaAssignment`, `Id` | One interval of one **revision** of one seat for one quarter. A revision is the whole interval schedule of that seat-quarter and replaces the earlier one. Revision 1 is recorded at the plan date; a later revision is appended on the day an event is known: a requisition hire's start, a departure's last day (the people extract shows the end date that day), a backfill's start (matched to its predecessor's seat on that day only). Earlier revisions are never altered and stay in every later extract. | `PersonId` null: the seat is vacant in that interval. |
+
+**Reading rule.** Quota at a cutoff: for each seat-quarter take the latest revision recorded at or before the cutoff and sum its intervals (`quotas.latest_revision_rows`). Revision 1 is "as planned";
+the latest known is "as carried". An extract on a date holds only revisions recorded by that date,
+so a departure is invisible in every row recorded before its last day.
+
+**Synthetic assumptions (ours, not measurements).** Every number in this list is a synthetic assumption of ours. The over-assignment (one whole percent per
+company, drawn between 10 and 30); the quota ramp (tenure days 1 to 30 at 0 percent, 31 to 90 at 50,
+after that 100; the seat-holder's own start, restarting for a backfill); the $5,000 rounding;
+departure relief (a seat is empty and carries zero from the day after a departure until a backfill
+is matched, including later quarters of the plan year); zero quota before a planned start; and the
+planned quota carried by a planned seat still unfilled after its planned start, so unfilled plan
+seats show as unattained quota. A hire that matches no seat (a requisition opened after the plan
+date, a backfill of someone who left before it) has no quota in this version and is counted as
+unmatched, never placed in a convenient vacancy. A plan-added seat stays vacant: the simulation
+hires nobody under its key. A requisition that is later cancelled stays a vacant seat with its
+planned quota (no cancellation event is recorded).
+
+**Not built here.** Attainment (bookings credited at the first recorded win against carried quota as
+known at a cutoff) is a definition for the later Pipeline page: no attainment measure, query or
+screen exists yet. Not in this version: mid-year management changes, territories, accelerators,
+BDR quotas, stored manager quotas.
+
 ## Notes for the generator builder
 
 - Emit each system's extract with `build_manifest` and check it with `validate_extract`; `extract_id` is derived from system and time.

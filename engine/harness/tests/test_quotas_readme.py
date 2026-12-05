@@ -1,0 +1,36 @@
+"""The data dictionary names the quota objects and says which numbers are synthetic assumptions."""
+
+from pathlib import Path
+
+README = (Path(__file__).resolve().parents[1] / "README.md").read_text()
+
+
+def section() -> str:
+    start = README.index("## Quota objects")
+    end = README.find("\n## ", start + 1)
+    return README[start : end if end != -1 else None]
+
+
+def test_every_quota_object_is_described():
+    for name in ("QuotaSeat", "QuotaPlan", "QuotaAssignment"):
+        assert f"`{name}`" in section()
+
+
+def test_the_synthetic_assumptions_are_named_as_such():
+    text = section()
+    for assumption in (
+        "over-assignment",
+        "quota ramp",
+        "departure relief",
+        "planned quota",
+        "unmatched",
+    ):
+        assert assumption in text, assumption
+    assert "synthetic assumption" in text and "not measurements" in text
+
+
+def test_the_reading_rule_and_the_deferred_measures_are_stated():
+    text = section()
+    assert "latest revision recorded at or before" in text
+    assert "no attainment" in text or "not built" in text
+    assert "quota_over" in text
