@@ -83,3 +83,16 @@ def test_nan_and_infinity_are_counted_not_summed():
     assert differences(numeric_image({"x": a}), numeric_image({"x": a.copy()})) == []
     b = np.array([np.nan, np.nan, np.inf])
     assert differences(numeric_image({"x": a}), numeric_image({"x": b})) == ["x"]
+
+
+def test_a_hash_of_the_assumptions_is_left_to_the_assumptions_themselves():
+    """The forecast manifest's assumption fingerprint hashes `repr` of float payloads: one
+    last-bit difference between platforms changes all of it. The assumptions it hashes are
+    compared within the tolerance, so the hash is not compared again; nothing else is skipped."""
+    from engine.harness.tests.contract_layer_baseline import differences, numeric_image
+
+    def run(fp, seed=7):
+        return numeric_image({"manifest": {"assumption_fingerprint": fp, "seed": seed}})
+
+    assert differences(run("aaaa"), run("bbbb")) == []
+    assert differences(run("aaaa"), run("aaaa", seed=8)) == ["manifest/seed"]

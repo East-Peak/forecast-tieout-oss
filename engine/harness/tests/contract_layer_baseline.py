@@ -152,9 +152,14 @@ def _differs(a: dict | None, b: dict | None) -> bool:
     return a["e"] != b["e"] if "e" in a else not _close(a["f"], b["f"])
 
 
+# A hash of `repr` of the assumptions' float payloads: platforms differ in its every bit. The
+# assumptions it hashes are compared within the tolerance, so it is not compared again.
+DERIVED = ("manifest/assumption_fingerprint",)
+
+
 def differences(before: dict, after: dict) -> list[str]:
     """Paths whose leaves differ beyond the tolerance (or exist on one side only)."""
-    keys = sorted(set(before) | set(after))
+    keys = sorted((set(before) | set(after)) - set(DERIVED))
     return [k for k in keys if _differs(before.get(k), after.get(k))]
 
 
