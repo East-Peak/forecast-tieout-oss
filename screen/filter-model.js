@@ -84,7 +84,8 @@ export const clearFilter = (filters, dim) => Object.fromEntries(Object.entries(f
 export const filterChips = (filters) => FILTER_DIMS.filter((d) => filters[d]).map((dim) => ({ dim, name: NAMES[dim], values: filters[dim].map((v) => valueLabel(dim, v)), label: `${NAMES[dim]}: ${filters[dim].map((v) => valueLabel(dim, v)).join(", ")}` }));
 
 /** What the selection is, in a phrase for the headline: "Enterprise or SMB · Paid". */
-export const selectionText = (filters) => filterChips(filters).map((c) => c.values.join(" or ")).join(" · ");
+const orList = (values) => (values.length < 2 ? values.join("") : `${values.slice(0, -1).join(", ")} or ${values.at(-1)}`);
+export const selectionText = (filters) => filterChips(filters).map((c) => orList(c.values)).join(" · ");
 
 // ---- the hash words: filter-segment-enterprise+smb-source-paid --------------------------------------------------
 
@@ -329,10 +330,10 @@ export function visibleIds(funnel, hierarchy, depth, filters) {
   }).map((r) => r.id)); // fmt: skip
 }
 
-/** What a drawer's records are limited to under the filters: the segments and sources of the row's own population. */
+/** What a drawer's records are limited to under the filters: the segments and sources of the row's own population (null where it is every one). */
 export function recordScope(funnel, row, filters) {
   const u = universe(funnel);
-  const own = populationOf(u, row);
-  const sel = selection(u, filters);
-  return { segments: [...meet(own.segments, sel.segments)], sources: [...meet(own.sources, sel.sources)], all: !isFiltered(filters) };
+  const now = intersect(u, populationOf(u, row), selection(u, filters));
+  const list = (set, all) => (set.size === all.length ? null : all.filter((v) => set.has(v)));
+  return { segments: list(now.segments, u.segments), sources: list(now.sources, u.sources) };
 }

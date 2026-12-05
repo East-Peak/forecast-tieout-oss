@@ -262,6 +262,9 @@ button.item, button.inrow { cursor: pointer; }
 .fopt:hover { background: var(--hover); }
 .fopt input { flex: none; margin: 0; accent-color: var(--peak); }
 .fopt .n { margin-left: auto; padding-left: 12px; color: var(--ink-3); font-size: 12px; }
+.fhint { padding: 4px 8px 6px; font-size: 12px; color: var(--ink-3); }
+.fvmenu .fsearch { width: calc(100% - 8px); margin: 2px 4px 4px; }
+.pagefilters { padding: 0 0 10px; }
 .fclear { display: block; width: 100%; margin-top: 4px; padding: 6px 8px 4px; border: 0; border-top: 1px solid var(--line); background: transparent; text-align: left; font-size: 12px; color: var(--ink-3); cursor: pointer; }
 .fclear:hover { color: var(--ink); }
 .fsearch { width: 148px; height: 28px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: var(--radius-control); background: var(--paper); font: 400 13px var(--sans); color: var(--ink); }

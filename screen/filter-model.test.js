@@ -54,6 +54,7 @@ test("chips and the headline phrase", () => {
   assert.deepEqual(filterChips(f).map((c) => c.label), ["Segment: Enterprise, SMB", "Source: No source recorded"]);
   assert.equal(selectionText(f), "Enterprise or SMB · No source recorded");
   assert.equal(selectionText({}), "");
+  assert.equal(selectionText({ source: ["Paid", "Events", "Inbound", "ABM"] }), "Paid, Events, Inbound or ABM");
 });
 
 test("hash words: a compact form, a dimension's values joined by plus, stale values left out", () => {
@@ -258,9 +259,10 @@ test("which rows a filter leaves, without the figures, and what a drawer's recor
   assert.ok(ids.has("Enterprise") && ids.has("total") && !ids.has("SMB") && ids.has("Enterprise/Marketing/Paid"));
   assert.equal(visibleIds(funnel, "segment", Infinity, {}).size, funnel.rows.filter((r) => r.hierarchy === "segment").length);
   const row = funnel.rows.find((r) => r.id === "Enterprise/Marketing");
-  assert.deepEqual(recordScope(funnel, row, {}), { segments: ["Enterprise"], sources: ["Paid", "Events", "Inbound", "ABM"], all: true });
-  assert.deepEqual(recordScope(funnel, row, { source: ["Paid", "Partner"] }), { segments: ["Enterprise"], sources: ["Paid"], all: false });
+  assert.deepEqual(recordScope(funnel, row, {}), { segments: ["Enterprise"], sources: ["Paid", "Events", "Inbound", "ABM"] });
+  assert.deepEqual(recordScope(funnel, row, { source: ["Paid", "Partner"] }), { segments: ["Enterprise"], sources: ["Paid"] });
   const top = funnel.rows.find((r) => r.id === "total");
-  assert.deepEqual(recordScope(funnel, top, { segment: ["SMB"] }).segments, ["SMB"]);
+  assert.deepEqual(recordScope(funnel, top, { segment: ["SMB"] }), { segments: ["SMB"], sources: null });
+  assert.deepEqual(recordScope(funnel, top, { source: ["Paid", "Events"] }), { segments: null, sources: ["Paid", "Events"] });
   assert.equal(universe(funnel).groupOf.Paid, group("Paid"));
 });

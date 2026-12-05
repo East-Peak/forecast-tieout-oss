@@ -10,6 +10,7 @@ import { sidebarHtml } from "./shell.js";
 import { dealsHtml, assumptionsHtml, checksHtml } from "./views.js";
 import { forecastUses, cellFigures, cellTitle, drawerFor, visibleStages, funnelRows, toggleLane, encodeHash, decodeHash, headline, displayLabel, totalLabel, legendLabels, gridLevel, columnScope, hintFor } from "./funnel-model.js";
 import { resolvePeriod, periodList, hierarchyView } from "./period-model.js";
+import { FILTER_DIMS, filteredView, visibleIds, normalizeFilters, toggleFilter, clearFilter, filterChips, selectionText, dimensionValues, filterDimensionName, valueLabel, isFiltered } from "./filter-model.js";
 
 installTips();
 
@@ -72,20 +73,54 @@ function renderPath() {
     .join("");
   const stages = visibleStages(funnel, state.all);
   const expand = expandLabel(grid);
-  return `<div class="path"><span class="label">Rows</span><div class="dims" id="dims">${dims}${addSplit()}</div>${chips}
-    <span class="note" id="pivot-note">${esc(ui.note ?? "")}</span><span class="sr" aria-live="polite">${esc(ui.live ?? "")}</span>
+  return `<div class="path"><div class="psplit"><span class="label">Split rows by</span><div class="dims" id="dims">${dims}${addSplit()}</div>${chips}
+    <span class="note" id="pivot-note">${esc(ui.note ?? "")}</span><span class="sr" aria-live="polite">${esc(ui.live ?? "")}</span></div>
+    ${filterBar()}
     <span class="pathtools">${expand ? `<button type="button" class="textbtn" data-action="expandall" data-key="expandall">${esc(expand)}</button>
     <button type="button" class="textbtn" data-action="collapse" data-key="collapse">Collapse all</button>` : ""}
     <button type="button" class="tool" data-action="columns" data-key="columns" aria-pressed="${state.all}">Columns: ${stages.length} of ${funnel.stages.length}</button></span></div>`;
 }
 
-/** The dimensions not in use come back through this menu, at the end of the chip row. */
+const NO_SPLIT_LEFT = "Segment, source group and source are all splits already. Remove one to add it back in another place.";
+
+/** The dimensions not in use come back through this menu, at the end of the chip row; with none left it stays, and says why. */
 function addSplit() {
   const choices = addChoices(state.dims);
-  if (!choices.length) return "";
   const open = ui.menu === "addsplit";
+  if (!choices.length) {
+    return `<div class="fwrap addwrap"><button type="button" class="addsplit" aria-disabled="true" aria-describedby="addsplit-why" data-action="addmenu" data-key="fbtn:addsplit" title="${esc(NO_SPLIT_LEFT)}"><span aria-hidden="true">+</span> Add split</button><span class="why${open ? " on" : ""}" id="addsplit-why" role="tooltip">${esc(NO_SPLIT_LEFT)}</span></div>`;
+  }
   const items = choices.map((c) => `<button type="button" class="pitem" role="menuitem" data-action="adddim" data-dim="${c.dim}" data-key="pitem:${c.dim}"><b>${esc(c.name)}</b>${c.hint ? `<span>${esc(c.hint)}</span>` : ""}</button>`).join("");
   return `<div class="fwrap addwrap"><button type="button" class="addsplit" data-action="addmenu" data-key="fbtn:addsplit" aria-haspopup="menu" aria-expanded="${open}"><span aria-hidden="true">+</span> Add split</button>${open ? `<div class="pmenu addmenu" role="menu" aria-label="Add split">${items}</div>` : ""}</div>`;
+}
+
+const SEARCH_ABOVE = 8; // a list of more values than this has a search box
+
+/** The values of one dimension as a checklist: the checked ones are the filter, none checked shows everything. */
+function valuesMenu(dim) {
+  const name = filterDimensionName(dim);
+  const values = dimensionValues(funnel, dim);
+  const picked = state.filters[dim] ?? [];
+  const query = (ui.fsearch ?? "").trim().toLowerCase();
+  const shown = values.filter((v) => valueLabel(dim, v).toLowerCase().includes(query));
+  const search = values.length > SEARCH_ABOVE ? `<input type="text" class="fsearch" data-fsearch data-key="fsearch" value="${esc(ui.fsearch ?? "")}" placeholder="Search ${esc(name.toLowerCase())}" aria-label="Search ${esc(name.toLowerCase())} values" autocomplete="off" spellcheck="false">` : "";
+  const options = shown.map((v) => `<label class="fopt"><input type="checkbox" data-action="fvtoggle" data-dim="${dim}" data-value="${esc(v)}" data-key="fopt:${dim}:${esc(v)}"${picked.includes(v) ? " checked" : ""}><span>${esc(valueLabel(dim, v))}</span></label>`).join("");
+  const none = shown.length ? "" : `<div class="fhint">No ${esc(name.toLowerCase())} matches</div>`;
+  const clear = picked.length ? `<button type="button" class="fclear" data-action="fvclear" data-dim="${dim}" data-key="fvclear:${dim}">Clear ${esc(name.toLowerCase())}</button>` : "";
+  return `<div class="fmenu fvmenu" role="group" aria-label="${esc(name)} values">${search}<div class="fhint">Shows only what is checked</div>${options}${none}${clear}</div>`;
+}
+
+/** The filters: one removable chip for each (its label opens its checklist), the Add filter button that never goes away, and Clear filters. */
+function filterBar() {
+  const chips = filterChips(state.filters).map((c) => {
+    const open = ui.menu === `fv:${c.dim}`;
+    return `<span class="chip has-x fchip"><span class="fwrap"><button type="button" class="flabel" data-action="fvmenu" data-dim="${c.dim}" data-key="fbtn:fv:${c.dim}" aria-haspopup="true" aria-expanded="${open}" aria-label="${esc(c.label)}. Change the values.">${esc(c.label)}</button>${open ? valuesMenu(c.dim) : ""}</span><button type="button" class="x" data-action="fremove" data-dim="${c.dim}" data-key="fx:${c.dim}" aria-label="Remove the filter ${esc(c.label)}">&times;</button></span>`;
+  }).join("");
+  const open = ui.menu === "addfilter";
+  const adding = ui.menu?.startsWith("fv:") && !state.filters[ui.menu.slice(3)] ? ui.menu.slice(3) : null;
+  const items = FILTER_DIMS.map((d) => `<button type="button" class="pitem" role="menuitem" data-action="pickdim" data-dim="${d}" data-key="pitem:f:${d}"><b>${esc(filterDimensionName(d))}</b><span>${dimensionValues(funnel, d).length} values</span></button>`).join("");
+  const add = `<div class="fwrap addwrap"><button type="button" class="addsplit" data-action="addfiltermenu" data-key="fbtn:addfilter" aria-haspopup="menu" aria-expanded="${open || !!adding}"><span aria-hidden="true">+</span> Add filter</button>${open ? `<div class="pmenu addmenu" role="menu" aria-label="Add filter">${items}</div>` : adding ? valuesMenu(adding) : ""}</div>`;
+  return `<div class="pfilter"><span class="label">Filter</span>${chips}${add}${isFiltered(state.filters) ? `<button type="button" class="textbtn" data-action="clearfilters" data-key="clearfilters">Clear filters</button>` : ""}</div>`;
 }
 
 /** A figure whose exclusion differs from its column's (or a missing forecast) carries a faint dot, and its note on hover. */
@@ -164,7 +199,7 @@ function renderPage() {
   if (state.view === "deals") return dealsHtml(doc);
   if (state.view === "assumptions") return assumptionsHtml(doc);
   if (state.view === "checks") return checksHtml(doc);
-  return `<main class="page funnel-page"><h1>${esc(headline(grid, period))}</h1>${renderPath()}${renderGrid()}${renderLegend()}</main>`;
+  return `<main class="page funnel-page"><h1>${esc(headline(grid, period, selectionText(state.filters)))}</h1>${renderPath()}${renderGrid()}${renderLegend()}</main>`;
 }
 
 /** The open drawer and what it needs: from the open cell in the hash, or an assumption opened in the bridge view. */
@@ -177,7 +212,7 @@ function currentDrawer() {
   const row = grid.rows.find((r) => r.id === state.cell.row);
   const stage = funnel.stages.find((s) => s.id === state.cell.stage);
   const known = { evidence: new Set([...Object.keys(doc.evidence_by_item ?? {}), ...Object.keys(doc.scenario_by_item ?? {})]), grid: new Set(Object.keys(doc.grid)) };
-  const ctx = { row, stage, period };
+  const ctx = { row, stage, period, filters: state.filters };
   let drawer = drawerFor(row, stage.id, known, grid);
   let model = drawer.kind === "figures" ? null : drawerModel(doc, grid, drawer, ctx);
   if (!model) {
@@ -205,7 +240,7 @@ function revealCell() {
 }
 
 function render() {
-  base = hierarchyView(funnel, state.hierarchy, state.dims.length);
+  base = filteredView(funnel, state.hierarchy, state.dims.length, state.filters);
   grid = applyOrder(base, state.order);
   period = resolvePeriod(funnel.window, state.period);
   ui.page = state.deals;
@@ -228,7 +263,7 @@ function render() {
   if (focus) {
     const back = $app.querySelector(`[data-key="${CSS.escape(focus)}"]`);
     back?.focus();
-    if (back?.matches("input[type=search]")) back.setSelectionRange(back.value.length, back.value.length);
+    if (back?.matches("input[type=search], input[data-fsearch]")) back.setSelectionRange(back.value.length, back.value.length);
   }
 }
 
@@ -272,6 +307,25 @@ function setTable(scope, change, options = {}) {
   render();
 }
 
+/** The rows of a row order that the filters leave. */
+const shownRows = (hierarchy, depth, filters) => {
+  const visible = visibleIds(funnel, hierarchy, depth, filters);
+  return hierarchyView(funnel, hierarchy, depth).rows.filter((r) => visible.has(r.id));
+};
+
+/** New filters: the grid follows; open lanes, the open cell and a sibling order stay where their rows still are, and go quietly where not. */
+function setFilters(filters, options = {}) {
+  const next = normalizeFilters(funnel, filters);
+  const rows = shownRows(state.hierarchy, state.dims.length, next);
+  const here = new Set(rows.map((r) => r.id));
+  go({
+    filters: next,
+    lanes: state.lanes.filter((id) => here.has(id) && rows.some((r) => r.parent === id)),
+    cell: state.cell && here.has(state.cell.row) ? state.cell : null,
+    order: normalizeOrder({ rows }, state.order.filter((id) => here.has(id))),
+  }, options);
+}
+
 /** A new period: the grid and the open drawer follow it, and the drawer's list starts on its months again. */
 function choosePeriod(id) {
   ui.table = state.cell ? openingTable(state.cell.stage, resolvePeriod(funnel.window, id)) : {};
@@ -287,6 +341,35 @@ const actions = {
     ui.menu = ui.menu === "addsplit" ? null : "addsplit";
     render();
     if (ui.menu) $app.querySelector(".addmenu .pitem")?.focus();
+  },
+  addfiltermenu() {
+    ui.menu = ui.menu === "addfilter" ? null : "addfilter";
+    ui.fsearch = "";
+    render();
+    if (ui.menu) $app.querySelector(".addmenu .pitem")?.focus();
+  },
+  pickdim(el) {
+    ui.menu = `fv:${el.dataset.dim}`;
+    ui.fsearch = "";
+    render();
+    $app.querySelector(".fvmenu .fsearch, .fvmenu input")?.focus();
+  },
+  fvmenu(el) {
+    const id = `fv:${el.dataset.dim}`;
+    ui.menu = ui.menu === id ? null : id;
+    ui.fsearch = "";
+    render();
+    if (ui.menu) $app.querySelector(".fvmenu .fsearch, .fvmenu input")?.focus();
+  },
+  fvtoggle: (el) => setFilters(toggleFilter(funnel, state.filters, el.dataset.dim, el.dataset.value), { keepMenu: true }),
+  fvclear: (el) => setFilters(clearFilter(state.filters, el.dataset.dim)),
+  fremove(el) {
+    setFilters(clearFilter(state.filters, el.dataset.dim));
+    $app.querySelector('[data-key="fbtn:addfilter"]')?.focus();
+  },
+  clearfilters() {
+    setFilters({});
+    $app.querySelector('[data-key="fbtn:addfilter"]')?.focus();
   },
   adddim(el) {
     ui.menu = null;
@@ -396,6 +479,14 @@ document.addEventListener("click", (event) => {
   else if (outside) render();
 });
 
+// the filter list's search box narrows the list as it is typed; it is not part of the address
+document.addEventListener("input", (event) => {
+  const box = event.target.closest("input[data-fsearch]");
+  if (!box) return;
+  ui.fsearch = box.value;
+  render();
+});
+
 // the search box: each pause in typing replaces the hash entry (it does not add one per letter)
 let typing = 0;
 document.addEventListener("input", (event) => {
@@ -419,9 +510,9 @@ function applyPivot(result, focus) {
   if (result.dims.join() !== state.dims.join()) {
     if (result.hierarchy !== state.hierarchy) go({ dims: result.dims, hierarchy: result.hierarchy, lanes: [], cell: null, order: [] });
     else {
-      const view = hierarchyView(funnel, result.hierarchy, result.dims.length);
-      const here = new Set(view.rows.map((r) => r.id));
-      go({ dims: result.dims, lanes: state.lanes.filter((id) => view.rows.some((r) => r.parent === id)), cell: state.cell && here.has(state.cell.row) ? state.cell : null, order: normalizeOrder(view, state.order.filter((id) => here.has(id))) });
+      const rows = shownRows(result.hierarchy, result.dims.length, state.filters);
+      const here = new Set(rows.map((r) => r.id));
+      go({ dims: result.dims, lanes: state.lanes.filter((id) => rows.some((r) => r.parent === id)), cell: state.cell && here.has(state.cell.row) ? state.cell : null, order: normalizeOrder({ rows }, state.order.filter((id) => here.has(id))) });
     }
   } else render();
   ($app.querySelector(`[data-key="dim:${focus}"]`) ?? $app.querySelector("#dims .dim"))?.focus();
@@ -611,7 +702,8 @@ document.addEventListener("keydown", (event) => {
     const key = `fbtn:${ui.menu}`;
     ui.menu = null;
     render();
-    $app.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
+    // a checklist opened from Add filter has no chip yet: focus goes back to that button
+    ($app.querySelector(`[data-key="${CSS.escape(key)}"]`) ?? $app.querySelector('[data-key="fbtn:addfilter"]'))?.focus();
     return;
   }
   closeDrawer();
@@ -627,6 +719,7 @@ window.addEventListener("popstate", () => {
   startTable();
   ui.item = null;
   ui.menu = null;
+  ui.fsearch = "";
   render();
 });
 
