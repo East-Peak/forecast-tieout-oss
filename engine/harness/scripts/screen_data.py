@@ -1379,10 +1379,10 @@ def attribute_deals(deals: dict, facts: dict | None) -> None:
         missing[name] = lost
     deals["definitions"] = {
         **deals["definitions"],
-        "region": "the catalog's region as of the deal's creation; Unknown where the account has no country the rules place",
+        "region": "the catalog's region as of the deal's creation; the account's current country where none existed then (counted in facts.attribution.*.region_fallback_current); Unknown where the account has no country the rules place",
         "owner": "closed_won: the owner at the close (the catalog's booking_owner); open: the owner on the as-of date",
         "sourcing_rep": "the catalog's sourcing_person: the Salesforce user who sourced the deal, Unknown where none",
-        "campaign": "the opportunity's campaign, else its converted lead's first touch; None where neither",
+        "campaign": "the campaign associated with the opportunity as known at the as-of date: its own, else its converted lead's earliest touch, which may postdate the opportunity's creation; None where neither; not the governed source attribution",
     }
     deals["rows_without_region_or_owner"] = missing
 
@@ -2126,6 +2126,41 @@ def _lane_sum_checks(table, prefix, rows, leaves, months, residual) -> list[dict
     return checks
 
 
+def _lost_deal_checks(facts: dict) -> list[dict]:
+    """Lost deals have no figure in the grid to add up to, so they are reconciled inside the facts: each of the sourcing
+    rep and campaign tables against the actual table by lane and month, and the actual table's total against the count
+    of lost deals the attribution states."""
+    lost = lambda t: facts[t]["columns"].index("lost_deals")
+    by_lane = lambda t: _tally(
+        facts[t]["rows"],
+        lambda r: (r[0], r[1], r[facts[t]["columns"].index("month")]),
+        lambda r: r[lost(t)],
+    )
+    mine = by_lane("actual")
+    checks = [
+        _check(
+            f"{prefix}_equal_actual_monthly:lost_deals",
+            _gap(by_lane(table), mine),
+            0,
+            unit="count",
+            compared=len(by_lane(table).keys() | mine.keys()),
+            reason="no lost deal in either table",
+        )
+        for table, prefix in (
+            ("by_sourcing_rep", "funnel_facts_sourcing_rep"),
+            ("by_campaign", "funnel_facts_campaign"),
+        )
+    ]
+    return checks + [
+        _check(
+            "funnel_facts_lost_deals_equal_attribution",
+            sum(mine.values()),
+            facts["attribution"]["lost_deals"]["facts"],
+            unit="count",
+        )
+    ]
+
+
 def _facts_checks(doc: dict) -> list[dict]:
     """The facts behind a region or owner split against the figures the document already states: every lane's monthly and
     to-date actuals, the total, the open balance against the grid (and the deals with no known lane against the
@@ -2151,6 +2186,7 @@ def _facts_checks(doc: dict) -> list[dict]:
         ("by_campaign", "funnel_facts_campaign"),
     ):
         checks += _lane_sum_checks(facts[table], prefix, rows, leaves, months, residual)
+    checks += _lost_deal_checks(facts)
     known = lambda r: (r[0], r[1]) in leaves
     grid, segments = doc["grid"], [s for s in doc["grid"] if s != "Total"]
     open_rows = facts["open"]["rows"]

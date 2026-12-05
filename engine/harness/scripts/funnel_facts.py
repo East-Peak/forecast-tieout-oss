@@ -3,7 +3,9 @@ same without the month, read from the governed queries (never from the Deals lis
 
 Each measure has its own owner clock, named in the block: opportunities created are the snapshot's admissions, owned by
 whoever held the deal on the day it was admitted; won deals, bookings and lost deals by the catalog's `booking_owner` (the
-owner at the close); the open balance by the owner on the as-of date. Region is the catalog's, at creation. An unknown
+owner at the close); the open balance by the owner on the as-of date, read for each open deal (the catalog's
+`booking_owner` is the owner at the CRM close date, which an overdue open deal has already passed). Region is the
+catalog's, at creation (the account's current country where none existed then). An unknown
 region or owner is its own bucket, a deal outside the model's lanes keeps its own segment and source, and an admission
 with no opportunity record to attribute is an explicit residual, so every family adds to the figure the grid states.
 """
@@ -40,6 +42,9 @@ CLOCKS = {
     "lost_deals": "owner at the close (the catalog's booking_owner)",
     "open": "owner on the as-of date",
 }
+OWNER_CLOCKS_NOTE = "opportunities created use the owner on the admission day; won, bookings and lost use the owner at the close: different owner clocks, so an owner's won deals divided by their created deals is not that owner's cohort conversion"
+PEOPLE_NOTE = "an owner's or sourcing rep's role and team are the roster's as of the as-of date, not at admission or at the close"
+CAMPAIGN_NOTE = "the campaign associated with the opportunity as known at the as-of date: its own, else its converted lead's earliest touch, which may postdate the opportunity's creation; it is not the governed source attribution"
 FAMILIES = ("opportunities_created", "won_deals", "lost_deals", "open")
 
 
@@ -90,7 +95,7 @@ def _people(store, as_of: date, known_at) -> list[dict]:
 def opportunity_attributes(store, as_of: date, known_at) -> dict:
     """Per new-business opportunity: its sourcing rep (the catalog's `sourcing_person`: the Salesforce user id, `Unknown`
     where none), its campaign (the opportunity's own, else its converted lead's first touch, by the attribution policy's
-    order; `None` where neither) and the month it closed. The lead is the earliest conversion, the touch the earliest
+    order; `None` where neither). The lead is the earliest conversion, the touch the earliest
     response, as the catalog's relationships choose them."""
     asof = make_asof(store, as_of, known_at)
     found = asof._rows(
@@ -98,7 +103,7 @@ def opportunity_attributes(store, as_of: date, known_at) -> dict:
                            FROM asof_lead(?, ?) WHERE converted_opportunity_id IS NOT NULL GROUP BY 1),
                 first AS (SELECT lead_id, arg_min(campaign_id, (first_responded_date, touch_id)) AS campaign_id
                             FROM asof_touch(?, ?) GROUP BY lead_id)
-           SELECT o.opportunity_id, o.sourcing_user_id, o.campaign_id, f.campaign_id, o.stage, o.close_date
+           SELECT o.opportunity_id, o.sourcing_user_id, o.campaign_id, f.campaign_id
              FROM asof_opportunity(?, ?) o LEFT JOIN conv c ON c.oid = o.opportunity_id
              LEFT JOIN first f ON f.lead_id = c.lead_id WHERE o.type = 'New Business'""",
         *[asof.t, asof.k] * 3,
@@ -107,11 +112,8 @@ def opportunity_attributes(store, as_of: date, known_at) -> dict:
         opp: {
             "sourcing_rep": rep or UNKNOWN,
             "campaign": own or lead or NO_CAMPAIGN,
-            "closed_month": str(close)[:7]
-            if stage in ("Closed Won", "Closed Lost") and close
-            else None,
         }
-        for opp, rep, own, lead, stage, close in found
+        for opp, rep, own, lead in found
     }
 
 
@@ -142,26 +144,53 @@ def _fallbacks(store, catalog, metric, window, as_of, known_at) -> int:
 
 
 def _index(store, catalog, metric, by, window, as_of, known_at) -> dict:
-    """Each record the metric counts, with the key of the coarse cell it falls in and the cell's per-record value: a
-    few cells, each resolved to its records once."""
+    """Each record the metric counts, with the key of the coarse cell it falls in and the record's own value: a few
+    cells, each resolved to its records once (a cell that totals zero still has its records)."""
     out = {}
     for c in query(store, catalog, metric, by, None, window, as_of, known_at=known_at):
-        if c.value:
+        if c.contract is not None and c.contract.lineage is not None:
             for r in records(store, catalog, c):
                 out[r.id] = (tuple(c.key), r.value)
     return out
 
 
-def _deals(store, catalog, metric, window, as_of, known_at) -> dict:
-    """`{id: (segment, source, region, owner, value)}` for the records of a metric: its lane from one coarse query, its
-    region and booking owner from another."""
-    lane = _index(
-        store, catalog, metric, ["segment", "source"], window, as_of, known_at
+def _deals(store, catalog, metric, window, as_of, known_at, amount=None) -> dict:
+    """`{id: (segment, source, region, owner, month, value)}` for the records of a metric: its lane, region and booking
+    owner and its month, each from a coarse query of the metric itself (the month is the one the facts table uses). The
+    value is the record's amount under the metric `amount` names, None where it has none."""
+    cut = lambda by, m=metric: _index(store, catalog, m, by, window, as_of, known_at)
+    lane, who, month = (
+        cut(["segment", "source"]),
+        cut(["region", "booking_owner"]),
+        cut(["month"]),
     )
-    who = _index(
-        store, catalog, metric, ["region", "booking_owner"], window, as_of, known_at
+    value = cut(["segment", "source"], amount) if amount else {}
+    return {
+        i: (
+            *lane[i][0],
+            *who[i][0],
+            month[i][0][0] if i in month else None,
+            value.get(i, (None, None))[1],
+        )
+        for i in lane
+        if i in who
+    }
+
+
+def _open_deals(store, catalog, as_of, known_at) -> dict:
+    """`{id: (segment, source, region, owner, None, cents)}` for the open deals: lane and region from the governed query,
+    the owner on the as-of date for each deal (`Unknown` where none was recorded), the amount from the cents metric
+    (None where the deal has none)."""
+    cut = lambda m: _index(
+        store, catalog, m, ["segment", "source", "region"], None, as_of, known_at
     )
-    return {i: (*lane[i][0], *who[i][0], lane[i][1]) for i in lane if i in who}
+    found, cents = cut("open_pipeline_deals"), cut("open_pipeline_cents")
+    asof = make_asof(store, as_of, known_at)
+    owner = asof.owners_on(dict.fromkeys(found, as_of))
+    return {
+        i: (*key, owner.get(i) or UNKNOWN, None, cents.get(i, (None, None))[1])
+        for i, (key, _) in found.items()
+    }
 
 
 def read_facts(
@@ -242,24 +271,13 @@ def read_facts(
             if metric != "bookings":
                 note(family, segment, source, region, owner, c.value)
 
+    open_deals = _open_deals(store, catalog, as_of, known_at)
     open_rows = {}
-    for metric, slot in (("open_pipeline_deals", 0), ("open_pipeline_cents", 1)):
-        for c in query(
-            store,
-            catalog,
-            metric,
-            ["segment", "source", "region", "booking_owner"],
-            None,
-            None,
-            as_of,
-            known_at=known_at,
-        ):
-            if not c.value:
-                continue
-            row = open_rows.setdefault(c.key, [0, 0, 0])
-            row[slot] = c.value
-            if slot:
-                row[2] = sum(c.contract.incomplete.values())
+    for segment, source, region, owner, _, cents in open_deals.values():
+        row = open_rows.setdefault((segment, source, region, owner), [0, 0, 0])
+        row[0] += 1
+        row[1] += cents or 0
+        row[2] += cents is None
     for (segment, source, region, owner), (deals, _, _) in open_rows.items():
         note("open", segment, source, region, owner, deals)
 
@@ -276,9 +294,9 @@ def read_facts(
     attrs = opportunity_attributes(store, as_of, known_at)
     who = lambda i: attrs.get(i, {"sourcing_rep": UNKNOWN, "campaign": NO_CAMPAIGN})
     deals = {
-        "won": _deals(store, catalog, "bookings", window, as_of, known_at),
+        "won": _deals(store, catalog, "won_deals", window, as_of, known_at, "bookings"),
         "lost": _deals(store, catalog, "lost_deals", window, as_of, known_at),
-        "open": _deals(store, catalog, "open_pipeline_deals", None, as_of, known_at),
+        "open": open_deals,
     }
     by_deal = {
         kind: {
@@ -320,9 +338,13 @@ def read_facts(
                 0,
             )
     for kind, family, column in (("won", "won_deals", 1), ("lost", "lost_deals", 3)):
-        for i, (segment, source, _, _, cents) in deals[kind].items():
-            month = who(i).get("closed_month")
-            if month in months:
+        attribution[family]["outside_months"] = 0
+        for i, (segment, source, _, _, month, cents) in deals[kind].items():
+            if (
+                month not in months
+            ):  # the governed query places the deal in no fiscal month: counted, never dropped silently
+                attribution[family]["outside_months"] += 1
+            else:
                 event(
                     family,
                     segment,
@@ -354,6 +376,8 @@ def read_facts(
         "block": {
             "months": months,
             "owner_clocks": dict(CLOCKS),
+            "owner_clocks_note": OWNER_CLOCKS_NOTE,
+            "people_note": PEOPLE_NOTE,
             "actual": {
                 "columns": ACTUAL_COLUMNS,
                 "rows": [[*k, *v] for k, v in sorted(facts.items())],
@@ -363,6 +387,7 @@ def read_facts(
                 "rows": [[*k, *v] for k, v in sorted(tables["sourcing_rep"].items())],
             },
             "by_campaign": {
+                "note": CAMPAIGN_NOTE,
                 "columns": ["segment", "source", "campaign", "month", *measures],
                 "rows": [[*k, *v] for k, v in sorted(tables["campaign"].items())],
             },

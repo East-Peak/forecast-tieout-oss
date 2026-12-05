@@ -83,7 +83,7 @@ LANE_FIGURES = {
     "sales_cycle_median": ("cycle", "modeled_days", "sales cycle"),
 }
 RECORD_CLOCKS = {
-    "region": "the catalog's region as of the opportunity's creation; Unknown where the account has no country the rules place",
+    "region": "the catalog's region as of the opportunity's creation, the account's current country where none existed then (counted in facts.attribution.*.region_fallback_current); Unknown where the account has no country the rules place",
     "owner": "the owner on the day the opportunity was admitted (its creation day when none was recorded yet, flagged owner_fallback)",
 }
 FLOORS = {

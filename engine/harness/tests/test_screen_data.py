@@ -3072,8 +3072,8 @@ def test_seed_one_facts_checks_ran_passed_and_compared_something(
         "funnel_facts_owner_ids_are_in_the_people_table",
     } <= set(found)
     assert (
-        len(found) == 41
-    )  # the three tables' nine lane checks each, the open balance, the records and rows, the ids
+        len(found) == 44
+    )  # the three tables' nine lane checks each, the open balance, the records and rows, the ids, three on lost deals
     assert all(c["status"] == "ok" for c in found.values()), [
         c for c in found.values() if c["status"] != "ok"
     ]
@@ -3247,3 +3247,48 @@ def test_a_record_or_deal_row_that_disagrees_on_sourcing_rep_or_campaign_fails(
         ]["status"]
         == "failed"
     )
+
+
+def _lost_facts(actual, sourcing, campaign, lost_in_attribution):
+    table = lambda rows: {"columns": ["segment", "source", "x", "month", "c", "w", "b", "lost_deals"], "rows": rows}  # fmt: skip
+    return {
+        "actual": {
+            "columns": ["segment", "source", "region", "owner", "month", "c", "w", "b", "lost_deals"],
+            "rows": actual,
+        },
+        "by_sourcing_rep": table(sourcing),
+        "by_campaign": table(campaign),
+        "attribution": {"lost_deals": {"facts": lost_in_attribution}},
+    }  # fmt: skip
+
+
+def test_lost_deals_in_each_table_are_checked_against_the_actual_facts_by_lane_and_month():
+    actual = [
+        ["A", "x", "R", "o1", "2025-03", 0, 0, 0, 2],
+        ["A", "x", "R", "o2", "2025-03", 0, 0, 0, 1],
+    ]
+    same = [["A", "x", "rep", "2025-03", 0, 0, 0, 3]]
+    checks = {
+        c["name"]: c
+        for c in screen_data._lost_deal_checks(_lost_facts(actual, same, same, 3))
+    }
+    assert set(checks) == {
+        "funnel_facts_sourcing_rep_equal_actual_monthly:lost_deals",
+        "funnel_facts_campaign_equal_actual_monthly:lost_deals",
+        "funnel_facts_lost_deals_equal_attribution",
+    }
+    assert all(c["status"] == "ok" for c in checks.values())
+    off = [["A", "x", "rep", "2025-03", 0, 0, 0, 2]]
+    broken = {
+        c["name"]: c
+        for c in screen_data._lost_deal_checks(_lost_facts(actual, off, same, 4))
+    }
+    assert (
+        broken["funnel_facts_sourcing_rep_equal_actual_monthly:lost_deals"]["status"]
+        == "failed"
+    )
+    assert (
+        broken["funnel_facts_campaign_equal_actual_monthly:lost_deals"]["status"]
+        == "ok"
+    )
+    assert broken["funnel_facts_lost_deals_equal_attribution"]["status"] == "failed"
