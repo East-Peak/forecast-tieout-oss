@@ -143,6 +143,30 @@ class ContractSegmentSpec:
 
 
 @dataclass(frozen=True)
+class ForecastCategoryParams:
+    """The forecast-category extension's knobs (spec "Forecast tieout: sales-org data", gate 2):
+    synthetic assumptions of ours, not measurements. The category follows stage, age, close-date
+    pushes and the owner's habit by construction; nothing reads the eventual outcome."""
+
+    # stage indexes (into `CompanyParams.stages`) at which a deal becomes Best Case and Commit
+    cut_points: tuple[int, int] = (2, 3)
+    # share of people who call early (cut points one stage earlier), neutral, late (one later)
+    habit_mix: tuple[float, float, float] = (0.25, 0.50, 0.25)
+    p_stale: float = (
+        0.10  # an open image keeps the previous open value (a rep who did not update)
+    )
+    push_limit: int = (
+        2  # close-date pushes between successive open images that cost a category
+    )
+    age_factor: float = 2.0  # a deal older than this many cycles costs a category
+    # declared, exogenous cycle constants by segment, in force from the simulation's start; the
+    # plan's own cycle assumptions are plan-date knowledge and are never used here
+    cycle_days: dict[str, float] = field(
+        default_factory=lambda: {"SMB": 35.0, "Mid-Market": 75.0, "Enterprise": 150.0}
+    )
+
+
+@dataclass(frozen=True)
 class SalesOrgParams:
     """The sales-org extension's knobs (reporting line, industry, loss reasons): synthetic
     assumptions of ours, not measurements. Industry depends on the account's segment alone."""
@@ -204,6 +228,9 @@ class SalesOrgParams:
             "AE-SMB": ("MGR-004", "Sasha Deskley"),
             "BDR": ("MGR-005", "Taylor Rosterman"),
         }
+    )
+    forecast_category: ForecastCategoryParams = field(
+        default_factory=ForecastCategoryParams
     )
 
 

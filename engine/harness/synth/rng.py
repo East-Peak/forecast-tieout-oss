@@ -16,6 +16,8 @@ import numpy as np
 # The sales-org extension's own stream keys (industry, loss reasons): new keys, so no existing draw
 # moves, and no extension draw extends a per-deal vector.
 SALES_ORG_KEYS = ("industry", "loss_reason", "loss_blank")
+# The forecast-category extension's keys (the owner's habit, a stale update): also new keys.
+FORECAST_CATEGORY_KEYS = ("fc_habit", "fc_stale")
 
 
 def _part(x: int | str) -> int:
