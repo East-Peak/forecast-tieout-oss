@@ -339,3 +339,46 @@ def test_movements_are_exactly_new_renewal_and_expansion():
         "renewal",
         "expansion",
     )
+
+
+# ---- Astra pass, 2026-12-05 -------------------------------------------------------------
+
+
+def test_an_upsell_entered_after_its_renewal_is_entered_is_refused():
+    late = Upsell(date(2025, 2, 10), 5, date(2025, 1, 20), "2025-02-28T15:00:00Z")
+    with pytest.raises(ValueError, match="upsell"):
+        build(TermFate(late, renewal(signed=date(2025, 2, 20))))
+
+
+def test_an_expansion_is_priced_at_what_was_known_when_each_image_was_recorded():
+    amended = Win(WIN.account_id, WIN.opp_id, "SMB", SIGNED, "2024-03-20T15:00:00Z",
+                  (("2024-03-20T15:00:00Z", 1_200_000), ("2024-05-28T10:00:00Z", 1_100_000)))  # fmt: skip
+    upsell = Upsell(date(2024, 6, 29), 5, date(2024, 5, 15), "2024-06-29T15:00:00Z")
+    rows = rows_at(build(TermFate(upsell, None), win=amended))
+    opp = only(rows["Opportunity"], Type="Expansion")
+    images = [(h["CreatedDate"], h["StageName"], h["Amount"])
+              for h in rows["OpportunityHistory"] if h["OpportunityId"] == opp["Id"]]  # fmt: skip
+    # 245 days active of 365: $3,000.00 x 245 / 365, then $2,750.00 x 245 / 365 after the amendment
+    assert images == [
+        ("2024-05-15T11:00:00Z", "Discovery", 2013.70),
+        ("2024-05-28T10:00:00Z", "Discovery", 1845.89),
+        ("2024-06-29T15:00:00Z", "Closed Won", 1845.89),
+    ]
+
+
+def test_a_loss_drawn_later_than_the_grace_is_effective_on_day_31():
+    boundary = date(2025, 3, 1)
+    assert resolve_renewal(boundary, "lost", date(2025, 4, 15), 30) == (
+        "lost",
+        date(2025, 4, 1),
+    )
+    assert resolve_renewal(boundary, "lost", date(2025, 3, 20), 30) == (
+        "lost",
+        date(2025, 3, 20),
+    )
+
+
+def test_ids_are_keyed_by_customer_term_and_role_not_by_traversal_order():
+    a, b = Ids(7), Ids(7)
+    assert a.key("opp", 1, 2) == b.key("opp", 1, 2) == "006SC0000070102"
+    assert Ids(8).key("opp", 1, 2) != a.key("opp", 1, 2)

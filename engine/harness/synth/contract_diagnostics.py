@@ -34,11 +34,14 @@ def _ratio(numerator, denominator):
 
 
 def _obligation_stats(obligations: list[dict]) -> dict:
+    """Rates over obligations whose window has closed and whose outcome is known; every obligation
+    with no known outcome is unresolved and shown beside the rates, never inside them."""
+    unresolved = [o for o in obligations if o["outcome"] is None]
     matured = [o for o in obligations if o["matured"]]
-    renewed = [o for o in matured if o["renewed"]]
-    unresolved = [o for o in obligations if not o["matured"] and not o["renewed"]]
-    due = sum(o["due"] for o in matured)
-    retained = sum(o["retained"] for o in matured)
+    resolved = [o for o in matured if o["outcome"] is not None]
+    renewed = [o for o in resolved if o["outcome"] == "renewed"]
+    due = sum(o["due"] for o in resolved)
+    retained = sum(o["retained"] for o in resolved)
     return {
         "obligations_due": len(obligations),
         "matured": len(matured),
@@ -47,7 +50,7 @@ def _obligation_stats(obligations: list[dict]) -> dict:
         "retained_cents": retained,
         "unresolved_cents": sum(o["due"] for o in unresolved),
         "dollar_renewal_rate": _ratio(retained, due),
-        "logo_renewal_rate": _ratio(len(renewed), len(matured)),
+        "logo_renewal_rate": _ratio(len(renewed), len(resolved)),
     }
 
 
@@ -73,6 +76,10 @@ def diagnose(
         if line["Movement"] == "renewal":
             retained[line["OpportunityId"]] += line["Annual_Value"]
     kinds = {o["Id"]: o["Type"] for o in rows["Opportunity"]}
+    stage = {o["Id"]: o["StageName"] for o in rows["Opportunity"]}
+    lost = {
+        o.renews for o in book.opps if o.renews and stage.get(o.id) == "Closed Lost"
+    }
 
     first_start: dict[str, date] = {}
     exposure: dict[str, int] = defaultdict(
@@ -92,7 +99,7 @@ def diagnose(
             obligations.append({
                 "account": account, "boundary": boundary, "due": due[c["Id"]],
                 "matured": as_of > boundary + timedelta(days=WINDOW_DAYS),
-                "renewed": nxt is not None,
+                "outcome": "renewed" if nxt else "lost" if c["Id"] in lost else None,
                 "retained": retained[nxt["Originating_Opportunity"]] if nxt else 0,
             })  # fmt: skip
     upsells: dict[str, int] = defaultdict(int)

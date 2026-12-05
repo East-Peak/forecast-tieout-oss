@@ -28,7 +28,7 @@ def owner(day):
 
 
 def book() -> Book:
-    ids, out = Ids(), Book()
+    out = Book()
     a = Win("001SY0000000001", "006SY0000000001", "SMB", SIGNED, "2024-03-01T15:00:00Z",
             (("2024-03-01T15:00:00Z", 1_200_000),))  # fmt: skip
     b = Win("001SY0000000002", "006SY0000000002", "SMB", SIGNED, "2024-03-01T15:00:00Z",
@@ -42,10 +42,10 @@ def book() -> Book:
     )
     out.extend(
         build_customer(
-            a, 20, [TermFate(upsell, flat), TermFate(None, None)], owner, ids
+            a, 20, [TermFate(upsell, flat), TermFate(None, None)], owner, Ids(1)
         )
     )
-    out.extend(build_customer(b, 20, [TermFate(None, lost)], owner, ids))
+    out.extend(build_customer(b, 20, [TermFate(None, lost)], owner, Ids(2)))
     return out
 
 
@@ -77,6 +77,47 @@ def test_obligations_inside_their_30_day_window_are_unresolved_and_kept_out_of_t
     assert (smb["obligations_due"], smb["matured"], smb["unresolved"]) == (2, 0, 1)
     assert smb["unresolved_cents"] == 1_200_000
     assert smb["dollar_renewal_rate"] is None and smb["logo_renewal_rate"] is None
+
+
+def test_a_loss_already_entered_is_resolved_before_its_window_closes():
+    ids, out = Ids(3), Book()
+    win = Win("001SY0000000003", "006SY0000000003", "SMB", SIGNED, "2024-03-01T15:00:00Z",
+              (("2024-03-01T15:00:00Z", 1_200_000),))  # fmt: skip
+    early = Renewal(
+        date(2024, 11, 15), "lost", 0, date(2025, 2, 20), "2025-02-20T15:00:00Z"
+    )
+    out.extend(build_customer(win, 20, [TermFate(None, early)], owner, ids))
+    smb = diagnose(out, date(2025, 3, 15), company_start=date(2022, 2, 1))["segments"][
+        "SMB"
+    ]
+    assert (smb["obligations_due"], smb["matured"], smb["unresolved"]) == (1, 0, 0)
+
+
+def test_a_matured_obligation_whose_outcome_is_not_yet_entered_is_unresolved_not_lost():
+    ids, out = Ids(4), Book()
+    win = Win("001SY0000000004", "006SY0000000004", "SMB", SIGNED, "2024-03-01T15:00:00Z",
+              (("2024-03-01T15:00:00Z", 1_200_000),))  # fmt: skip
+    late = Renewal(
+        date(2024, 11, 15), "flat", 0, date(2025, 3, 31), "2025-04-10T15:00:00Z"
+    )
+    out.extend(
+        build_customer(
+            win, 20, [TermFate(None, late), TermFate(None, None)], owner, ids
+        )
+    )
+    smb = diagnose(out, date(2025, 4, 2), company_start=date(2022, 2, 1))["segments"][
+        "SMB"
+    ]
+    assert (smb["matured"], smb["unresolved"], smb["unresolved_cents"]) == (
+        1,
+        1,
+        1_200_000,
+    )
+    assert smb["dollar_renewal_rate"] is None and smb["logo_renewal_rate"] is None
+    later = diagnose(out, date(2025, 4, 10), company_start=date(2022, 2, 1))[
+        "segments"
+    ]["SMB"]
+    assert (later["unresolved"], later["dollar_renewal_rate"]) == (0, 1.0)
 
 
 def test_segments_with_no_customers_are_not_applicable_rather_than_zero():
