@@ -143,28 +143,33 @@ def _fallbacks(store, catalog, metric, window, as_of, known_at) -> int:
     return sum(c.contract.counts.get("attribute_fallback_current", 0) for c in cells)
 
 
-def _index(store, catalog, metric, by, window, as_of, known_at) -> dict:
+def _index(store, catalog, metric, by, window, as_of, known_at, cells=None) -> dict:
     """Each record the metric counts, with the key of the coarse cell it falls in and the record's own value: a few
-    cells, each resolved to its records once (a cell that totals zero still has its records)."""
+    cells, each resolved to its records once. A cell that totals zero is resolved only when `cells` names it (an amount
+    can total zero over deals that exist; a count that is zero has none), so empty cells cost nothing."""
     out = {}
     for c in query(store, catalog, metric, by, None, window, as_of, known_at=known_at):
-        if c.contract is not None and c.contract.lineage is not None:
+        wanted = c.value or (cells is not None and tuple(c.key) in cells)
+        if wanted and c.contract is not None and c.contract.lineage is not None:
             for r in records(store, catalog, c):
                 out[r.id] = (tuple(c.key), r.value)
     return out
 
 
 def _deals(store, catalog, metric, window, as_of, known_at, amount=None) -> dict:
-    """`{id: (segment, source, region, owner, month, value)}` for the records of a metric: its lane, region and booking
-    owner and its month, each from a coarse query of the metric itself (the month is the one the facts table uses). The
-    value is the record's amount under the metric `amount` names, None where it has none."""
-    cut = lambda by, m=metric: _index(store, catalog, m, by, window, as_of, known_at)
+    """`{id: (segment, source, region, owner, month, value)}` for the records of a count metric: its lane, region and
+    booking owner and its month, each from a coarse query of the metric itself (the month is the one the facts table
+    uses). The value is the record's amount under the metric `amount` names, None where it has none."""
+    cut = lambda by, m=metric, cells=None: _index(
+        store, catalog, m, by, window, as_of, known_at, cells
+    )
     lane, who, month = (
         cut(["segment", "source"]),
         cut(["region", "booking_owner"]),
         cut(["month"]),
     )
-    value = cut(["segment", "source"], amount) if amount else {}
+    held = {key for key, _ in lane.values()}
+    value = cut(["segment", "source"], amount, held) if amount else {}
     return {
         i: (
             *lane[i][0],
@@ -181,10 +186,11 @@ def _open_deals(store, catalog, as_of, known_at) -> dict:
     """`{id: (segment, source, region, owner, None, cents)}` for the open deals: lane and region from the governed query,
     the owner on the as-of date for each deal (`Unknown` where none was recorded), the amount from the cents metric
     (None where the deal has none)."""
-    cut = lambda m: _index(
-        store, catalog, m, ["segment", "source", "region"], None, as_of, known_at
+    cut = lambda m, cells=None: _index(
+        store, catalog, m, ["segment", "source", "region"], None, as_of, known_at, cells
     )
-    found, cents = cut("open_pipeline_deals"), cut("open_pipeline_cents")
+    found = cut("open_pipeline_deals")
+    cents = cut("open_pipeline_cents", {key for key, _ in found.values()})
     asof = make_asof(store, as_of, known_at)
     owner = asof.owners_on(dict.fromkeys(found, as_of))
     return {
