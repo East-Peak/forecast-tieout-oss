@@ -133,7 +133,9 @@ def truth_digests(out: Path) -> dict[str, str]:
         if p.is_file() and p.name != "manifest.json"
     }
     manifest = json.loads((truth / "manifest.json").read_text())
+    # the contract layer's parameters, and the old renewal clutter's that it replaces
     manifest["params"].pop("contracts", None)
+    manifest["params"].pop("p_renewal_clutter", None)
     for key, value in sorted(manifest.items()):
         result[f"manifest.json/{key}"] = digest(value)
     return result

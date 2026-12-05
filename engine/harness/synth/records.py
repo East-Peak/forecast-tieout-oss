@@ -13,9 +13,10 @@ from pathlib import Path
 
 from ..contract.manifest import build_manifest, write_manifest
 from ..contract.schemas import SYSTEMS
+from .contracts import book_rows, build_book
 from .people import day_of, requisition_rows
 from .run import Company
-from .sim import CLOSED_LOST, CLOSED_WON, Opp, Simulation, iso, sfid, ts
+from .sim import CLOSED_LOST, CLOSED_WON, Simulation, iso, sfid, ts
 
 HS_STAGE = {
     "Discovery": "appointmentscheduled",
@@ -55,60 +56,13 @@ def _history(rows, at, make) -> list[dict]:
     return out
 
 
-class _Renewal:
-    """A Renewal opportunity spawned by a won deal: clutter outside new-business bookings."""
-
-    def __init__(
-        self, n: int, won: Opp, owner_uid: str, day: int, factor: float, image_id: int
-    ):
-        self.n, self.account, self.owner0, self.creator_uid = (
-            n,
-            won.account,
-            owner_uid,
-            owner_uid,
-        )
-        self.sourcing = self.campaign = self.leadsource = self.dead = None
-        self.type, self.created, self.owner_rows = "Renewal", ts(day, 11 * 3600), []
-        cents = round(won.cents * factor / 10000) * 10000
-        close = day + 60
-        self.images = [
-            (image_id, ts(day, 11 * 3600), "Discovery", cents, close),
-            (image_id + 1, ts(day + 30, 14 * 3600), "Negotiation", cents, close),
-            (image_id + 2, ts(close, 15 * 3600), CLOSED_WON, cents, close),
-        ]
-
-
 class Writer:
     def __init__(self, sim: Simulation):
         self.sim = sim
         for lead in sim.leads:
             lead.rows.sort(key=lambda r: (r[1], r[0]))
         self.opp_by_n = {o.n: o for o in sim.opps}
-        self.renewals = self._renewals()
-
-    def _renewals(self) -> list[_Renewal]:
-        sim, out = self.sim, []
-        base = len(sim.opps) + 1
-        for o in sim.opps:
-            if o.status == "won" and o.r[21] < sim.p.p_renewal_clutter:
-                won_day = day_of(
-                    date.fromisoformat(
-                        next(i[1][:10] for i in o.images if i[2] == CLOSED_WON)
-                    )
-                )
-                day = won_day + 300
-                if day + 60 <= sim.d1:
-                    out.append(
-                        _Renewal(
-                            base + len(out),
-                            o,
-                            sim.cs[o.n % len(sim.cs)].uid,
-                            day,
-                            0.9 + 0.2 * o.r[19],
-                            sim.counter["ohist"] + 1 + 3 * len(out),
-                        )
-                    )
-        return out
+        self.book = build_book(sim)  # the contract layer: its own records and ID ranges
 
     # ---- Salesforce ------------------------------------------------------
     def salesforce(self, at: str) -> dict[str, list[dict]]:
@@ -225,7 +179,7 @@ class Writer:
                         "SystemModstamp": max(touched),
                     }
                 )
-        for o in [*sim.opps, *self.renewals]:
+        for o in sim.opps:
             if o.created > at or (o.dead and o.dead <= at):
                 continue
             a = o.account
@@ -276,6 +230,9 @@ class Writer:
                 }
                 for n, w, old, new, by in owner_rows
             ]
+        book = book_rows(self.book, at)
+        opps += book["Opportunity"]
+        opp_hist += book["OpportunityHistory"]
         return {
             "User": users,
             "Account": accounts,
@@ -286,6 +243,9 @@ class Writer:
             "Opportunity": opps,
             "OpportunityHistory": sorted(opp_hist, key=lambda r: r["Id"]),
             "OpportunityFieldHistory": opp_field,
+            "Contract": book["Contract"],
+            "Subscription": book["Subscription"],
+            "OpportunityLineItem": book["OpportunityLineItem"],
             "_day": day,
         }
 
