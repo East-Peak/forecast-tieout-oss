@@ -205,6 +205,13 @@ class SalesOrgParams:
             "BDR": ("MGR-005", "Taylor Rosterman"),
         }
     )
+    # quotas (gate 3): synthetic assumptions of ours. The over-assignment is drawn once per company
+    # between these whole percents; the ramp is (last tenure day, percent of quota) steps and a seat
+    # past the last step carries 100 percent; the base quota of a fully ramped seat is rounded to
+    # `quota_round_cents`.
+    over_assignment_pct: tuple[int, int] = (10, 30)
+    quota_ramp: tuple[tuple[int, int], ...] = ((30, 0), (90, 50))
+    quota_round_cents: int = 500_000
 
 
 @dataclass(frozen=True)

@@ -16,6 +16,8 @@ import numpy as np
 # The sales-org extension's own stream keys (industry, loss reasons): new keys, so no existing draw
 # moves, and no extension draw extends a per-deal vector.
 SALES_ORG_KEYS = ("industry", "loss_reason", "loss_blank")
+# The quotas' own stream key (gate 3): one draw per company.
+QUOTA_KEYS = ("quota_over",)
 
 
 def _part(x: int | str) -> int:
