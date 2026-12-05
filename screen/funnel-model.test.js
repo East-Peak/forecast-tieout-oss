@@ -330,7 +330,7 @@ test("the path skips lanes that are open but hidden under a closed parent", () =
 
 // ---- state in the URL hash ----------------------------------------------------------------------
 
-const rest = { lanes: [], cell: null, period: "full", all: false, view: "funnel", deals: emptyDeals(), chart: "monthly", hierarchy: "segment" };
+const rest = { lanes: [], cell: null, period: "full", all: false, view: "funnel", deals: emptyDeals(), chart: "monthly", hierarchy: "segment", order: [] };
 
 test("a lane's slug is letters and digits only", () => {
   assert.equal(slug("Mid-Market"), "midmarket");

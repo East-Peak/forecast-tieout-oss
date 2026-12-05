@@ -4,6 +4,7 @@ import { toggleValue, clearField, setQuery, emptyFilters, switchTab } from "./de
 import { ui, esc, drawerModel, drawerHtml } from "./drawer.js";
 import { openingTable } from "./series-drawer.js";
 import { orderOf, dimensionName, moveDimension, nudge, orderText, expandAll, expandLabel, expandedChips } from "./pivot-model.js";
+import { applyOrder, moveSibling, nudgeSibling, moveText, siblingsOf, promoteOf } from "./lane-order.js";
 import { installTips } from "./tip.js";
 import { sidebarHtml } from "./shell.js";
 import { dealsHtml, assumptionsHtml, checksHtml } from "./views.js";
@@ -17,9 +18,10 @@ const DATA = "data/demand_limited_1.json";
 const $app = document.getElementById("app");
 let doc = null;
 let funnel = null;
-let grid = null; // the funnel in the row order the hash asks for
+let base = null; // the funnel in the hierarchy the hash asks for, rows as the data has them
+let grid = null; // the same with the siblings in the order the hash asks for
 let period = null; // the period the hash asks for, resolved
-let state = null; // what the hash says: { lanes, cell, period, all, view, deals, chart }
+let state = null; // what the hash says: { lanes, cell, period, all, view, deals, chart, hierarchy, order }
 
 // ---- the page -----------------------------------------------------------------------------------
 
@@ -93,14 +95,20 @@ function renderCell(row, stage, col) {
   </button>`;
 }
 
+const LANE_GRIP = `<span class="lgrip" aria-hidden="true">${GRIP}</span>`;
+
 function renderRow(row, stages, cols) {
-  const name = row.level === "total" ? "All segments" : displayLabel(row);
+  const total = row.level === "total";
+  const name = total ? "All segments" : displayLabel(row);
   const cls = `lane${row.indent > 0 ? " sub" : ""}`;
   const chev = `<svg class="chev" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"></path></svg>`;
-  const lane = row.expandable
-    ? `<button type="button" class="${cls}" style="--indent:${row.indent}" data-action="lane" data-id="${esc(row.id)}" data-key="lane:${esc(row.id)}" aria-expanded="${row.open}" title="${esc(row.tip)}">${chev}${esc(name)}</button>`
-    : `<div class="${cls}" style="--indent:${row.indent}"><span class="chev"></span>${esc(name)}</div>`;
-  return `<div class="row${row.level === "total" ? " total" : ""}">${lane}${stages.map((s) => renderCell(row, s, cols[s.id])).join("")}</div>`;
+  const move = `data-lane="${esc(row.id)}" data-key="lane:${esc(row.id)}" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"`;
+  const lane = total
+    ? `<div class="${cls}" style="--indent:${row.indent}"><span class="chev"></span>${esc(name)}</div>`
+    : row.expandable
+      ? `<button type="button" class="${cls}" style="--indent:${row.indent}" data-action="lane" data-id="${esc(row.id)}" ${move} aria-expanded="${row.open}" title="${esc(row.tip)}">${chev}${esc(name)}${LANE_GRIP}</button>`
+      : `<div class="${cls}" style="--indent:${row.indent}" tabindex="0" ${move}><span class="chev"></span>${esc(name)}${LANE_GRIP}</div>`;
+  return `<div class="row${total ? " total" : ""}" data-rid="${esc(row.id)}">${lane}${stages.map((s) => renderCell(row, s, cols[s.id])).join("")}</div>`;
 }
 
 function renderGrid() {
@@ -184,7 +192,8 @@ function revealCell() {
 }
 
 function render() {
-  grid = hierarchyView(funnel, state.hierarchy);
+  base = hierarchyView(funnel, state.hierarchy);
+  grid = applyOrder(base, state.order);
   period = resolvePeriod(funnel.window, state.period);
   ui.page = state.deals;
   ui.chart = state.chart;
@@ -348,6 +357,14 @@ const actions = {
   },
 };
 
+// a lane that was just dragged does not also open or close
+let dragClick = false;
+document.addEventListener("click", (event) => {
+  if (!dragClick) return;
+  event.stopImmediatePropagation();
+  event.preventDefault();
+}, true);
+
 document.addEventListener("click", (event) => {
   const el = event.target.closest("[data-action]");
   // a click outside the open filter menu closes it, whatever else the click does
@@ -374,7 +391,7 @@ function applyPivot(result, dim) {
   ui.live = `${orderText(result.order)}${result.note ? `. ${result.note}` : ""}`;
   clearTimeout(applyPivot.timer);
   if (result.note) applyPivot.timer = setTimeout(() => { ui.note = null; render(); }, 3500);
-  if (result.hierarchy !== state.hierarchy) go({ hierarchy: result.hierarchy, lanes: [], cell: null });
+  if (result.hierarchy !== state.hierarchy) go({ hierarchy: result.hierarchy, lanes: [], cell: null, order: [] });
   else render();
   $app.querySelector(`[data-key="dim:${dim}"]`)?.focus();
 }
@@ -436,6 +453,114 @@ document.addEventListener("keydown", (event) => {
   if (!chip || !event.altKey || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
   event.preventDefault();
   applyPivot(nudge(orderOf(state.hierarchy), chip.dataset.dim, event.key === "ArrowLeft" ? -1 : 1), chip.dataset.dim);
+});
+
+// ---- the lanes: drag a row label to reorder it among its siblings, or a second-level one to the top band -----
+
+const rowEls = () => [...document.querySelectorAll("#gridbox .row[data-rid]")];
+const rowOf = (id) => grid.rows.find((r) => r.id === id);
+const within = (id, ancestor) => {
+  for (let r = rowOf(id); r; r = rowOf(r.parent)) if (r.id === ancestor) return true;
+  return false;
+};
+/** A lane's rows on screen: itself and, while it is open, everything beneath it. */
+const blockOf = (id) => {
+  const els = rowEls().filter((e) => within(e.dataset.rid, id));
+  return { els, top: els[0].getBoundingClientRect().top, bottom: els.at(-1).getBoundingClientRect().bottom };
+};
+
+let ldrag = null;
+
+document.addEventListener("pointerdown", (event) => {
+  const lane = event.target.closest("[data-lane]");
+  if (!lane || event.button) return;
+  // a finger drags by the grip, so the rest of the label still scrolls the page
+  if (event.pointerType === "touch" && !event.target.closest(".lgrip")) return;
+  ldrag = { id: lane.dataset.lane, x: event.clientX, y: event.clientY, on: false, lane, promo: promoteOf(rowOf(lane.dataset.lane)), target: null };
+  try { lane.setPointerCapture(event.pointerId); } catch { /* a synthetic pointer has nothing to capture */ }
+});
+
+function startLaneDrag() {
+  const inner = document.querySelector("#gridbox .gridinner");
+  ldrag.on = true;
+  ldrag.inner = inner;
+  blockOf(ldrag.id).els.forEach((e) => e.classList.add("dragging"));
+  inner.classList.add("moving");
+  inner.insertAdjacentHTML("beforeend", `<div class="dropline" hidden></div>`);
+  if (ldrag.promo) {
+    const total = inner.querySelector(".row.total").getBoundingClientRect();
+    const box = inner.getBoundingClientRect();
+    inner.insertAdjacentHTML("beforeend", `<div class="promote" style="top:${total.top - box.top}px;height:${total.height}px"><span>${esc(ldrag.promo.label)}</span></div>`);
+  }
+}
+
+/** Where the pointer would drop the lane: the top band (promote), a place among its siblings, or nowhere. */
+function laneTarget(y) {
+  const { id, promo } = ldrag;
+  const others = siblingsOf(grid, id).filter((s) => s !== id).map(blockOf);
+  const to = others.filter((b) => (b.top + b.bottom) / 2 < y).length;
+  if (promo) {
+    const own = blockOf(id);
+    const top = Math.min(own.top, ...others.map((b) => b.top));
+    const bottom = Math.max(own.bottom, ...others.map((b) => b.bottom));
+    if (y < top || y > bottom) {
+      const total = rowEls().find((e) => rowOf(e.dataset.rid).level === "total").getBoundingClientRect();
+      const band = rowEls().some((e) => {
+        const r = e.getBoundingClientRect();
+        const row = rowOf(e.dataset.rid);
+        return y >= r.top && y < r.bottom && (row.level === "total" || rowOf(row.parent)?.level === "total");
+      });
+      return y < total.bottom || band ? { kind: "promote" } : { kind: "none" };
+    }
+  }
+  return others.length ? { kind: "move", to, edge: to === 0 ? others[0].top : others[to - 1].bottom } : { kind: "none" };
+}
+
+document.addEventListener("pointermove", (event) => {
+  if (!ldrag) return;
+  if (!ldrag.on && Math.hypot(event.clientX - ldrag.x, event.clientY - ldrag.y) < 5) return;
+  if (!ldrag.on) startLaneDrag();
+  const target = (ldrag.target = laneTarget(event.clientY));
+  const line = ldrag.inner.querySelector(".dropline");
+  line.hidden = target.kind !== "move";
+  if (!line.hidden) line.style.top = `${target.edge - ldrag.inner.getBoundingClientRect().top - 1}px`;
+  ldrag.inner.querySelector(".promote")?.classList.toggle("on", target.kind === "promote");
+});
+
+function endLaneDrag(apply) {
+  if (!ldrag) return;
+  const done = ldrag;
+  ldrag = null;
+  if (!done.on) return;
+  done.inner.classList.remove("moving");
+  done.inner.querySelectorAll(".dropline, .promote").forEach((e) => e.remove());
+  document.querySelectorAll("#gridbox .row.dragging").forEach((e) => e.classList.remove("dragging"));
+  dragClick = true;
+  setTimeout(() => { dragClick = false; }, 0);
+  if (!apply) return;
+  if (done.target?.kind === "promote") applyPivot(moveDimension(orderOf(state.hierarchy), done.promo.dim, 0), done.promo.dim);
+  else if (done.target?.kind === "move") moveLane(moveSibling(base, state.order, done.id, done.target.to), done.id);
+}
+document.addEventListener("pointerup", () => endLaneDrag(true));
+document.addEventListener("pointercancel", () => endLaneDrag(false));
+
+/** A new order for the lanes: said aloud, kept in the hash, the moved lane keeps focus. */
+function moveLane(order, id) {
+  if (order.join() === state.order.join()) return;
+  ui.live = moveText(base, order, id);
+  go({ order });
+}
+
+document.addEventListener("keydown", (event) => {
+  const lane = event.target.closest?.("[data-lane]");
+  if (!lane || !event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+  event.preventDefault();
+  const id = lane.dataset.lane;
+  const delta = event.key === "ArrowUp" ? -1 : 1;
+  const order = nudgeSibling(base, state.order, id, delta);
+  if (order.join() !== state.order.join()) return moveLane(order, id);
+  ui.live = `${displayLabel(rowOf(id))} is already ${delta < 0 ? "first" : "last"}`;
+  render();
 });
 
 document.addEventListener("keydown", (event) => {

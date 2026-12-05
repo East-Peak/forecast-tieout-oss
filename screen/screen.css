@@ -43,7 +43,7 @@
 /* the grid */
 .gridbox { margin-top: 12px; display: flex; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius-panel); }
 .gridbox::after { content: ""; flex: 0 0 var(--room, 0px); }
-.gridinner { flex: 1 0 calc(168px + var(--n) * 140px); min-width: 0; }
+.gridinner { position: relative; flex: 1 0 calc(168px + var(--n) * 140px); min-width: 0; }
 .row { display: grid; grid-template-columns: 168px repeat(var(--n), minmax(0, 1fr)); border-bottom: 1px solid var(--line); }
 .row:last-child { border-bottom: 0; }
 .row.head { background: var(--mist); font-size: 12px; line-height: 16px; font-weight: 500; color: var(--ink-2); }
@@ -177,3 +177,19 @@ button.lane[aria-expanded="true"] .chev { transform: rotate(90deg); color: var(-
 /* the strip's right-hand controls: at the right of the row, or, with the drawer open, a row of their own at the right */
 .pathtools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 @media (min-width: 776px) { .main.with-drawer .pathtools { flex-basis: 100%; justify-content: flex-end; } }
+
+/* the lanes: a grip on the label, drag to reorder among siblings or to the top band */
+.lane[data-lane] { cursor: grab; user-select: none; }
+.lane .lgrip { flex: none; display: inline-flex; margin-left: auto; padding: 8px 0 8px 6px; color: var(--ink-3); opacity: 0; touch-action: none; }
+.lane:hover .lgrip, .lane:focus-visible .lgrip { opacity: 1; }
+@media (pointer: coarse) { .lane .lgrip { opacity: 1; padding: 14px 4px 14px 10px; } }
+div.lane[data-lane]:hover { background: var(--hover); }
+div.lane[data-lane]:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
+.gridinner.moving, .gridinner.moving .lane { cursor: grabbing; }
+.row.dragging { opacity: 0.6; }
+.row.dragging, .row.dragging .lane { background: var(--hover); }
+.dropline { position: absolute; left: 0; right: 0; height: 2px; z-index: 3; background: var(--peak); border-radius: 1px; pointer-events: none; }
+.promote { position: absolute; left: 0; right: 0; z-index: 2; border: 2px dashed var(--line-strong); border-radius: var(--radius-control); pointer-events: none; }
+.promote span { position: absolute; top: -26px; left: 50%; transform: translateX(-50%); padding: 0 8px; border-radius: var(--radius-control); background: var(--paper); border: 1px solid var(--line-strong); color: var(--ink-2); font-size: 12px; font-weight: 500; line-height: 22px; white-space: nowrap; }
+.promote.on { border: 2px solid var(--peak); }
+.promote.on span { background: var(--peak); color: var(--on-peak); }

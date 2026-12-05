@@ -1,6 +1,7 @@
 // The funnel grid's view model: the document's funnel block to what the screen draws. Pure: no DOM, no I/O.
 import { fmtThousands, fmtValue } from "./model.js";
 import { slug, emptyDeals, encodeDeals, readDealsToken, finishDeals, DEAL_WORDS } from "./deals-model.js";
+import { normalizeOrder } from "./lane-order.js";
 import { periodValues, periodWord, readPeriodWord, resolvePeriod } from "./period-model.js";
 
 export { slug };
@@ -213,15 +214,17 @@ export function drillChips(funnel, lanes) {
 // ---- state in the URL hash ----------------------------------------------------------------------
 // A plain name, letters, digits and hyphens: "lanes-enterprise-cell-enterprise-bookings-todate".
 
-const WORDS = new Set(["lanes", "cell", "todate", "period", "rows", "columns", "cumulative", "deals", "assumptions", "checks", ...DEAL_WORDS]);
+const WORDS = new Set(["lanes", "order", "cell", "todate", "period", "rows", "columns", "cumulative", "deals", "assumptions", "checks", ...DEAL_WORDS]);
 const VIEWS = ["deals", "assumptions", "checks"];
 
-export function encodeHash({ lanes, cell, period, all, view, deals = emptyDeals(), chart = "monthly", hierarchy = "segment" }, funnel) {
+export function encodeHash({ lanes, cell, period, all, view, deals = emptyDeals(), chart = "monthly", hierarchy = "segment", order = [] }, funnel) {
   const slugOf = (id) => slug(funnel.rows.find((r) => r.id === id)?.id ?? id);
+  const laneOrder = normalizeOrder({ rows: funnel.rows.filter((r) => (r.hierarchy ?? "segment") === hierarchy) }, order);
   const parts = [
     ...(VIEWS.includes(view) ? [view] : []),
     ...(hierarchy === "source_group" ? ["rows", "sourcegroup"] : []),
     ...(lanes.length ? ["lanes", ...lanes.map(slugOf)] : []),
+    ...(laneOrder.length ? ["order", ...laneOrder.map(slugOf)] : []),
     ...(cell ? ["cell", slugOf(cell.row), slug(cell.stage)] : []),
     ...(view === "deals" ? encodeDeals(deals) : []),
     ...periodWord(period),
@@ -238,7 +241,7 @@ export function decodeHash(hash, funnel) {
   const rowList = funnel.rows.filter((r) => (r.hierarchy ?? "segment") === hierarchy);
   const rows = new Map(rowList.map((r) => [slug(r.id), r]));
   const stages = new Map(funnel.stages.map((s) => [slug(s.id), s.id]));
-  const state = { lanes: [], cell: null, period: "full", all: false, view: "funnel", deals: emptyDeals(), chart: "monthly", hierarchy };
+  const state = { lanes: [], cell: null, period: "full", all: false, view: "funnel", deals: emptyDeals(), chart: "monthly", hierarchy, order: [] };
   for (let i = 0; i < tokens.length; i++) {
     const word = tokens[i];
     if (VIEWS.includes(word)) state.view = word;
@@ -248,6 +251,12 @@ export function decodeHash(hash, funnel) {
       if (funnel.window && readPeriodWord(tokens, i, funnel.window)) state.period = resolvePeriod(funnel.window, tokens[++i]).id;
     }
     else if (word === "columns") state.all = true;
+    else if (word === "order") {
+      while (i + 1 < tokens.length && !WORDS.has(tokens[i + 1])) {
+        const row = rows.get(tokens[++i]);
+        if (row) state.order.push(row.id);
+      }
+    }
     else if (word === "cumulative") state.chart = "cumulative";
     else if (word === "lanes") {
       while (i + 1 < tokens.length && !WORDS.has(tokens[i + 1])) {
@@ -272,6 +281,7 @@ export function decodeHash(hash, funnel) {
       if (!state.lanes.includes(p.id)) state.lanes.push(p.id);
     }
   }
+  state.order = normalizeOrder({ rows: rowList }, state.order);
   const order = rowList.map((r) => r.id);
   state.lanes.sort((x, y) => order.indexOf(x) - order.indexOf(y));
   return state;
