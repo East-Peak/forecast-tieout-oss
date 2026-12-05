@@ -16,8 +16,64 @@ permissions:
   contents: read
 
 jobs:
+  # Which parts of the repo this change touches. Each job below runs only when its own part changed, so a change to
+  # the screen does not wait on the engine's suite. A manual run on main itself runs everything.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      screen: ${{ steps.diff.outputs.screen }}
+      harness: ${{ steps.diff.outputs.harness }}
+      app: ${{ steps.diff.outputs.app }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          case "$EVENT" in
+            push) base="$BEFORE" ;;
+            pull_request) base="$PR_BASE" ;;
+            *) git fetch -q origin main; base="$(git merge-base FETCH_HEAD HEAD)" ;;
+          esac
+          if ! git cat-file -e "$base^{commit}" 2>/dev/null || [ "$base" = "$(git rev-parse HEAD)" ]; then
+            files=ALL
+          else
+            files="$(git diff --name-only "$base" HEAD)"
+          fi
+          printf 'base %s\n%s\n' "$base" "$files"
+          touched() { [ "$files" = ALL ] || printf '%s\n' "$files" | grep -Eq "$1"; }
+          outside_harness() { [ "$files" = ALL ] || printf '%s\n' "$files" | grep -E '^(engine|frontend)/' | grep -Evq '^engine/harness/'; }
+          flag() { if "${@:2}"; then echo "$1=true"; else echo "$1=false"; fi >> "$GITHUB_OUTPUT"; }
+          # The screen reads the document the harness writes, so either one changing runs the screen tests.
+          flag screen touched '^(screen|engine/harness)/'
+          # The harness suite also checks the committed screen document.
+          flag harness touched '^(engine/harness/|engine/requirements|screen/data/)'
+          flag app outside_harness
+
+  # The screen's own tests: seconds.
+  screen:
+    needs: changes
+    if: needs.changes.outputs.screen == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Screen tests
+        run: node --test screen/*.test.js
+
   # The core, the generators and the committed app data. Independent of the frontend checks.
   python:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -72,6 +128,8 @@ jobs:
 
   # The harness: contract, evidence, catalog and planning model. Independent of the other jobs.
   harness:
+    needs: changes
+    if: needs.changes.outputs.harness == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -88,13 +146,6 @@ jobs:
       - name: Tests
         run: python -m pytest engine/harness/tests -n auto
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Screen tests
-        run: node --test screen/*.test.js
-
       - name: Generator determinism
         run: python -m engine.harness.synth --verify --variant capacity_constrained --seed 1
 
@@ -104,6 +155,8 @@ jobs:
           ruff format --check engine/harness
 
   frontend:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -128,6 +181,8 @@ jobs:
 
   # Builds the app itself, so it waits for nothing.
   browser:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
