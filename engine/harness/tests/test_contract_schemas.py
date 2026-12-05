@@ -13,6 +13,7 @@ DESIGN_OBJECTS = {
     "LeadHistory", "Account", "Campaign", "CampaignMember", "User",
     "contacts", "deals", "people", "requisitions", "spend", "plan_lines",
     "Contract", "Subscription", "OpportunityLineItem",  # the contract layer
+    "PersonManager", "AccountIndustry", "OpportunityLossReason",  # the sales-org extension
 }  # fmt: skip
 
 CUSTOM_FIELDS = {

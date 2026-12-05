@@ -559,12 +559,106 @@ _OBJECTS = [
         ),
         "One stated plan line.",
     ),
+    ObjectSchema(
+        "PersonManager",
+        PEOPLE,
+        ("PersonId",),
+        (
+            F(
+                "PersonId",
+                "id",
+                "people.person_id of a sales employee (AE or BDR), or the id of a manager (MGR-...) who is not a row of the people object",
+            ),
+            F("Name", "string", "Full name"),
+            F(
+                "Role",
+                "string",
+                "AE or BDR (as in the people object), or Sales Manager or Sales Leader, who hold no capacity",
+                choices=("AE", "BDR", "Sales Manager", "Sales Leader"),
+            ),
+            F(
+                "ManagerId",
+                "id",
+                "PersonId of the manager this person reports to; null means no manager (the sales leader), not that the line is unknown",
+                nullable=True,
+                ref="PersonManager",
+            ),
+            F(
+                "StartDate",
+                "date",
+                "First day this person is in the reporting line; a manager's is before every report's",
+            ),
+        ),
+        "The sales reporting line, static labels for the whole history: every AE and BDR has a manager, managers report to the sales leader. "
+        "Managers hold no capacity, never own or source deals and are not roster roles of the forecast. "
+        "Marketing and customer success are not covered (no row). Absent from an estate means reporting lines are unavailable.",
+    ),
+    _sf(
+        "AccountIndustry",
+        ("Id",),
+        [
+            F("Id", "id", "Industry record id"),
+            F("AccountId", "id", "Account the industry belongs to", ref="Account"),
+            F(
+                "Industry",
+                "string",
+                "One of eight synthetic industries, fixed once per account when it is created",
+                choices=(
+                    "Software",
+                    "Manufacturing",
+                    "Logistics",
+                    "Healthcare",
+                    "Retail",
+                    "Financial Services",
+                    "Education",
+                    "Professional Services",
+                ),
+            ),
+            F("CreatedDate", "datetime", "When the account was created"),
+        ],
+        "The industry of an account, fixed at inception from its segment alone and never changed. Any difference between industries in the data is a mix effect "
+        "(industries are spread unevenly over segments), not an industry effect. Absent from an estate means industry is unavailable.",
+    ),
+    _sf(
+        "OpportunityLossReason",
+        ("Id",),
+        [
+            F("Id", "id", "Loss episode record id"),
+            F("OpportunityId", "id", "The lost opportunity", ref="Opportunity"),
+            F(
+                "Episode",
+                "int",
+                "1 for the first loss of the opportunity; a reopened deal that is lost again starts episode 2",
+            ),
+            F(
+                "Reason",
+                "string",
+                "The recorded reason; null means the field is supported but was not filled in",
+                nullable=True,
+                choices=(
+                    "Price",
+                    "Competitor",
+                    "No decision",
+                    "Timing",
+                    "Missing capability",
+                    "Went dark",
+                ),
+            ),
+            F("CreatedDate", "datetime", "When the loss was recorded"),
+        ],
+        "The recorded reason of a new-business loss, one row per loss episode while the opportunity is closed lost. It is a recorded reason, not the simulated cause "
+        "of the loss. A correction of the close keeps the row; a reopening clears it (the row is gone); a later loss draws a new one. "
+        "Absent from an estate means loss reasons are unavailable.",
+    ),
 ]
 
 SCHEMAS = {s.name: s for s in _OBJECTS}
 # The contract layer's objects. An estate that does not extract them (an older estate, another
 # adapter) has contracts unavailable, never zero: no file and no manifest entry.
 CONTRACT_LAYER = ("Contract", "Subscription", "OpportunityLineItem")
+# The sales-org extension objects (reporting line, industry, loss reasons): separate objects so
+# that no existing object gains a field or a row; an estate without them has them unavailable.
+SALES_ORG = ("PersonManager", "AccountIndustry", "OpportunityLossReason")
 SYSTEMS: dict[str, tuple[str, ...]] = {}
 for _s in _OBJECTS:
     SYSTEMS[_s.system] = (*SYSTEMS.get(_s.system, ()), _s.name)
