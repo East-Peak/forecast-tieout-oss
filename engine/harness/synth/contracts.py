@@ -163,8 +163,12 @@ class Book:
     subscriptions: list[dict] = field(default_factory=list)  # every version
     lines: list[list[dict]] = field(default_factory=list)  # each line's versions
     opps: list[BookOpp] = field(default_factory=list)
+    segments: dict[str, str] = field(
+        default_factory=dict
+    )  # account -> segment, frozen at inception
 
     def extend(self, other: "Book") -> None:
+        self.segments.update(other.segments)
         self.contracts += other.contracts
         self.subscriptions += other.subscriptions
         self.lines += other.lines
@@ -187,7 +191,7 @@ class _Customer:
         self.annual = win.amounts[-1][
             1
         ]  # the first contract's price: annual / quantity, corrected
-        self.book = Book()
+        self.book = Book(segments={win.account_id: win.segment})
 
     def line(self, opp_id, movement, seats, versions, booking, start, boundary) -> str:
         """`versions`: [(recorded at, annual cents)]; a new-business line restates with its amount."""
