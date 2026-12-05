@@ -64,6 +64,31 @@ const coarserThan = (level, stageId) => {
   return grain && (level === "total" || level === "segment") && LEVEL_DEPTH[level] < grain.depth ? `by ${grain.name}` : "";
 };
 
+// ---- where a rate is stated, from the order the grid is in -------------------------------------------------
+
+const GRAIN = { win_rate: ["segment", "source_group"], sales_cycle_median: ["segment", "source_group"], mql_to_opportunity: ["source"] };
+const DIM_WORD = { segment: "segment", source_group: "source group", source: "source" };
+/** A source belongs to one group, so a row split by source is the same grain with or without its group. */
+const grainSet = (dims) => new Set(dims.includes("source") ? dims.filter((d) => d !== "source_group") : dims);
+
+/**
+ * What to put in a cell that has no estimate: "by source group" when splitting the rows this order shows reaches the grain
+ * the engine states it at, "stated by ..." when none of them does, nothing on a row already at or below that grain.
+ */
+export function hintFor(row, stageId, dims) {
+  const grain = GRAIN[stageId];
+  if (!grain) return "";
+  const order = ORDERS[row.hierarchy ?? "segment"];
+  const depth = row.level === "total" ? 0 : order.indexOf(row.level) + 1;
+  const mine = new Set(order.slice(0, depth));
+  if (grain.every((d) => mine.has(d))) return "";
+  for (let n = depth + 1; n <= dims.length; n++) {
+    const reach = grainSet(dims.slice(0, n));
+    if (reach.size === grain.length && grain.every((d) => reach.has(d))) return `by ${DIM_WORD[grain.filter((d) => !mine.has(d)).at(-1)]}`;
+  }
+  return `stated by ${grain.map((d) => DIM_WORD[d]).join(" and ")}`;
+}
+
 // a rate or a cycle has no in-year actual (it would be censored); its figure is the engine's modeled value
 const isModeled = (stage) => stage.kind === "rate" || stage.kind === "days";
 const figureOf = (cell, stage) => (isModeled(stage) ? (cell.modeled ?? null) : cell.actual);
@@ -110,7 +135,7 @@ export function columnScope(rows, stage) {
 }
 
 /** What one cell draws: the figure, its verdict against plan, a bar, and the two lines beneath. `level` is the row's. */
-export function cellFigures(cell, stage, period, level = "source", cells = null) {
+export function cellFigures(cell, stage, period, level = "source", cells = null, hint = undefined) {
   const p = asPeriod(period);
   const sub = p.kind !== "todate" && p.kind !== "full"; // a quarter or a month
   const pv = periodValues(cells ?? { [stage.id]: cell }, stage, p);
@@ -123,7 +148,8 @@ export function cellFigures(cell, stage, period, level = "source", cells = null)
   const hasLine = pv.lineForecast !== null && pv.lineForecast !== undefined;
   // a row the run has no forecast for says so, where a forecast would have shown (not in a closed period, which expects none)
   const noForecast = !modeled && has && !aheadOnly && !hasLine && (!sub || p.hasAhead);
-  const left = aheadOnly ? "Forecast" : hasLine ? `Forecast ${brief(pv.lineForecast, stage.unit)}` : noForecast ? "no forecast" : basis;
+  const notCompared = modeled && has && cell.evidence_scope?.comparable === false; // an estimate over a different basis than its plan: shown, not scored
+  const left = notCompared ? (basis ? `modeled, ${basis}` : "modeled") : aheadOnly ? "Forecast" : hasLine ? `Forecast ${brief(pv.lineForecast, stage.unit)}` : noForecast ? "no forecast" : basis;
   const plan = pv.plan;
   const why = !has ? (modeled ? (cell.modeled_note ?? cell.actual_note) : cell.actual_note) ?? cell.plan_note
     : lowerBound(cell, stage) ? cell.actual_note
@@ -134,7 +160,7 @@ export function cellFigures(cell, stage, period, level = "source", cells = null)
     pct: "",
     verdict: "none",
     bar: null,
-    left: has ? left : cell.not_applicable ? "" : coarserThan(level, stage.id),
+    left: has ? left : cell.not_applicable ? "" : (hint ?? coarserThan(level, stage.id)),
     right: has ? "no plan" : "",
     why,
     fy: pv.fy,
@@ -144,6 +170,7 @@ export function cellFigures(cell, stage, period, level = "source", cells = null)
     planSig: has && plan !== null ? scopeSig(cell.plan_scope) : null,
     noForecastNote: noForecast && cell.forecast_scope?.excluded?.length ? scopeText("forecast", cell.forecast_scope, stage) : null,
   };
+  if (notCompared) return { ...out, right: plan === null ? "no plan" : `plan ${brief(plan, stage.unit)}`, why: cell.evidence_scope.comparable_reason ?? out.why };
   if (!has || plan === null || plan === 0) return out;
   const open = pv.open;
   const shown = open ? pv.forecast : value;
@@ -165,6 +192,46 @@ const asPeriod = (period) => (typeof period === "string" ? { kind: period === "t
 export function forecastUses(cell, stage) {
   if (stage.id !== "average_deal" || cell.modeled == null) return null;
   return `The forecast uses ${show(cell.modeled, stage.unit)}${cell.basis ? `, estimated from ${count(cell.basis.count)} ${cell.basis.noun}` : ""}`;
+}
+
+const WINDOW_TEXT = [
+  (w) => w.offers_per_mql_months && `MQLs and offers ${w.offers_per_mql_months[0]} to ${w.offers_per_mql_months[1]}${w.offers_per_admission_months ? `, and admissions ${w.offers_per_admission_months[0]} to ${w.offers_per_admission_months[1]}` : ""}`,
+  (w) => w.created_after && `deals created ${w.created_after} to ${w.created_through}`,
+  (w) => w.closed_after && `deals closed ${w.closed_after} to ${w.closed_through}`,
+];
+
+/** What an estimate stands on, in plain sentences: why it is not set against the plan, what it leaves out, the window it was estimated over. */
+export function evidenceLines(cell) {
+  const scope = cell.evidence_scope;
+  if (!scope) return [];
+  const lines = [];
+  if (scope.comparable === false && scope.comparable_reason) lines.push(`Not compared with the plan: ${scope.comparable_reason}`);
+  const byReason = new Map();
+  for (const x of scope.excluded ?? []) byReason.set(x.reason, [...(byReason.get(x.reason) ?? []), x.lane.split(" / ").join(", ")]);
+  for (const [reason, lanes] of byReason) lines.push(`Leaves out ${lanes.join(" and ")} (${reason}).`);
+  const window = scope.window && WINDOW_TEXT.map((f) => f(scope.window)).find(Boolean);
+  if (window) lines.push(`Estimated from ${window}.`);
+  return lines;
+}
+
+const ADDITIVE = new Set(["mqls", "opportunities_created", "won_deals", "bookings"]);
+const ABOVE = { stated: (row) => `Stated ${LEVEL_NAME[row.level] ?? ""} target`.replace("  ", " "), derived: () => "Sum of the stated lines", implied: () => "Implied by the plan's inputs" };
+const BELOW = { stated: "stated lines", derived: "sums of stated lines", implied: "implied by the plan's inputs" };
+
+/**
+ * Where a row's annual plan is not the sum of the plans of the rows beneath it in this order (a stated target above plans
+ * implied by the plan's inputs), one sentence saying so; null where they add up, or there is nothing to compare.
+ */
+export function planSumNote(funnel, row, stageId) {
+  if (!ADDITIVE.has(stageId)) return null;
+  const kids = funnel.rows.filter((r) => r.parent === row.id).map((r) => r.cells[stageId]).filter((c) => !(c.plan === null && c.plan_scope));
+  const cell = row.cells[stageId];
+  if (!kids.length || cell.plan === null || kids.some((c) => c.plan === null)) return null;
+  const sum = kids.reduce((total, c) => total + c.plan, 0);
+  if (Math.abs(sum - cell.plan) <= Math.max(kids.length, 1e-6 * Math.abs(cell.plan))) return null;
+  const bases = [...new Set(kids.map((c) => c.plan_basis))];
+  const below = bases.length === 1 ? BELOW[bases[0]] : "of mixed bases";
+  return `${ABOVE[cell.plan_basis]?.(row) ?? "Plan"}; not the sum of the plans beneath, which are ${below}.`;
 }
 
 /** The columns to draw: the funnel's order, with the two secondary stages only when asked for. */
@@ -192,7 +259,8 @@ export function funnelRows(funnel, lanes) {
     const what = splitName(funnel, row);
     const name = rowScope(funnel, row).crumb;
     const tip = !expandable ? null : isOpen ? `Hide the ${what}s of ${name}` : `Split ${name} by ${what}`;
-    out.push({ ...row, indent: Math.max(0, depth - 1), expandable, open: isOpen, tip });
+    const planNotes = Object.fromEntries([...ADDITIVE].map((id) => [id, planSumNote(funnel, row, id)]).filter(([, note]) => note));
+    out.push({ ...row, indent: Math.max(0, depth - 1), expandable, open: isOpen, tip, planNotes });
     if (row.level === "total" || (expandable && open.has(row.id))) childrenOf(funnel, row.id).forEach((c) => walk(c, depth + 1));
   };
   funnel.rows.filter((r) => r.parent === null).forEach(walk);
@@ -393,9 +461,11 @@ export function cellTitle(funnel, row, stage, period) {
   else if (!sub && cell.forecast !== null) lines.push(`Annual forecast ${fmt(cell.forecast)}`);
   const name = isModeled(stage) ? "Plan" : p.kind === "todate" ? "Plan to date" : sub ? `Plan${when}` : "Annual plan";
   lines.push(pv.plan === null ? `No plan${cell.plan_note ? `: ${cell.plan_note}` : ""}` : `${name} ${fmt(pv.plan)}${cell.plan_basis === "implied" ? ` (${IMPLIED})` : ""}`);
+  const sum = planSumNote(funnel, row, stage.id);
+  if (sum) lines.push(sum);
   if (pv.fy) lines.push("A full-year figure; it is not available by month.");
   const uses = forecastUses(cell, stage);
-  return uses ? [...lines, uses] : lines;
+  return [...lines, ...(uses ? [uses] : []), ...evidenceLines(cell)];
 }
 
 // ---- the drawer for a cell with nothing further behind it ----------------------------------------
@@ -424,6 +494,6 @@ export function figuresDrawer(funnel, row, stage, period) {
   ];
   const scopeNotes = [...new Set(boxes.map((b) => b.note).filter(Boolean))];
   const first = isModeled(stage) ? cell.modeled_note : cell.actual_note;
-  const notes = [first, forecastUses(cell, stage), implied ? null : sub && plan === null ? (cell.monthly_note ?? cell.plan_note) : cell.plan_note].filter(Boolean);
+  const notes = [first, forecastUses(cell, stage), implied ? null : sub && plan === null ? (cell.monthly_note ?? cell.plan_note) : cell.plan_note, planSumNote(funnel, row, stage.id), ...evidenceLines(cell)].filter(Boolean);
   return { crumb: path.join(" › ") || totalLabel(row), title: stage.label, period: p, boxes, scopeNotes, notes };
 }

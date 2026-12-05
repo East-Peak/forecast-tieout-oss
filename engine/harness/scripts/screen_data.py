@@ -512,7 +512,7 @@ def funnel_blocks(raw: dict | None, b: GapBridge | None, by_item: dict) -> dict:
     if raw is None:
         return unavailable("the funnel's inputs were not supplied")
     items = [_item_entry(i, None) for i in b.items]
-    return funnel_data.funnel_block(raw, items, set(by_item))
+    return funnel_data.funnel_block(raw, items, by_item)
 
 
 # ---- the item behind the screen ------------------------------------------------------------------
@@ -1855,6 +1855,13 @@ def _plan_sealed(cell: dict) -> bool:
     return cell.get("plan_scope") is not None and cell["plan"] is None
 
 
+NOT_SUMMED = "the parent's plan is a stated or derived target; the rows beneath carry plans implied by the plan's inputs, so they are not expected to sum"
+
+
+def _not_summed(parents: int) -> str:
+    return f"{parents} parent row{'s' if parents != 1 else ''}: {NOT_SUMMED}"
+
+
 def _children_sum_checks(
     funnel_rows: list[dict], prefix: str, scope_prefix: str
 ) -> list[dict]:
@@ -1869,7 +1876,7 @@ def _children_sum_checks(
     for stage in funnel_data.MEASURED:
         unit = "cents" if stage == "bookings" else "count"
         for field in ("actual", "forecast", "plan"):
-            gaps = []
+            gaps, mixed = [], 0
             for parent, kids in ((p, k) for p, k in children.items() if p):
                 cells = [
                     rows[parent]["cells"][stage],
@@ -1880,7 +1887,10 @@ def _children_sum_checks(
                     field == "plan"
                 ):  # lines of different bases (stated, implied) do not add
                     live = [c for c in cells[1:] if not _plan_sealed(c)]
-                    if values[0] is None or any(c["plan"] is None for c in live) or len({c["plan_basis"] for c in [cells[0], *live]}) > 1:  # fmt: skip
+                    if values[0] is None or any(c["plan"] is None for c in live):
+                        continue
+                    if len({c["plan_basis"] for c in [cells[0], *live]}) > 1:
+                        mixed += 1
                         continue
                     gaps.append(abs(sum(c["plan"] for c in live) - values[0]))
                     continue
@@ -1909,7 +1919,9 @@ def _children_sum_checks(
                     gaps.append(abs(sum(parts) - values[0]))
             checks.append(_check(f"{prefix}:{stage}:{field}", max(gaps, default=0), 0,
                                  0 if unit == "cents" else RATE_TOLERANCE, unit=unit, compared=len(gaps),
-                                 reason="no parent had every child's figure"))  # fmt: skip
+                                 reason=_not_summed(mixed) if mixed else "no parent had every child's figure"))  # fmt: skip
+            if mixed and gaps:  # some parents were compared; say that the others were not, never leave them out
+                checks.append(_skipped(f"{scope_prefix}_plan_not_compared:{stage}", _not_summed(mixed)))
     return checks + _scope_checks(funnel_rows, rows, children, scope_prefix)
 
 
@@ -1986,13 +1998,33 @@ def _leaf_checks(funnel_rows: list[dict]) -> list[dict]:
 SEGMENT_ORDER, OTHER_ORDERS = "segment", tuple(h for h in funnel_data.ORDERS if h not in ("segment", "source_group"))  # fmt: skip
 
 
+def _order_shape_check(funnel_rows: list[dict]) -> dict:
+    """Exactly the five orders the page asks for, each with one total row and every segment-by-source leaf of the segment
+    order: an order that is missing, extra, short or doubled fails rather than passing for want of rows."""
+    rows = {r["id"]: r for r in funnel_rows}
+    parents = {r["parent"] for r in funnel_rows}
+    wrong = len({r["hierarchy"] for r in funnel_rows} ^ set(funnel_data.ORDERS))
+    leaves = lambda order: {
+        (p.get("segment"), p.get("source"))
+        for r in funnel_rows
+        if r["hierarchy"] == order and r["id"] not in parents
+        for p in [_path(rows, r)]
+    }
+    want = leaves(SEGMENT_ORDER)
+    for order in funnel_data.ORDERS:
+        wrong += abs(sum(r["level"] == "total" and r["hierarchy"] == order for r in funnel_rows) - 1)
+        wrong += len(want ^ leaves(order)) + int(not want)
+    return _check("funnel_row_orders_are_complete", wrong, 0, unit="count", compared=len(funnel_data.ORDERS),
+                  reason="the funnel has no rows")  # fmt: skip
+
+
 def _row_order_checks(funnel_rows: list[dict]) -> list[dict]:
     """The source first orders against the segment order: every leaf (a segment's source, the row with no children)
     is the same cell, and every order's total row is the segment order's total."""
     rows = {r["id"]: r for r in funnel_rows}
     parents = {r["parent"] for r in funnel_rows}
     leaf = lambda order: {
-        (p["segment"], p["source"]): r
+        (p.get("segment"), p.get("source")): r
         for r in funnel_rows
         if r["hierarchy"] == order and r["id"] not in parents
         for p in [_path(rows, r)]
@@ -2010,6 +2042,7 @@ def _row_order_checks(funnel_rows: list[dict]) -> list[dict]:
                reason="no source first order has rows"),
         _check("funnel_row_orders_totals_equal_segment_total", bad, 0, unit="count", compared=len(totals) - 1,
                reason="the funnel has one row order"),
+        _order_shape_check(funnel_rows),
     ]  # fmt: skip
 
 
@@ -2104,6 +2137,7 @@ def _monthly_funnel_checks(funnel: dict) -> list[dict]:
             found = gaps[field]
             checks.append(_check(f"funnel_monthly_{name}:{stage}", max(found, default=0), 0, rounded if "plan" in field else exact,
                                  unit=unit, compared=len(found), reason="no cell had a series to compare"))  # fmt: skip
+        mixed = 0
         for field in ("actual", "forecast", "plan"):
             found = []
             for parent, kids in ((p, k) for p, k in children.items() if p):
@@ -2112,6 +2146,7 @@ def _monthly_funnel_checks(funnel: dict) -> list[dict]:
                 if not top["monthly"] or any(not k["monthly"] for k in mine):
                     continue
                 if field == "plan" and len({c["plan_basis"] for c in [top, *mine]}) > 1:
+                    mixed += 1
                     continue
                 for i, e in enumerate(top["monthly"]):
                     if (field == "actual") != closed(e) and field != "plan":
@@ -2142,6 +2177,8 @@ def _monthly_funnel_checks(funnel: dict) -> list[dict]:
                     found.append(abs(sum(v or 0 for v in values) - e[field]))
             checks.append(_check(f"funnel_monthly_children_sum_to_parent:{stage}:{field}", max(found, default=0), 0,
                                  rounded if field == "plan" else exact, unit=unit, compared=len(found), reason="no parent had every child's month"))  # fmt: skip
+        if mixed:
+            checks.append(_skipped(f"funnel_monthly_plan_not_compared:{stage}", _not_summed(mixed)))
     return checks
 
 
@@ -2180,11 +2217,10 @@ def _funnel_checks(doc: dict) -> list[dict]:
             "funnel_source_group_children_sum_to_parent",
             "funnel_source_group",
         )
-        + [  # an order whose plan rows are all of mixed bases has nothing to compare there: no check, not a skipped one
+        + [
             c
             for order in OTHER_ORDERS
             for c in _children_sum_checks(by_order(order), f"funnel_{order.replace('-', '_')}_children_sum_to_parent", f"funnel_{order.replace('-', '_')}")  # fmt: skip
-            if c["status"] != "skipped"
         ]
         + _leaf_checks(funnel["rows"])
         + _row_order_checks(funnel["rows"])
@@ -2255,13 +2291,15 @@ def run_checks(doc: dict) -> list[dict]:
 
 
 def list_unavailable(node, path: str = "") -> list[dict]:
-    """Every cell the engine could not supply or only substituted, with where it is."""
+    """Every cell the engine could not supply or only substituted, with where it is. The document's own index is not
+    one of them, so indexing a document again gives the same list."""
     if isinstance(node, dict):
         if node.get("status") in STATUSES:
             return [{"path": path, "status": node["status"], "reason": node["reason"]}]
         return [
             u
             for k, v in node.items()
+            if path or k != "unavailable"
             for u in list_unavailable(v, f"{path}.{k}" if path else k)
         ]
     if isinstance(node, list):

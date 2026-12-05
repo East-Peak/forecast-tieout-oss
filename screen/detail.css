@@ -327,4 +327,8 @@ details.cfam[open] > summary::before { transform: rotate(45deg); top: 14px; }
 .cmem li { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink-2); }
 .cmem li.failed { color: var(--behind-text); font-weight: 500; }
 .cmem .cd { white-space: nowrap; }
+.cfams.quiet { margin-top: 12px; }
+.cfam.quiet .cl { font-weight: 400; color: var(--ink-2); }
+.cmem li.nc { display: block; }
+.cmem li.nc .cd { display: block; margin-top: 2px; white-space: normal; color: var(--ink-3); }
 .indep { font-style: normal; font-size: 11px; color: var(--ink-3); margin-left: 6px; cursor: help; }

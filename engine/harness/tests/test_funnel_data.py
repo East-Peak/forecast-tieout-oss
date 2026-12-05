@@ -168,7 +168,7 @@ ITEMS = [item("win_rate", WIN, 0.13), item("average_deal", WIN, 2_000_000.0, 16.
 
 
 def block(src=None, items=ITEMS, ids=("win_rate|" + WIN,)):
-    return funnel_data.funnel_block(src or sources(), items, set(ids))
+    return funnel_data.funnel_block(src or sources(), items, ids if isinstance(ids, dict) else set(ids))
 
 
 def cell(b, row, stage):
@@ -222,6 +222,7 @@ def test_every_cell_carries_the_documented_fields():
         "monthly_note",
         "forecast_scope",
         "plan_scope",
+        "evidence_scope",
     }
     assert all(set(c) == keys for r in block()["rows"] for c in r["cells"].values())
 
@@ -248,7 +249,7 @@ def test_a_rate_is_modeled_at_the_lane_the_plan_states_it_and_its_actual_is_not_
 def test_a_rate_has_no_modeled_value_where_the_engine_has_none_and_says_so():
     for row in ("total", "Alpha", "Alpha/Marketing/Paid"):
         c = cell(block(), row, "win_rate")
-        assert c["modeled"] is None and "no evidence value" in c["modeled_note"]
+        assert c["modeled"] is None and c["modeled_note"] == "the engine states win rate only per segment and source group"
         assert c["basis"] is None and "censored" in c["actual_note"]
     c = cell(block(), "Alpha/Marketing", "sales_cycle_median")
     assert c["modeled"] is None and c["modeled_note"] == "no estimate for this lane"
@@ -596,7 +597,7 @@ def test_a_source_group_rows_plan_is_summed_lanes_of_the_plan_run_when_nothing_i
 
 def test_a_rate_across_segments_is_null_and_says_where_it_is_stated():
     c = cell(block(), "group:Marketing", "win_rate")
-    assert c["modeled"] is None and "per segment and source group" in c["modeled_note"]
+    assert c["modeled"] is None and c["modeled_note"].startswith("the engine states") and "per segment and source group" in c["modeled_note"]
     assert c["plan"] is None and c["plan_basis"] == "absent"
 
 
@@ -699,9 +700,9 @@ def test_a_source_rows_plan_goes_through_the_same_basis_rules_as_any_other_row()
 
 
 def test_a_rate_at_a_source_across_segments_is_null_and_says_where_it_is_stated():
-    for stage in ("win_rate", "mql_to_opportunity", "sales_cycle_median"):
+    for stage, where in (("win_rate", "per segment and source group"), ("mql_to_opportunity", "per source"), ("sales_cycle_median", "per segment and source group")):
         c = cell(block(), "source-segment:Paid", stage)
-        assert c["modeled"] is None and "per segment and source group" in c["modeled_note"]
+        assert c["modeled"] is None and c["modeled_note"].startswith("the engine states") and where in c["modeled_note"]
         assert c["plan"] is None and c["plan_basis"] == "absent"
         assert c["actual"] is None and "censored" in c["actual_note"]
 
@@ -710,6 +711,52 @@ def test_the_average_deal_of_a_source_is_its_bookings_over_its_won_deals():
     c = cell(block(), "source-segment:Paid", "average_deal")
     assert (c["actual"], c["forecast"]) == (100, round(1600 / 9))
     assert c["actual_note"] == "bookings over deals won"
+
+
+# ---- what an estimate stands on ---------------------------------------------------------------------
+
+WINDOW = {"created_after": "2023-07-31", "created_through": "2025-07-21", "recency_months": 24}
+EVIDENCE = {
+    "win_rate|" + WIN: {
+        "comparable": False, "comparable_reason": "the plan's figure and the model's are not the same statistic",
+        "estimation_window": WINDOW,
+        "raw": {"complete": False, "lanes_excluded": [{"lane": "segment=Beta;source=Paid", "reason": "no MQLs in the window"}]},
+    }
+}
+
+
+def test_an_estimate_carries_its_window_its_exclusions_and_whether_it_compares_with_the_plan():
+    c = cell(block(ids=EVIDENCE), "Alpha/Marketing", "win_rate")
+    assert c["evidence_scope"] == {
+        "comparable": False,
+        "comparable_reason": "the plan's figure and the model's are not the same statistic",
+        "window": WINDOW,
+        "excluded": [{"lane": "Beta / Paid", "reason": "no MQLs in the window"}],
+    }
+
+
+def test_a_cell_with_no_evidence_behind_it_has_no_scope_and_a_complete_estimate_has_no_exclusions():
+    b = block(ids=EVIDENCE)
+    assert cell(b, "Alpha/Marketing/Paid", "win_rate")["evidence_scope"] is None
+    assert cell(b, "Alpha/Marketing", "mqls")["evidence_scope"] is None
+    whole = {"win_rate|" + WIN: {"comparable": None, "estimation_window": WINDOW, "raw": {"complete": True, "lanes_excluded": []}}}
+    scope = cell(block(ids=whole), "Alpha/Marketing", "win_rate")["evidence_scope"]
+    assert scope["excluded"] == [] and scope["comparable"] is None and scope["window"] == WINDOW
+
+
+def test_the_same_estimate_in_a_source_group_row_of_every_order_carries_the_same_scope():
+    b = block(ids=EVIDENCE)
+    assert cell(b, "group:Marketing/Alpha", "win_rate")["evidence_scope"] == cell(b, "Alpha/Marketing", "win_rate")["evidence_scope"]
+
+
+def test_where_an_estimate_is_stated_is_said_as_a_fact_about_the_stage_never_as_a_pointer_to_rows():
+    b = block()
+    for row in ("total", "Alpha", "Alpha/Marketing/Paid", "group:Marketing", "source-segment:Paid", "segment-source:Alpha"):
+        c = cell(b, row, "win_rate")
+        assert c["modeled_note"] == "the engine states win rate only per segment and source group", row
+        assert "beneath" not in c["modeled_note"] and "win_rate" not in c["modeled_note"]
+    assert cell(b, "source-segment:Paid", "mql_to_opportunity")["modeled_note"] == "the engine states MQL to opportunity only per source"
+    assert cell(b, "total", "sales_cycle_median")["modeled_note"] == "the engine states sales cycle only per segment and source group"
 
 
 # ---- the opportunity records ---------------------------------------------------------------------
@@ -1169,8 +1216,8 @@ def test_every_new_check_passes_on_a_consistent_funnel_and_compared_something():
         for n in found
         if n.startswith(("funnel_monthly", "funnel_source_group", "funnel_opportunity"))
     ]
-    assert all(found[n]["status"] == "ok" for n in names), [
-        found[n] for n in names if found[n]["status"] != "ok"
+    assert all(found[n]["status"] == "ok" for n in names if "plan_not_compared" not in n), [
+        found[n] for n in names if found[n]["status"] != "ok" and "plan_not_compared" not in n
     ]
     assert "funnel_opportunity_records_equal_opportunities_created" in names
     assert "funnel_source_group_leaves_equal_segment_leaves" in names
@@ -1230,7 +1277,7 @@ def test_every_source_first_order_is_checked_for_children_leaves_and_total():
     found = checks(block())
     for order in ("source_group_source_segment", "source_segment", "segment_source"):
         names = [n for n in found if n.startswith(f"funnel_{order}_children_sum_to_parent")]
-        assert len(names) >= 11 and all(found[n]["status"] == "ok" for n in names), order  # a plan on mixed bases has no check, never a failed one
+        assert len(names) == 12 and all(found[n]["status"] in ("ok", "skipped") for n in names), order  # a plan on mixed bases is said not compared, never failed
         assert found[f"funnel_{order}_forecast_scope_matches_children"]["status"] in ("ok", "skipped")
     assert found["funnel_row_orders_leaves_equal_segment_leaves"]["status"] == "ok"
     assert found["funnel_row_orders_totals_equal_segment_total"]["status"] == "ok"
@@ -1252,6 +1299,40 @@ def test_a_source_first_rows_records_must_match_its_opportunities_created():
     broken = copy.deepcopy(block())
     cell(broken, "source-segment:Paid", "opportunities_created")["actual"] += 1
     assert checks(broken)["funnel_opportunity_records_equal_opportunities_created"]["status"] == "failed"
+
+
+def test_a_plan_that_cannot_add_up_to_its_parts_is_said_not_compared_in_every_order_never_dropped():
+    found = checks(block())
+    for prefix in ("funnel", "funnel_source_group", "funnel_source_group_source_segment", "funnel_source_segment", "funnel_segment_source"):
+        mixed = [c for n, c in found.items() if n.startswith(f"{prefix}_plan_not_compared:") or (n.startswith(f"{prefix}_children_sum_to_parent:") and n.endswith(":plan") and c["status"] == "skipped")]
+        assert mixed and all(c["status"] == "skipped" for c in mixed), prefix
+        assert all("not expected to sum" in c["reason"] for c in mixed), prefix
+    reason = found["funnel_segment_source_plan_not_compared:bookings"]["reason"] if "funnel_segment_source_plan_not_compared:bookings" in found else found["funnel_segment_source_children_sum_to_parent:bookings:plan"]["reason"]
+    assert "stated or derived target" in reason and "implied by the plan's inputs" in reason
+    assert all(c["status"] in ("ok", "skipped") for c in found.values())
+
+
+def test_the_monthly_plans_that_do_not_add_up_are_said_not_compared_too():
+    found = checks(block())
+    c = found["funnel_monthly_plan_not_compared:bookings"]
+    assert c["status"] == "skipped" and "not expected to sum" in c["reason"]
+
+
+def test_the_document_must_carry_all_five_orders_each_with_one_total_and_every_segment_source_leaf():
+    name = "funnel_row_orders_are_complete"
+    assert checks(block())[name]["status"] == "ok"
+    gone = copy.deepcopy(block())
+    gone["rows"] = [r for r in gone["rows"] if r["hierarchy"] != "source-segment"]
+    assert checks(gone)[name]["status"] == "failed"
+    short = copy.deepcopy(block())
+    short["rows"] = [r for r in short["rows"] if r["id"] != "segment-source:Beta/Paid"]
+    assert checks(short)[name]["status"] == "failed"
+    twice = copy.deepcopy(block())
+    twice["rows"].append({**next(r for r in twice["rows"] if r["id"] == "source-segment:total"), "id": "source-segment:total2"})
+    assert checks(twice)[name]["status"] == "failed"
+    extra = copy.deepcopy(block())
+    extra["rows"].append({**extra["rows"][0], "id": "x:total", "hierarchy": "mystery"})
+    assert checks(extra)[name]["status"] == "failed"
 
 
 def test_a_missing_or_extra_opportunity_record_fails_the_count_check():
@@ -1277,9 +1358,10 @@ def seed_one():
 
 def test_seed_one_funnel_reconciles_to_the_grid_and_the_deals(seed_one):
     names = [c for c in seed_one["checks"] if c["name"].startswith("funnel_")]
-    assert len(names) == 116 and all(c["status"] == "ok" for c in names), [
-        c for c in names if c["status"] != "ok"
-    ]
+    assert len(names) == 132 and not [c for c in names if c["status"] == "failed"]
+    not_compared = [c for c in names if c["status"] == "skipped"]
+    assert len(not_compared) == 15 and all(c["reason"] for c in not_compared)
+    assert sum("not expected to sum" in c["reason"] for c in not_compared) == 14  # a stated target above plans implied by the plan's inputs; the 15th has no annual MQL plan to compare
     funnel = seed_one["funnel"]
     assert funnel["window"] == {
         "fiscal_year_start": "2025-02-01",
@@ -1422,7 +1504,7 @@ def test_seed_one_source_first_rows_sum_to_the_segment_orders_figures_and_state_
         assert r["cells"]["bookings"]["actual"] == sum(k["cells"]["bookings"]["actual"] for k in kids)
         for stage in ("win_rate", "sales_cycle_median"):
             c = r["cells"][stage]
-            assert c["modeled"] is None and "per segment and source group" in c["modeled_note"]
+            assert c["modeled"] is None and c["modeled_note"].startswith("the engine states") and "per segment and source group" in c["modeled_note"]
         c = r["cells"]["mql_to_opportunity"]  # the engine states this one per source: its value, or why it has none
         assert (c["modeled"] is not None) == (c["modeled_note"] is None)
     entries = {e["item_id"]: e for e in seed_one["bridge"]["Total"]["assumptions"]["items"]}
@@ -1432,3 +1514,20 @@ def test_seed_one_source_first_rows_sum_to_the_segment_orders_figures_and_state_
     assert paid["average_deal"]["actual"] == round(paid["bookings"]["actual"] / paid["won_deals"]["actual"])
     ids = [r["id"] for r in funnel["rows"]]
     assert len(ids) == len(set(ids))
+
+
+def test_seed_one_every_estimate_says_what_it_stands_on_and_the_source_level_rates_do_not_compare_with_the_plan(seed_one):
+    funnel = seed_one["funnel"]
+    paid = cell(funnel, "source-segment:Paid", "mql_to_opportunity")["evidence_scope"]
+    assert paid["comparable"] is False and "same-month" in paid["comparable_reason"]
+    assert paid["excluded"] == [{"lane": "Enterprise / Paid", "reason": "no MQLs in the window: this lane's demand is not MQL-driven"}]
+    assert paid["window"]["offers_per_mql_months"] == ["2024-06", "2025-05"]
+    assert cell(funnel, "source_group-source-segment:Marketing/Paid", "mql_to_opportunity")["evidence_scope"] == paid
+    assert cell(funnel, "source-segment:Events", "mql_to_opportunity")["evidence_scope"]["excluded"] == []
+    cycle = cell(funnel, "Enterprise/Marketing", "sales_cycle_median")["evidence_scope"]  # the two older orders have the same case
+    assert cycle["comparable"] is False and "not the same statistic" in cycle["comparable_reason"]
+    assert cell(funnel, "group:Marketing/Enterprise", "sales_cycle_median")["evidence_scope"] == cycle
+    assert cell(funnel, "Enterprise/Marketing", "win_rate")["evidence_scope"]["comparable"] is None
+    for r in funnel["rows"]:
+        for c in r["cells"].values():
+            assert (c["evidence_scope"] is None) == (c["evidence_id"] is None), r["id"]

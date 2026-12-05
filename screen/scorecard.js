@@ -127,6 +127,7 @@ async function fillChecks() {
     const c = checksView(await res.json());
     const slot = document.querySelector("[data-checks]");
     if (slot) slot.textContent = `${c.passing} of ${c.total}`;
+    if (slot && c.notCompared) slot.insertAdjacentHTML("afterend", `<span class="nc">${c.notCompared} not compared</span>`);
   } catch {
     /* the count is a convenience; the link works without it */
   }

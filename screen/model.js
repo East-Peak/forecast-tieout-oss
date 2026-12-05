@@ -270,15 +270,16 @@ export function checksView(doc) {
     skipped: doc.checks.filter((c) => c.status === "skipped").length,
     failed: doc.checks.filter((c) => c.status === "failed").length,
   };
-  const total = summary.ok + summary.skipped + summary.failed;
+  const total = summary.ok + summary.failed; // the checks that compared something; one that could not is counted apart
   const failing = doc.checks.filter((c) => c.status === "failed");
   const independent = doc.checks.filter((c) => c.kind === "independent").length;
   return {
     total,
     passing: summary.ok,
     skipped: summary.skipped,
+    notCompared: summary.skipped,
     independent,
-    text: `${summary.ok} of ${total} checks pass${summary.skipped > 0 ? `, ${summary.skipped} skipped` : ""}`,
+    text: `${summary.ok} of ${total} checks pass${summary.skipped > 0 ? ` · ${summary.skipped} not compared` : ""}`,
     items: doc.checks.map((c) => ({
       raw: c.name,
       name: readable(c.name),

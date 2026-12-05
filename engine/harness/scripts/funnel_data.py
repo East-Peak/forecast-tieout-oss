@@ -69,9 +69,11 @@ ORDERS = {  # the row orders: name (its dimensions, in order) -> the dimensions 
 }
 LEGACY_IDS = {"segment": "", "source_group": "group:"}  # the first two orders' row ids predate the rest
 LEVEL_OF = {"segment": "segment", "source.group": "source_group", "source": "source"}
-ACROSS = {  # why a rate has no figure at a row that spans segments, by the row's grain
-    "group": ": it is stated per segment and source group (see the rows beneath), not across segments",
-    "source": ": it is stated per segment and source group, not across segments (see each segment split by source group)",
+STATED = {  # what each estimate is, and the grain the engine states it at (a fact about the stage, true at any row)
+    "mql_to_opportunity": ("MQL to opportunity", "per source"),
+    "win_rate": ("win rate", "per segment and source group"),
+    "sales_cycle_median": ("sales cycle", "per segment and source group"),
+    "average_deal": ("average deal", "per segment and source group"),
 }
 IMPLIED_BASIS = "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row"
 
@@ -271,33 +273,42 @@ def _plan_cell(
     )
 
 
-def _evidence_cell(
-    found: dict | None, stage: str, ids: set, across: str | None = None
-) -> dict:
-    """A rate or median shows no actual to date (it would be censored); `modeled` is the engine's evidence value
-    at the lane the plan states it, the one the forecast uses, else null and why."""
+def _lane_label(lane: str) -> str:
+    return " / ".join(parse_lane_key(lane).values())
+
+
+def _evidence_scope(block: dict | None) -> dict | None:
+    """What an estimate stands on, from its evidence view: whether it can be set against the plan, the window it was
+    estimated over, and the lanes it leaves out (null where the view has none)."""
+    if not block:
+        return None
+    raw = block.get("raw") or {}
+    return {
+        "comparable": block.get("comparable"),
+        "comparable_reason": block.get("comparable_reason"),
+        "window": block.get("estimation_window"),
+        "excluded": [{"lane": _lane_label(x["lane"]), "reason": x["reason"]} for x in raw.get("lanes_excluded") or ()],
+    }
+
+
+def _evidence_cell(found: dict | None, stage: str, ids) -> dict:
+    """A rate or median shows no actual to date (it would be censored); `modeled` is the engine's evidence value at the
+    lane the plan states it, the one the forecast uses, else null and why. `ids` holds the evidence views (or, as a set,
+    only which exist); `evidence_scope` carries each estimate's window, exclusions and comparability."""
     if found is None:
-        return {
-            "actual_note": CENSORED,
-            "modeled_note": f"the engine states no evidence value for {stage} at this level"
-            + (ACROSS.get(across) or ""),
-        }  # fmt: skip
+        noun, where = STATED[stage]
+        return {"actual_note": CENSORED, "modeled_note": f"the engine states {noun} only {where}"}
     value = found["evidence_value"]
     field, noun = EVIDENCED[stage]
+    known = found["item_id"] in ids
     return {
         "actual_note": CENSORED,
         "modeled": value,
         "modeled_note": None if value is not None else found["evidence_note"] or "the engine has no evidence value for this lane",
         "basis": None if value is None else {"count": found[field], "noun": noun},
-        "evidence_id": found["item_id"] if found["item_id"] in ids else None,
-    }  # fmt: skip
-
-
-def _across(row: Row) -> str | None:
-    """Which words explain a rate with no figure at a row that spans segments: a source group alone, or a source."""
-    if set(row.dims) == {"source.group"}:
-        return "group"
-    return "source" if set(row.dims) == {"source"} else None
+        "evidence_id": found["item_id"] if known else None,
+        "evidence_scope": _evidence_scope(ids.get(found["item_id"])) if known and hasattr(ids, "get") else None,
+    }
 
 
 def _average_deal(cells: dict) -> None:
@@ -466,7 +477,8 @@ def funnel_block(src: dict, items: list[dict], evidence_ids: set) -> dict:
             cell = {"actual": None, "actual_note": None, "forecast": None, "plan": None, "plan_to_date": None,
                     "plan_basis": None, "plan_note": None, "basis": None, "evidence_id": None,
                     "modeled": None, "modeled_note": None, "not_applicable": False,
-                    "monthly": None, "monthly_note": None, "forecast_scope": None, "plan_scope": None}  # fmt: skip
+                    "monthly": None, "monthly_note": None, "forecast_scope": None, "plan_scope": None,
+                    "evidence_scope": None}  # fmt: skip
             actual_by = {}
             if stage in MEASURED:
                 where = (stage, row.level, tuple(row.dims.values()))
@@ -507,10 +519,7 @@ def funnel_block(src: dict, items: list[dict], evidence_ids: set) -> dict:
                 }
             else:
                 cell.update(
-                    _evidence_cell(
-                        evidence.get((stage, _key(row.dims))), stage, evidence_ids,
-                        across=_across(row),
-                    )
+                    _evidence_cell(evidence.get((stage, _key(row.dims))), stage, evidence_ids)
                 )  # fmt: skip
                 implied = (None, None, {})
             below = [{**cells[k.id][stage], "label": k.label} for k in kids[row.id]]

@@ -9,6 +9,8 @@
 .nav:hover { background: var(--hover); color: var(--ink-2); }
 .nav[aria-current="page"] { background: var(--hover); color: var(--ink); }
 .nav .count { margin-left: auto; font-weight: 400; color: var(--ink-3); }
+.nav.has-nc { height: auto; flex-wrap: wrap; padding-top: 6px; padding-bottom: 6px; }
+.nav .nc { flex-basis: 100%; padding-left: 24px; font-size: 12px; font-weight: 400; color: var(--ink-3); }
 .nav svg { flex: none; }
 .group { padding: 16px 8px 4px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--ink-3); }
 .grow { flex-grow: 1; }
@@ -78,6 +80,7 @@ button.lane[aria-expanded="true"] .chev { transform: rotate(90deg); color: var(-
 .subs { display: flex; width: 100%; justify-content: space-between; gap: 0 6px; font-size: 11px; line-height: 14px; color: var(--ink-3); }
 
 .subs span { min-height: 14px; white-space: nowrap; }
+.subs span.whereis { white-space: normal; }
 /* where the forecast and the plan do not fit one line, every cell stacks forecast over plan, so every row is as tall as the rest and no figure is cut */
 @container (max-width: 179px) { .subs { flex-direction: column; } .subs.solo { align-items: flex-end; } }
 

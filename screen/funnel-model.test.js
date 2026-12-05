@@ -28,6 +28,8 @@ import {
   gridLevel,
   scopeText,
   columnScope,
+  hintFor,
+  planSumNote,
 } from "./funnel-model.js";
 
 const fixture = JSON.parse(readFileSync(new URL("./funnel-test.fixture.json", import.meta.url)));
@@ -862,4 +864,102 @@ test("every lane of every order has a unique slug within its order", () => {
     const slugs = v.rows.filter((r) => r.level !== "total").map((r) => slug(r.id.replace(`${h}:`, "")));
     assert.equal(new Set(slugs).size, slugs.length, h);
   }
+});
+
+// ---- what an estimate stands on ------------------------------------------------------------------------
+
+const SCOPE = {
+  comparable: false,
+  comparable_reason: "the plan states opportunities per MQL; the model's figure is a same-month flow ratio, so it is not a cohort",
+  window: { offers_per_mql_months: ["2024-06", "2025-05"], offers_per_admission_months: ["2024-08", "2025-07"] },
+  excluded: [{ lane: "Enterprise / Paid", reason: "no MQLs in the window: this lane's demand is not MQL-driven" }],
+};
+const rate = (over = {}) => cell({ modeled: 0.2158, basis: { count: 2483, noun: "MQLs" }, plan: 0.17, plan_to_date: 0.17, plan_basis: "stated", evidence_scope: SCOPE, ...over });
+
+test("an estimate that does not compare with the plan shows no verdict, no bar and no percent, and says it is modeled", () => {
+  const f = cellFigures(rate(), stage("mql_to_opportunity"), "full", "source_top");
+  assert.deepEqual([f.verdict, f.bar, f.pct], ["none", null, ""]);
+  assert.equal(f.left, "modeled, 2,483 MQLs");
+  assert.equal(f.right, "plan 17%");
+  assert.match(f.why, /same-month flow ratio/);
+  assert.ok(f.text.startsWith("21.6") || f.text.startsWith("22"), f.text);
+});
+
+test("an estimate that can be set against the plan keeps its verdict and bar", () => {
+  const f = cellFigures(rate({ evidence_scope: { ...SCOPE, comparable: null } }), stage("mql_to_opportunity"), "full", "source_top");
+  assert.notEqual(f.verdict, "none");
+  assert.ok(f.bar && f.pct);
+  assert.equal(f.left, "2,483 MQLs");
+  assert.equal(cellFigures(rate({ evidence_scope: null }), stage("mql_to_opportunity"), "full", "source_top").verdict, "ahead");
+});
+
+test("the hover and the drawer say, in plain words, what the estimate leaves out, the window and why it is not compared", () => {
+  const row = { ...fixture.rows[1], cells: { ...fixture.rows[1].cells, mql_to_opportunity: rate() } };
+  const lines = cellTitle(fixture, row, stage("mql_to_opportunity"), "full");
+  assert.ok(lines.includes("Not compared with the plan: the plan states opportunities per MQL; the model's figure is a same-month flow ratio, so it is not a cohort"), lines.join("|"));
+  assert.ok(lines.includes("Leaves out Enterprise, Paid (no MQLs in the window: this lane's demand is not MQL-driven)."), lines.join("|"));
+  assert.ok(lines.includes("Estimated from MQLs and offers 2024-06 to 2025-05, and admissions 2024-08 to 2025-07."), lines.join("|"));
+  assert.ok(!lines.some((l) => /evidence|engine|mql_to_opportunity|lane/.test(l.replace("this lane's demand", ""))), lines.join("|"));
+  const d = figuresDrawer(fixture, row, stage("mql_to_opportunity"), "full");
+  assert.ok(d.notes.includes("Leaves out Enterprise, Paid (no MQLs in the window: this lane's demand is not MQL-driven)."));
+  assert.ok(d.notes.some((n) => n.startsWith("Not compared with the plan:")));
+});
+
+test("a window of deals reads as a window of deals", () => {
+  const row = { ...fixture.rows[1], cells: { ...fixture.rows[1].cells, win_rate: rate({ evidence_scope: { comparable: null, comparable_reason: null, window: { created_after: "2023-07-31", created_through: "2025-07-21" }, excluded: [] } }) } };
+  assert.ok(cellTitle(fixture, row, stage("win_rate"), "full").includes("Estimated from deals created 2023-07-31 to 2025-07-21."));
+});
+
+// ---- where an estimate is stated, from the order the grid is in ------------------------------------------
+
+const rowIn = (view, id) => view.rows.find((r) => r.id === id);
+
+test("the hint to find a rate is built from the rows this order can reach, and says so where none reaches it", () => {
+  const dims = (h) => ORDERS[h];
+  const hint = (h, id, st, d = dims(h)) => hintFor(rowIn(view(h), id), st, d);
+  assert.equal(hint("segment", "total", "win_rate"), "by source group");
+  assert.equal(hint("segment", "Enterprise", "win_rate"), "by source group");
+  assert.equal(hint("segment", "Enterprise/Marketing", "win_rate"), "");
+  assert.equal(hint("segment", "Enterprise/Marketing/Paid", "win_rate"), "");
+  assert.equal(hint("source_group", "group:Marketing", "win_rate"), "by segment");
+  assert.equal(hint("segment-source", "segment-source:Enterprise", "win_rate"), "stated by segment and source group");
+  assert.equal(hint("segment-source", "segment-source:total", "sales_cycle_median"), "stated by segment and source group");
+  assert.equal(hint("source-segment", "source-segment:Paid", "win_rate"), "stated by segment and source group");
+  assert.equal(hint("source-segment", "source-segment:total", "win_rate"), "stated by segment and source group");
+  assert.equal(hint("source_group-source-segment", "source_group-source-segment:total", "win_rate"), "stated by segment and source group");
+  assert.equal(hint("segment", "Enterprise", "mql_to_opportunity"), "stated by source");
+  assert.equal(hint("source-segment", "source-segment:Paid", "mql_to_opportunity"), "");
+  assert.equal(hint("source-segment", "source-segment:total", "mql_to_opportunity"), "by source");
+  assert.equal(hint("source_group-source-segment", "source_group-source-segment:Marketing", "mql_to_opportunity"), "by source");
+  assert.equal(hint("source-segment", "source-segment:Paid/Enterprise", "mql_to_opportunity"), "");
+});
+
+test("the hint follows the chips in use: a grain no shown row reaches is only said to be stated", () => {
+  assert.equal(hintFor(rowIn(view("segment", 1), "Enterprise"), "win_rate", ["segment"]), "stated by segment and source group");
+  assert.equal(hintFor(rowIn(view("segment", 2), "Enterprise"), "win_rate", ["segment", "source_group"]), "by source group");
+});
+
+// ---- a parent whose plan is not the sum of the plans beneath it ----------------------------------------
+
+test("a stated target above implied plans says so, in words for the order the grid is in", () => {
+  const seg = view("segment-source", 2);
+  assert.equal(planSumNote(seg, rowIn(seg, "segment-source:Enterprise"), "bookings"), "Stated segment target; not the sum of the plans beneath, which are implied by the plan's inputs.");
+  const src = view("source-segment", 2);
+  assert.equal(planSumNote(src, rowIn(src, "source-segment:total"), "won_deals"), "Sum of the stated lines; not the sum of the plans beneath, which are implied by the plan's inputs.");
+  assert.equal(planSumNote(src, rowIn(src, "source-segment:Paid"), "bookings"), null);
+  assert.equal(planSumNote(src, rowIn(src, "source-segment:total"), "win_rate"), null);
+  const old = view("segment");
+  assert.equal(planSumNote(old, rowIn(old, "Enterprise"), "bookings"), "Stated segment target; not the sum of the plans beneath, which are implied by the plan's inputs.");
+  assert.equal(planSumNote(old, rowIn(old, "Enterprise/Marketing"), "bookings"), null);
+  assert.equal(planSumNote(view("segment", 1), rowIn(view("segment", 1), "Enterprise"), "bookings"), null);
+});
+
+test("the rows carry that note for the stage, and the hover and the drawer repeat it", () => {
+  const seg = view("segment-source", 2);
+  const rows = funnelRows(seg, []);
+  const e = rows.find((r) => r.id === "segment-source:Enterprise");
+  assert.match(e.planNotes.bookings, /^Stated segment target/);
+  assert.equal(e.planNotes.mqls ?? null, null);
+  assert.ok(cellTitle(seg, e, realStage("bookings"), "full").some((l) => l.startsWith("Stated segment target;")));
+  assert.ok(figuresDrawer(seg, e, realStage("bookings"), "full").notes.some((l) => l.startsWith("Stated segment target;")));
 });

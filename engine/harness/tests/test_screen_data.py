@@ -2932,3 +2932,11 @@ def test_the_composition_parts_sum_exactly_when_the_cells_carry_real_cents():
         round(float(reopen_open[i, p]) * 100) for i in range(7) for p in range(6)
     )
     assert got["current_spell_cents"] + got["after_reopen_cents"] == got["open_cents"]
+
+
+def test_the_unavailable_index_is_the_same_whether_or_not_the_document_already_carries_one():
+    doc = {"a": screen_data.unavailable("no run"), "b": {"c": [screen_data.unavailable("none")]}}
+    first = screen_data.list_unavailable(doc)
+    assert [u["path"] for u in first] == ["a", "b.c.0"]
+    doc["unavailable"] = first
+    assert screen_data.list_unavailable(doc) == first

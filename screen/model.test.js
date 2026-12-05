@@ -462,14 +462,16 @@ test("unavailable evidence gives no drawer", () => {
 
 // ---- checks, unused inputs ---------------------------------------------------------------------
 
-test("all checks passing: no alert, and the footer counts them", () => {
+test("all checks passing: no alert, and the footer counts them, the ones that compared nothing apart", () => {
   const v = buildView(doc);
   assert.equal(v.alert, null);
   const c = checksView(doc);
-  assert.equal(c.total, doc.checks.length);
-  assert.equal(c.passing, doc.checks.length);
+  const skipped = doc.checks.filter((x) => x.status === "skipped").length;
+  assert.equal(c.total, doc.checks.length - skipped);
+  assert.equal(c.passing, c.total);
+  assert.equal(c.notCompared, skipped);
   assert.equal(c.independent, doc.checks.filter((x) => x.kind === "independent").length);
-  assert.equal(c.text, `${c.total} of ${c.total} checks pass`);
+  assert.equal(c.text, `${c.total} of ${c.total} checks pass${skipped ? ` · ${skipped} not compared` : ""}`);
 });
 
 test("a failing check in a mutated copy surfaces as a top-level alert", () => {
@@ -1015,15 +1017,15 @@ test("the open deals table has no created column; the created date rides on the 
 
 // ---- the checks footer, from check_summary --------------------------------------------------------
 
-test("the checks line reads check_summary: passes of all, skipped only when there are some", () => {
+test("the checks line reads check_summary: passes of those compared, not compared only when there are some", () => {
   const c = checksView(doc);
-  assert.equal(c.text, `${doc.check_summary.ok} of ${doc.checks.length} checks pass`);
-  assert.ok(!/skipped/.test(c.text));
+  const skipped = doc.check_summary.skipped;
+  assert.equal(c.text, `${doc.check_summary.ok} of ${doc.check_summary.ok + doc.check_summary.failed} checks pass${skipped ? ` · ${skipped} not compared` : ""}`);
   const d = clone();
   d.checks[0] = { ...d.checks[0], ok: null, status: "skipped", reason: "nothing was compared", difference_cents: null, difference: null };
-  d.check_summary = { ok: d.checks.length - 1, skipped: 1, failed: 0 };
+  d.check_summary = { ok: doc.check_summary.ok - 1, skipped: doc.check_summary.skipped + 1, failed: 0 };
   const v = checksView(d);
-  assert.equal(v.text, `${d.checks.length - 1} of ${d.checks.length} checks pass, 1 skipped`);
+  assert.equal(v.text, `${d.check_summary.ok} of ${d.check_summary.ok} checks pass · ${d.check_summary.skipped} not compared`);
   assert.equal(v.items[0].status, "skipped");
   assert.equal(v.items[0].reason, "nothing was compared");
   assert.equal(buildView(d).alert, null);
@@ -1032,12 +1034,13 @@ test("the checks line reads check_summary: passes of all, skipped only when ther
 test("a failed check keeps the red alert and each row carries its status", () => {
   const d = clone();
   d.checks[1] = { ...d.checks[1], ok: false, status: "failed", difference_cents: 5, difference: 5 };
-  d.check_summary = { ok: d.checks.length - 1, skipped: 0, failed: 1 };
+  const skipped = doc.check_summary.skipped;
+  d.check_summary = { ok: d.checks.length - 1 - skipped, skipped, failed: 1 };
   const v = buildView(d);
   assert.equal(v.alert.failing.length, 1);
   assert.match(v.alert.text, /1 of \d+ checks fail/);
-  assert.deepEqual(new Set(v.checks.items.map((i) => i.status)), new Set(["ok", "failed"]));
-  assert.equal(v.checks.text, `${d.checks.length - 1} of ${d.checks.length} checks pass`);
+  assert.deepEqual(new Set(v.checks.items.map((i) => i.status)), new Set(["ok", "failed", ...(skipped ? ["skipped"] : [])]));
+  assert.equal(v.checks.text, `${d.checks.length - 1 - skipped} of ${d.checks.length - skipped} checks pass${skipped ? ` · ${skipped} not compared` : ""}`);
 });
 
 // ---- names ---------------------------------------------------------------------------------------

@@ -8,7 +8,7 @@ import { applyOrder, moveSibling, nudgeSibling, moveText, siblingsOf, promoteOf,
 import { installTips } from "./tip.js";
 import { sidebarHtml } from "./shell.js";
 import { dealsHtml, assumptionsHtml, checksHtml } from "./views.js";
-import { forecastUses, cellFigures, cellTitle, drawerFor, visibleStages, funnelRows, toggleLane, encodeHash, decodeHash, headline, displayLabel, totalLabel, legendLabels, gridLevel, columnScope } from "./funnel-model.js";
+import { forecastUses, cellFigures, cellTitle, drawerFor, visibleStages, funnelRows, toggleLane, encodeHash, decodeHash, headline, displayLabel, totalLabel, legendLabels, gridLevel, columnScope, hintFor } from "./funnel-model.js";
 import { resolvePeriod, periodList, hierarchyView } from "./period-model.js";
 
 installTips();
@@ -31,6 +31,7 @@ function renderSidebar() {
     current: state.view,
     href: (view) => `#${encodeHash({ ...state, view, cell: null }, funnel)}`,
     checks: `${checks.passing} of ${checks.total}`,
+    checksNote: checks.notCompared ? `${checks.notCompared} not compared` : "",
     note: doc.meta.synthetic ? "Demo company" : "",
   });
 }
@@ -92,7 +93,8 @@ const dot = (note) => (note ? ` class="sd" title="${esc(note)}"` : "");
 
 function renderCell(row, stage, col) {
   const cell = row.cells[stage.id];
-  const f = cellFigures(cell, stage, period, gridLevel(row), row.cells);
+  const f = cellFigures(cell, stage, period, gridLevel(row), row.cells, hintFor(row, stage.id, state.dims));
+  const planSum = row.planNotes?.[stage.id];
   const open = state.cell?.row === row.id && state.cell.stage === stage.id;
   const lines = cellTitle(grid, row, stage, period);
   const bar = f.bar
@@ -102,7 +104,7 @@ function renderCell(row, stage, col) {
       aria-expanded="${open}" aria-label="${esc(lines.join(". "))}" title="${esc(lines.join("\n"))}">
     <span class="figline"><span class="fig">${esc(f.text)}${f.fy && f.text !== "–" ? `<span class="fytag" title="This is a full-year figure; it is not available by month.">FY</span>` : ""}</span><span class="pct">${esc(f.pct)}</span></span>
     ${bar}
-    <span class="subs${f.left ? "" : " solo"}">${f.left ? `<span${dot(f.noForecastNote ?? (f.forecastSig !== col?.forecast?.sig ? f.forecastNote : null))}>${esc(f.left)}</span>` : ""}<span${f.planNote && f.planSig !== col?.plan?.sig ? dot(f.planNote) : f.why ? ` title="${esc(f.why)}"` : ""}>${esc(f.right)}</span></span>
+    <span class="subs${f.left ? "" : " solo"}">${f.left ? `<span${f.text === "–" ? ` class="whereis"` : dot(f.noForecastNote ?? (f.forecastSig !== col?.forecast?.sig ? f.forecastNote : null))}>${esc(f.left)}</span>` : ""}<span${planSum ? dot([planSum, f.planNote && f.planSig !== col?.plan?.sig ? f.planNote : ""].filter(Boolean).join(" ")) : f.planNote && f.planSig !== col?.plan?.sig ? dot(f.planNote) : f.why ? ` title="${esc(f.why)}"` : ""}>${esc(f.right)}</span></span>
   </button>`;
 }
 
