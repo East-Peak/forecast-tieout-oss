@@ -45,18 +45,37 @@ def _sha(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+DIGITS = 9  # significant digits compared: Mac and Linux agree to about 1e-12 (platform_fingerprint)
+
+
+def _nine(v) -> str:
+    """A float to nine significant digits, magnitudes below 1e-9 folded into zero (complex: both parts)."""
+    if isinstance(v, complex):
+        return f"{_nine(v.real)}{_nine(v.imag)}j"
+    if math.isnan(v):
+        return "nan"
+    if abs(v) < 1e-9:  # noise around zero is absolute, not relative
+        v = 0.0
+    return f"{v + 0.0:.{DIGITS - 1}e}"
+
+
 def canon(x):
     """A JSON-ready, deterministic image of a result object (dataclasses, arrays, containers)."""
     if dataclasses.is_dataclass(x) and not isinstance(x, type):
         return {f.name: canon(getattr(x, f.name)) for f in dataclasses.fields(x)}
     if isinstance(x, np.ndarray) and x.dtype == object:  # bytes would be pointers
         return ["ndarray", "object", list(x.shape), canon(x.ravel().tolist())]
+    if (
+        isinstance(x, np.ndarray) and x.dtype.kind in "fc"
+    ):  # platforms differ in the last bits
+        text = ",".join(_nine(v) for v in np.ascontiguousarray(x).ravel().tolist())
+        return ["ndarray", str(x.dtype), list(x.shape), _sha(text)]
     if isinstance(x, np.ndarray):
         return [
             "ndarray",
             str(x.dtype),
             list(x.shape),
-            hashlib.sha256(x.tobytes()).hexdigest(),
+            hashlib.sha256(np.ascontiguousarray(x).tobytes()).hexdigest(),
         ]
     if isinstance(x, np.generic):
         return canon(x.item())
@@ -70,7 +89,7 @@ def canon(x):
     if isinstance(x, (set, frozenset)):
         return sorted((canon(v) for v in x), key=repr)
     if isinstance(x, float):
-        return "nan" if math.isnan(x) else repr(x)
+        return _nine(x)
     if isinstance(x, date):
         return x.isoformat()
     if x is None or isinstance(x, (str, int, bool)):

@@ -49,3 +49,16 @@ def test_every_extract_date_and_both_pipeline_dates_are_covered(baseline):
             "2025-07-31",
         }
         assert any(key.endswith("plan_file/plan_lines") for key in digests["extracts"])
+
+
+def test_digests_ignore_last_bit_float_noise_between_platforms_but_not_real_change():
+    import numpy as np
+
+    from engine.harness.tests.contract_layer_baseline import digest
+
+    a = np.array([1.0, 123456.789012345, 1e-7, -2.5, 0.0])
+    assert digest(a) == digest(np.nextafter(a, np.inf))
+    assert digest(a) != digest(a * (1 + 1e-6))
+    assert digest({"x": 0.1 + 0.2}) == digest({"x": 0.3})
+    assert digest(-0.0) == digest(0.0)
+    assert digest(np.array([1, 2])) != digest(np.array([1.0, 2.0]))
