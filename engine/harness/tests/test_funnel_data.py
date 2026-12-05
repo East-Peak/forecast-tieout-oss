@@ -1813,7 +1813,11 @@ def seed_one():
 
 
 def test_seed_one_funnel_reconciles_to_the_grid_and_the_deals(seed_one):
-    names = [c for c in seed_one["checks"] if c["name"].startswith("funnel_")]
+    names = [
+        c
+        for c in seed_one["checks"]
+        if c["name"].startswith("funnel_") and not c["name"].startswith("funnel_facts_")
+    ]
     assert len(names) == 142 and not [c for c in names if c["status"] == "failed"]
     not_compared = [c for c in names if c["status"] == "skipped"]
     assert len(not_compared) == 15 and all(c["reason"] for c in not_compared)

@@ -89,7 +89,7 @@ from engine.harness.scripts.backtest_dev import (
     generate_company,
 )
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 FISCAL_YEAR_START_MONTH = 2
 ROUNDING_TOLERANCE_CENTS = 100
 RATE_TOLERANCE = 1e-9
@@ -1356,6 +1356,28 @@ def deals_block(raw: dict | None, grid: dict, as_of: date) -> dict:
     }
 
 
+def attribute_deals(deals: dict, facts: dict | None) -> None:
+    """Give each won and open deal row its region and owner, from the same governed queries as the funnel's facts: a won
+    deal's owner is the one at the close, an open deal's the one on the as-of date. A row the queries do not list has
+    neither (null), and the count of those is stated."""
+    if not facts or "closed_won" not in deals:
+        return
+    missing = {}
+    for kind, name in (("won", "closed_won"), ("open", "open")):
+        lost = 0
+        for row in deals[name]:
+            region, owner = facts["by_deal"][kind].get(row["id"], (None, None))
+            row["region"], row["owner"] = region, owner
+            lost += region is None
+        missing[name] = lost
+    deals["definitions"] = {
+        **deals["definitions"],
+        "region": "the catalog's region as of the deal's creation; Unknown where the account has no country the rules place",
+        "owner": "closed_won: the owner at the close (the catalog's booking_owner); open: the owner on the as-of date",
+    }
+    deals["rows_without_region_or_owner"] = missing
+
+
 # ---- the checks ----------------------------------------------------------------------------------
 
 INDEPENDENT = "independent"
@@ -2001,6 +2023,238 @@ def _leaf_checks(funnel_rows: list[dict]) -> list[dict]:
                    reason="the funnel has no source rows")]  # fmt: skip
 
 
+FACT_STAGES = (
+    ("opportunities_created", 5),
+    ("won_deals", 6),
+    ("bookings", 7),
+)  # a stage and its column of an actual fact
+
+
+def _lane_of(row: dict) -> tuple[str, str]:
+    """A deal row's segment and source, from its lane name."""
+    parts = dict(p.split("=", 1) for p in row["source_lane"].split(";"))
+    return parts["segment"], parts["source"]
+
+
+def _tally(rows, key, count=lambda r: 1) -> dict:
+    out = defaultdict(int)
+    for r in rows:
+        out[key(r)] += count(r)
+    return out
+
+
+def _gap(left: dict, right: dict) -> int:
+    """The summed absolute difference of two tallies over the keys of either."""
+    return sum(
+        abs(left.get(k, 0) - right.get(k, 0)) for k in left.keys() | right.keys()
+    )
+
+
+def _facts_checks(doc: dict) -> list[dict]:
+    """The facts behind a region or owner split against the figures the document already states: every lane's monthly and
+    to-date actuals, the total, the open balance against the grid (and the deals with no known lane against the
+    document), the records and the Deals rows against the facts, and every owner id against the owner table."""
+    funnel = doc["funnel"]
+    if not _usable(funnel) or "facts" not in funnel:
+        return []
+    facts, rows = funnel["facts"], {r["id"]: r for r in funnel["rows"]}
+    months = facts["months"]
+    leaves = {
+        (p["segment"], p["source"]): r
+        for r in funnel["rows"]
+        if r["hierarchy"] == "segment-source" and r["level"] == "source"
+        for p in [_path(rows, r)]
+    }
+    by_month, residual = defaultdict(lambda: defaultdict(int)), defaultdict(int)
+    for stage, col in FACT_STAGES:
+        for r in facts["actual"]["rows"]:
+            by_month[stage][r[0], r[1], r[4]] += r[col]
+    for segment, source, month, n in facts["unattributed"]["rows"]:
+        residual[segment, source, month] += n
+    checks = []
+    for stage, _ in FACT_STAGES:
+        extra = residual if stage == "opportunities_created" else {}
+        month_gaps, todate_gaps = [], []
+        for (segment, source), leaf in leaves.items():
+            cell = leaf["cells"][stage]
+            mine = [
+                by_month[stage][segment, source, m] + extra.get((segment, source, m), 0)
+                for m in months
+            ]
+            for entry in cell.get("monthly", []):
+                if entry["month"] in months and entry["actual"] is not None:
+                    month_gaps.append(
+                        abs(mine[months.index(entry["month"])] - entry["actual"])
+                    )
+            if cell["actual"] is not None:
+                todate_gaps.append(abs(sum(mine) - cell["actual"]))
+        lane_total = sum(
+            v for (seg, src, _), v in by_month[stage].items() if (seg, src) in leaves
+        ) + sum(extra.values())
+        everything = sum(by_month[stage].values()) + sum(extra.values())
+        total = rows["total"]["cells"][stage]["actual"]
+        shown = (
+            lane_total if stage == "opportunities_created" else everything
+        )  # admissions of a deal with no lane are in no snapshot lane
+        checks += [
+            _check(
+                f"funnel_facts_equal_leaf_monthly_actuals:{stage}",
+                max(month_gaps, default=0),
+                0,
+                unit="count" if stage != "bookings" else "cents",
+                compared=len(month_gaps),
+                reason="no lane had a monthly actual",
+            ),
+            _check(
+                f"funnel_facts_equal_leaf_actual_to_date:{stage}",
+                max(todate_gaps, default=0),
+                0,
+                unit="count" if stage != "bookings" else "cents",
+                compared=len(todate_gaps),
+                reason="no lane had an actual",
+            ),
+            _check(
+                f"funnel_facts_equal_total_actual:{stage}",
+                0 if total is None else shown - total,
+                0,
+                unit="count" if stage != "bookings" else "cents",
+                compared=0 if total is None else 1,
+                reason="the total has no actual",
+            ),
+        ]
+    known = lambda r: (r[0], r[1]) in leaves
+    grid, segments = doc["grid"], [s for s in doc["grid"] if s != "Total"]
+    open_rows = facts["open"]["rows"]
+    for label, col, field in (
+        ("deals", 4, "open_deal_count"),
+        ("amount", 5, "open_amount_known_cents"),
+        ("missing_amount", 6, "open_deals_missing_amount"),
+    ):
+        gaps = [
+            abs(
+                sum(r[col] for r in open_rows if known(r) and r[0] == s)
+                - grid[s][field]
+            )
+            for s in segments
+        ]
+        gaps.append(
+            abs(sum(r[col] for r in open_rows if known(r)) - grid["Total"][field])
+        )
+        checks.append(
+            _check(
+                f"funnel_facts_open_equals_grid:{label}",
+                max(gaps),
+                0,
+                unit="cents" if label == "amount" else "count",
+            )
+        )
+    checks.append(
+        _check(
+            "funnel_facts_open_without_known_lane_equals_document",
+            sum(r[4] for r in open_rows if not known(r)),
+            doc.get("open_deals_without_known_lane") or 0,
+            unit="count",
+        )
+    )
+    records = [
+        r
+        for r in funnel["records"]["opportunities"]
+        if (r.get("counted") or "")[:7] in months
+    ]
+    mine = _tally(
+        records,
+        lambda r: (
+            r["segment"],
+            r["source"],
+            r["region"],
+            r["owner"],
+            r["counted"][:7],
+        ),
+    )
+    theirs = {
+        (r[0], r[1], r[2], r[3], r[4]): r[5] for r in facts["actual"]["rows"] if r[5]
+    }
+    checks.append(
+        _check(
+            "funnel_facts_opportunity_records_agree",
+            _gap(mine, theirs),
+            0,
+            unit="count",
+            compared=len(mine | theirs),
+            reason="no opportunity record or fact",
+        )
+    )
+    deals = doc["deals"]
+    if _usable(deals):
+        won = [r for r in deals["closed_won"] if r["closed"][:7] in months]
+        rows_won = _tally(
+            won, lambda r: (*_lane_of(r), r.get("region"), r.get("owner"))
+        )
+        facts_won = _tally(
+            [r for r in facts["actual"]["rows"] if known(r) and r[6]],
+            lambda r: (r[0], r[1], r[2], r[3]),
+            lambda r: r[6],
+        )
+        cents_won = _tally(
+            won,
+            lambda r: (*_lane_of(r), r.get("region"), r.get("owner")),
+            lambda r: r["amount_cents"] or 0,
+        )
+        facts_cents = _tally(
+            [r for r in facts["actual"]["rows"] if known(r) and r[7]],
+            lambda r: (r[0], r[1], r[2], r[3]),
+            lambda r: r[7],
+        )
+        checks.append(
+            _check(
+                "funnel_facts_won_deal_rows_agree",
+                _gap(rows_won, facts_won) + _gap(cents_won, facts_cents),
+                0,
+                unit="count",
+                compared=len(rows_won | facts_won),
+                reason="no won deal row or fact",
+            )
+        )
+        live = deals["open"]
+        rows_open = _tally(
+            live, lambda r: (*_lane_of(r), r.get("region"), r.get("owner"))
+        )
+        facts_open = _tally(
+            [r for r in open_rows if known(r)],
+            lambda r: (r[0], r[1], r[2], r[3]),
+            lambda r: r[4],
+        )
+        checks.append(
+            _check(
+                "funnel_facts_open_deal_rows_agree",
+                _gap(rows_open, facts_open),
+                0,
+                unit="count",
+                compared=len(rows_open | facts_open),
+                reason="no open deal row or fact",
+            )
+        )
+        named = {r.get("owner") for r in deals["closed_won"] + live}
+    else:
+        named = set()
+    named |= (
+        {r[3] for r in facts["actual"]["rows"]}
+        | {r[3] for r in open_rows}
+        | {r["owner"] for r in funnel["records"]["opportunities"]}
+    )
+    checks.append(
+        _check(
+            "funnel_facts_owner_ids_are_in_the_owner_table",
+            len(named - set(funnel["owners"])),
+            0,
+            unit="count",
+            compared=len(named),
+            reason="no owner id",
+        )
+    )
+    return checks
+
+
 SEGMENT_ORDER, OTHER_ORDERS = "segment", tuple(h for h in funnel_data.ORDERS if h not in ("segment", "source_group"))  # fmt: skip
 
 
@@ -2424,6 +2678,7 @@ def _funnel_checks(doc: dict) -> list[dict]:
         + _lane_checks(doc)
         + _record_checks(funnel)
         + _monthly_funnel_checks(funnel)
+        + _facts_checks(doc)
     )
 
 
@@ -2568,6 +2823,7 @@ def assemble(
         "reconciliation_sources": sources,
         "sensitivity": sensitivity_block(sensitivity),
     }
+    attribute_deals(doc["deals"], (explore.get("funnel") or {}).get("facts"))
     doc["funnel"] = funnel_blocks(explore.get("funnel"), b, doc["evidence_by_item"])
     _link_items(doc)
     doc["checks"] = run_checks(doc)

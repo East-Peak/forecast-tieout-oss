@@ -2943,3 +2943,242 @@ def test_the_unavailable_index_is_the_same_whether_or_not_the_document_already_c
     assert [u["path"] for u in first] == ["a", "b.c.0"]
     doc["unavailable"] = first
     assert screen_data.list_unavailable(doc) == first
+
+
+# ---- the facts behind a region or owner split: additive actuals and the open balance, with their checks ------------------
+
+
+@pytest.fixture(scope="session")
+def seed_one_light_document():
+    """Seed one without the sensitivity runs (which the facts do not depend on): about two minutes quicker."""
+    root = generated_dir(CompanyParams.for_variant("demand_limited"), 1)
+    return screen_data.build(root, "demand_limited", 1, sensitivity=False)
+
+
+def _facts_checks(doc):
+    return {
+        c["name"]: c
+        for c in screen_data.run_checks(doc)
+        if c["name"].startswith("funnel_facts_")
+    }
+
+
+def _broken(doc, change):
+    broken = copy.deepcopy(doc)
+    change(broken)
+    return _facts_checks(broken)
+
+
+def test_seed_one_carries_the_facts_their_owners_and_the_clocks(
+    seed_one_light_document,
+):
+    funnel = seed_one_light_document["funnel"]
+    facts = funnel["facts"]
+    assert seed_one_light_document["schema_version"] == 8
+    assert facts["actual"]["columns"][:5] == [
+        "segment",
+        "source",
+        "region",
+        "owner",
+        "month",
+    ]
+    assert facts["open"]["as_of"] == seed_one_light_document["meta"]["as_of"]
+    assert {r[2] for r in facts["actual"]["rows"]} == {"North America", "EMEA"}
+    assert set(funnel["owners"]) >= {r[3] for r in facts["actual"]["rows"]} | {
+        r[3] for r in facts["open"]["rows"]
+    }
+    assert funnel["owners"]["005SY0000000025"] == {
+        "name": "Eli Samplewood",
+        "role": "AE",
+        "left": "2025-06-17",
+    }  # a departed rep stays
+    assert all(
+        "region" in r and "owner" in r for r in funnel["records"]["opportunities"]
+    )
+    deals = seed_one_light_document["deals"]
+    assert all(
+        "region" in r and "owner" in r for r in deals["closed_won"] + deals["open"]
+    )
+    assert set(facts["owner_clocks"]) == {
+        "opportunities_created",
+        "won_deals",
+        "bookings_cents",
+        "lost_deals",
+        "open",
+    }
+
+
+def test_seed_one_facts_totals_are_the_figures_the_grid_states(seed_one_light_document):
+    facts = seed_one_light_document["funnel"]["facts"]
+    total = {
+        c: sum(r[i] for r in facts["actual"]["rows"])
+        for i, c in enumerate(facts["actual"]["columns"])
+        if i > 4
+    }
+    row = {r["id"]: r for r in seed_one_light_document["funnel"]["rows"]}["total"][
+        "cells"
+    ]
+    assert total["won_deals"] == row["won_deals"]["actual"] == 212
+    assert total["bookings_cents"] == row["bookings"]["actual"] == 582_440_000
+    attributed = sum(
+        r[5] for r in facts["actual"]["rows"] if r[0] != "Unknown" or r[1] != "Unknown"
+    )
+    unattributed = sum(r[3] for r in facts["unattributed"]["rows"])
+    assert attributed + unattributed == row["opportunities_created"]["actual"] == 804
+    open_ = facts["open"]["rows"]
+    assert (
+        sum(r[4] for r in open_)
+        == seed_one_light_document["grid"]["Total"]["open_deal_count"]
+        == 151
+    )
+    assert (
+        sum(r[5] for r in open_)
+        == seed_one_light_document["grid"]["Total"]["open_amount_known_cents"]
+    )
+
+
+def test_seed_one_facts_checks_ran_passed_and_compared_something(
+    seed_one_light_document,
+):
+    found = _facts_checks(seed_one_light_document)
+    assert {
+        "funnel_facts_equal_leaf_monthly_actuals:opportunities_created",
+        "funnel_facts_equal_leaf_monthly_actuals:won_deals",
+        "funnel_facts_equal_leaf_monthly_actuals:bookings",
+        "funnel_facts_equal_leaf_actual_to_date:opportunities_created",
+        "funnel_facts_equal_leaf_actual_to_date:won_deals",
+        "funnel_facts_equal_leaf_actual_to_date:bookings",
+        "funnel_facts_equal_total_actual:opportunities_created",
+        "funnel_facts_equal_total_actual:won_deals",
+        "funnel_facts_equal_total_actual:bookings",
+        "funnel_facts_open_equals_grid:deals",
+        "funnel_facts_open_equals_grid:amount",
+        "funnel_facts_open_equals_grid:missing_amount",
+        "funnel_facts_open_without_known_lane_equals_document",
+        "funnel_facts_opportunity_records_agree",
+        "funnel_facts_won_deal_rows_agree",
+        "funnel_facts_open_deal_rows_agree",
+        "funnel_facts_owner_ids_are_in_the_owner_table",
+    } <= set(found)
+    assert len(found) == 17
+    assert all(c["status"] == "ok" for c in found.values()), [
+        c for c in found.values() if c["status"] != "ok"
+    ]
+
+
+def _move_a_won_fact(doc):
+    row = next(
+        r
+        for r in doc["funnel"]["facts"]["actual"]["rows"]
+        if r[6] and r[0] != "Unknown"
+    )
+    row[6] += 1
+
+
+def _move_a_booking(doc):
+    row = next(r for r in doc["funnel"]["facts"]["actual"]["rows"] if r[7])
+    row[7] += 100
+
+
+def _drop_an_admission(doc):
+    row = next(r for r in doc["funnel"]["facts"]["actual"]["rows"] if r[5])
+    row[5] -= 1
+
+
+def test_a_fact_that_no_longer_adds_to_its_lane_or_the_total_fails_its_check(
+    seed_one_light_document,
+):
+    won = _broken(seed_one_light_document, _move_a_won_fact)
+    assert (
+        won["funnel_facts_equal_leaf_monthly_actuals:won_deals"]["status"] == "failed"
+    )
+    assert won["funnel_facts_equal_leaf_actual_to_date:won_deals"]["status"] == "failed"
+    assert won["funnel_facts_equal_total_actual:won_deals"]["status"] == "failed"
+    assert (
+        _broken(seed_one_light_document, _move_a_booking)[
+            "funnel_facts_equal_leaf_monthly_actuals:bookings"
+        ]["status"]
+        == "failed"
+    )
+    assert _broken(seed_one_light_document, _drop_an_admission)["funnel_facts_equal_leaf_monthly_actuals:opportunities_created"]["status"] == "failed"  # fmt: skip
+
+
+def test_an_open_balance_that_no_longer_adds_to_the_grid_fails_its_check(
+    seed_one_light_document,
+):
+    def count(doc):
+        doc["funnel"]["facts"]["open"]["rows"][0][4] += 1
+
+    def amount(doc):
+        doc["funnel"]["facts"]["open"]["rows"][0][5] += 1
+
+    def lost_lane(doc):
+        doc["open_deals_without_known_lane"] = (
+            doc["open_deals_without_known_lane"] or 0
+        ) + 1
+
+    assert (
+        _broken(seed_one_light_document, count)["funnel_facts_open_equals_grid:deals"][
+            "status"
+        ]
+        == "failed"
+    )
+    assert (
+        _broken(seed_one_light_document, amount)[
+            "funnel_facts_open_equals_grid:amount"
+        ]["status"]
+        == "failed"
+    )
+    assert (
+        _broken(seed_one_light_document, lost_lane)[
+            "funnel_facts_open_without_known_lane_equals_document"
+        ]["status"]
+        == "failed"
+    )
+
+
+def test_a_record_whose_region_or_owner_disagrees_with_the_facts_fails(
+    seed_one_light_document,
+):
+    def record_region(doc):
+        r = doc["funnel"]["records"]["opportunities"][0]
+        r["region"] = "EMEA" if r["region"] != "EMEA" else "North America"
+
+    def won_owner(doc):
+        doc["deals"]["closed_won"][0]["owner"] = "005SY0000000099"
+
+    def open_region(doc):
+        r = doc["deals"]["open"][0]
+        r["region"] = "EMEA" if r["region"] != "EMEA" else "North America"
+
+    assert (
+        _broken(seed_one_light_document, record_region)[
+            "funnel_facts_opportunity_records_agree"
+        ]["status"]
+        == "failed"
+    )
+    assert (
+        _broken(seed_one_light_document, won_owner)["funnel_facts_won_deal_rows_agree"][
+            "status"
+        ]
+        == "failed"
+    )
+    assert (
+        _broken(seed_one_light_document, open_region)[
+            "funnel_facts_open_deal_rows_agree"
+        ]["status"]
+        == "failed"
+    )
+
+
+def test_an_owner_missing_from_the_table_fails_the_check(seed_one_light_document):
+    def drop(doc):
+        owner = doc["funnel"]["facts"]["actual"]["rows"][0][3]
+        del doc["funnel"]["owners"][owner]
+
+    assert (
+        _broken(seed_one_light_document, drop)[
+            "funnel_facts_owner_ids_are_in_the_owner_table"
+        ]["status"]
+        == "failed"
+    )
