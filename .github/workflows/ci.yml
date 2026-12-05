@@ -52,7 +52,7 @@ jobs:
           flag() { if "${@:2}"; then echo "$1=true"; else echo "$1=false"; fi >> "$GITHUB_OUTPUT"; }
           # The screen reads the document the harness writes, so either one changing runs the screen tests.
           flag screen touched '^(screen|engine/harness)/'
-          flag harness touched '^(engine/harness/|engine/requirements)'
+          flag harness touched '^(engine/harness/|engine/requirements|\.github/workflows/ci\.yml$)'
           # The committed screen document must be what the engine writes: rebuilt here whenever either side changes.
           flag document touched '^(engine/harness/|engine/requirements|screen/data/)'
           flag app outside_harness
@@ -172,10 +172,17 @@ jobs:
           PY
 
   # The harness: contract, evidence, catalog and planning model. Independent of the other jobs.
+  # The suite is split by test file across six machines that run at once: every test file lands in exactly one
+  # slice (its position in the sorted list, modulo six), so the slices together are the whole suite.
   harness:
     needs: changes
     if: needs.changes.outputs.harness == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
 
@@ -188,8 +195,37 @@ jobs:
       - name: Install Python deps
         run: pip install -r engine/requirements-dev.txt
 
-      - name: Tests
-        run: python -m pytest engine/harness/tests -n auto
+      - name: Tests (slice ${{ matrix.slice }} of 6)
+        env:
+          SLICE: ${{ matrix.slice }}
+        run: |
+          mapfile -t files < <(ls engine/harness/tests/test_*.py | LC_ALL=C sort | awk -v s="$SLICE" '(NR - 1) % 6 == s')
+          printf '%s test files in this slice\n' "${#files[@]}"
+          python -m pytest "${files[@]}" -n auto --durations=25
+
+  # Checks on the harness that are not the test suite.
+  harness-checks:
+    needs: changes
+    if: needs.changes.outputs.harness == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: engine/requirements-dev.txt
+
+      - name: Install Python deps
+        run: pip install -r engine/requirements-dev.txt
+
+      - name: Every test file is in a slice
+        run: |
+          # The slices take test_*.py; a test file with any other name would run nowhere.
+          stray="$(grep -lE '^(async )?def test_|^class Test' engine/harness/tests/*.py | grep -Ev '/test_[^/]*\.py$' || true)"
+          if [ -n "$stray" ]; then printf 'tests outside test_*.py:\n%s\n' "$stray"; exit 1; fi
 
       - name: Generator determinism
         run: python -m engine.harness.synth --verify --variant capacity_constrained --seed 1
