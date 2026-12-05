@@ -65,10 +65,11 @@ export function moveText(funnel, order, id) {
   return `${displayLabel(row)} moved to position ${now.indexOf(id) + 1} of ${now.length}`;
 }
 
-const PROMOTE = { source_group: "Group by source group first", segment: "Group by segment first" };
+const PROMOTE = { source_group: "Group by source group first", segment: "Group by segment first", source: "Group by source first" };
 
 /** Where dropping this lane on the top band takes the grid: the dimension to put first, and the band's words. Null if it cannot. */
-export function promoteOf(row) {
-  const second = (row.level === "source_group" && (row.hierarchy ?? "segment") === "segment") || (row.level === "segment" && row.hierarchy === "source_group");
+export function promoteOf(row, funnel) {
+  const parent = funnel.rows.find((r) => r.id === row.parent);
+  const second = parent && funnel.rows.find((r) => r.id === parent.parent)?.level === "total";
   return second ? { dim: row.level, label: PROMOTE[row.level] } : null;
 }

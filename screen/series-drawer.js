@@ -4,6 +4,7 @@ import { cellDrawer, opportunitiesTable } from "./model.js";
 import { figuresDrawer, rowScope, totalLabel } from "./funnel-model.js";
 import { seriesView } from "./series-model.js";
 import { emptyFilters } from "./deals-model.js";
+import { recordScope, isFiltered, filterChips } from "./filter-model.js";
 
 const RECORD_OPTIONS = {
   won: { id: "won", label: "Won deals" },
@@ -18,7 +19,11 @@ const RECORDS = { opportunities_created: ["opps"], won_deals: ["won"], bookings:
  * show, so an average deal with evidence offers the link to it.
  */
 export function seriesDrawer(doc, grid, row, stage, period, opts = {}, known = null) {
-  const scope = rowScope(grid, row);
+  const filters = opts.filters ?? {};
+  const limit = isFiltered(filters) ? recordScope(doc.funnel, row, filters) : null;
+  const own = rowScope(grid, row);
+  // under the page's filters the records are the deals of the segments and sources the row stands for there
+  const scope = limit ? { ...own, segment: limit.segments?.length === 1 ? limit.segments[0] : own.segment, segments: limit.segments && limit.segments.length > 1 ? limit.segments : null, sources: limit.sources ?? own.sources } : own;
   const base = figuresDrawer(grid, row, stage, period);
   const cell = row.cells[stage.id];
   const kinds = RECORDS[stage.id] ?? null;
@@ -26,13 +31,14 @@ export function seriesDrawer(doc, grid, row, stage, period, opts = {}, known = n
   const tableFor = (kind) => {
     if (kind === "opps") return opportunitiesTable(grid.records.opportunities, scope, period.year);
     const cellKind = kind === "won" ? "closed" : "forecast";
-    return cellDrawer(doc, scope.segment, cellKind, { sources: scope.sources, crumb: scope.crumb }).table;
+    return cellDrawer(doc, scope.segment, cellKind, { sources: scope.sources, segments: scope.segments, crumb: scope.crumb }).table;
   };
-  const composition = stage.id === "bookings" && !scope.sources ? cellDrawer(doc, scope.segment, "forecast").composition : null;
+  const composition = stage.id === "bookings" && !scope.sources && !limit ? cellDrawer(doc, scope.segment, "forecast").composition : null;
   return {
     kind: "series",
     title: stage.label,
     subtitle: scope.crumb || totalLabel(row),
+    pageFilters: filterChips(filters).map((c) => c.label),
     period,
     boxes: base.boxes,
     scopeNotes: base.scopeNotes,

@@ -270,15 +270,16 @@ export function checksView(doc) {
     skipped: doc.checks.filter((c) => c.status === "skipped").length,
     failed: doc.checks.filter((c) => c.status === "failed").length,
   };
-  const total = summary.ok + summary.skipped + summary.failed;
+  const total = summary.ok + summary.failed; // the checks that compared something; one that could not is counted apart
   const failing = doc.checks.filter((c) => c.status === "failed");
   const independent = doc.checks.filter((c) => c.kind === "independent").length;
   return {
     total,
     passing: summary.ok,
     skipped: summary.skipped,
+    notCompared: summary.skipped,
     independent,
-    text: `${summary.ok} of ${total} checks pass${summary.skipped > 0 ? `, ${summary.skipped} skipped` : ""}`,
+    text: `${summary.ok} of ${total} checks pass${summary.skipped > 0 ? ` · ${summary.skipped} not compared` : ""}`,
     items: doc.checks.map((c) => ({
       raw: c.name,
       name: readable(c.name),
@@ -730,11 +731,12 @@ function dealRow(d, extra) {
 
 /** True where no source filter is set, or the deal came through one of the named sources. */
 const inSources = (d, sources) => !sources || sources.includes(sourceName(d.source_lane));
+const inSegments = (d, segments) => !segments || segments.includes(d.segment);
 
-function closedTable(doc, name, { segmentColumn = false, sources = null } = {}) {
+function closedTable(doc, name, { segmentColumn = false, sources = null, segments = null } = {}) {
   const months = doc.monthly[name].filter((m) => m.closed);
   const last = months.length ? months[months.length - 1].month : "";
-  const mine = doc.deals.closed_won.filter((d) => (name === "Total" || d.segment === name) && inSources(d, sources));
+  const mine = doc.deals.closed_won.filter((d) => (name === "Total" || d.segment === name) && inSources(d, sources) && inSegments(d, segments));
   const inGrid = mine.filter((d) => isoMonth(d.closed) <= last);
   const later = mine.filter((d) => isoMonth(d.closed) > last);
   const laterCents = sum(later.map((d) => (typeof d.amount_cents === "number" ? d.amount_cents : 0)));
@@ -756,10 +758,10 @@ function closedTable(doc, name, { segmentColumn = false, sources = null } = {}) 
   });
 }
 
-function openTable(doc, name, { segmentColumn = false, sources = null } = {}) {
+function openTable(doc, name, { segmentColumn = false, sources = null, segments = null } = {}) {
   const basis = doc.deals.expected_by_deal?.available ? doc.deals.expected_by_deal.basis : null;
   const rows = doc.deals.open
-    .filter((d) => (name === "Total" || d.segment === name) && inSources(d, sources))
+    .filter((d) => (name === "Total" || d.segment === name) && inSources(d, sources) && inSegments(d, segments))
     .map((d) => {
       const age = days(d.age_days);
       const expected = { kind: "value", text: fmtDollars(d.expected_cents_fiscal_year) };
@@ -801,7 +803,7 @@ function openTable(doc, name, { segmentColumn = false, sources = null } = {}) {
  */
 export function opportunitiesTable(records, scope, months) {
   const status = (s) => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
-  const mine = records.filter((r) => (scope.segment === "Total" || r.segment === scope.segment) && (!scope.sources || scope.sources.includes(r.source)));
+  const mine = records.filter((r) => (scope.segment === "Total" || r.segment === scope.segment) && (!scope.segments || scope.segments.includes(r.segment)) && (!scope.sources || scope.sources.includes(r.source)));
   const rows = mine.map((r) => {
     const amt = amountCell(r.amount_cents);
     const counted = r.counted && r.counted !== r.created ? r.counted : null;
@@ -926,9 +928,9 @@ function compositionView(doc, name) {
 const CELL_TITLES = { target: "Plan", plan: "Implied plan", closed: "Bookings to date", forecast: "Forecast" };
 
 /** What opens behind a grid cell, or null for the gap cell, which opens the row instead. */
-export function cellDrawer(doc, name, cell, { active = null, segmentColumn = false, sources = null, crumb = null } = {}) {
+export function cellDrawer(doc, name, cell, { active = null, segmentColumn = false, sources = null, segments = null, crumb = null } = {}) {
   if (!CELL_TITLES[cell] || !doc.grid[name]) return null;
-  if (sources && (cell === "closed" || cell === "forecast")) return laneDealsDrawer(doc, name, cell, sources, crumb);
+  if ((sources || segments) && (cell === "closed" || cell === "forecast")) return laneDealsDrawer(doc, name, cell, sources, crumb, segments);
   const g = doc.grid[name];
   const closedTarget = sum(doc.monthly[name].filter((m) => m.closed && typeof m.target_cents === "number").map((m) => m.target_cents));
   const fig = (label, cents, wasCents = null) => ({
@@ -959,8 +961,8 @@ export function cellDrawer(doc, name, cell, { active = null, segmentColumn = fal
 }
 
 /** The deals behind one source group or source: the table alone, with its own counts (the month chart is the segment's). */
-function laneDealsDrawer(doc, name, cell, sources, crumb) {
-  const table = cell === "closed" ? closedTable(doc, name, { sources }) : openTable(doc, name, { sources });
+function laneDealsDrawer(doc, name, cell, sources, crumb, segments = null) {
+  const table = cell === "closed" ? closedTable(doc, name, { sources, segments }) : openTable(doc, name, { sources, segments });
   const cents = sum(table.rows.map((r) => r.cents ?? 0));
   const totals =
     cell === "closed"
@@ -1718,7 +1720,7 @@ function rowView(doc, name, { sc, on, unit, shareOf }) {
   };
 }
 
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 7;
 
 function requireSchema(doc) {
   if (doc.schema_version !== SCHEMA_VERSION) {

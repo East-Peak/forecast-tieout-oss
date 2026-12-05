@@ -9,6 +9,8 @@
 .nav:hover { background: var(--hover); color: var(--ink-2); }
 .nav[aria-current="page"] { background: var(--hover); color: var(--ink); }
 .nav .count { margin-left: auto; font-weight: 400; color: var(--ink-3); }
+.nav.has-nc { height: auto; flex-wrap: wrap; padding-top: 6px; padding-bottom: 6px; }
+.nav .nc { flex-basis: 100%; padding-left: 24px; font-size: 12px; font-weight: 400; color: var(--ink-3); }
 .nav svg { flex: none; }
 .group { padding: 16px 8px 4px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--ink-3); }
 .grow { flex-grow: 1; }
@@ -78,6 +80,7 @@ button.lane[aria-expanded="true"] .chev { transform: rotate(90deg); color: var(-
 .subs { display: flex; width: 100%; justify-content: space-between; gap: 0 6px; font-size: 11px; line-height: 14px; color: var(--ink-3); }
 
 .subs span { min-height: 14px; white-space: nowrap; }
+.subs span.whereis { white-space: normal; }
 /* where the forecast and the plan do not fit one line, every cell stacks forecast over plan, so every row is as tall as the rest and no figure is cut */
 @container (max-width: 179px) { .subs { flex-direction: column; } .subs.solo { align-items: flex-end; } }
 
@@ -142,6 +145,13 @@ button.lane[aria-expanded="true"] .chev { transform: rotate(90deg); color: var(-
 .dim:focus-visible .nudge, .dim:focus-within .nudge { display: inline-flex; }
 .dim .nudge i { display: block; width: 16px; height: 18px; border-radius: 4px; font-style: normal; font-size: 15px; line-height: 16px; text-align: center; color: var(--ink-2); cursor: pointer; }
 .dim .nudge i:hover { background: var(--line); }
+.dim .rm { display: block; width: 16px; height: 18px; margin-right: -4px; border-radius: 4px; font-style: normal; font-size: 15px; line-height: 17px; text-align: center; color: var(--ink-3); cursor: pointer; }
+.dim .rm:hover { background: var(--line); color: var(--ink); }
+.addsplit { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px dashed var(--line-strong); border-radius: var(--radius-control); background: transparent; font-size: 13px; font-weight: 500; color: var(--ink-2); cursor: pointer; }
+.addsplit:hover { background: var(--hover); color: var(--ink); }
+.addwrap { margin-left: 2px; }
+.pmenu.addmenu { left: 0; right: auto; top: 34px; width: max-content; min-width: 200px; }
+.addmenu .pitem b, .addmenu .pitem span { white-space: nowrap; }
 .chip.first { position: relative; margin-left: 10px; }
 .chip.first::before { content: ""; position: absolute; left: -11px; top: 4px; bottom: 4px; width: 1px; background: var(--line-strong); }
 .textbtn { height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius-control); background: transparent; font-size: 13px; color: var(--ink-2); cursor: pointer; }
@@ -175,6 +185,18 @@ button.lane[aria-expanded="true"] .chev { transform: rotate(90deg); color: var(-
 .nav .count.pending { min-width: 66px; text-align: right; }
 
 /* the strip's right-hand controls: at the right of the row, or, with the drawer open, a row of their own at the right */
+/* the bar: the row split on one side, the filters beside it; two lines when narrow */
+.path { row-gap: 10px; column-gap: 28px; }
+.psplit, .pfilter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.chip .flabel { padding: 0; border: 0; background: transparent; font: inherit; color: inherit; cursor: pointer; }
+.chip .flabel:hover { text-decoration: underline; text-underline-offset: 3px; }
+.chip.fixed { height: 24px; padding: 0 8px; font-size: 12px; color: var(--ink-2); background: var(--hover); border-color: var(--line); cursor: default; }
+.addwrap .why { display: none; position: absolute; left: 0; top: 34px; z-index: 6; width: max-content; max-width: 260px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-control); background: var(--paper); font-size: 12px; line-height: 16px; color: var(--ink-2); }
+.addsplit[aria-disabled="true"] { color: var(--ink-3); cursor: not-allowed; }
+.addsplit[aria-disabled="true"]:hover { background: transparent; color: var(--ink-3); }
+.addsplit[aria-disabled="true"]:hover + .why, .addsplit[aria-disabled="true"]:focus-visible + .why, .addwrap .why.on { display: block; }
+.fvmenu { top: 34px; }
+.fchip .fvmenu { left: -10px; }
 .pathtools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 @media (min-width: 776px) { .main.with-drawer .pathtools { flex-basis: 100%; justify-content: flex-end; } }
 

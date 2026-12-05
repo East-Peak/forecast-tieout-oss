@@ -104,14 +104,32 @@ test("an order naming rows of the other hierarchy, or nothing real, is dropped",
   assert.deepEqual(decodeHash("", doc.funnel).order, []);
 });
 
-test("a second-level lane can be promoted to the top; a segment's source cannot", () => {
+test("a second-level lane can be promoted to the top, in any order; nothing deeper can", () => {
+  const f = doc.funnel;
   const row = (g, id) => g.rows.find((r) => r.id === id);
-  assert.deepEqual(promoteOf(row(seg, "Enterprise/Marketing")), { dim: "source_group", label: "Group by source group first" });
-  assert.deepEqual(promoteOf(row(grp, "group:Marketing/Enterprise")), { dim: "segment", label: "Group by segment first" });
-  assert.equal(promoteOf(row(seg, "Enterprise")), null);
-  assert.equal(promoteOf(row(seg, "total")), null);
-  assert.equal(promoteOf(row(grp, "group:Marketing")), null);
-  const leaf = doc.funnel.rows.find((r) => r.level === "source" && (r.hierarchy ?? "segment") === "segment");
-  assert.equal(promoteOf(leaf), null);
-  assert.equal(promoteOf(doc.funnel.rows.find((r) => r.level === "source" && r.hierarchy === "source_group")), null);
+  assert.deepEqual(promoteOf(row(seg, "Enterprise/Marketing"), seg), { dim: "source_group", label: "Group by source group first" });
+  assert.deepEqual(promoteOf(row(grp, "group:Marketing/Enterprise"), grp), { dim: "segment", label: "Group by segment first" });
+  assert.equal(promoteOf(row(seg, "Enterprise"), seg), null);
+  assert.equal(promoteOf(row(seg, "total"), seg), null);
+  assert.equal(promoteOf(row(grp, "group:Marketing"), grp), null);
+  const leaf = row(seg, "Enterprise/Marketing/Paid");
+  assert.equal(promoteOf(leaf, seg), null);
+  assert.equal(promoteOf(row(grp, "group:Marketing/Enterprise/Paid"), grp), null);
+  const bySource = hierarchyView(f, "source-segment");
+  assert.deepEqual(promoteOf(row(bySource, "source-segment:Paid/Enterprise"), bySource), { dim: "segment", label: "Group by segment first" });
+  assert.equal(promoteOf(row(bySource, "source-segment:Paid"), bySource), null);
+  const segSource = hierarchyView(f, "segment-source");
+  assert.deepEqual(promoteOf(row(segSource, "segment-source:Enterprise/Paid"), segSource), { dim: "source", label: "Group by source first" });
+  const three = hierarchyView(f, "source_group-source-segment");
+  assert.deepEqual(promoteOf(row(three, "source_group-source-segment:Marketing/Paid"), three), { dim: "source", label: "Group by source first" });
+  assert.equal(promoteOf(row(three, "source_group-source-segment:Marketing/Paid/Enterprise"), three), null);
+});
+
+test("lanes reorder among their siblings in the source first orders too", () => {
+  const view = hierarchyView(doc.funnel, "source-segment");
+  const tops = siblingsOf(view, "source-segment:Paid");
+  assert.equal(tops.length, 8);
+  const moved = moveSibling(view, [], "source-segment:Unknown", 0);
+  assert.equal(moved[0], "source-segment:Unknown");
+  assert.deepEqual(applyOrder(view, moved).rows.filter((r) => r.parent === "source-segment:total").map((r) => r.id)[0], "source-segment:Unknown");
 });
