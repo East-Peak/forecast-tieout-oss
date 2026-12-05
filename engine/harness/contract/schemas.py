@@ -92,6 +92,108 @@ _OBJECTS = [
         "A deal. Bookings are Amount of New Business opportunities with IsWon, by CloseDate.",
     ),
     _sf(
+        "Contract",
+        ("Id",),
+        [
+            F("Id", "id", ID),
+            F("AccountId", "id", "Customer account", ref="Account"),
+            F("Start", "date", "First day of the term"),
+            F(
+                "Boundary",
+                "date",
+                "Day after the last day of the term: the term is [Start, Boundary) and a renewal starts on the Boundary; the displayed end date is Boundary - 1 day",
+            ),
+            F("Term_Months", "int", "Length of the term in months (12: annual terms)"),
+            F(
+                "Prior_Contract",
+                "id",
+                "The contract this one renews; null for a customer's first contract",
+                nullable=True,
+                ref="Contract",
+            ),
+            F(
+                "Originating_Opportunity",
+                "id",
+                "The won opportunity that started this contract (new business or renewal)",
+                ref="Opportunity",
+            ),
+            F(
+                "CreatedDate",
+                "datetime",
+                "When the contract was recorded: when its opportunity's win was entered",
+            ),
+        ],
+        "One annual term of a customer's subscription. Absent from an estate means contracts are unavailable, never that there are none.",
+    ),
+    _sf(
+        "Subscription",
+        ("Id", "Version"),
+        [
+            F("Id", "id", ID),
+            F(
+                "Version",
+                "int",
+                "1 for the subscription as first recorded; a correction of its new-business amount records the next version (a correction, not expansion or contraction)",
+            ),
+            F("ContractId", "id", "Contract whose term it belongs to", ref="Contract"),
+            F("AccountId", "id", "Customer account", ref="Account"),
+            F("Quantity", "int", "Seats"),
+            F(
+                "Annual_Value",
+                "cents",
+                "Annual recurring value in integer cents, authoritative; the unit price is Annual_Value / Quantity",
+            ),
+            F("Start", "date", "First day the seats are in force"),
+            F(
+                "Boundary",
+                "date",
+                "Day the seats expire: the contract's Boundary (co-termed)",
+            ),
+            F(
+                "Opportunity_Line",
+                "id",
+                "The opportunity line that sold these seats",
+                ref="OpportunityLineItem",
+            ),
+            F("RecordedDate", "datetime", "When this version was recorded"),
+        ],
+        "A component of a contract: seats in force over [Start, Boundary). Every version recorded by the extract is listed.",
+    ),
+    _sf(
+        "OpportunityLineItem",
+        ("Id",),
+        [
+            F("Id", "id", ID),
+            F("OpportunityId", "id", "The won opportunity", ref="Opportunity"),
+            F(
+                "Movement",
+                "string",
+                "What the line sells, exclusively: new (a first contract), renewal (seats retained at a boundary) or expansion (seats added, mid-term or at a renewal)",
+                choices=("new", "renewal", "expansion"),
+            ),
+            F("Quantity", "int", "Seats"),
+            F("Annual_Value", "cents", "Annual value of the seats in integer cents"),
+            F(
+                "Booking_Amount",
+                "cents",
+                "Booked cents: the annual value, prorated by days active over term days for a co-termed upsell. The opportunity's Amount is the sum of its lines' Booking_Amount",
+            ),
+            F("Start", "date", "First day the seats are in force"),
+            F("Boundary", "date", "Day the seats expire"),
+            F(
+                "CreatedDate",
+                "datetime",
+                "When the line was recorded (the win was entered)",
+            ),
+            F(
+                "SystemModstamp",
+                "datetime",
+                "Last change: a corrected new-business amount restates the line",
+            ),
+        ],
+        "A line of a won opportunity. Open and lost opportunities have no lines; contraction and churn are never lines.",
+    ),
+    _sf(
         "OpportunityHistory",
         ("Id",),
         [
@@ -460,6 +562,9 @@ _OBJECTS = [
 ]
 
 SCHEMAS = {s.name: s for s in _OBJECTS}
+# The contract layer's objects. An estate that does not extract them (an older estate, another
+# adapter) has contracts unavailable, never zero: no file and no manifest entry.
+CONTRACT_LAYER = ("Contract", "Subscription", "OpportunityLineItem")
 SYSTEMS: dict[str, tuple[str, ...]] = {}
 for _s in _OBJECTS:
     SYSTEMS[_s.system] = (*SYSTEMS.get(_s.system, ()), _s.name)

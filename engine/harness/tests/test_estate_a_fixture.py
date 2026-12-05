@@ -15,7 +15,7 @@ import pytest
 import yaml
 
 from engine.harness.contract.manifest import validate_extract
-from engine.harness.contract.schemas import SCHEMAS
+from engine.harness.contract.schemas import CONTRACT_LAYER, SCHEMAS
 
 ROOT = Path(__file__).resolve().parents[1] / "contract" / "fixtures" / "estate_a"
 E1, E2 = "extract_2025-04-30", "extract_2025-06-30"
@@ -68,7 +68,15 @@ def test_two_extracts_at_different_dates_and_every_object_is_covered():
         for f in (ROOT / e).iterdir()
         for n in json.loads((f / "manifest.json").read_text())["objects"]
     }
-    assert listed == set(SCHEMAS)
+    assert listed == set(SCHEMAS) - set(CONTRACT_LAYER)  # the estate predates contracts
+
+
+def test_an_estate_without_the_contract_layer_lists_none_of_its_objects():
+    for e in (E1, E2):
+        for f in (ROOT / e).iterdir():
+            objects = json.loads((f / "manifest.json").read_text())["objects"]
+            assert not set(objects) & set(CONTRACT_LAYER)
+            assert not any((f / f"{n}.jsonl").exists() for n in CONTRACT_LAYER)
 
 
 def test_unextracted_and_empty_are_different():

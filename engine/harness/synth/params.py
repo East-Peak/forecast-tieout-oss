@@ -120,6 +120,65 @@ class Regime:
     from_date: date | None = None
 
 
+@dataclass(frozen=True)
+class ContractSegmentSpec:
+    """How a segment's customers behave after the first contract (the contract layer, decisions 3, 4).
+
+    Hazards are stated per renewal (churn, fewer seats, more seats; the rest renew flat) and per
+    customer-year (an upsell, at most one per term). Shares are fractions of the seats in force."""
+
+    seats: tuple[
+        int, int
+    ]  # seat bounds: keep unit prices believable, the whale included
+    unit_price: tuple[
+        float, float
+    ]  # dollars per seat-year; a customer's target is log-uniform
+    p_churn: float
+    p_fewer: float
+    p_more: float
+    p_upsell: float
+    upsell_share: tuple[float, float] = (0.10, 0.40)
+    more_share: tuple[float, float] = (0.05, 0.30)
+    fewer_share: tuple[float, float] = (0.10, 0.35)
+
+
+@dataclass(frozen=True)
+class ContractParams:
+    """The contract layer's knobs. Timing is in days around a term's boundary."""
+
+    segments: dict[str, ContractSegmentSpec] = field(
+        default_factory=lambda: {
+            "SMB": ContractSegmentSpec((3, 200), (360, 960), 0.14, 0.12, 0.12, 0.15),
+            "Mid-Market": ContractSegmentSpec(
+                (10, 1000), (540, 1440), 0.09, 0.10, 0.15, 0.22
+            ),
+            "Enterprise": ContractSegmentSpec(
+                (25, 5000), (720, 1920), 0.06, 0.08, 0.18, 0.30
+            ),
+        }
+    )
+    renewal_open_days: tuple[int, int] = (
+        90,
+        120,
+    )  # the renewal opportunity opens this early
+    signed_early_days: tuple[int, int] = (
+        0,
+        30,
+    )  # an on-time signature, days before the boundary
+    p_late: float = 0.10  # signed after the boundary
+    late_days: tuple[int, int] = (1, 45)  # how late; beyond the grace it is lost
+    late_grace_days: int = 30  # signed this late still starts on the boundary
+    p_entry_lag: float = 0.20  # the outcome is entered in the CRM after it happened
+    entry_lag_days: tuple[int, int] = (1, 20)
+    upsell_after_days: int = (
+        120  # no upsell earlier in a term: new-business amendments come first
+    )
+    expansion_lead_days: tuple[int, int] = (
+        14,
+        45,
+    )  # an expansion opportunity opens this early
+
+
 def _t(*rows):
     return tuple(rows)
 
@@ -228,9 +287,6 @@ class CompanyParams:
     reopen_days: tuple[int, int] = (10, 60)
     p_delete: float = 0.006  # an opportunity record is deleted (never a won one)
     delete_days: tuple[int, int] = (45, 400)
-    p_renewal_clutter: float = (
-        0.8  # won deals spawn a Renewal opportunity (not new business)
-    )
     p_tier_change: float = 0.04  # account tier edited later (a field with no history)
     # Sales acceptance. The chance sales turns an offered lead down, by source: most MQLs never become
     # opportunities. A marketing lead's acceptance is further scaled by its segment (`segment_accept`).
@@ -491,6 +547,7 @@ class CompanyParams:
         2024, 6, 1
     )  # the first Enterprise deal created from here is the very large one
     whale_amount: float = 3_000_000
+    contracts: ContractParams = field(default_factory=ContractParams)
 
     @classmethod
     def for_variant(cls, variant: str, **overrides: Any) -> "CompanyParams":

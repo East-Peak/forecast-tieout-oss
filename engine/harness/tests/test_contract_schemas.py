@@ -12,6 +12,7 @@ DESIGN_OBJECTS = {
     "Opportunity", "OpportunityHistory", "OpportunityFieldHistory", "Lead",
     "LeadHistory", "Account", "Campaign", "CampaignMember", "User",
     "contacts", "deals", "people", "requisitions", "spend", "plan_lines",
+    "Contract", "Subscription", "OpportunityLineItem",  # the contract layer
 }  # fmt: skip
 
 CUSTOM_FIELDS = {
