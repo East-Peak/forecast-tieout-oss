@@ -1,7 +1,7 @@
 // The tie-out pages behind the sidebar: deals, plan assumptions with the gap bridge, checks. Same view models as ever.
 import { buildView, segmentDetail, cellDrawer, checksView } from "./model.js";
 import { ui, esc, show, pctStyle, renderTable } from "./drawer.js";
-import { checkFamilies } from "./checks-model.js";
+import { checkFamilies, notCompared } from "./checks-model.js";
 
 function renderItem(v, it, d, extra = "") {
   const live = it.live;
@@ -91,6 +91,12 @@ export function assumptionsHtml(doc) {
 
 const CHECK_WORD = { ok: "Passed", failed: "Failed", skipped: "Skipped" };
 
+/** The checks that compared nothing, in their own quiet group, each with why. */
+const notComparedHtml = (list) =>
+  list.length
+    ? `<div class="cfams quiet"><details class="cfam quiet"><summary class="csum"><span class="cl">Not compared (${list.length})</span><span class="cn"></span><span class="cs"></span></summary><ul class="cmem">${list.map((n) => `<li class="nc"><span>${esc(n.label)}</span><span class="cd">${esc(n.reason)}</span></li>`).join("")}</ul></details></div>`
+    : "";
+
 /** The checks, grouped into families: one row each with how many passed; failed and skipped ones lead, open. */
 export function checksHtml(doc) {
   const c = checksView(doc);
@@ -105,5 +111,5 @@ export function checksHtml(doc) {
   };
   return `<main class="page"><h1>${esc(c.text)}.</h1>
     <p class="small" style="margin-top:8px">${c.independent} of them compare independently calculated sources.</p>
-    <div class="cfams">${checkFamilies(c.items).map(family).join("")}</div></main>`;
+    <div class="cfams">${checkFamilies(c.items).map(family).join("")}</div>${notComparedHtml(notCompared(c.items))}</main>`;
 }

@@ -25,3 +25,9 @@ test("a page that fills the check count in later reserves its place, so nothing 
   const filled = sidebarHtml({ current: "accuracy", href: hrefs, checks: "712 of 712" });
   assert.ok(filled.includes("712 of 712") && !filled.includes("pending"));
 });
+
+test("checks that compared nothing are named under the count, quietly", () => {
+  const html = sidebarHtml({ current: "funnel", href: hrefs, checks: "753 of 753", checksNote: "15 not compared" });
+  assert.match(html, /<span class="count">753 of 753<\/span><span class="nc">15 not compared<\/span>/);
+  assert.ok(!sidebarHtml({ current: "funnel", href: hrefs, checks: "753 of 753" }).includes('class="nc"'));
+});

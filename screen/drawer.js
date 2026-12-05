@@ -3,6 +3,7 @@ import { itemDrawer, arrangeTable } from "./model.js";
 import { seriesDrawer } from "./series-drawer.js";
 import { figuresDrawer } from "./funnel-model.js";
 import { nextSort } from "./deals-model.js";
+import { filterChips } from "./filter-model.js";
 
 const CAP = 100; // rows painted before "show all"
 
@@ -381,16 +382,22 @@ function renderItemDrawer(d) {
 /** The figures at the top of a cell drawer; one with a scope carries a dotted underline and its note on hover. */
 const boxesHtml = (boxes) =>
   boxes
-    .map((b) => `<div><span class="label${b.note ? " scoped" : ""}"${b.note ? ` title="${esc(b.note)}"` : ""}>${esc(b.label)}</span><span class="big">${esc(b.text)}</span></div>`)
+    .map((b) => `<div><span class="label${b.note ? " scoped" : ""}"${b.note ? ` title="${esc(b.note)}"` : ""}>${esc(b.label)}</span><span class="big${b.absent ? " na" : ""}">${esc(b.text)}</span></div>`)
     .join("");
 
 const scopeLine = (notes) => (notes?.length ? `<div class="small scopeline">${notes.map(esc).join(" ")}</div>` : "");
 
+/** The filters the page is under, as fixed chips: the drawer's own filters are separate, and Clear there leaves these alone. */
+const pageFilters = (labels) => (labels?.length ? `<div class="fchips pagefilters"><span class="label">Page filters</span>${labels.map((l) => `<span class="chip fixed" title="Set on the page; change it there">${esc(l)}</span>`).join("")}</div>` : "");
+
 function renderFigures(d) {
   const boxes = boxesHtml(d.boxes);
-  return `${head(d.title, `${d.crumb} · ${d.period.name}`)}<div class="rates${d.boxes.length === 2 ? " two" : ""}">${boxes}</div>${scopeLine(d.scopeNotes)}
-    ${d.notes.map((n) => `<div class="small">${esc(n)}.</div>`).join("")}`;
+  return `${head(d.title, `${d.crumb} · ${d.period.name}`)}${pageFilters(d.pageFilters)}<div class="rates${d.boxes.length === 2 ? " two" : ""}">${boxes}</div>${scopeLine(d.scopeNotes)}
+    ${d.notes.map((n) => `<div class="small">${esc(n)}.</div>`).join("")}${d.lanes ? laneList(d.lanes) : ""}`;
 }
+
+/** The sources a figure was added up from: each with its deals and its own value. */
+const laneList = (l) => `<div class="lanelist" role="table" aria-label="${esc(l.title)}"><div class="lh" role="row">${l.head.map((h, i) => `<span role="columnheader"${i ? ` class="r"` : ""}>${esc(h)}</span>`).join("")}</div>${l.rows.map((r) => `<div role="row">${r.map((c, i) => `<span role="cell"${i ? ` class="r"` : ""}>${esc(c)}</span>`).join("")}</div>`).join("")}</div>`;
 
 /** The drawer behind a volume or money cell: the figures for the period, the chart, then the records. */
 function renderSeriesDrawer(d) {
@@ -399,7 +406,7 @@ function renderSeriesDrawer(d) {
     ? `<div class="period rec-tabs" role="group" aria-label="Records">${d.records.options.map((o) => `<button type="button" data-action="records" data-value="${o.id}" data-key="rec:${o.id}" aria-pressed="${d.records.current === o.id}">${esc(o.label)}</button>`).join("")}</div>`
     : "";
   const link = d.evidenceId ? `<button type="button" class="link" data-action="item" data-item-id="${esc(d.evidenceId)}" data-key="item:${esc(d.evidenceId)}">Plan assumption</button>` : "";
-  return `${head(d.title, `${d.subtitle ? `${d.subtitle} · ` : ""}${d.period.name}`)}
+  return `${head(d.title, `${d.subtitle ? `${d.subtitle} · ` : ""}${d.period.name}`)}${pageFilters(d.pageFilters)}
     <div class="rates${d.boxes.length === 2 ? " two" : ""}">${boxes}</div>${scopeLine(d.scopeNotes)}
     ${d.composition ? renderComposition(d.composition) : ""}
     ${d.chart ? renderMonths(d.chart) : ""}
@@ -408,13 +415,13 @@ function renderSeriesDrawer(d) {
 }
 
 /** The view model behind the open drawer, or null when the document has nothing for it. */
-export function drawerModel(doc, funnel, drawer, { row, stage, period }) {
+export function drawerModel(doc, funnel, drawer, { row, stage, period, filters = {} }) {
   if (drawer.kind === "item") return itemDrawer(doc, drawer.id, { active: ui.active });
   if (drawer.kind === "series") {
     const known = { evidence: new Set([...Object.keys(doc.evidence_by_item ?? {}), ...Object.keys(doc.scenario_by_item ?? {})]) };
-    return seriesDrawer(doc, funnel, row, stage, period, { mode: ui.chart, records: ui.records }, known);
+    return seriesDrawer(doc, funnel, row, stage, period, { mode: ui.chart, records: ui.records, filters }, known);
   }
-  return figuresDrawer(funnel, row, stage, period);
+  return { ...figuresDrawer(funnel, row, stage, period), pageFilters: filterChips(filters).map((c) => c.label) };
 }
 
 export function drawerHtml(drawer, model) {

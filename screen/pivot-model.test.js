@@ -2,54 +2,26 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { orderOf, hierarchyOf, moveDimension, nudge, expandAll, expandedChips, expandLabel, SNAP_NOTE, orderText } from "./pivot-model.js";
+import { orderOf, hierarchyOf, moveDimension, nudge, expandAll, expandedChips, expandLabel, orderText } from "./pivot-model.js";
 import { hierarchyView } from "./period-model.js";
 import { funnelRows } from "./funnel-model.js";
 
 const doc = JSON.parse(readFileSync(new URL("./data/demand_limited_1.json", import.meta.url)));
 const funnel = doc.funnel;
 
-test("each hierarchy is one order of the three dimensions", () => {
+test("each hierarchy is one order of the dimensions", () => {
   assert.deepEqual(orderOf("segment"), ["segment", "source_group", "source"]);
   assert.deepEqual(orderOf("source_group"), ["source_group", "segment", "source"]);
+  assert.deepEqual(orderOf("source-segment"), ["source", "segment"]);
   assert.equal(hierarchyOf(["source_group", "segment", "source"]), "source_group");
-  assert.equal(hierarchyOf(["segment", "source", "source_group"]), null);
+  assert.equal(hierarchyOf(["source", "segment"]), "source-segment");
+  assert.equal(hierarchyOf(["segment", "source", "source_group"]), "segment-source");
 });
 
-test("dragging Source group ahead of Segment switches the order, and back", () => {
-  const a = moveDimension(orderOf("segment"), "source_group", 0);
-  assert.deepEqual(a, { order: ["source_group", "segment", "source"], hierarchy: "source_group", note: null });
-  const b = moveDimension(orderOf("source_group"), "segment", 0);
-  assert.deepEqual(b, { order: ["segment", "source_group", "source"], hierarchy: "segment", note: null });
-});
-
-test("dragging Segment behind Source group is the same switch", () => {
-  assert.equal(moveDimension(orderOf("segment"), "segment", 1).hierarchy, "source_group");
-});
-
-test("Source is always last: moved elsewhere it snaps back with a plain note", () => {
-  const r = moveDimension(orderOf("segment"), "source", 0);
-  assert.deepEqual(r.order, orderOf("segment"));
-  assert.equal(r.hierarchy, "segment");
-  assert.equal(r.note, SNAP_NOTE);
-  assert.equal(SNAP_NOTE, "Source is always the last split");
-  assert.equal(moveDimension(orderOf("segment"), "segment", 2).note, SNAP_NOTE);
-  assert.equal(moveDimension(orderOf("source_group"), "source", 1).note, SNAP_NOTE);
-});
-
-test("a move that changes nothing says nothing", () => {
-  assert.deepEqual(moveDimension(orderOf("segment"), "segment", 0), { order: orderOf("segment"), hierarchy: "segment", note: null });
-  assert.equal(moveDimension(orderOf("segment"), "source", 2).note, null);
-});
-
-test("the keyboard moves one place left or right", () => {
-  assert.equal(nudge(orderOf("segment"), "source_group", -1).hierarchy, "source_group");
-  assert.equal(nudge(orderOf("source_group"), "source_group", 1).hierarchy, "segment");
-  assert.equal(nudge(orderOf("segment"), "source", -1).note, SNAP_NOTE);
-  assert.equal(nudge(orderOf("segment"), "segment", -1).note, null);
-});
-
-test("the order reads aloud as a list", () => {
+test("the moves are the orders module's: any order of the chips is allowed", () => {
+  assert.deepEqual(moveDimension(orderOf("segment"), "source_group", 0), { dims: ["source_group", "segment", "source"], hierarchy: "source_group", note: null });
+  assert.equal(moveDimension(orderOf("segment"), "source", 0).hierarchy, "source-segment");
+  assert.equal(nudge(orderOf("segment"), "source", -1).hierarchy, "segment-source");
   assert.equal(orderText(orderOf("source_group")), "Rows: Source group, Segment, Source");
 });
 
@@ -72,4 +44,34 @@ test("an expanded row is a chip that names what it was split by, with the last o
   const grp = hierarchyView(funnel, "source_group");
   assert.deepEqual(expandedChips(grp, ["group:Marketing"]).map((c) => c.label), ["Marketing by segment"]);
   assert.deepEqual(expandedChips(grp, ["group:Marketing", "group:Marketing/Enterprise"]).map((c) => c.label), ["Marketing by segment", "Marketing, Enterprise by source"]);
+});
+
+test("expansion follows the chips in use: a segment opens straight to its sources, one chip opens nothing", () => {
+  const bySource = hierarchyView(funnel, "segment-source", 2);
+  assert.deepEqual(expandAll(bySource), ["segment-source:Enterprise", "segment-source:Mid-Market", "segment-source:SMB"]);
+  assert.equal(expandLabel(bySource), "Expand all to source");
+  assert.deepEqual(expandedChips(bySource, ["segment-source:Enterprise"]).map((c) => c.label), ["Enterprise by source"]);
+  const one = hierarchyView(funnel, "segment", 1);
+  assert.deepEqual(expandAll(one), []);
+  assert.equal(expandLabel(one), null);
+  assert.equal(funnelRows(one, ["Enterprise"]).length, 1 + 3);
+  assert.ok(funnelRows(one, []).every((r) => !r.expandable));
+});
+
+test("source first: every source opens to the segments that bring it in", () => {
+  const view = hierarchyView(funnel, "source-segment", 2);
+  assert.equal(expandAll(view).length, 8);
+  assert.equal(expandLabel(view), "Expand all to segment");
+  assert.equal(funnelRows(view, expandAll(view)).length, 1 + 8 + 24);
+  assert.deepEqual(expandedChips(view, ["source-segment:Paid"]).map((c) => c.label), ["Paid by segment"]);
+  const rows = funnelRows(view, ["source-segment:Paid"]);
+  assert.match(rows.find((r) => r.id === "source-segment:Paid").tip, /^Hide the segments of Paid$/);
+  assert.match(funnelRows(view, []).find((r) => r.id === "source-segment:Events").tip, /^Split Events by segment$/);
+});
+
+test("group then source then segment opens group, then its sources, then each source's segments", () => {
+  const view = hierarchyView(funnel, "source_group-source-segment", 3);
+  assert.equal(expandLabel(view), "Expand all to source");
+  const rows = funnelRows(view, ["source_group-source-segment:Marketing", "source_group-source-segment:Marketing/Paid"]).map((r) => [r.id, r.indent]);
+  assert.deepEqual(rows.slice(0, 4), [["source_group-source-segment:total", 0], ["source_group-source-segment:Marketing", 0], ["source_group-source-segment:Marketing/Paid", 1], ["source_group-source-segment:Marketing/Paid/Enterprise", 2]]);
 });

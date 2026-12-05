@@ -2,7 +2,9 @@
 import { fmtThousands, fmtValue } from "./model.js";
 import { slug, emptyDeals, encodeDeals, readDealsToken, finishDeals, DEAL_WORDS } from "./deals-model.js";
 import { normalizeOrder } from "./lane-order.js";
-import { periodValues, periodWord, readPeriodWord, resolvePeriod } from "./period-model.js";
+import { periodValues, periodWord, readPeriodWord, resolvePeriod, hierarchyView } from "./period-model.js";
+import { ORDERS, DEFAULT_DIMS, dimsWords, readDims, hierarchyOf } from "./orders.js";
+import { filterWords, readFilter, normalizeFilters, shownRows, NOTHING_MATCHES } from "./filter-model.js";
 
 export { slug };
 
@@ -14,7 +16,8 @@ const IMPLIED = "calculated from the plan's inputs";
 
 /** A lane's name on screen: the source nobody recorded reads as such. */
 /** The total row's name: it totals whatever the rows below it are. */
-export const totalLabel = (row) => (row.hierarchy === "source_group" ? "All source groups" : "All segments");
+const TOTALS = { segment: "All segments", source_group: "All source groups", source: "All sources" };
+export const totalLabel = (row) => (row.selected ? row.label : TOTALS[ORDERS[row.hierarchy ?? "segment"][0]]);
 
 export const displayLabel = (row) => (row.label === "Unknown" && (row.level === "source_group" || row.level === "source") ? "No source recorded" : row.label);
 
@@ -40,16 +43,52 @@ const signedPct = (ratio) => {
 };
 
 // where a CRM rate exists when its row is too coarse to show one
-const RATE_GRAIN = { mql_to_opportunity: { depth: 3, name: "source" }, win_rate: { depth: 2, name: "source group" }, sales_cycle_median: { depth: 2, name: "source group" } };
+const RATE_GRAIN = { mql_to_opportunity: { depth: 3, name: "source" } };
 
-/** A row's level as the grid reads it: the top rows of the source group order are not source groups of a segment. */
-export const gridLevel = (row) => (row.hierarchy === "source_group" && row.level === "source_group" ? "group_top" : row.level);
+const SOURCE_FIRST = new Set(["source-segment", "source_group-source-segment"]);
+
+/**
+ * A row's level as the grid reads it: a source group with no segment above it is not a source group of a segment, a
+ * source across segments is stated by segment, and a segment beneath a source is as fine as a row gets.
+ */
+export function gridLevel(row) {
+  const hierarchy = row.hierarchy ?? "segment";
+  if (row.level === "source_group" && hierarchy !== "segment") return "group_top";
+  if (SOURCE_FIRST.has(hierarchy)) return row.level === "source" ? "source_top" : row.level === "segment" ? "leaf" : row.level;
+  return row.level;
+}
 
 const coarserThan = (level, stageId) => {
   if (level === "group_top") return stageId === "mql_to_opportunity" ? "by source" : "by segment";
+  if (level === "source_top") return stageId === "mql_to_opportunity" ? "" : "by segment";
   const grain = RATE_GRAIN[stageId];
   return grain && (level === "total" || level === "segment") && LEVEL_DEPTH[level] < grain.depth ? `by ${grain.name}` : "";
 };
+
+// ---- where a rate is stated, from the order the grid is in -------------------------------------------------
+
+const GRAIN = { mql_to_opportunity: ["source"] }; // win rate and sales cycle are stated at every row; only a blank says why
+const DIM_WORD = { segment: "segment", source_group: "source group", source: "source" };
+/** A source belongs to one group, so a row split by source is the same grain with or without its group. */
+const grainSet = (dims) => new Set(dims.includes("source") ? dims.filter((d) => d !== "source_group") : dims);
+
+/**
+ * What to put in a cell that has no estimate: "by source group" when splitting the rows this order shows reaches the grain
+ * the engine states it at, "stated by ..." when none of them does, nothing on a row already at or below that grain.
+ */
+export function hintFor(row, stageId, dims) {
+  const grain = GRAIN[stageId];
+  if (!grain) return "";
+  const order = ORDERS[row.hierarchy ?? "segment"];
+  const depth = row.level === "total" ? 0 : order.indexOf(row.level) + 1;
+  const mine = new Set(order.slice(0, depth));
+  if (grain.every((d) => mine.has(d))) return "";
+  for (let n = depth + 1; n <= dims.length; n++) {
+    const reach = grainSet(dims.slice(0, n));
+    if (reach.size === grain.length && grain.every((d) => reach.has(d))) return `by ${DIM_WORD[grain.filter((d) => !mine.has(d)).at(-1)]}`;
+  }
+  return `stated by ${grain.map((d) => DIM_WORD[d]).join(" and ")}`;
+}
 
 // a rate or a cycle has no in-year actual (it would be censored); its figure is the engine's modeled value
 const isModeled = (stage) => stage.kind === "rate" || stage.kind === "days";
@@ -97,7 +136,7 @@ export function columnScope(rows, stage) {
 }
 
 /** What one cell draws: the figure, its verdict against plan, a bar, and the two lines beneath. `level` is the row's. */
-export function cellFigures(cell, stage, period, level = "source", cells = null) {
+export function cellFigures(cell, stage, period, level = "source", cells = null, hint = undefined) {
   const p = asPeriod(period);
   const sub = p.kind !== "todate" && p.kind !== "full"; // a quarter or a month
   const pv = periodValues(cells ?? { [stage.id]: cell }, stage, p);
@@ -110,7 +149,9 @@ export function cellFigures(cell, stage, period, level = "source", cells = null)
   const hasLine = pv.lineForecast !== null && pv.lineForecast !== undefined;
   // a row the run has no forecast for says so, where a forecast would have shown (not in a closed period, which expects none)
   const noForecast = !modeled && has && !aheadOnly && !hasLine && (!sub || p.hasAhead);
-  const left = aheadOnly ? "Forecast" : hasLine ? `Forecast ${brief(pv.lineForecast, stage.unit)}` : noForecast ? "no forecast" : basis;
+  const notCompared = modeled && has && cell.evidence_scope?.comparable === false; // an estimate over a different basis than its plan: shown, not scored
+  const lanes = modeled ? cell.aggregate : null; // an estimate the engine states per lane and the page adds up: no plan at this grain
+  const left = lanes ? (has ? `modeled, ${basis}` : "") : notCompared ? (basis ? `modeled, ${basis}` : "modeled") : aheadOnly ? "Forecast" : hasLine ? `Forecast ${brief(pv.lineForecast, stage.unit)}` : noForecast ? "no forecast" : basis;
   const plan = pv.plan;
   const why = !has ? (modeled ? (cell.modeled_note ?? cell.actual_note) : cell.actual_note) ?? cell.plan_note
     : lowerBound(cell, stage) ? cell.actual_note
@@ -121,16 +162,18 @@ export function cellFigures(cell, stage, period, level = "source", cells = null)
     pct: "",
     verdict: "none",
     bar: null,
-    left: has ? left : cell.not_applicable ? "" : coarserThan(level, stage.id),
-    right: has ? "no plan" : "",
+    left: has ? left : lanes ? (cell.modeled_note ?? "") : cell.not_applicable ? "" : (hint ?? coarserThan(level, stage.id)),
+    right: has && !lanes ? "no plan" : "", // a figure built from lanes has no plan line: the tooltip and drawer say so
     why,
-    fy: pv.fy,
+    fy: lanes ? false : pv.fy,
+    historical: !!lanes,
     forecastNote: has && (hasLine || aheadOnly) && cell.forecast_scope?.excluded?.length ? scopeText("forecast", cell.forecast_scope, stage) : null,
     forecastSig: has && (hasLine || aheadOnly) ? scopeSig(cell.forecast_scope) : null,
     planNote: has && plan !== null && cell.plan_scope?.excluded?.length ? scopeText("plan", cell.plan_scope, stage) : null,
     planSig: has && plan !== null ? scopeSig(cell.plan_scope) : null,
     noForecastNote: noForecast && cell.forecast_scope?.excluded?.length ? scopeText("forecast", cell.forecast_scope, stage) : null,
   };
+  if (notCompared) return { ...out, right: plan === null ? "no plan" : `plan ${brief(plan, stage.unit)}`, why: cell.evidence_scope.comparable_reason ?? out.why };
   if (!has || plan === null || plan === 0) return out;
   const open = pv.open;
   const shown = open ? pv.forecast : value;
@@ -152,6 +195,79 @@ const asPeriod = (period) => (typeof period === "string" ? { kind: period === "t
 export function forecastUses(cell, stage) {
   if (stage.id !== "average_deal" || cell.modeled == null) return null;
   return `The forecast uses ${show(cell.modeled, stage.unit)}${cell.basis ? `, estimated from ${count(cell.basis.count)} ${cell.basis.noun}` : ""}`;
+}
+
+const STATISTIC = {
+  win_rate: { many: "Average of the modeled win rates of the sources in this row, weighted by deals", one: "Modeled win rate of this source" },
+  sales_cycle_median: { many: "Average of the modeled median cycles of the sources in this row, weighted by deals", one: "Modeled median cycle of this source" },
+};
+
+const laneCounts = (a) => `${count(a.deals)} deals: ${count(a.won)} won, ${count(a.lost)} lost, ${count(a.unresolved)} unresolved`;
+const laneLeftOut = (a) => (a.left_out?.deals > 0 ? `${count(a.left_out.deals)} deals with no source are left out` : null);
+
+/** The counts behind a figure built from lanes, what the figure is, and the deals it leaves out, one plain line each. */
+export function laneLines(cell, stage) {
+  const a = cell.aggregate;
+  if (!a) return [];
+  const what = STATISTIC[stage.id];
+  const figure = cell.modeled != null;
+  return [laneCounts(a), figure && what ? (a.single ? what.one : what.many) : null, figure ? HISTORICAL : null, figure ? windowLine(a) : null, laneLeftOut(a)].filter(Boolean);
+}
+
+const HISTORICAL = "Historical model estimate; it does not change with the period";
+const windowLine = (a) => (a.window?.created_after ? `Deals created after ${a.window.created_after} and through ${a.window.created_through}` : null);
+
+/** How a figure built from lanes is made, in two or three sentences without a full stop (the drawer adds it). */
+export function laneHow(cell, stage) {
+  const a = cell.aggregate;
+  const w = a?.window;
+  const since = w?.created_after ? `deals created after ${w.created_after} and through ${w.created_through}` : "the deals the estimator was fitted on";
+  return [
+    `Built from ${since}; deals still open count as undecided`,
+    "Sources with few deals lean on their segment and the company",
+    STATISTIC[stage.id]?.[a?.single ? "one" : "many"],
+    HISTORICAL,
+  ].filter(Boolean);
+}
+
+const WINDOW_TEXT = [
+  (w) => w.offers_per_mql_months && `MQLs and offers ${w.offers_per_mql_months[0]} to ${w.offers_per_mql_months[1]}${w.offers_per_admission_months ? `, and admissions ${w.offers_per_admission_months[0]} to ${w.offers_per_admission_months[1]}` : ""}`,
+  (w) => w.created_after && `deals created ${w.created_after} to ${w.created_through}`,
+  (w) => w.closed_after && `deals closed ${w.closed_after} to ${w.closed_through}`,
+];
+
+/** What an estimate stands on, in plain sentences: why it is not set against the plan, what it leaves out, the window it was estimated over. */
+export function evidenceLines(cell) {
+  const scope = cell.evidence_scope;
+  if (!scope) return [];
+  const lines = [];
+  if (scope.comparable === false && scope.comparable_reason) lines.push(`Not compared with the plan: ${scope.comparable_reason}`);
+  const byReason = new Map();
+  for (const x of scope.excluded ?? []) byReason.set(x.reason, [...(byReason.get(x.reason) ?? []), x.lane.split(" / ").join(", ")]);
+  for (const [reason, lanes] of byReason) lines.push(`Leaves out ${lanes.join(" and ")} (${reason}).`);
+  const window = scope.window && WINDOW_TEXT.map((f) => f(scope.window)).find(Boolean);
+  if (window) lines.push(`Estimated from ${window}.`);
+  return lines;
+}
+
+const ADDITIVE = new Set(["mqls", "opportunities_created", "won_deals", "bookings"]);
+const ABOVE = { stated: (row) => `Stated ${LEVEL_NAME[row.level] ?? ""} target`.replace("  ", " "), derived: () => "Sum of the stated lines", implied: () => "Implied by the plan's inputs" };
+const BELOW = { stated: "stated lines", derived: "sums of stated lines", implied: "implied by the plan's inputs" };
+
+/**
+ * Where a row's annual plan is not the sum of the plans of the rows beneath it in this order (a stated target above plans
+ * implied by the plan's inputs), one sentence saying so; null where they add up, or there is nothing to compare.
+ */
+export function planSumNote(funnel, row, stageId) {
+  if (!ADDITIVE.has(stageId)) return null;
+  const kids = funnel.rows.filter((r) => r.parent === row.id).map((r) => r.cells[stageId]).filter((c) => !(c.plan === null && c.plan_scope));
+  const cell = row.cells[stageId];
+  if (!kids.length || cell.plan === null || kids.some((c) => c.plan === null)) return null;
+  const sum = kids.reduce((total, c) => total + c.plan, 0);
+  if (Math.abs(sum - cell.plan) <= Math.max(kids.length, 1e-6 * Math.abs(cell.plan))) return null;
+  const bases = [...new Set(kids.map((c) => c.plan_basis))];
+  const below = bases.length === 1 ? BELOW[bases[0]] : "of mixed bases";
+  return `${ABOVE[cell.plan_basis]?.(row) ?? "Plan"}; not the sum of the plans beneath, which are ${below}.`;
 }
 
 /** The columns to draw: the funnel's order, with the two secondary stages only when asked for. */
@@ -179,7 +295,8 @@ export function funnelRows(funnel, lanes) {
     const what = splitName(funnel, row);
     const name = rowScope(funnel, row).crumb;
     const tip = !expandable ? null : isOpen ? `Hide the ${what}s of ${name}` : `Split ${name} by ${what}`;
-    out.push({ ...row, indent: Math.max(0, depth - 1), expandable, open: isOpen, tip });
+    const planNotes = Object.fromEntries([...ADDITIVE].map((id) => [id, planSumNote(funnel, row, id)]).filter(([, note]) => note));
+    out.push({ ...row, indent: Math.max(0, depth - 1), expandable, open: isOpen, tip, planNotes });
     if (row.level === "total" || (expandable && open.has(row.id))) childrenOf(funnel, row.id).forEach((c) => walk(c, depth + 1));
   };
   funnel.rows.filter((r) => r.parent === null).forEach(walk);
@@ -201,8 +318,8 @@ export function toggleLane(funnel, lanes, id) {
 export function splitNext(funnel, lanes) {
   const closed = funnelRows(funnel, lanes).filter((r) => r.expandable && !r.open);
   if (!closed.length) return lanes;
-  const level = Math.min(...closed.map((r) => LEVEL_DEPTH[r.level]));
-  return [...lanes, ...closed.filter((r) => LEVEL_DEPTH[r.level] === level).map((r) => r.id)];
+  const depth = Math.min(...closed.map((r) => r.indent));
+  return [...lanes, ...closed.filter((r) => r.indent === depth).map((r) => r.id)];
 }
 
 /** The path above the grid: the row split, then one chip per open lane; the last one carries the highlighter. */
@@ -217,15 +334,21 @@ export function drillChips(funnel, lanes) {
 // ---- state in the URL hash ----------------------------------------------------------------------
 // A plain name, letters, digits and hyphens: "lanes-enterprise-cell-enterprise-bookings-todate".
 
-const WORDS = new Set(["lanes", "order", "cell", "todate", "period", "rows", "columns", "cumulative", "deals", "assumptions", "checks", ...DEAL_WORDS]);
+const WORDS = new Set(["lanes", "order", "cell", "filter", "todate", "period", "rows", "columns", "cumulative", "deals", "assumptions", "checks", ...DEAL_WORDS]);
 const VIEWS = ["deals", "assumptions", "checks"];
 
-export function encodeHash({ lanes, cell, period, all, view, deals = emptyDeals(), chart = "monthly", hierarchy = "segment", order = [] }, funnel) {
-  const slugOf = (id) => slug(funnel.rows.find((r) => r.id === id)?.id ?? id);
-  const laneOrder = normalizeOrder({ rows: funnel.rows.filter((r) => (r.hierarchy ?? "segment") === hierarchy) }, order);
+/** A lane's word in the hash: its id's letters and digits, less the order's own prefix (the first two orders' ids keep theirs). */
+const laneSlug = (row) => slug(row.id.startsWith(`${row.hierarchy}:`) ? row.id.slice(row.hierarchy.length + 1) : row.id);
+
+export function encodeHash({ lanes, cell, period, all, view, deals = emptyDeals(), chart = "monthly", hierarchy = "segment", dims = ORDERS[hierarchy], order = [], filters = {} }, funnel) {
+  const shown = hierarchyView(funnel, hierarchy, dims.length);
+  const slugOf = (id) => laneSlug(shown.rows.find((r) => r.id === id) ?? { id, hierarchy });
+  const laneOrder = normalizeOrder(shown, order);
+  const words = dimsWords(dims);
+  const early = words[1] === "sourcegroup"; // the old link word keeps its old place; the others come last, where no deals filter can run into them
   const parts = [
     ...(VIEWS.includes(view) ? [view] : []),
-    ...(hierarchy === "source_group" ? ["rows", "sourcegroup"] : []),
+    ...(early ? words : []),
     ...(lanes.length ? ["lanes", ...lanes.map(slugOf)] : []),
     ...(laneOrder.length ? ["order", ...laneOrder.map(slugOf)] : []),
     ...(cell ? ["cell", slugOf(cell.row), slug(cell.stage)] : []),
@@ -233,6 +356,8 @@ export function encodeHash({ lanes, cell, period, all, view, deals = emptyDeals(
     ...periodWord(period),
     ...(all ? ["columns"] : []),
     ...(chart === "cumulative" ? ["cumulative"] : []),
+    ...filterWords(normalizeFilters(funnel, filters)),
+    ...(early ? [] : words),
   ];
   return parts.join("-");
 }
@@ -240,20 +365,26 @@ export function encodeHash({ lanes, cell, period, all, view, deals = emptyDeals(
 export function decodeHash(hash, funnel) {
   const tokens = hash.replace(/^#/, "").split("-");
   const at = tokens.indexOf("rows");
-  const hierarchy = at >= 0 && tokens[at + 1] === "sourcegroup" ? "source_group" : "segment";
-  const rowList = funnel.rows.filter((r) => (r.hierarchy ?? "segment") === hierarchy);
-  const rows = new Map(rowList.map((r) => [slug(r.id), r]));
+  const dims = at >= 0 ? readDims(tokens, at).dims : [...DEFAULT_DIMS];
+  const hierarchy = hierarchyOf(dims);
+  const rowList = hierarchyView(funnel, hierarchy, dims.length).rows;
+  const rows = new Map(rowList.map((r) => [laneSlug({ ...r, hierarchy: r.hierarchy ?? hierarchy }), r]));
   const stages = new Map(funnel.stages.map((s) => [slug(s.id), s.id]));
-  const state = { lanes: [], cell: null, period: "full", all: false, view: "funnel", deals: emptyDeals(), chart: "monthly", hierarchy, order: [] };
+  const state = { lanes: [], cell: null, period: "full", all: false, view: "funnel", deals: emptyDeals(), chart: "monthly", hierarchy, dims, order: [], filters: {} };
   for (let i = 0; i < tokens.length; i++) {
     const word = tokens[i];
     if (VIEWS.includes(word)) state.view = word;
     else if (word === "todate") state.period = "todate";
-    else if (word === "rows") i += tokens[i + 1] === "sourcegroup" ? 1 : 0;
+    else if (word === "rows") i += readDims(tokens, i).used;
     else if (word === "period") {
       if (funnel.window && readPeriodWord(tokens, i, funnel.window)) state.period = resolvePeriod(funnel.window, tokens[++i]).id;
     }
     else if (word === "columns") state.all = true;
+    else if (word === "filter") {
+      const read = readFilter(funnel, tokens, i);
+      state.filters = read.filters;
+      i += read.used;
+    }
     else if (word === "order") {
       while (i + 1 < tokens.length && !WORDS.has(tokens[i + 1])) {
         const row = rows.get(tokens[++i]);
@@ -278,13 +409,18 @@ export function decodeHash(hash, funnel) {
   }
   state.deals = finishDeals(state.deals);
   const byId = new Map(rowList.map((r) => [r.id, r]));
+  const shown = shownRows(funnel, hierarchy, dims.length, state.filters);
+  const visible = new Set(shown.map((r) => r.id));
+  const shownById = new Map(shown.map((r) => [r.id, r]));
+  state.lanes = state.lanes.filter((id) => visible.has(id) && shown.some((r) => r.parent === id)); // a lane opens only where there is something under it
+  if (state.cell && !visible.has(state.cell.row)) state.cell = null;
   if (state.cell) {
     // a cell is drawn only inside open lanes: open the ones above it
-    for (let p = byId.get(byId.get(state.cell.row).parent); p && p.level !== "total"; p = byId.get(p.parent)) {
+    for (let p = shownById.get(shownById.get(state.cell.row).parent); p && p.level !== "total"; p = shownById.get(p.parent)) {
       if (!state.lanes.includes(p.id)) state.lanes.push(p.id);
     }
   }
-  state.order = normalizeOrder({ rows: rowList }, state.order);
+  state.order = normalizeOrder({ rows: shown }, state.order);
   const order = rowList.map((r) => r.id);
   state.lanes.sort((x, y) => order.indexOf(x) - order.indexOf(y));
   return state;
@@ -299,7 +435,8 @@ export function rowScope(funnel, row) {
   for (let r = row; r && r.level !== "total"; r = byId.get(r.parent)) chain.unshift(r);
   const below = (id) => funnel.rows.filter((r) => r.parent === id).flatMap((r) => (r.level === "source" ? [r.label] : below(r.id)));
   const grouped = chain.some((r) => r.level === "source_group" || r.level === "source");
-  const sources = row.level === "source" ? [row.label] : grouped ? below(row.id) : null;
+  const source = chain.find((r) => r.level === "source");
+  const sources = source ? [source.label] : grouped ? below(row.id) : null;
   return { segment: chain.find((r) => r.level === "segment")?.label ?? "Total", crumb: chain.map(displayLabel).join(" › "), sources };
 }
 
@@ -317,17 +454,19 @@ export function drawerFor(row, stageId, known) {
 
 
 /** One sentence on bookings against plan for the period: the forecast or the actual, the plan, how far apart. */
-export function headline(funnel, period) {
+export function headline(funnel, period, selection = null) {
   const p = asPeriod(period);
   const bookings = funnel.stages.find((s) => s.id === "bookings");
   const total = funnel.rows.find((r) => r.level === "total");
+  if (total.cells.bookings.actual_note === NOTHING_MATCHES) return `${NOTHING_MATCHES}.`;
   const t = cellFigures(total.cells.bookings, bookings, p, "total", total.cells);
   const pv = periodValues(total.cells, bookings, p);
   const held = pv.open ? pv.forecast : pv.value;
   const sub = p.kind !== "todate" && p.kind !== "full";
   const named = sub ? ` in ${p.short}` : "";
-  const lead = p.kind === "todate" ? `Bookings to date are ${t.text}` : pv.open ? `Bookings${named} are forecast at ${show(held, "cents")}` : `Bookings${named} are ${t.text}`;
-  if (t.verdict === "none") return `${lead}. No ${p.kind === "todate" ? "plan to date" : sub ? `plan for ${p.short}` : "annual plan"} stated.`;
+  const who = selection ? ` for ${selection}` : "";
+  const lead = p.kind === "todate" ? `Bookings to date${who} are ${t.text}` : pv.open ? `Bookings${who}${named} are forecast at ${show(held, "cents")}` : `Bookings${who}${named} are ${t.text}`;
+  if (t.verdict === "none") return `${lead}. No ${p.kind === "todate" ? "plan to date" : sub ? `plan for ${p.short}` : "annual plan"} ${selection ? "available for this selection" : "stated"}.`;
   const share = Math.abs(Math.round((held / pv.plan - 1) * 100));
   const standing = share === 0 ? "on plan" : `${share}% ${held < pv.plan ? "behind" : "ahead"}`;
   return `${lead} against a plan of ${show(pv.plan, "cents")}, ${standing}.`;
@@ -359,7 +498,7 @@ export function cellTitle(funnel, row, stage, period) {
   const value = isModeled(stage) ? figureOf(cell, stage) : pv.value;
   if (value === null && !(sub && pv.forecast !== null)) {
     const why = isModeled(stage) ? (cell.modeled_note ?? cell.actual_note) : cell.actual_note;
-    return [...lines, `Unavailable: ${why ?? cell.plan_note ?? "no value at this level"}`];
+    return [...lines, `Unavailable: ${why ?? cell.plan_note ?? "no value at this level"}`, ...laneLines(cell, stage)];
   }
   const basis = cell.basis ? ` (${count(cell.basis.count)} ${cell.basis.noun})` : "";
   const note = cell.actual_note && !isModeled(stage) ? ` (${cell.actual_note})` : "";
@@ -369,10 +508,13 @@ export function cellTitle(funnel, row, stage, period) {
   if (pv.forecast !== null && pv.forecast !== undefined) lines.push(`${sub ? "Forecast" : "Annual forecast"}${when} ${fmt(pv.forecast)}`);
   else if (!sub && cell.forecast !== null) lines.push(`Annual forecast ${fmt(cell.forecast)}`);
   const name = isModeled(stage) ? "Plan" : p.kind === "todate" ? "Plan to date" : sub ? `Plan${when}` : "Annual plan";
-  lines.push(pv.plan === null ? `No plan${cell.plan_note ? `: ${cell.plan_note}` : ""}` : `${name} ${fmt(pv.plan)}${cell.plan_basis === "implied" ? ` (${IMPLIED})` : ""}`);
-  if (pv.fy) lines.push("A full-year figure; it is not available by month.");
+  if (isModeled(stage)) lines.push(...laneLines(cell, stage));
+  lines.push(pv.plan === null ? (cell.aggregate ? "No plan at this grain" : `No plan${cell.plan_note ? `: ${cell.plan_note}` : ""}`) : `${name} ${fmt(pv.plan)}${cell.plan_basis === "implied" ? ` (${IMPLIED})` : ""}`);
+  const sum = planSumNote(funnel, row, stage.id);
+  if (sum) lines.push(sum);
+  if (pv.fy && !cell.aggregate) lines.push("A full-year figure; it is not available by month.");
   const uses = forecastUses(cell, stage);
-  return uses ? [...lines, uses] : lines;
+  return [...lines, ...(uses ? [uses] : []), ...evidenceLines(cell)];
 }
 
 // ---- the drawer for a cell with nothing further behind it ----------------------------------------
@@ -397,10 +539,14 @@ export function figuresDrawer(funnel, row, stage, period) {
   const boxes = [
     ...(value === null ? [] : [{ label: isModeled(stage) ? "Estimate" : sub ? "Actual" : "Actual to date", text: `${lowerBound(cell, stage) ? "≥" : ""}${fmt(value)}` }]),
     ...(forecast === null ? [] : [{ label: sub ? "Forecast" : "Annual forecast", text: fmt(forecast), ...(cell.forecast_scope?.excluded?.length ? { note: scopeText("forecast", cell.forecast_scope, stage) } : {}) }]),
-    { label: planLabel, text: plan === null ? "Not stated" : fmt(plan), ...(plan !== null && cell.plan_scope?.excluded?.length ? { note: scopeText("plan", cell.plan_scope, stage) } : {}) },
+    { label: planLabel, text: plan === null ? (cell.aggregate ? "No plan at this grain" : "Not stated") : fmt(plan), ...(plan === null ? { absent: true } : {}), ...(plan !== null && cell.plan_scope?.excluded?.length ? { note: scopeText("plan", cell.plan_scope, stage) } : {}) },
   ];
   const scopeNotes = [...new Set(boxes.map((b) => b.note).filter(Boolean))];
   const first = isModeled(stage) ? cell.modeled_note : cell.actual_note;
-  const notes = [first, forecastUses(cell, stage), implied ? null : sub && plan === null ? (cell.monthly_note ?? cell.plan_note) : cell.plan_note].filter(Boolean);
-  return { crumb: path.join(" › ") || totalLabel(row), title: stage.label, period: p, boxes, scopeNotes, notes };
+  const a = cell.aggregate;
+  const notes = [first, ...(a ? [laneCounts(a), ...(value === null ? [] : laneHow(cell, stage)), laneLeftOut(a)] : []), forecastUses(cell, stage), implied || a ? null : sub && plan === null ? (cell.monthly_note ?? cell.plan_note) : cell.plan_note, planSumNote(funnel, row, stage.id), ...evidenceLines(cell)].filter(Boolean);
+  const unit = stage.unit;
+  const seen = a?.lanes.filter((x) => x.deals > 0) ?? []; // a source with no deals has no weight: it only borrows its segment's value
+  const lanes = seen.length ? { title: "Sources in this row", head: ["Source", "Deals", stage.label], rows: seen.map((x) => [x.lane, count(x.deals), show(x.value, unit)]) } : null;
+  return { crumb: path.join(" › ") || totalLabel(row), title: stage.label, period: p, boxes, scopeNotes, notes, lanes };
 }

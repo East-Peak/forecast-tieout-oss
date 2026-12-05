@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { itemDrawer, cellDrawer } from "./model.js";
 import { emptyDeals, emptyFilters } from "./deals-model.js";
+import { ORDERS } from "./orders.js";
 import { resolvePeriod, hierarchyView } from "./period-model.js";
+import { filteredView, selectionText } from "./filter-model.js";
 import {
   cellFigures,
   visibleStages,
@@ -27,6 +29,9 @@ import {
   gridLevel,
   scopeText,
   columnScope,
+  hintFor,
+  planSumNote,
+  show,
 } from "./funnel-model.js";
 
 const fixture = JSON.parse(readFileSync(new URL("./funnel-test.fixture.json", import.meta.url)));
@@ -124,10 +129,10 @@ test("a cell with no actual shows a dash", () => {
   assert.equal(f.why, "Only marketing sources have an MQL stage");
 });
 
-test("a rate blank at the total or a segment says which grain has it", () => {
+test("a rate blank at the total or a segment says which grain has it (MQL to opportunity; win rate and cycle give a reason or nothing)", () => {
   const blank = cell({ plan_note: "reason" });
-  assert.equal(cellFigures(blank, stage("win_rate"), "full", "segment").left, "by source group");
-  assert.equal(cellFigures(blank, stage("sales_cycle_median"), "full", "total").left, "by source group");
+  assert.equal(cellFigures(blank, stage("win_rate"), "full", "segment").left, "");
+  assert.equal(cellFigures(blank, stage("sales_cycle_median"), "full", "total").left, "");
   assert.equal(cellFigures(blank, stage("mql_to_opportunity"), "full", "total").left, "by source");
   assert.equal(cellFigures(blank, stage("win_rate"), "full", "source_group").left, "");
   assert.equal(cellFigures(blank, stage("mqls"), "full", "segment").left, "");
@@ -140,7 +145,7 @@ test("a rate's figure is the engine's modeled value; its actual is null by desig
   assert.equal(f.verdict, "behind");
   const none = cellFigures(cell({ actual_note: "not shown to date", modeled_note: "no value at this level" }), stage("win_rate"), "full", "segment");
   assert.equal(none.text, "–");
-  assert.equal(none.left, "by source group");
+  assert.equal(none.left, "");
   assert.equal(none.why, "no value at this level");
 });
 
@@ -239,7 +244,7 @@ test("the drawer follows the period, the total reads as all segments, and the no
   const avg = figuresDrawer(fixture, total, stage("average_deal"), "full");
   assert.deepEqual(avg.notes, ["bookings over deals won", "plan bookings / plan won deals of this row"]);
   const blank = figuresDrawer(fixture, total, stage("win_rate"), "full");
-  assert.deepEqual(blank.boxes, [{ label: "Annual plan", text: "Not stated" }]);
+  assert.deepEqual(blank.boxes, [{ label: "Annual plan", text: "Not stated", absent: true }]);
   assert.deepEqual(blank.notes, ["the engine states no evidence value for win_rate at this level", "the plan states win_rate only at segment x source.group"]);
   const rate = figuresDrawer(fixture, fixture.rows.find((r) => r.id === "Enterprise/Marketing"), stage("win_rate"), "full");
   assert.deepEqual(rate.boxes.map((b) => b.label), ["Estimate", "Annual plan"]);
@@ -331,7 +336,7 @@ test("the path skips lanes that are open but hidden under a closed parent", () =
 
 // ---- state in the URL hash ----------------------------------------------------------------------
 
-const rest = { lanes: [], cell: null, period: "full", all: false, view: "funnel", deals: emptyDeals(), chart: "monthly", hierarchy: "segment", order: [] };
+const rest = { lanes: [], cell: null, period: "full", all: false, view: "funnel", deals: emptyDeals(), chart: "monthly", hierarchy: "segment", dims: ["segment", "source_group", "source"], order: [], filters: {} };
 
 test("a lane's slug is letters and digits only", () => {
   assert.equal(slug("Mid-Market"), "midmarket");
@@ -463,16 +468,17 @@ test("the real funnel: every lane has a parent, a unique slug and a cell for eve
 });
 
 test("the real funnel: every lane opens, and every state round-trips through the hash", () => {
-  for (const hierarchy of ["segment", "source_group"]) {
-    const view = hierarchyView(real, hierarchy);
+  for (const hierarchy of ["segment", "source_group", "source_group-source-segment", "source-segment", "segment-source"]) {
+    const dims = ORDERS[hierarchy];
+    const view = hierarchyView(real, hierarchy, dims.length);
     const all = view.rows.filter((r) => r.level !== "total").map((r) => r.id);
     const order = view.rows.map((r) => r.id);
     const open = splitNext(view, splitNext(view, [])).sort((a, b) => order.indexOf(a) - order.indexOf(b));
-    const leaf = hierarchy === "segment" ? "Enterprise/Marketing" : "group:Marketing/Enterprise";
-    const state = { ...rest, hierarchy, lanes: open, cell: { row: leaf, stage: "win_rate" } };
+    const leaf = view.rows.find((r) => r.level !== "total" && r.parent !== view.rows[0].id).id;
+    const state = { ...rest, hierarchy, dims, lanes: open, cell: { row: leaf, stage: "win_rate" } };
     assert.deepEqual(decodeHash(encodeHash(state, real), real), state);
     assert.equal(funnelRows(view, all).length, view.rows.length);
-    for (const r of view.rows.filter((x) => x.level !== "total" && x.level !== "source")) {
+    for (const r of view.rows.filter((x) => x.level !== "total" && view.rows.some((c) => c.parent === x.id))) {
       assert.ok(funnelRows(view, [r.parent === view.rows[0].id ? r.id : r.parent, r.id]).some((x) => x.id === r.id && x.expandable), r.id);
     }
   }
@@ -632,8 +638,8 @@ test("the hash carries the period and the row order", () => {
   assert.equal(encodeHash({ ...rest, period: "q2" }, real), "period-q2");
   assert.equal(encodeHash({ ...rest, period: "todate" }, real), "todate");
   assert.equal(s("rows-sourcegroup").hierarchy, "source_group");
-  assert.equal(encodeHash({ ...rest, hierarchy: "source_group" }, real), "rows-sourcegroup");
-  const state = { ...rest, hierarchy: "source_group", lanes: ["group:Marketing"], period: "q3", cell: { row: "group:Marketing/Enterprise", stage: "bookings" } };
+  assert.equal(encodeHash({ ...rest, hierarchy: "source_group", dims: ORDERS.source_group }, real), "rows-sourcegroup");
+  const state = { ...rest, hierarchy: "source_group", dims: ORDERS.source_group, lanes: ["group:Marketing"], period: "q3", cell: { row: "group:Marketing/Enterprise", stage: "bookings" } };
   const back = decodeHash(encodeHash(state, real), real);
   assert.equal(back.hierarchy, "source_group");
   assert.deepEqual(back.cell, state.cell);
@@ -650,15 +656,14 @@ test("in the source group order, lanes open from the group rows", () => {
 });
 
 
-test("the top rows of the source group order show a dash with the grain a rate is stated at", () => {
+test("the top rows of the source group order state win rate and cycle, and MQL to opportunity still says by source", () => {
   const grp = hierarchyView(real, "source_group");
   const top = grp.rows.find((r) => r.id === "group:Marketing");
   assert.equal(gridLevel(top), "group_top");
   assert.equal(gridLevel(realRow("Enterprise/Marketing")), "source_group");
   const f = (id) => cellFigures(top.cells[id], realStage(id), "full", gridLevel(top), top.cells);
-  assert.equal(f("win_rate").text, "–");
-  assert.equal(f("win_rate").left, "by segment");
-  assert.equal(f("sales_cycle_median").left, "by segment");
+  assert.match(f("win_rate").left, /^modeled, [\d,]+ deals$/);
+  assert.match(f("sales_cycle_median").left, /^modeled, [\d,]+ deals$/);
   assert.equal(f("mql_to_opportunity").left, "by source");
 });
 
@@ -762,4 +767,399 @@ test("the total row is named for the row order: all segments, or all source grou
   const byGroup = { ...total, id: "group:total", hierarchy: "source_group" };
   assert.equal(totalLabel(byGroup), "All source groups");
   assert.equal(figuresDrawer(fixture, byGroup, stage("mqls"), "full").crumb, "All source groups");
+});
+
+// ---- any order of the chips ----------------------------------------------------------------------------
+
+const view = (hierarchy, depth = 3) => hierarchyView(real, hierarchy, depth);
+
+test("the total row is named for the dimension on top", () => {
+  const total = (h) => ({ ...fixture.rows[0], hierarchy: h });
+  assert.equal(totalLabel(total("segment")), "All segments");
+  assert.equal(totalLabel(total("segment-source")), "All segments");
+  assert.equal(totalLabel(total("source_group")), "All source groups");
+  assert.equal(totalLabel(total("source_group-source-segment")), "All source groups");
+  assert.equal(totalLabel(total("source-segment")), "All sources");
+});
+
+test("rows that span segments state the modeled rate and cycle with their deals, and a thin leaf says why it is blank", () => {
+  const bySource = view("source-segment");
+  const top = bySource.rows.find((r) => r.id === "source-segment:Paid");
+  assert.equal(gridLevel(top), "source_top");
+  const f = (id) => cellFigures(top.cells[id], realStage(id), "full", gridLevel(top), top.cells);
+  assert.deepEqual([f("win_rate").text, f("win_rate").left, f("win_rate").right], ["24.3%", "modeled, 943 deals", ""]);
+  assert.deepEqual([f("sales_cycle_median").left, f("sales_cycle_median").right, f("sales_cycle_median").verdict], ["modeled, 943 deals", "", "none"]);
+  assert.notEqual(f("mql_to_opportunity").text, "–");
+  const under = bySource.rows.find((r) => r.id === "source-segment:Paid/Enterprise");
+  assert.equal(gridLevel(under), "leaf");
+  const thin = cellFigures(under.cells.win_rate, realStage("win_rate"), "full", gridLevel(under), under.cells);
+  assert.deepEqual([thin.text, thin.left], ["–", "Too few deals to state: 0 of the 30 needed"]);
+  assert.equal(gridLevel(view("source_group-source-segment").rows.find((r) => r.id === "source_group-source-segment:Marketing")), "group_top");
+  assert.equal(gridLevel(view("segment-source").rows.find((r) => r.id === "segment-source:Enterprise")), "segment");
+});
+
+test("a source's lane scope is that source, whichever level it sits at; a segment under it adds the segment", () => {
+  const bySource = view("source-segment");
+  const get = (id) => bySource.rows.find((r) => r.id === id);
+  assert.deepEqual(rowScope(bySource, get("source-segment:Paid")), { segment: "Total", crumb: "Paid", sources: ["Paid"] });
+  assert.deepEqual(rowScope(bySource, get("source-segment:Paid/Enterprise")), { segment: "Enterprise", crumb: "Paid › Enterprise", sources: ["Paid"] });
+  const three = view("source_group-source-segment");
+  const t = (id) => three.rows.find((r) => r.id === id);
+  assert.equal(rowScope(three, t("source_group-source-segment:Marketing")).sources.includes("Paid"), true);
+  assert.deepEqual(rowScope(three, t("source_group-source-segment:Marketing/Paid/SMB")), { segment: "SMB", crumb: "Marketing › Paid › SMB", sources: ["Paid"] });
+  assert.deepEqual(rowScope(view("segment-source"), view("segment-source").rows.find((r) => r.id === "segment-source:Enterprise/Paid")), { segment: "Enterprise", crumb: "Enterprise › Paid", sources: ["Paid"] });
+});
+
+test("the hash writes the chosen order compactly, reads the old word, and writes nothing for the default", () => {
+  const state = (hierarchy, dims, more = {}) => ({ ...rest, hierarchy, dims, ...more });
+  assert.equal(encodeHash(state("segment", ORDERS.segment), real), "");
+  assert.equal(encodeHash(state("source-segment", ["source", "segment"]), real), "rows-source-segment");
+  assert.equal(encodeHash(state("segment-source", ["segment", "source"]), real), "rows-segment-source");
+  assert.equal(encodeHash(state("source_group-source-segment", ["source_group", "source", "segment"]), real), "rows-group-source-segment");
+  assert.equal(encodeHash(state("source_group", ["source_group"]), real), "rows-group");
+  assert.equal(encodeHash(state("segment", ["segment"]), real), "rows-segment");
+  assert.equal(encodeHash(state("source_group", ORDERS.source_group), real), "rows-sourcegroup");
+  const s = decodeHash("rows-source-segment", real);
+  assert.deepEqual([s.hierarchy, s.dims], ["source-segment", ["source", "segment"]]);
+  const old = decodeHash("rows-sourcegroup-lanes-groupmarketing", real);
+  assert.deepEqual([old.hierarchy, old.dims, old.lanes], ["source_group", ORDERS.source_group, ["group:Marketing"]]);
+  assert.deepEqual(decodeHash("", real).dims, ORDERS.segment);
+  assert.deepEqual(decodeHash("rows-source-group", real).dims, ["source"]);
+});
+
+test("lanes of a source first order are written without the order's prefix, and read back", () => {
+  const st = { ...rest, hierarchy: "source-segment", dims: ["source", "segment"], lanes: ["source-segment:Paid", "source-segment:Events"], cell: { row: "source-segment:Paid/Enterprise", stage: "bookings" } };
+  const hash = encodeHash(st, real);
+  assert.equal(hash, "lanes-paid-events-cell-paidenterprise-bookings-rows-source-segment");
+  assert.deepEqual(decodeHash(hash, real).lanes, ["source-segment:Paid", "source-segment:Events"]);
+  assert.deepEqual(decodeHash(hash, real).cell, { row: "source-segment:Paid/Enterprise", stage: "bookings" });
+});
+
+test("a link on a deeper row than the chips show is cut back to the chips", () => {
+  const s = decodeHash("rows-segment-source-lanes-enterprise-cell-enterprisepaid-bookings", real);
+  assert.deepEqual(s.dims, ["segment", "source"]);
+  assert.deepEqual(s.cell, { row: "segment-source:Enterprise/Paid", stage: "bookings" });
+  const one = decodeHash("rows-source-lanes-paid", real);
+  assert.deepEqual(one.lanes, []);
+});
+
+test("the rows part of the hash comes last, so a deals filter after it cannot be taken for a dimension", () => {
+  const st = { ...rest, view: "deals", hierarchy: "source-segment", dims: ["source", "segment"], deals: { ...emptyDeals(), filters: { ...emptyDeals().filters, segment: ["smb"] } } };
+  const hash = encodeHash(st, real);
+  assert.ok(hash.endsWith("rows-source-segment"), hash);
+  const back = decodeHash(hash, real);
+  assert.deepEqual(back.dims, ["source", "segment"]);
+  assert.deepEqual(back.deals.filters.segment, ["smb"]);
+});
+
+test("splitting the next level opens the shallowest closed lanes, in any order", () => {
+  const v = view("source-segment");
+  const one = splitNext(v, []);
+  assert.equal(one.length, 8);
+  assert.equal(splitNext(v, one).length, 8);
+});
+
+test("every lane of every order has a unique slug within its order", () => {
+  for (const h of Object.keys(ORDERS)) {
+    const v = view(h);
+    const slugs = v.rows.filter((r) => r.level !== "total").map((r) => slug(r.id.replace(`${h}:`, "")));
+    assert.equal(new Set(slugs).size, slugs.length, h);
+  }
+});
+
+// ---- what an estimate stands on ------------------------------------------------------------------------
+
+const SCOPE = {
+  comparable: false,
+  comparable_reason: "the plan states opportunities per MQL; the model's figure is a same-month flow ratio, so it is not a cohort",
+  window: { offers_per_mql_months: ["2024-06", "2025-05"], offers_per_admission_months: ["2024-08", "2025-07"] },
+  excluded: [{ lane: "Enterprise / Paid", reason: "no MQLs in the window: this lane's demand is not MQL-driven" }],
+};
+const rate = (over = {}) => cell({ modeled: 0.2158, basis: { count: 2483, noun: "MQLs" }, plan: 0.17, plan_to_date: 0.17, plan_basis: "stated", evidence_scope: SCOPE, ...over });
+
+test("an estimate that does not compare with the plan shows no verdict, no bar and no percent, and says it is modeled", () => {
+  const f = cellFigures(rate(), stage("mql_to_opportunity"), "full", "source_top");
+  assert.deepEqual([f.verdict, f.bar, f.pct], ["none", null, ""]);
+  assert.equal(f.left, "modeled, 2,483 MQLs");
+  assert.equal(f.right, "plan 17%");
+  assert.match(f.why, /same-month flow ratio/);
+  assert.ok(f.text.startsWith("21.6") || f.text.startsWith("22"), f.text);
+});
+
+test("an estimate that can be set against the plan keeps its verdict and bar", () => {
+  const f = cellFigures(rate({ evidence_scope: { ...SCOPE, comparable: null } }), stage("mql_to_opportunity"), "full", "source_top");
+  assert.notEqual(f.verdict, "none");
+  assert.ok(f.bar && f.pct);
+  assert.equal(f.left, "2,483 MQLs");
+  assert.equal(cellFigures(rate({ evidence_scope: null }), stage("mql_to_opportunity"), "full", "source_top").verdict, "ahead");
+});
+
+test("the hover and the drawer say, in plain words, what the estimate leaves out, the window and why it is not compared", () => {
+  const row = { ...fixture.rows[1], cells: { ...fixture.rows[1].cells, mql_to_opportunity: rate() } };
+  const lines = cellTitle(fixture, row, stage("mql_to_opportunity"), "full");
+  assert.ok(lines.includes("Not compared with the plan: the plan states opportunities per MQL; the model's figure is a same-month flow ratio, so it is not a cohort"), lines.join("|"));
+  assert.ok(lines.includes("Leaves out Enterprise, Paid (no MQLs in the window: this lane's demand is not MQL-driven)."), lines.join("|"));
+  assert.ok(lines.includes("Estimated from MQLs and offers 2024-06 to 2025-05, and admissions 2024-08 to 2025-07."), lines.join("|"));
+  assert.ok(!lines.some((l) => /evidence|engine|mql_to_opportunity|lane/.test(l.replace("this lane's demand", ""))), lines.join("|"));
+  const d = figuresDrawer(fixture, row, stage("mql_to_opportunity"), "full");
+  assert.ok(d.notes.includes("Leaves out Enterprise, Paid (no MQLs in the window: this lane's demand is not MQL-driven)."));
+  assert.ok(d.notes.some((n) => n.startsWith("Not compared with the plan:")));
+});
+
+test("a window of deals reads as a window of deals", () => {
+  const row = { ...fixture.rows[1], cells: { ...fixture.rows[1].cells, win_rate: rate({ evidence_scope: { comparable: null, comparable_reason: null, window: { created_after: "2023-07-31", created_through: "2025-07-21" }, excluded: [] } }) } };
+  assert.ok(cellTitle(fixture, row, stage("win_rate"), "full").includes("Estimated from deals created 2023-07-31 to 2025-07-21."));
+});
+
+// ---- where an estimate is stated, from the order the grid is in ------------------------------------------
+
+const rowIn = (view, id) => view.rows.find((r) => r.id === id);
+
+test("the hint to find a rate is built from the rows this order can reach, and says so where none reaches it", () => {
+  const dims = (h) => ORDERS[h];
+  const hint = (h, id, st, d = dims(h)) => hintFor(rowIn(view(h), id), st, d);
+  for (const [h, id] of [["segment", "total"], ["segment", "Enterprise"], ["source_group", "group:Marketing"], ["segment-source", "segment-source:Enterprise"], ["source-segment", "source-segment:Paid"], ["source_group-source-segment", "source_group-source-segment:total"]]) {
+    assert.equal(hint(h, id, "win_rate"), "", `${id} win rate`);
+    assert.equal(hint(h, id, "sales_cycle_median"), "", `${id} cycle`);
+  }
+  assert.equal(hint("segment", "Enterprise", "mql_to_opportunity"), "stated by source");
+  assert.equal(hint("source-segment", "source-segment:Paid", "mql_to_opportunity"), "");
+  assert.equal(hint("source-segment", "source-segment:total", "mql_to_opportunity"), "by source");
+  assert.equal(hint("source_group-source-segment", "source_group-source-segment:Marketing", "mql_to_opportunity"), "by source");
+  assert.equal(hint("source-segment", "source-segment:Paid/Enterprise", "mql_to_opportunity"), "");
+});
+
+test("the hint follows the chips in use: a grain no shown row reaches is only said to be stated", () => {
+  assert.equal(hintFor(rowIn(view("segment", 1), "Enterprise"), "mql_to_opportunity", ["segment"]), "stated by source");
+  assert.equal(hintFor(rowIn(view("source-segment", 2), "source-segment:total"), "mql_to_opportunity", ["source", "segment"]), "by source");
+});
+
+// ---- a parent whose plan is not the sum of the plans beneath it ----------------------------------------
+
+test("a stated target above implied plans says so, in words for the order the grid is in", () => {
+  const seg = view("segment-source", 2);
+  assert.equal(planSumNote(seg, rowIn(seg, "segment-source:Enterprise"), "bookings"), "Stated segment target; not the sum of the plans beneath, which are implied by the plan's inputs.");
+  const src = view("source-segment", 2);
+  assert.equal(planSumNote(src, rowIn(src, "source-segment:total"), "won_deals"), "Sum of the stated lines; not the sum of the plans beneath, which are implied by the plan's inputs.");
+  assert.equal(planSumNote(src, rowIn(src, "source-segment:Paid"), "bookings"), null);
+  assert.equal(planSumNote(src, rowIn(src, "source-segment:total"), "win_rate"), null);
+  const old = view("segment");
+  assert.equal(planSumNote(old, rowIn(old, "Enterprise"), "bookings"), "Stated segment target; not the sum of the plans beneath, which are implied by the plan's inputs.");
+  assert.equal(planSumNote(old, rowIn(old, "Enterprise/Marketing"), "bookings"), null);
+  assert.equal(planSumNote(view("segment", 1), rowIn(view("segment", 1), "Enterprise"), "bookings"), null);
+});
+
+test("the rows carry that note for the stage, and the hover and the drawer repeat it", () => {
+  const seg = view("segment-source", 2);
+  const rows = funnelRows(seg, []);
+  const e = rows.find((r) => r.id === "segment-source:Enterprise");
+  assert.match(e.planNotes.bookings, /^Stated segment target/);
+  assert.equal(e.planNotes.mqls ?? null, null);
+  assert.ok(cellTitle(seg, e, realStage("bookings"), "full").some((l) => l.startsWith("Stated segment target;")));
+  assert.ok(figuresDrawer(seg, e, realStage("bookings"), "full").notes.some((l) => l.startsWith("Stated segment target;")));
+});
+
+
+// ---- win rate and sales cycle at every row ------------------------------------------------------------
+
+const agg = (over = {}) => ({ deals: 296, won: 62, lost: 214, unresolved: 20, single: false, window: { created_after: "2023-07-31", created_through: "2025-07-21", recency_months: 24 }, floor: { deals: 30, won: null }, left_out: null, lanes: [{ lane: "Mid-Market / Paid", deals: 296, value: 0.245 }], ...over });
+const lanesCell = (over = {}) => cell({ modeled: 0.245, basis: { count: 296, noun: "deals" }, plan_note: "no plan at this grain", aggregate: agg(), ...over });
+
+test("a rate built from lanes shows the value, its deals and no plan at this grain, with no percent, verdict or bar", () => {
+  const f = cellFigures(lanesCell(), stage("win_rate"), "full", "source");
+  assert.deepEqual([f.text, f.left, f.right, f.pct, f.verdict, f.bar], ["24.5%", "modeled, 296 deals", "", "", "none", null]);
+});
+
+test("a blank built from lanes says why in the cell and shows no hint to look elsewhere", () => {
+  const blank = lanesCell({ modeled: null, basis: null, modeled_note: "Too few deals to state: 14 of the 30 needed", aggregate: agg({ deals: 14 }) });
+  const f = cellFigures(blank, stage("win_rate"), "full", "source", null, "by segment");
+  assert.deepEqual([f.text, f.left, f.right, f.why], ["–", "Too few deals to state: 14 of the 30 needed", "", "Too few deals to state: 14 of the 30 needed"]);
+});
+
+test("the tooltip gives the counts, says what the figure is in plain words and never calls an average a median", () => {
+  const row = { ...fixture.rows[1], cells: { ...fixture.rows[1].cells, sales_cycle_median: lanesCell({ modeled: 76, aggregate: agg() }) } };
+  const lines = cellTitle(fixture, row, stage("sales_cycle_median"), "full");
+  assert.ok(lines.includes("296 deals: 62 won, 214 lost, 20 unresolved"));
+  assert.ok(lines.includes("Average of the modeled median cycles of the sources in this row, weighted by deals"));
+  assert.ok(lines.includes("No plan at this grain"));
+  const one = { ...row, cells: { ...row.cells, sales_cycle_median: lanesCell({ modeled: 76, aggregate: agg({ single: true }) }) } };
+  assert.ok(cellTitle(fixture, one, stage("sales_cycle_median"), "full").includes("Modeled median cycle of this source"));
+});
+
+test("a row that includes deals with no source says how many are left out", () => {
+  const row = { ...fixture.rows[1], cells: { ...fixture.rows[1].cells, win_rate: lanesCell({ aggregate: agg({ left_out: { deals: 14, lanes: ["Alpha / Unknown"] } }) }) } };
+  assert.ok(cellTitle(fixture, row, stage("win_rate"), "full").includes("14 deals with no source are left out"));
+  assert.ok(figuresDrawer(fixture, row, stage("win_rate"), "full").notes.includes("14 deals with no source are left out"));
+});
+
+test("the drawer says how the figure is made and lists the sources with their deals and values", () => {
+  const row = { ...fixture.rows[1], cells: { ...fixture.rows[1].cells, win_rate: lanesCell({ aggregate: agg({ lanes: [{ lane: "Mid-Market / Paid", deals: 200, value: 0.2 }, { lane: "Mid-Market / ABM", deals: 96, value: 0.3 }, { lane: "Mid-Market / Partner", deals: 0, value: 0.25 }] }) }) } };  // a source with no deals borrows its segment and is not listed
+  const d = figuresDrawer(fixture, row, stage("win_rate"), "full");
+  assert.ok(d.notes.some((n) => n.startsWith("Built from deals created after 2023-07-31 and through 2025-07-21; deals still open count as undecided")));
+  assert.ok(d.notes.includes("Sources with few deals lean on their segment and the company"));
+  assert.deepEqual(d.lanes, { title: "Sources in this row", head: ["Source", "Deals", "Win rate"], rows: [["Mid-Market / Paid", "200", "20%"], ["Mid-Market / ABM", "96", "30%"]] });
+  assert.deepEqual(d.boxes.at(-1), { label: "Annual plan", text: "No plan at this grain", absent: true });
+  assert.equal(figuresDrawer(fixture, fixture.rows[1], stage("win_rate"), "full").lanes, null);
+});
+
+test("MQL to opportunity keeps its hint and the rows' other cells are untouched", () => {
+  const f = cellFigures(cell({ modeled_note: "the engine states MQL to opportunity only per source" }), stage("mql_to_opportunity"), "full", "segment", null, "stated by source");
+  assert.equal(f.left, "stated by source");
+});
+
+test("the real funnel: every win rate and cycle cell is a figure with its deals, the plan's own cell as before, or a blank with its reason", () => {
+  const floors = real.evidence_floors;
+  assert.deepEqual(floors, { deals: 30, won_deals_for_cycle: 5 });
+  const n = (x) => x.toLocaleString("en-US");
+  let filled = 0;
+  let blank = 0;
+  for (const r of real.rows) {
+    for (const id of ["win_rate", "sales_cycle_median"]) {
+      const c = r.cells[id];
+      const f = cellFigures(c, realStage(id), "full", gridLevel(r), r.cells, hintFor(r, id, ORDERS[r.hierarchy]));
+      if (c.aggregate) {
+        assert.equal(c.plan, null, `${r.id} ${id}`);
+        if (c.modeled === null) {
+          blank++;
+          assert.equal(f.text, "–");
+          assert.ok(f.left && f.left === c.modeled_note, `${r.id} ${id} blank without its reason`);
+          assert.ok(c.aggregate.deals < floors.deals || c.aggregate.left_out?.deals > 0 || (id === "sales_cycle_median" && c.aggregate.won < floors.won_deals_for_cycle), `${r.id} ${id} blank above the floor`);
+        } else {
+          filled++;
+          assert.equal(f.left, `modeled, ${n(c.aggregate.deals)} deals`);
+          assert.deepEqual([f.right, f.pct, f.verdict, f.bar], ["", "", "none", null]);
+          assert.ok(c.aggregate.deals >= floors.deals && c.basis.count === c.aggregate.deals, `${r.id} ${id} filled below the floor`);
+        }
+      } else {
+        assert.ok(!f.left.startsWith("modeled, ") || c.evidence_scope?.comparable === false, `${r.id} ${id}`);
+      }
+    }
+  }
+  assert.ok(filled > 150 && blank > 20);
+});
+
+test("the real funnel: the page can add the exported lanes up to the figure a row states, in every order", () => {
+  const lanes = real.lanes;
+  assert.equal(lanes.length, 24);
+  const byId = new Map(real.rows.map((r) => [r.id, r]));
+  const path = (r) => { const out = {}; for (let x = r; x; x = byId.get(x.parent)) out[x.level] = x.label; return out; };
+  for (const r of real.rows) {
+    const c = r.cells.win_rate;
+    if (!c.aggregate || c.modeled === null) continue;
+    const dims = path(r);
+    const mine = lanes.filter((l) => l.win !== null && (!dims.segment || l.segment === dims.segment) && (!dims.source || l.source === dims.source) && (!dims.source_group || dims.source || l.source_group === dims.source_group));
+    const deals = mine.reduce((t, l) => t + l.deals, 0);
+    assert.equal(deals, c.aggregate.deals, r.id);
+    assert.ok(Math.abs(mine.reduce((t, l) => t + l.win * l.deals, 0) / deals - c.modeled) < 1e-9, r.id);
+  }
+});
+
+// ---- a modeled figure is a historical estimate, whatever the period ------------------------------------------
+
+test("an estimate built from lanes carries no full-year badge in any period, and says it does not change with the period", () => {
+  const c = lanesCell();
+  for (const id of ["full", "todate", "q2", "may"]) {
+    const period = ["full", "todate"].includes(id) ? id : P(id);
+    const f = cellFigures(c, stage("win_rate"), period, "source");
+    assert.equal(f.fy, false, id);
+    const row = { ...fixture.rows[1], cells: { ...fixture.rows[1].cells, win_rate: c } };
+    const lines = cellTitle(fixture, row, stage("win_rate"), period);
+    assert.ok(lines.includes("Historical model estimate; it does not change with the period"), id);
+    assert.ok(!lines.some((l) => l.startsWith("A full-year figure")), id);
+    assert.ok(lines.includes("Deals created after 2023-07-31 and through 2025-07-21"), id);
+    const d = figuresDrawer(fixture, row, stage("win_rate"), period);
+    assert.ok(d.notes.includes("Historical model estimate; it does not change with the period"), id);
+    assert.ok(d.notes.some((n) => n.startsWith("Built from deals created after 2023-07-31 and through 2025-07-21")), id);
+    assert.ok(!d.notes.some((n) => /24 months to/.test(n)), id);
+  }
+});
+
+test("a plan-stated rate keeps its full-year treatment in a month view", () => {
+  const stated = cell({ modeled: 0.133, plan: 0.28, plan_basis: "stated", basis: { count: 56, noun: "deals" }, evidence_id: "win_rate|x" });
+  const f = cellFigures(stated, stage("win_rate"), P("q2"), "source_group");
+  assert.equal(f.fy, true);
+  const row = { ...fixture.rows[1], cells: { ...fixture.rows[1].cells, win_rate: stated } };
+  const lines = cellTitle(fixture, row, stage("win_rate"), P("q2"));
+  assert.ok(lines.includes("A full-year figure; it is not available by month."));
+  assert.ok(!lines.includes("Historical model estimate; it does not change with the period"));
+});
+
+// ---- filters in the hash, the sentence and the total's name -------------------------------------------------------
+
+const enc = (state) => encodeHash({ lanes: [], cell: null, period: "full", all: false, view: "funnel", ...state }, real);
+
+test("filters are written after the other words and before the row split; none writes nothing", () => {
+  assert.equal(enc({}), "");
+  assert.equal(enc({ filters: {} }), "");
+  assert.equal(enc({ filters: { segment: ["Enterprise", "SMB"] } }), "filter-segment-enterprise+smb");
+  assert.equal(enc({ filters: { segment: ["SMB"], source: ["Paid"] }, period: "q2", all: true }), "period-q2-columns-filter-segment-smb-source-paid");
+  assert.equal(enc({ filters: { source: ["Paid"] }, hierarchy: "source-segment", dims: ["source", "segment"] }), "filter-source-paid-rows-source-segment");
+  assert.equal(enc({ filters: { segment: ["Enterprise", "Mid-Market", "SMB"] } }), "");
+});
+
+test("filters read back, with the period, the open lanes, the open cell and the row split", () => {
+  const hash = enc({ filters: { segment: ["Enterprise", "SMB"], source_group: ["Marketing"] }, period: "q2", lanes: ["segment-source:SMB"], cell: { row: "segment-source:SMB", stage: "bookings" }, dims: ["segment", "source"], hierarchy: "segment-source" });
+  const s = decodeHash(hash, real);
+  assert.deepEqual(s.filters, { segment: ["Enterprise", "SMB"], source_group: ["Marketing"] });
+  assert.equal(s.period, "q2");
+  assert.deepEqual(s.dims, ["segment", "source"]);
+  assert.deepEqual(s.lanes, ["segment-source:SMB"]);
+  assert.deepEqual(s.cell, { row: "segment-source:SMB", stage: "bookings" });
+  assert.equal(enc({ ...s, view: "funnel" }), hash);
+  assert.deepEqual(decodeHash("", real).filters, {});
+});
+
+test("old links still read as they did, and filter words beside deals words are kept apart", () => {
+  for (const old of ["lanes-enterprise-cell-enterprise-bookings-todate", "rows-sourcegroup", "period-q2-columns-rows-source-segment", "deals-segment-enterprise"]) {
+    assert.deepEqual(decodeHash(old, real).filters, {}, old);
+  }
+  const both = decodeHash("deals-segment-enterprise-filter-source-paid", real);
+  assert.deepEqual(both.filters, { source: ["Paid"] });
+  assert.equal(both.deals.filters.segment.join(), "enterprise");
+});
+
+test("stale or unknown values in a link are ignored and drop out of the address", () => {
+  const s = decodeHash("filter-segment-enterprise+nowhere-source-nothing-period-q2", real);
+  assert.deepEqual(s.filters, { segment: ["Enterprise"] });
+  assert.equal(enc(s), "period-q2-filter-segment-enterprise");
+  assert.deepEqual(decodeHash("filter-segment-enterprise+midmarket+smb", real).filters, {});
+});
+
+test("a lane, a cell or a sibling order whose row the filter leaves out is dropped; the ones that remain stay", () => {
+  const s = decodeHash("lanes-enterprise-smb-order-smb-enterprise-cell-smb-bookings-filter-segment-enterprise", real);
+  assert.deepEqual(s.lanes, []); // Enterprise is the total there, not a row
+  assert.equal(s.cell, null);
+  assert.deepEqual(s.order, []);
+  const kept = decodeHash("lanes-enterprise-smb-order-smb-enterprise-filter-segment-enterprise+smb", real);
+  assert.deepEqual(kept.lanes, ["Enterprise", "SMB"]);
+  assert.deepEqual(kept.order, ["SMB", "Enterprise"]);
+});
+
+test("the total row of a selection is called Selected", () => {
+  const view = filteredView(real, "segment", 1, { segment: ["Enterprise", "SMB"] });
+  assert.equal(totalLabel(view.rows.find((r) => r.level === "total")), "Selected");
+  assert.equal(totalLabel(real.rows.find((r) => r.level === "total")), "All segments");
+});
+
+test("the sentence says which selection it describes", () => {
+  const f = { segment: ["Enterprise", "SMB"] };
+  const view = filteredView(real, "segment", 1, f);
+  const total = view.rows.find((r) => r.level === "total").cells.bookings;
+  const held = total.forecast;
+  const share = Math.abs(Math.round((held / total.plan - 1) * 100));
+  const want = `Bookings for Enterprise or SMB are forecast at ${show(held, "cents")} against a plan of ${show(total.plan, "cents")}, ${share}% ${held < total.plan ? "behind" : "ahead"}.`;
+  assert.equal(headline(view, "full", selectionText(f)), want);
+  assert.equal(headline(view, "full", ""), headline(view, "full", null));
+  assert.ok(headline(view, resolvePeriod(real.window, "q2"), selectionText(f)).startsWith("Bookings for Enterprise or SMB in Q2 are"));
+});
+
+test("the sentence says so when the selection has no plan", () => {
+  const f = { segment: ["Enterprise", "Mid-Market"], source_group: ["Marketing", "Sales"] };
+  const made = filteredView(real, "source_group", 1, f);
+  const planless = (c) => ({ ...c, plan: null, plan_to_date: null, plan_basis: "absent", monthly: c.monthly.map((m) => ({ ...m, plan: null })) });
+  const view = { ...made, rows: made.rows.map((r) => (r.level === "total" ? { ...r, cells: { ...r.cells, bookings: planless(r.cells.bookings) } } : r)) };
+  assert.match(headline(view, "full", selectionText(f)), /^Bookings for Enterprise or Mid-Market · Marketing or Sales are forecast at \$[\d.]+M\. No annual plan available for this selection\.$/);
+  assert.match(headline(view, "todate", "x"), /^Bookings to date for x are \$[\d.]+M\. No plan to date available for this selection\.$/);
+  const none = filteredView(real, "segment", 1, { source_group: ["Sales"], source: ["Paid"] });
+  assert.equal(headline(none, "full", "Sales · Paid"), "Nothing matches these filters.");
 });

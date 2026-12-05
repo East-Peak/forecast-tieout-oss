@@ -16,8 +16,66 @@ permissions:
   contents: read
 
 jobs:
+  # Which parts of the repo this change touches. Each job below runs only when its own part changed, so a change to
+  # the screen does not wait on the engine's suite. A manual run on main itself runs everything.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      screen: ${{ steps.diff.outputs.screen }}
+      harness: ${{ steps.diff.outputs.harness }}
+      document: ${{ steps.diff.outputs.document }}
+      app: ${{ steps.diff.outputs.app }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          case "$EVENT" in
+            push) base="$BEFORE" ;;
+            pull_request) base="$PR_BASE" ;;
+            *) git fetch -q origin main; base="$(git merge-base FETCH_HEAD HEAD)" ;;
+          esac
+          if ! git cat-file -e "$base^{commit}" 2>/dev/null || [ "$base" = "$(git rev-parse HEAD)" ]; then
+            files=ALL
+          else
+            files="$(git diff --name-only "$base" HEAD)"
+          fi
+          printf 'base %s\n%s\n' "$base" "$files"
+          touched() { [ "$files" = ALL ] || printf '%s\n' "$files" | grep -Eq "$1"; }
+          outside_harness() { [ "$files" = ALL ] || printf '%s\n' "$files" | grep -E '^(engine|frontend)/' | grep -Evq '^engine/harness/'; }
+          flag() { if "${@:2}"; then echo "$1=true"; else echo "$1=false"; fi >> "$GITHUB_OUTPUT"; }
+          # The screen reads the document the harness writes, so either one changing runs the screen tests.
+          flag screen touched '^(screen|engine/harness)/'
+          flag harness touched '^(engine/harness/|engine/requirements|\.github/workflows/ci\.yml$)'
+          # The committed screen document must be what the engine writes: rebuilt here whenever either side changes.
+          flag document touched '^(engine/harness/|engine/requirements|screen/data/)'
+          flag app outside_harness
+
+  # The screen's own tests: seconds.
+  screen:
+    needs: changes
+    if: needs.changes.outputs.screen == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Screen tests
+        run: node --test screen/*.test.js
+
   # The core, the generators and the committed app data. Independent of the frontend checks.
   python:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -70,9 +128,13 @@ jobs:
               --out /tmp/tieout-report-plan/$c
           done
 
-  # The harness: contract, evidence, catalog and planning model. Independent of the other jobs.
-  harness:
+  # Rebuilds the screen document on this image, the one place it is generated, and compares it with the committed
+  # file. The rebuilt file is uploaded either way, so a stale committed file is replaced from here, not from a laptop.
+  document:
+    needs: changes
+    if: needs.changes.outputs.document == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -85,15 +147,80 @@ jobs:
       - name: Install Python deps
         run: pip install -r engine/requirements-dev.txt
 
-      - name: Tests
-        run: python -m pytest engine/harness/tests -n auto
+      - name: Rebuild the screen document
+        run: |
+          mkdir -p "$RUNNER_TEMP/work" "$RUNNER_TEMP/out"
+          python -m engine.harness.scripts.screen_data --variant demand_limited --seed 1 \
+            --workdir "$RUNNER_TEMP/work" --sensitivity --out "$RUNNER_TEMP/out/demand_limited_1.json"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/upload-artifact@v4
         with:
-          node-version: 22
+          name: screen-document
+          path: ${{ runner.temp }}/out/demand_limited_1.json
+          retention-days: 3
 
-      - name: Screen tests
-        run: node --test screen/*.test.js
+      # Exact, except the commit the document names and floats within one part in a billion: two runners with
+      # different processors disagree in the last bits.
+      - name: The committed document is the rebuilt one
+        run: python -m engine.harness.scripts.document_same "$RUNNER_TEMP/out/demand_limited_1.json" screen/data/demand_limited_1.json
+
+  # The harness: contract, evidence, catalog and planning model. Independent of the other jobs.
+  # The suite is split by test file across six machines that run at once: every test file lands in exactly one
+  # slice (its position in the sorted list, modulo six), so the slices together are the whole suite.
+  harness:
+    needs: changes
+    if: needs.changes.outputs.harness == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: engine/requirements-dev.txt
+
+      - name: Install Python deps
+        run: pip install -r engine/requirements-dev.txt
+
+      - name: Tests (slice ${{ matrix.slice }} of 6)
+        env:
+          SLICE: ${{ matrix.slice }}
+        run: |
+          mapfile -t files < <(ls engine/harness/tests/test_*.py | LC_ALL=C sort | awk -v s="$SLICE" '(NR - 1) % 6 == s')
+          printf '%s test files in this slice\n' "${#files[@]}"
+          # One worker per test file: a file's heavy fixtures (a whole company, a whole document) are then built once,
+          # not once in every worker its tests happen to land on.
+          python -m pytest "${files[@]}" -n auto --dist loadfile --durations=25 -o faulthandler_timeout=900
+
+  # Checks on the harness that are not the test suite.
+  harness-checks:
+    needs: changes
+    if: needs.changes.outputs.harness == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: engine/requirements-dev.txt
+
+      - name: Install Python deps
+        run: pip install -r engine/requirements-dev.txt
+
+      - name: Every test file is in a slice
+        run: |
+          # The slices take test_*.py; a test file with any other name would run nowhere.
+          stray="$(grep -lE '^(async )?def test_|^class Test' engine/harness/tests/*.py | grep -Ev '/test_[^/]*\.py$' || true)"
+          if [ -n "$stray" ]; then printf 'tests outside test_*.py:\n%s\n' "$stray"; exit 1; fi
 
       - name: Generator determinism
         run: python -m engine.harness.synth --verify --variant capacity_constrained --seed 1
@@ -104,6 +231,8 @@ jobs:
           ruff format --check engine/harness
 
   frontend:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -128,6 +257,8 @@ jobs:
 
   # Builds the app itself, so it waits for nothing.
   browser:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

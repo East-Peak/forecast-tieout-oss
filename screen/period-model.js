@@ -91,7 +91,7 @@ export function periodValues(cells, stage, period) {
     const w = periodValues(cells, { id: "won_deals", kind: "volume" }, period);
     const value = b.value !== null && w.value ? b.value / w.value : null;
     const forecast = b.forecast !== null && w.forecast ? b.forecast / w.forecast : null;
-    return { value, forecast, lineForecast: forecast, plan: ratio(b.plan, w.plan), open: b.open && w.open, fy: false };
+    return { value, forecast, lineForecast: forecast, plan: cell.plan_none ? null : ratio(b.plan, w.plan), open: b.open && w.open, fy: false };
   }
   if (!MONTH_STAGES.has(stage.id) || !cell.monthly) return { ...own(false), fy: true };
   const by = new Map(cell.monthly.map((m) => [m.month, m]));
@@ -118,9 +118,15 @@ export function readPeriodWord(tokens, i, window) {
   return next && resolvePeriod(window, next).id === next ? 1 : 0;
 }
 
-// ---- the two row orders ---------------------------------------------------------------------------
+// ---- the row orders -------------------------------------------------------------------------------
 
-/** The funnel with one row order's rows only (the document carries two). */
-export function hierarchyView(funnel, hierarchy = "segment") {
-  return { ...funnel, rows: funnel.rows.filter((r) => (r.hierarchy ?? "segment") === hierarchy) };
+/**
+ * The funnel with one row order's rows only (the document carries five), cut to the first `depth` levels below the total:
+ * the chips in use say how far a row can open.
+ */
+export function hierarchyView(funnel, hierarchy = "segment", depth = Infinity) {
+  const mine = funnel.rows.filter((r) => (r.hierarchy ?? "segment") === hierarchy);
+  const parentOf = new Map(mine.map((r) => [r.id, r.parent]));
+  const levels = (id) => (parentOf.get(id) == null ? 0 : 1 + levels(parentOf.get(id)));
+  return { ...funnel, rows: depth === Infinity ? mine : mine.filter((r) => levels(r.id) <= depth) };
 }

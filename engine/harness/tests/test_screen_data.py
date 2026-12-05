@@ -233,7 +233,7 @@ def test_a_month_is_closed_once_its_last_day_has_passed():
 
 def test_the_document_is_versioned_and_labeled_synthetic():
     doc = small_doc()
-    assert doc["schema_version"] == 5
+    assert doc["schema_version"] == 8
     assert doc["meta"]["synthetic"] is True
     assert doc["meta"]["as_of"] == "2025-07-31" and doc["meta"]["fiscal_year"] == 2025
     assert (
@@ -1053,7 +1053,7 @@ def test_a_passing_document_is_written(monkeypatch, tmp_path):
         )
         == 0
     )
-    assert json.loads(out.read_text())["schema_version"] == 5
+    assert json.loads(out.read_text())["schema_version"] == 8
 
 
 # ---- the sensitivity of the bridge to how much thin lanes borrow, one pooling family at a time -------------
@@ -2932,3 +2932,363 @@ def test_the_composition_parts_sum_exactly_when_the_cells_carry_real_cents():
         round(float(reopen_open[i, p]) * 100) for i in range(7) for p in range(6)
     )
     assert got["current_spell_cents"] + got["after_reopen_cents"] == got["open_cents"]
+
+
+def test_the_unavailable_index_is_the_same_whether_or_not_the_document_already_carries_one():
+    doc = {
+        "a": screen_data.unavailable("no run"),
+        "b": {"c": [screen_data.unavailable("none")]},
+    }
+    first = screen_data.list_unavailable(doc)
+    assert [u["path"] for u in first] == ["a", "b.c.0"]
+    doc["unavailable"] = first
+    assert screen_data.list_unavailable(doc) == first
+
+
+# ---- the facts behind a region or owner split: additive actuals and the open balance, with their checks ------------------
+
+
+@pytest.fixture(scope="session")
+def seed_one_light_document():
+    """Seed one without the sensitivity runs (which the facts do not depend on): about two minutes quicker."""
+    root = generated_dir(CompanyParams.for_variant("demand_limited"), 1)
+    return screen_data.build(root, "demand_limited", 1, sensitivity=False)
+
+
+def _facts_checks(doc):
+    return {
+        c["name"]: c
+        for c in screen_data.run_checks(doc)
+        if c["name"].startswith("funnel_facts_")
+    }
+
+
+def _broken(doc, change):
+    broken = copy.deepcopy(doc)
+    change(broken)
+    return _facts_checks(broken)
+
+
+def test_seed_one_carries_the_facts_their_owners_and_the_clocks(
+    seed_one_light_document,
+):
+    funnel = seed_one_light_document["funnel"]
+    facts = funnel["facts"]
+    assert seed_one_light_document["schema_version"] == 8
+    assert facts["actual"]["columns"][:5] == [
+        "segment",
+        "source",
+        "region",
+        "owner",
+        "month",
+    ]
+    assert facts["open"]["as_of"] == seed_one_light_document["meta"]["as_of"]
+    assert {r[2] for r in facts["actual"]["rows"]} == {"North America", "EMEA"}
+    assert set(funnel["people"]) >= {r[3] for r in facts["actual"]["rows"]} | {
+        r[3] for r in facts["open"]["rows"]
+    } | {r[2] for r in facts["by_sourcing_rep"]["rows"]}
+    eli = funnel["people"]["005SY0000000025"]  # a departed rep stays
+    assert (eli["name"], eli["role"], eli["end"]) == (
+        "Eli Samplewood",
+        "AE",
+        "2025-06-17",
+    )
+    assert {p["team"] for p in funnel["people"].values() if p["role"] == "AE"} <= {
+        "AE-Enterprise",
+        "AE-MidMarket",
+        "AE-SMB",
+    }
+    assert set(funnel["campaigns"]) >= {r[2] for r in facts["by_campaign"]["rows"]} | {
+        "None"
+    }
+    assert all(
+        {"region", "owner", "sourcing_rep", "campaign"} <= r.keys()
+        for r in funnel["records"]["opportunities"]
+    )
+    deals = seed_one_light_document["deals"]
+    assert all(
+        {"region", "owner", "sourcing_rep", "campaign"} <= r.keys()
+        for r in deals["closed_won"] + deals["open"]
+    )
+    assert set(facts["owner_clocks"]) == {
+        "opportunities_created",
+        "won_deals",
+        "bookings_cents",
+        "lost_deals",
+        "open",
+    }
+
+
+def test_seed_one_facts_totals_are_the_figures_the_grid_states(seed_one_light_document):
+    facts = seed_one_light_document["funnel"]["facts"]
+    total = {
+        c: sum(r[i] for r in facts["actual"]["rows"])
+        for i, c in enumerate(facts["actual"]["columns"])
+        if i > 4
+    }
+    row = {r["id"]: r for r in seed_one_light_document["funnel"]["rows"]}["total"][
+        "cells"
+    ]
+    assert total["won_deals"] == row["won_deals"]["actual"] == 212
+    assert total["bookings_cents"] == row["bookings"]["actual"] == 582_440_000
+    attributed = sum(
+        r[5] for r in facts["actual"]["rows"] if r[0] != "Unknown" or r[1] != "Unknown"
+    )
+    unattributed = sum(r[3] for r in facts["unattributed"]["rows"])
+    assert attributed + unattributed == row["opportunities_created"]["actual"] == 804
+    open_ = facts["open"]["rows"]
+    assert (
+        sum(r[4] for r in open_)
+        == seed_one_light_document["grid"]["Total"]["open_deal_count"]
+        == 151
+    )
+    assert (
+        sum(r[5] for r in open_)
+        == seed_one_light_document["grid"]["Total"]["open_amount_known_cents"]
+    )
+
+
+def test_seed_one_facts_checks_ran_passed_and_compared_something(
+    seed_one_light_document,
+):
+    found = _facts_checks(seed_one_light_document)
+    assert {
+        "funnel_facts_equal_leaf_monthly_actuals:opportunities_created",
+        "funnel_facts_equal_leaf_monthly_actuals:won_deals",
+        "funnel_facts_equal_leaf_monthly_actuals:bookings",
+        "funnel_facts_equal_leaf_actual_to_date:opportunities_created",
+        "funnel_facts_equal_leaf_actual_to_date:won_deals",
+        "funnel_facts_equal_leaf_actual_to_date:bookings",
+        "funnel_facts_equal_total_actual:opportunities_created",
+        "funnel_facts_equal_total_actual:won_deals",
+        "funnel_facts_equal_total_actual:bookings",
+        "funnel_facts_open_equals_grid:deals",
+        "funnel_facts_open_equals_grid:amount",
+        "funnel_facts_open_equals_grid:missing_amount",
+        "funnel_facts_open_without_known_lane_equals_document",
+        "funnel_facts_opportunity_records_agree",
+        "funnel_facts_won_deal_rows_agree",
+        "funnel_facts_open_deal_rows_agree",
+        "funnel_facts_owner_ids_are_in_the_people_table",
+    } <= set(found)
+    assert (
+        len(found) == 44
+    )  # the three tables' nine lane checks each, the open balance, the records and rows, the ids, three on lost deals
+    assert all(c["status"] == "ok" for c in found.values()), [
+        c for c in found.values() if c["status"] != "ok"
+    ]
+
+
+def _move_a_won_fact(doc):
+    row = next(
+        r
+        for r in doc["funnel"]["facts"]["actual"]["rows"]
+        if r[6] and r[0] != "Unknown"
+    )
+    row[6] += 1
+
+
+def _move_a_booking(doc):
+    row = next(r for r in doc["funnel"]["facts"]["actual"]["rows"] if r[7])
+    row[7] += 100
+
+
+def _drop_an_admission(doc):
+    row = next(r for r in doc["funnel"]["facts"]["actual"]["rows"] if r[5])
+    row[5] -= 1
+
+
+def test_a_fact_that_no_longer_adds_to_its_lane_or_the_total_fails_its_check(
+    seed_one_light_document,
+):
+    won = _broken(seed_one_light_document, _move_a_won_fact)
+    assert (
+        won["funnel_facts_equal_leaf_monthly_actuals:won_deals"]["status"] == "failed"
+    )
+    assert won["funnel_facts_equal_leaf_actual_to_date:won_deals"]["status"] == "failed"
+    assert won["funnel_facts_equal_total_actual:won_deals"]["status"] == "failed"
+    assert (
+        _broken(seed_one_light_document, _move_a_booking)[
+            "funnel_facts_equal_leaf_monthly_actuals:bookings"
+        ]["status"]
+        == "failed"
+    )
+    assert _broken(seed_one_light_document, _drop_an_admission)["funnel_facts_equal_leaf_monthly_actuals:opportunities_created"]["status"] == "failed"  # fmt: skip
+
+
+def test_an_open_balance_that_no_longer_adds_to_the_grid_fails_its_check(
+    seed_one_light_document,
+):
+    def count(doc):
+        doc["funnel"]["facts"]["open"]["rows"][0][4] += 1
+
+    def amount(doc):
+        doc["funnel"]["facts"]["open"]["rows"][0][5] += 1
+
+    def lost_lane(doc):
+        doc["open_deals_without_known_lane"] = (
+            doc["open_deals_without_known_lane"] or 0
+        ) + 1
+
+    assert (
+        _broken(seed_one_light_document, count)["funnel_facts_open_equals_grid:deals"][
+            "status"
+        ]
+        == "failed"
+    )
+    assert (
+        _broken(seed_one_light_document, amount)[
+            "funnel_facts_open_equals_grid:amount"
+        ]["status"]
+        == "failed"
+    )
+    assert (
+        _broken(seed_one_light_document, lost_lane)[
+            "funnel_facts_open_without_known_lane_equals_document"
+        ]["status"]
+        == "failed"
+    )
+
+
+def test_a_record_whose_region_or_owner_disagrees_with_the_facts_fails(
+    seed_one_light_document,
+):
+    def record_region(doc):
+        r = doc["funnel"]["records"]["opportunities"][0]
+        r["region"] = "EMEA" if r["region"] != "EMEA" else "North America"
+
+    def won_owner(doc):
+        doc["deals"]["closed_won"][0]["owner"] = "005SY0000000099"
+
+    def open_region(doc):
+        r = doc["deals"]["open"][0]
+        r["region"] = "EMEA" if r["region"] != "EMEA" else "North America"
+
+    assert (
+        _broken(seed_one_light_document, record_region)[
+            "funnel_facts_opportunity_records_agree"
+        ]["status"]
+        == "failed"
+    )
+    assert (
+        _broken(seed_one_light_document, won_owner)["funnel_facts_won_deal_rows_agree"][
+            "status"
+        ]
+        == "failed"
+    )
+    assert (
+        _broken(seed_one_light_document, open_region)[
+            "funnel_facts_open_deal_rows_agree"
+        ]["status"]
+        == "failed"
+    )
+
+
+def test_an_owner_missing_from_the_table_fails_the_check(seed_one_light_document):
+    def drop(doc):
+        owner = doc["funnel"]["facts"]["actual"]["rows"][0][3]
+        del doc["funnel"]["people"][owner]
+
+    assert (
+        _broken(seed_one_light_document, drop)[
+            "funnel_facts_owner_ids_are_in_the_people_table"
+        ]["status"]
+        == "failed"
+    )
+
+
+def test_a_sourcing_rep_or_campaign_fact_that_no_longer_adds_to_its_lane_fails(
+    seed_one_light_document,
+):
+    def rep(doc):
+        doc["funnel"]["facts"]["by_sourcing_rep"]["rows"][0][5] += 1
+
+    def campaign(doc):
+        next(r for r in doc["funnel"]["facts"]["by_campaign"]["rows"] if r[5])[5] += 1
+
+    assert (
+        _broken(seed_one_light_document, rep)[
+            "funnel_facts_sourcing_rep_equal_leaf_monthly_actuals:won_deals"
+        ]["status"]
+        == "failed"
+    )
+    assert (
+        _broken(seed_one_light_document, campaign)[
+            "funnel_facts_campaign_equal_leaf_monthly_actuals:won_deals"
+        ]["status"]
+        == "failed"
+    )
+
+
+def test_a_record_or_deal_row_that_disagrees_on_sourcing_rep_or_campaign_fails(
+    seed_one_light_document,
+):
+    def record(doc):
+        doc["funnel"]["records"]["opportunities"][0]["campaign"] = "701SY9999999999"
+
+    def deal(doc):
+        doc["deals"]["closed_won"][0]["sourcing_rep"] = "005SY0000000099"
+
+    assert (
+        _broken(seed_one_light_document, record)[
+            "funnel_facts_campaign_opportunity_records_agree"
+        ]["status"]
+        == "failed"
+    )
+    assert (
+        _broken(seed_one_light_document, deal)[
+            "funnel_facts_sourcing_rep_won_deal_rows_agree"
+        ]["status"]
+        == "failed"
+    )
+    assert (
+        _broken(seed_one_light_document, record)[
+            "funnel_facts_campaign_ids_are_in_the_campaigns_table"
+        ]["status"]
+        == "failed"
+    )
+
+
+def _lost_facts(actual, sourcing, campaign, lost_in_attribution):
+    table = lambda rows: {"columns": ["segment", "source", "x", "month", "c", "w", "b", "lost_deals"], "rows": rows}  # fmt: skip
+    return {
+        "actual": {
+            "columns": ["segment", "source", "region", "owner", "month", "c", "w", "b", "lost_deals"],
+            "rows": actual,
+        },
+        "by_sourcing_rep": table(sourcing),
+        "by_campaign": table(campaign),
+        "attribution": {"lost_deals": {"facts": lost_in_attribution}},
+    }  # fmt: skip
+
+
+def test_lost_deals_in_each_table_are_checked_against_the_actual_facts_by_lane_and_month():
+    actual = [
+        ["A", "x", "R", "o1", "2025-03", 0, 0, 0, 2],
+        ["A", "x", "R", "o2", "2025-03", 0, 0, 0, 1],
+    ]
+    same = [["A", "x", "rep", "2025-03", 0, 0, 0, 3]]
+    checks = {
+        c["name"]: c
+        for c in screen_data._lost_deal_checks(_lost_facts(actual, same, same, 3))
+    }
+    assert set(checks) == {
+        "funnel_facts_sourcing_rep_equal_actual_monthly:lost_deals",
+        "funnel_facts_campaign_equal_actual_monthly:lost_deals",
+        "funnel_facts_lost_deals_equal_attribution",
+    }
+    assert all(c["status"] == "ok" for c in checks.values())
+    off = [["A", "x", "rep", "2025-03", 0, 0, 0, 2]]
+    broken = {
+        c["name"]: c
+        for c in screen_data._lost_deal_checks(_lost_facts(actual, off, same, 4))
+    }
+    assert (
+        broken["funnel_facts_sourcing_rep_equal_actual_monthly:lost_deals"]["status"]
+        == "failed"
+    )
+    assert (
+        broken["funnel_facts_campaign_equal_actual_monthly:lost_deals"]["status"]
+        == "ok"
+    )
+    assert broken["funnel_facts_lost_deals_equal_attribution"]["status"] == "failed"

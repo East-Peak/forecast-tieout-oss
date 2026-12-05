@@ -178,3 +178,56 @@ test("the total row's drawer names the row order it sits in", () => {
     assert.equal(m.subtitle, name);
   }
 });
+
+// ---- the page's filters limit the drawer's records ---------------------------------------------------------------
+
+import { filteredView, isFiltered, filterChips } from "./filter-model.js";
+
+const SELECTIONS = [
+  { segment: ["Enterprise", "SMB"] },
+  { source: ["Paid", "Events"] },
+  { segment: ["Mid-Market"], source_group: ["Marketing", "Sales"] },
+  { source: ["Partner"] },
+  { segment: ["SMB"], source: ["Paid", "Inbound", "ABM"] },
+];
+
+test("under a filter, the opportunity and won-deal records of every row still add up to the row's own actual", () => {
+  for (const [at, filters] of SELECTIONS.entries()) {
+    for (const h of ["segment", "source-segment", "segment-source"]) {
+      const grid = filteredView(funnel, h, Infinity, filters);
+      for (const row of grid.rows) {
+        for (const [id, count] of [["opportunities_created", "opps"], ["won_deals", "won"]]) {
+          const cell = row.cells[id];
+          if (cell.actual === null) continue;
+          const m = seriesDrawer(doc, grid, row, stage(id), P("todate"), { filters });
+          assert.equal(m.records.table.rows.length, cell.actual, `${at} ${h} ${row.id} ${count}`);
+        }
+      }
+    }
+  }
+});
+
+test("the drawer names the page filters as fixed chips and calls the total Selected", () => {
+  const filters = { segment: ["Enterprise", "SMB"], source: ["Paid"] };
+  const grid = filteredView(funnel, "segment", 1, filters);
+  const total = grid.rows.find((r) => r.level === "total");
+  const m = seriesDrawer(doc, grid, total, stage("bookings"), P("full"), { filters });
+  assert.deepEqual(m.pageFilters, ["Segment: Enterprise, SMB", "Source: Paid"]);
+  assert.equal(m.subtitle, "Selected");
+  assert.deepEqual(seriesDrawer(doc, grid, total, stage("bookings"), P("full"), {}).pageFilters, []);
+  assert.equal(m.composition, null);
+});
+
+test("the bookings drawer's won and open deals are the selection's", () => {
+  const filters = { segment: ["Enterprise", "SMB"] };
+  const grid = filteredView(funnel, "segment", 1, filters);
+  const total = grid.rows.find((r) => r.level === "total");
+  const won = seriesDrawer(doc, grid, total, stage("bookings"), P("todate"), { filters, records: "won" }).records.table.rows;
+  const last = doc.monthly.Total.filter((m) => m.closed).at(-1).month;
+  const want = doc.deals.closed_won.filter((d) => filters.segment.includes(d.segment) && d.closed.slice(0, 7) <= last);
+  assert.equal(won.length, want.length);
+  assert.ok(want.length > 0);
+  assert.deepEqual(new Set(won.map((r) => r.id)), new Set(want.map((d) => d.id)));
+  const open = seriesDrawer(doc, grid, total, stage("bookings"), P("todate"), { filters, records: "open" }).records.table.rows;
+  assert.equal(open.length, doc.deals.open.filter((d) => filters.segment.includes(d.segment)).length);
+});

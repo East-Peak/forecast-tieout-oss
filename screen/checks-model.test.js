@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { checkStem, memberLabel, familyLabel, checkFamilies } from "./checks-model.js";
+import { checkStem, memberLabel, familyLabel, checkFamilies, notCompared } from "./checks-model.js";
 import { checksView } from "./model.js";
 
 const doc = JSON.parse(readFileSync(new URL("./data/demand_limited_1.json", import.meta.url)));
@@ -42,12 +42,22 @@ test("families keep document order, count their members and say how many passed"
   assert.deepEqual(f[0].members.map((m) => m.label), ["X", "Y"]);
 });
 
-test("failed families sort first and open, then skipped; passing ones are closed", () => {
-  const f = checkFamilies([item("a:x"), item("b:x"), item("b:y", { status: "failed", difference: 5 }), item("c:x", { status: "skipped", reason: "no data" }), item("d:x")]);
-  assert.deepEqual(f.map((x) => x.stem), ["b", "c", "a", "d"]);
-  assert.deepEqual(f.map((x) => x.status), ["failed", "skipped", "ok", "ok"]);
-  assert.deepEqual(f.map((x) => x.open), [true, true, false, false]);
+test("failed families sort first and open; a check that compared nothing is not a family but is listed apart, with its reason", () => {
+  const items = [item("a:x"), item("b:x"), item("b:y", { status: "failed", difference: 5 }), item("c:x", { status: "skipped", reason: "no data" }), item("d:x")];
+  const f = checkFamilies(items);
+  assert.deepEqual(f.map((x) => x.stem), ["b", "a", "d"]);
+  assert.deepEqual(f.map((x) => x.status), ["failed", "ok", "ok"]);
+  assert.deepEqual(f.map((x) => x.open), [true, false, false]);
   assert.deepEqual([f[0].passed, f[0].total], [1, 2]);
+  assert.deepEqual(notCompared(items), [{ label: "C · X", reason: "no data" }]);
+  assert.deepEqual(notCompared([item("a:x")]), []);
+});
+
+test("not compared reads in the page's words: the family, then what it was about", () => {
+  const [one] = notCompared([item("funnel_plan_not_compared:bookings", { status: "skipped", reason: "4 parent rows: not expected to sum" })]);
+  assert.equal(one.label, "Plan not compared · Bookings");
+  const [two] = notCompared([item("funnel_segment_source_children_sum_to_parent:mqls:plan", { status: "skipped", reason: "x" })]);
+  assert.equal(two.label, "Segment source children sum to parent · MQLs · plan");
 });
 
 test("a failed member is never hidden: it keeps its difference and its place among the members", () => {
@@ -61,14 +71,18 @@ test("a family that has an independent check says so", () => {
   assert.equal(f[0].independent, 1);
 });
 
-test("the real document: every check is in exactly one family, far fewer families than checks, all passing", () => {
+test("the real document: every compared check is in exactly one family, far fewer families than checks, all passing; the rest are listed as not compared", () => {
   const items = checksView(doc).items;
+  const skipped = items.filter((i) => i.status === "skipped");
   const families = checkFamilies(items);
-  assert.equal(families.reduce((n, f) => n + f.total, 0), items.length);
-  assert.equal(families.reduce((n, f) => n + f.members.length, 0), items.length);
+  assert.equal(families.reduce((n, f) => n + f.total, 0), items.length - skipped.length);
+  assert.equal(families.reduce((n, f) => n + f.members.length, 0), items.length - skipped.length);
   assert.ok(families.length < items.length / 5, `${families.length} families`);
   assert.ok(families.every((f) => f.status === "ok" && !f.open));
   assert.ok(families.every((f) => f.label && f.members.every((m) => m.label)));
+  const apart = notCompared(items);
+  assert.equal(apart.length, skipped.length);
+  assert.ok(apart.length > 0 && apart.every((a) => a.label && a.reason) && apart.some((a) => /not expected to sum/.test(a.reason)), JSON.stringify(apart.slice(0, 2)));
 });
 
 test("the real document with one failure: that family leads, open, and counts one short", () => {
