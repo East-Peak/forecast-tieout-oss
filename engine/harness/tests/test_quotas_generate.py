@@ -50,3 +50,20 @@ def test_the_plan_row_reports_the_assigned_total_beside_the_target(out):
     for p in rows(out, DATES[0], "QuotaPlan"):
         assert p["PlanTargetCents"] > 0 and 10 <= p["OverAssignmentPct"] <= 30
         assert p["BaseQuotaCents"] is None or p["BaseQuotaCents"] % 500_000 == 0
+
+
+def test_unmatched_hires_are_reported_beside_the_extracts_not_inside_them(out):
+    report = json.loads((out / "quota_diagnostics.json").read_text())
+    ids = report["unmatched_hires"]["ids"]
+    assert report["unmatched_hires"]["count"] == len(ids)
+    assert ids == sorted(ids)
+    assert not list((out / "extracts").rglob("quota_diagnostics.json"))
+
+
+def test_the_diagnostic_lists_exactly_the_build_unmatched_ids():
+    from engine.harness.synth.quotas import quota_diagnostics
+    from engine.harness.tests.quotas_support import small_quotas
+
+    assert quota_diagnostics(small_quotas()) == {
+        "unmatched_hires": {"count": 3, "ids": ["P-004-B", "P-015", "P-017"]}
+    }

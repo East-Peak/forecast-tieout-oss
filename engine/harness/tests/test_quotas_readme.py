@@ -34,3 +34,15 @@ def test_the_reading_rule_and_the_deferred_measures_are_stated():
     assert "latest revision recorded at or before" in text
     assert "no attainment" in text or "not built" in text
     assert "quota_over" in text
+
+
+def test_the_ledger_text_says_who_is_absent_and_the_departure_policy_is_explicit():
+    from engine.harness.contract.schemas import SCHEMAS
+
+    docs = (section(), SCHEMAS["QuotaAssignment"].doc, SCHEMAS["QuotaSeat"].doc)
+    assert "leaves later" not in "".join(docs) and "leave later" not in "".join(docs)
+    assert "left on or before the plan date" in docs[0]
+    assert "left on or before the plan date" in docs[2]
+    for text in docs[:2]:
+        assert "every later quarter of the plan year" in text
+        assert "attainment" in text and "carried quota" in text

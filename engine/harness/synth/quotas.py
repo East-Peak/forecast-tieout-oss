@@ -14,7 +14,7 @@ from pathlib import Path
 
 from ..contract.keys import lane_key
 from .params import SEGMENTS, CompanyParams, SalesOrgParams
-from .people import Person, requisition_rows
+from .people import Person, predecessor_id, requisition_rows
 from .plan import month_firsts, split_exact
 from .rng import Streams
 from .run import Company
@@ -133,7 +133,7 @@ def plan_ledger(
 ) -> list[Seat]:
     """The seats on the plan date, and nothing else: AEs employed that day (the people extract's
     own reading of an end date), requisitions open that day, and the plan's added AE hires. A
-    person who leaves later, or a requisition opened later, is not here."""
+    person who left on or before the plan date, or a requisition opened later, is not here."""
     team_of = {s.name: s.team for s in p.segments}
     seg_of = {t: n for n, t in team_of.items()}
     day = plan_date.toordinal()
@@ -166,7 +166,7 @@ def match_hires(
     """Each seat's chain of holders, oldest first, and the hires that match no seat.
 
     An employee of the plan date holds the seat of their own id. A later hire matches by requisition
-    id (a requisition or plan-added seat) or, as a backfill (the `-B` id of its predecessor), takes
+    id (a requisition or plan-added seat) or, as a backfill (the id convention of `people.backfill_id`), takes
     its predecessor's seat. Anything else is unmatched: no quota, never a convenient vacancy. Only
     hires that start inside the quota window are counted."""
     day = plan_date.toordinal()
@@ -184,9 +184,8 @@ def match_hires(
             if seat is not None and chains[seat]:
                 seat = None  # a seat takes one requisition hire
         else:
-            seat = (
-                seat_of.get(x.pid.removesuffix("-B")) if x.pid.endswith("-B") else None
-            )
+            before = predecessor_id(x.pid)
+            seat = seat_of.get(before) if before is not None else None
         if seat is not None:
             chains[seat].append(x)
             seat_of[x.pid] = seat
@@ -509,6 +508,12 @@ def write_quota_files(
             )
         stamp = datetime(when.year, when.month, when.day, 23, tzinfo=UTC)
         write_manifest(folder, build_manifest(folder, "plan_file", stamp))
+
+
+def quota_diagnostics(b: QuotaBuild) -> dict:
+    """A generation diagnostic: the hires inside the quota window that match no seat (they carry
+    no quota), as a count and their ids."""
+    return {"unmatched_hires": {"count": len(b.unmatched), "ids": sorted(b.unmatched)}}
 
 
 def plan_year_quarters(plan_date: date) -> tuple[Quarter, ...]:

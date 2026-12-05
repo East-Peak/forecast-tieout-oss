@@ -21,7 +21,7 @@ from .observable import build_observable
 from .params import VARIANTS, CompanyParams, Intervention
 from .people import day_of
 from .plan import build_plan, plan_extract_folders, write_plan_files
-from .quotas import quotas_from_plan, write_quota_files
+from .quotas import quota_diagnostics, quotas_from_plan, write_quota_files
 from .records import default_extract_dates, write_extracts
 from .run import Company, run_company
 from .truth import save_truth
@@ -61,13 +61,12 @@ def generate(
         )
         if built:
             write_plan_files(out, dates, params.plan_date, built.lines)
-            write_quota_files(
-                out,
-                dates,
-                params.plan_date,
-                quotas_from_plan(
-                    company, built.lines, built.manifest["added_requisitions"]
-                ),
+            quotas = quotas_from_plan(
+                company, built.lines, built.manifest["added_requisitions"]
+            )
+            write_quota_files(out, dates, params.plan_date, quotas)
+            (out / "quota_diagnostics.json").write_text(
+                json.dumps(quota_diagnostics(quotas), indent=1) + "\n"
             )
     truth = out / "truth"
     truth.mkdir(parents=True, exist_ok=True)

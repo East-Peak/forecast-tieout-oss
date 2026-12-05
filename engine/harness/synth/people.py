@@ -46,6 +46,19 @@ def day_of(d: date) -> int:
     return d.toordinal()
 
 
+BACKFILL_SUFFIX = "-B"  # a backfill's id is its predecessor's id plus this
+
+
+def backfill_id(pid: str) -> str:
+    """The id of the person hired to backfill `pid` (a chain: P-002, P-002-B, P-002-B-B)."""
+    return pid + BACKFILL_SUFFIX
+
+
+def predecessor_id(pid: str) -> str | None:
+    """The person a backfill replaces, or None when `pid` is not a backfill id."""
+    return pid.removesuffix(BACKFILL_SUFFIX) if pid.endswith(BACKFILL_SUFFIX) else None
+
+
 @dataclass
 class Person:
     idx: int
@@ -151,7 +164,7 @@ def build_people(
                         HireSpec(spec.team, spec.role, replace_on, 0, spec.segment),
                         None,
                         next_idx,
-                        f"{pid}-B",
+                        backfill_id(pid),
                     )
                 )
                 next_idx += 1

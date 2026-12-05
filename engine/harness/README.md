@@ -87,7 +87,7 @@ value moved; `tests/contract_layer_baseline.py` ignores them by design.
 
 | Object, key | What a row is | What null means |
 |---|---|---|
-| `QuotaSeat`, `SeatId` | A seat of the plan date's ledger: an employee that day, a requisition open that day, or a hire the plan added, with its `SourceKey` (person id, requisition id, or `PLAN-AE-<segment>`), exact `PlannedStart` (the plan date for an employee) and `Team`, which gives a vacant seat a manager for rollups. Never inferred from the finished roster or from headcount differences; someone who leaves later, or a requisition opened later, is not in it. | Not nullable. |
+| `QuotaSeat`, `SeatId` | A seat of the plan date's ledger: an employee that day, a requisition open that day, or a hire the plan added, with its `SourceKey` (person id, requisition id, or `PLAN-AE-<segment>`), exact `PlannedStart` (the plan date for an employee) and `Team`, which gives a vacant seat a manager for rollups. Never inferred from the finished roster or from headcount differences; someone who left on or before the plan date, or a requisition opened later, is not in it (an employee at the plan date who departs afterward is in it). | Not nullable. |
 | `QuotaPlan`, `Id` | One segment-quarter: the plan's bookings target, the over-assignment, the ramp schedule, the base quota of a fully ramped seat (frozen at the plan date, rounded to $5,000) and the assigned total of revision 1, reported beside the target and not forced to equal it. Base quota = target x (1 + over-assignment) / weighted seat-quarters, where a seat's weight is its quota-ramp-weighted days over the quarter's days (the extension's own weight, independent of the plan's ramped-heads figure). | `BaseQuotaCents` null: no seat had any weight that quarter, so there is no base quota (stated, not zero). |
 | `QuotaAssignment`, `Id` | One interval of one **revision** of one seat for one quarter. A revision is the whole interval schedule of that seat-quarter and replaces the earlier one. Revision 1 is recorded at the plan date; a later revision is appended on the day an event is known: a requisition hire's start, a departure's last day (the people extract shows the end date that day), a backfill's start (matched to its predecessor's seat on that day only). Earlier revisions are never altered and stay in every later extract. | `PersonId` null: the seat is vacant in that interval. |
 
@@ -98,8 +98,7 @@ so a departure is invisible in every row recorded before its last day.
 **Synthetic assumptions (ours, not measurements).** Every number in this list is a synthetic assumption of ours. The over-assignment (one whole percent per
 company, drawn between 10 and 30); the quota ramp (tenure days 1 to 30 at 0 percent, 31 to 90 at 50,
 after that 100; the seat-holder's own start, restarting for a backfill); the $5,000 rounding;
-departure relief (a seat is empty and carries zero from the day after a departure until a backfill
-is matched, including later quarters of the plan year); zero quota before a planned start; and the
+departure relief (a seat is empty and carries zero from the day after a departure, for the rest of that quarter and for every later quarter of the plan year, until a backfill is matched; so carried quota falls, and attainment against carried quota rises mechanically, when a rep leaves); zero quota before a planned start; and the
 planned quota carried by a planned seat still unfilled after its planned start, so unfilled plan
 seats show as unattained quota. A hire that matches no seat (a requisition opened after the plan
 date, a backfill of someone who left before it) has no quota in this version and is counted as

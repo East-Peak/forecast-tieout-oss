@@ -72,18 +72,20 @@ def open_category(
 
 
 def category_events(
-    p, streams: Streams, stages: tuple[str, ...], opp
+    p, streams: Streams, stages: tuple[str, ...], opp, until: str | None = None
 ) -> list[CategoryEvent]:
     """The category events of a deal, oldest first, from its stage images alone.
 
     One event per change: the first image initializes, a terminal image forces Closed or Omitted, a
     reopening sets a fresh open value, and an open image after an open image may keep the previous
     value (staleness, `fc_stale`). Reads `opp.images`, `opp.owner0` and `opp.owner_rows`, and the
-    creation facts `n`, `seg` and `created_day`; never the deal's outcome or final owner."""
+    creation facts `n`, `seg` and `created_day`; never the deal's outcome or final owner. With
+    `until`, images after that timestamp are never read (the events up to it are unchanged)."""
     events: list[CategoryEvent] = []
     current = previous_stage = previous_close = None
     pushes = 0
-    for n, when, stage, _, close in sorted(opp.images, key=lambda i: (i[1], i[0])):
+    images = (i for i in opp.images if until is None or i[1] <= until)
+    for n, when, stage, _, close in sorted(images, key=lambda i: (i[1], i[0])):
         if stage == CLOSED_WON:
             new = CLOSED
         elif stage == CLOSED_LOST:
@@ -128,9 +130,7 @@ def forecast_category_rows(sim, at: str) -> tuple[list[dict], list[dict]]:
     for o in sim.opps:
         if o.type != "New Business" or o.created > at or (o.dead and o.dead <= at):
             continue
-        events = [
-            e for e in category_events(p, sim.streams, sim.p.stages, o) if e.when <= at
-        ]
+        events = category_events(p, sim.streams, sim.p.stages, o, until=at)
         if not events:
             continue
         history += [

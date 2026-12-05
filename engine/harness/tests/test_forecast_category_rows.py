@@ -177,3 +177,22 @@ def test_no_existing_object_gained_a_row_for_it():
     assert not renewals & {
         r["OpportunityId"] for r in objects["OpportunityForecastCategory"]
     }
+
+
+def test_events_after_the_cutoff_cannot_block_an_earlier_extract():
+    """A deal with more than 999 category events after the cutoff still yields its earlier rows."""
+    s = sim()
+    at = "2022-06-30T23:00:00Z"
+    before = rows(at)
+    deal = next(o for o in s.opps if o.type == "New Business" and o.images[-1][1] <= at)
+    keep = list(deal.images)
+    stage = s.p.stages[1]
+    try:
+        for k in range(1100):
+            when = f"2022-08-{1 + k // 100:02d}T{k % 100 // 5:02d}:{k % 5:02d}:00Z"
+            deal.images.append(
+                (10**9 + k, when, "Closed Won" if k % 2 else stage, 1, 738000)
+            )
+        assert rows(at) == before
+    finally:
+        deal.images[:] = keep

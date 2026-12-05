@@ -737,7 +737,7 @@ _OBJECTS = [
             ),
         ),
         "The AE seat ledger of the plan date, for quotas: the employees that day, the requisitions open that day and the hires the plan added, each with its source key "
-        "and planned start. It is never inferred from the finished roster or from monthly headcount differences, and a person who leaves later or a requisition opened later is not in it. "
+        "and planned start. It is never inferred from the finished roster or from monthly headcount differences, and a person who left on or before the plan date or a requisition opened later is not in it (an employee at the plan date who departs afterward is in it). "
         "AE seats only: BDRs have no quota. Absent from an estate means quotas are unavailable.",
     ),
     ObjectSchema(
@@ -827,7 +827,7 @@ _OBJECTS = [
         "Quota assignments as revisions. A revision is the complete interval schedule of one seat for one quarter and replaces the earlier revision whole. "
         "To read quota at a cutoff, take for each seat-quarter the latest revision recorded at or before the cutoff and sum its intervals; earlier revisions stay, so revision 1 (as planned) and the latest known (as carried) are both readable. "
         "An extract holds only revisions recorded by its date: a departure is invisible in every row recorded before its last day. "
-        "Synthetic policies: vacant before a planned start carries zero; a planned seat still vacant after its planned start carries its planned quota; after a departure the seat carries zero (departure relief) until a backfill is matched to its predecessor's seat on the backfill's start day, when the ramp restarts. "
+        "Synthetic policies: vacant before a planned start carries zero; a planned seat still vacant after its planned start carries its planned quota; after a departure the seat carries zero (departure relief) for the rest of that quarter and for every later quarter of the plan year until a backfill is matched to its predecessor's seat on the backfill's start day, when the ramp restarts; so carried quota falls, and attainment against carried quota rises mechanically, when a rep leaves. "
         "A hire that matches no seat has no quota. Absent from an estate means quotas are unavailable.",
     ),
 ]
