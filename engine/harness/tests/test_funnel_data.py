@@ -57,6 +57,7 @@ def measured():
                 ("source_group", (segment, GROUP[source])),
                 ("source", (segment, source)),
                 ("source_group", (GROUP[source],)),
+                ("source", (source,)),
             ):
                 if value is None:
                     out.setdefault((metric, *key), (None, "not applicable", True))
@@ -548,7 +549,7 @@ def by_group(b):
 
 def test_every_row_says_which_order_it_belongs_to_and_the_second_order_nests_group_segment_source():
     b = block()
-    assert {r["hierarchy"] for r in b["rows"]} == {"segment", "source_group"}
+    assert {r["hierarchy"] for r in b["rows"]} == set(funnel_data.ORDERS)
     assert [(r["id"], r["level"], r["parent"], r["label"]) for r in by_group(b)] == [
         ("group:total", "total", None, "Total"),
         ("group:Marketing", "source_group", "group:total", "Marketing"),
@@ -602,6 +603,113 @@ def test_a_rate_across_segments_is_null_and_says_where_it_is_stated():
 def test_the_average_deal_of_a_source_group_is_its_bookings_over_its_won_deals():
     c = cell(block(), "group:Marketing", "average_deal")
     assert (c["actual"], c["forecast"]) == (100, round(1600 / 9))
+
+
+# ---- the source first orders ----------------------------------------------------------------------
+
+
+def of(b, hierarchy):
+    return [r for r in b["rows"] if r["hierarchy"] == hierarchy]
+
+
+def test_the_document_carries_five_row_orders_each_named_by_its_dimensions():
+    assert funnel_data.ORDERS == {
+        "segment": ("segment", "source.group", "source"),
+        "source_group": ("source.group", "segment", "source"),
+        "source_group-source-segment": ("source.group", "source", "segment"),
+        "source-segment": ("source", "segment"),
+        "segment-source": ("segment", "source"),
+    }
+    assert block()["rows"][0]["hierarchy"] == "segment"
+    assert list(dict.fromkeys(r["hierarchy"] for r in block()["rows"])) == list(funnel_data.ORDERS)
+
+
+def test_group_then_source_then_segment_nests_each_source_under_its_group_and_each_segment_under_its_source():
+    rows = [(r["id"], r["level"], r["parent"], r["label"]) for r in of(block(), "source_group-source-segment")]
+    assert rows == [
+        ("source_group-source-segment:total", "total", None, "Total"),
+        ("source_group-source-segment:Marketing", "source_group", "source_group-source-segment:total", "Marketing"),
+        ("source_group-source-segment:Marketing/Paid", "source", "source_group-source-segment:Marketing", "Paid"),
+        ("source_group-source-segment:Marketing/Paid/Alpha", "segment", "source_group-source-segment:Marketing/Paid", "Alpha"),
+        ("source_group-source-segment:Marketing/Paid/Beta", "segment", "source_group-source-segment:Marketing/Paid", "Beta"),
+        ("source_group-source-segment:Sales", "source_group", "source_group-source-segment:total", "Sales"),
+        ("source_group-source-segment:Sales/BDR Outbound", "source", "source_group-source-segment:Sales", "BDR Outbound"),
+        ("source_group-source-segment:Sales/BDR Outbound/Alpha", "segment", "source_group-source-segment:Sales/BDR Outbound", "Alpha"),
+        ("source_group-source-segment:Unknown", "source_group", "source_group-source-segment:total", "Unknown"),
+        ("source_group-source-segment:Unknown/Unknown", "source", "source_group-source-segment:Unknown", "Unknown"),
+        ("source_group-source-segment:Unknown/Unknown/Alpha", "segment", "source_group-source-segment:Unknown/Unknown", "Alpha"),
+    ]  # fmt: skip
+
+
+def test_source_then_segment_and_segment_then_source_are_two_levels_under_the_total():
+    rows = [(r["id"], r["level"], r["parent"]) for r in of(block(), "source-segment")]
+    assert rows == [
+        ("source-segment:total", "total", None),
+        ("source-segment:Paid", "source", "source-segment:total"),
+        ("source-segment:Paid/Alpha", "segment", "source-segment:Paid"),
+        ("source-segment:Paid/Beta", "segment", "source-segment:Paid"),
+        ("source-segment:BDR Outbound", "source", "source-segment:total"),
+        ("source-segment:BDR Outbound/Alpha", "segment", "source-segment:BDR Outbound"),
+        ("source-segment:Unknown", "source", "source-segment:total"),
+        ("source-segment:Unknown/Alpha", "segment", "source-segment:Unknown"),
+    ]  # fmt: skip
+    rows = [(r["id"], r["level"], r["parent"]) for r in of(block(), "segment-source")]
+    assert rows == [
+        ("segment-source:total", "total", None),
+        ("segment-source:Alpha", "segment", "segment-source:total"),
+        ("segment-source:Alpha/Paid", "source", "segment-source:Alpha"),
+        ("segment-source:Alpha/BDR Outbound", "source", "segment-source:Alpha"),
+        ("segment-source:Alpha/Unknown", "source", "segment-source:Alpha"),
+        ("segment-source:Beta", "segment", "segment-source:total"),
+        ("segment-source:Beta/Paid", "source", "segment-source:Beta"),
+    ]  # fmt: skip
+
+
+def test_every_row_at_a_grain_another_order_has_is_that_orders_cell_in_every_stage():
+    b = block()
+    same = [
+        ("source_group-source-segment:total", "total"), ("source-segment:total", "total"), ("segment-source:total", "total"),
+        ("source_group-source-segment:Marketing", "group:Marketing"),
+        ("source_group-source-segment:Marketing/Paid/Beta", "Beta/Marketing/Paid"),
+        ("source-segment:Paid/Alpha", "Alpha/Marketing/Paid"),
+        ("source-segment:BDR Outbound/Alpha", "Alpha/Sales/BDR Outbound"),
+        ("segment-source:Beta", "Beta"), ("segment-source:Alpha/Paid", "Alpha/Marketing/Paid"),
+        ("source_group-source-segment:Marketing/Paid", "source-segment:Paid"),
+    ]  # fmt: skip
+    for stage, *_ in funnel_data.STAGES:
+        for mine, theirs in same:
+            assert cell(b, mine, stage) == cell(b, theirs, stage), (mine, stage)
+
+
+def test_a_source_row_sums_its_segments_in_every_additive_figure_and_month():
+    b = block()
+    c = cell(b, "source-segment:Paid", "won_deals")
+    assert (c["actual"], c["forecast"]) == (4, 4 + 2.0 + 3.0)
+    assert cell(b, "source-segment:Paid", "mqls")["actual"] == 100
+    assert cell(b, "source-segment:Paid", "bookings")["actual"] == 400
+    assert cell(b, "source-segment:Paid", "bookings")["forecast"] == 700 + 900
+    assert series(b, "source-segment:Paid", "won_deals", "actual")[:2] == [2, 2]
+    assert cell(b, "source-segment:BDR Outbound", "mqls")["not_applicable"] is True
+
+
+def test_a_source_rows_plan_goes_through_the_same_basis_rules_as_any_other_row():
+    c = cell(block(), "source-segment:Paid", "bookings")
+    assert (c["plan"], c["plan_basis"]) == (16000, "implied")
+    assert sum(e["plan"] for e in c["monthly"]) == 16000
+
+
+def test_a_rate_at_a_source_across_segments_is_null_and_says_where_it_is_stated():
+    for stage in ("win_rate", "mql_to_opportunity", "sales_cycle_median"):
+        c = cell(block(), "source-segment:Paid", stage)
+        assert c["modeled"] is None and "per segment and source group" in c["modeled_note"]
+        assert c["plan"] is None and c["plan_basis"] == "absent"
+        assert c["actual"] is None and "censored" in c["actual_note"]
+
+
+def test_the_average_deal_of_a_source_is_its_bookings_over_its_won_deals():
+    c = cell(block(), "source-segment:Paid", "average_deal")
+    assert (c["actual"], c["forecast"]) == (100, round(1600 / 9))
+    assert c["actual_note"] == "bookings over deals won"
 
 
 # ---- the opportunity records ---------------------------------------------------------------------
@@ -1118,6 +1226,34 @@ def test_source_group_children_and_leaves_are_checked():
     )
 
 
+def test_every_source_first_order_is_checked_for_children_leaves_and_total():
+    found = checks(block())
+    for order in ("source_group_source_segment", "source_segment", "segment_source"):
+        names = [n for n in found if n.startswith(f"funnel_{order}_children_sum_to_parent")]
+        assert len(names) >= 11 and all(found[n]["status"] == "ok" for n in names), order  # a plan on mixed bases has no check, never a failed one
+        assert found[f"funnel_{order}_forecast_scope_matches_children"]["status"] in ("ok", "skipped")
+    assert found["funnel_row_orders_leaves_equal_segment_leaves"]["status"] == "ok"
+    assert found["funnel_row_orders_totals_equal_segment_total"]["status"] == "ok"
+
+
+def test_a_source_first_row_that_does_not_add_up_or_differs_from_the_segment_orders_cell_fails():
+    broken = copy.deepcopy(block())
+    cell(broken, "source-segment:Paid", "won_deals")["actual"] += 1
+    assert checks(broken)["funnel_source_segment_children_sum_to_parent:won_deals:actual"]["status"] == "failed"
+    broken = copy.deepcopy(block())
+    cell(broken, "segment-source:Beta/Paid", "mqls")["actual"] += 1
+    assert checks(broken)["funnel_row_orders_leaves_equal_segment_leaves"]["status"] == "failed"
+    broken = copy.deepcopy(block())
+    cell(broken, "source_group-source-segment:total", "bookings")["actual"] += 1
+    assert checks(broken)["funnel_row_orders_totals_equal_segment_total"]["status"] == "failed"
+
+
+def test_a_source_first_rows_records_must_match_its_opportunities_created():
+    broken = copy.deepcopy(block())
+    cell(broken, "source-segment:Paid", "opportunities_created")["actual"] += 1
+    assert checks(broken)["funnel_opportunity_records_equal_opportunities_created"]["status"] == "failed"
+
+
 def test_a_missing_or_extra_opportunity_record_fails_the_count_check():
     name = "funnel_opportunity_records_equal_opportunities_created"
     short = copy.deepcopy(block())
@@ -1141,7 +1277,7 @@ def seed_one():
 
 def test_seed_one_funnel_reconciles_to_the_grid_and_the_deals(seed_one):
     names = [c for c in seed_one["checks"] if c["name"].startswith("funnel_")]
-    assert len(names) == 75 and all(c["status"] == "ok" for c in names), [
+    assert len(names) == 116 and all(c["status"] == "ok" for c in names), [
         c for c in names if c["status"] != "ok"
     ]
     funnel = seed_one["funnel"]
@@ -1273,3 +1409,26 @@ def test_seed_one_mqls_without_a_source_are_out_of_scope_and_every_other_mql_fig
     leaf = cell(funnel, "Enterprise/Unknown/Unknown", "mqls")
     assert leaf["actual"] == 3 and leaf["forecast"] is None and leaf["plan"] is None
     assert cell(funnel, "Enterprise/Marketing", "mqls")["forecast_scope"] is None
+
+
+def test_seed_one_source_first_rows_sum_to_the_segment_orders_figures_and_state_no_blended_rate(seed_one):
+    funnel = seed_one["funnel"]
+    sources = [r for r in funnel["rows"] if r["hierarchy"] == "source-segment" and r["level"] == "source"]
+    assert [r["label"] for r in sources] == ["Paid", "Events", "Inbound", "ABM", "BDR Outbound", "AE Self-Sourced", "Partner", "Unknown"]  # fmt: skip
+    for stage in ("won_deals", "bookings", "opportunities_created"):
+        assert sum(r["cells"][stage]["actual"] for r in sources) == cell(funnel, "total", stage)["actual"]
+    for r in sources:
+        kids = [k for k in funnel["rows"] if k["parent"] == r["id"]]
+        assert r["cells"]["bookings"]["actual"] == sum(k["cells"]["bookings"]["actual"] for k in kids)
+        for stage in ("win_rate", "sales_cycle_median"):
+            c = r["cells"][stage]
+            assert c["modeled"] is None and "per segment and source group" in c["modeled_note"]
+        c = r["cells"]["mql_to_opportunity"]  # the engine states this one per source: its value, or why it has none
+        assert (c["modeled"] is not None) == (c["modeled_note"] is None)
+    entries = {e["item_id"]: e for e in seed_one["bridge"]["Total"]["assumptions"]["items"]}
+    stated = [r["cells"]["mql_to_opportunity"] for r in sources if r["cells"]["mql_to_opportunity"]["modeled"] is not None]
+    assert stated and all(c["modeled"] == entries[c["evidence_id"]]["evidence_value"] for c in stated)
+    paid = sources[0]["cells"]
+    assert paid["average_deal"]["actual"] == round(paid["bookings"]["actual"] / paid["won_deals"]["actual"])
+    ids = [r["id"] for r in funnel["rows"]]
+    assert len(ids) == len(set(ids))

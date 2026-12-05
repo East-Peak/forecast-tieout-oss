@@ -1346,13 +1346,13 @@ test("a drawer's table says what it counts, with no deal wording", () => {
 
 // ---- the document's schema ---------------------------------------------------------------------
 
-test("the view model reads schema version 5 and refuses any other, saying which it found", () => {
-  assert.equal(doc.schema_version, 5);
+test("the view model reads schema version 6 and refuses any other, saying which it found", () => {
+  assert.equal(doc.schema_version, 6);
   assert.doesNotThrow(() => buildView(doc));
   for (const v of [2, 3, undefined]) {
     const d = clone();
     d.schema_version = v;
-    assert.throws(() => buildView(d), new RegExp(`schema version 5.*${v === undefined ? "none" : v}`, "s"));
+    assert.throws(() => buildView(d), new RegExp(`schema version 6.*${v === undefined ? "none" : v}`, "s"));
   }
 });
 

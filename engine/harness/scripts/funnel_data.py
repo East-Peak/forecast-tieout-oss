@@ -8,7 +8,8 @@ new cohort statistic. A cell the engine cannot supply is null with its reason, n
 Every volume and money cell also carries its fiscal months (`monthly`): the measured actual of each closed month,
 the run's forecast of each month still ahead, and the plan's figure for the month on the same basis as the cell's
 plan. Nothing is spread, blended or interpolated: a month the source does not yield is null, and `monthly_note`
-says why. The rows come in two orders (`hierarchy`): segment first, and source group first.
+says why. The rows come in five orders (`hierarchy`, see `ORDERS`): every order the page can split by, each a prefix
+of one of these (a source group after its source would split nothing, so none is carried).
 """
 
 import calendar
@@ -59,6 +60,19 @@ EVIDENCED = {  # rate or median: the item field behind its evidence value, and w
 }
 LEVELS = ("segment", "source.group", "source")
 UNKNOWN = "Unknown"
+ORDERS = {  # the row orders: name (its dimensions, in order) -> the dimensions nested, top to bottom
+    "segment": ("segment", "source.group", "source"),
+    "source_group": ("source.group", "segment", "source"),
+    "source_group-source-segment": ("source.group", "source", "segment"),
+    "source-segment": ("source", "segment"),
+    "segment-source": ("segment", "source"),
+}
+LEGACY_IDS = {"segment": "", "source_group": "group:"}  # the first two orders' row ids predate the rest
+LEVEL_OF = {"segment": "segment", "source.group": "source_group", "source": "source"}
+ACROSS = {  # why a rate has no figure at a row that spans segments, by the row's grain
+    "group": ": it is stated per segment and source group (see the rows beneath), not across segments",
+    "source": ": it is stated per segment and source group, not across segments (see each segment split by source group)",
+}
 IMPLIED_BASIS = "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row"
 
 
@@ -80,68 +94,30 @@ def _members(lane: str) -> dict:
     return {**dims, "source.group": SOURCE_GROUP.get(dims["source"], UNKNOWN)}
 
 
-def _rows(lanes) -> list[Row]:
+def _order_rows(lanes, hierarchy: str) -> list[Row]:
+    """One row order: the total, then each member of the first dimension with the rest nested beneath, depth first.
+    A row's `dims` are the dimensions on its path; a source belongs to one group, so the group is dropped from them
+    once a source is on the path (a row at the same grain in another order is then the same cell). Ids are the labels
+    on the path joined with `/`, after the order's own prefix."""
     members = [_members(lane) for lane in lanes]
-    rows = [Row("total", "Total", "total", None, {})]
-    for seg in dict.fromkeys(m["segment"] for m in members):
-        mine = [m for m in members if m["segment"] == seg]
-        rows.append(Row(seg, seg, "segment", "total", {"segment": seg}))
-        for group in dict.fromkeys(m["source.group"] for m in mine):
-            gid = f"{seg}/{group}"
-            rows.append(
-                Row(
-                    gid,
-                    group,
-                    "source_group",
-                    seg,
-                    {"segment": seg, "source.group": group},
-                )
-            )
-            for source in dict.fromkeys(
-                m["source"] for m in mine if m["source.group"] == group
-            ):
-                rows.append(
-                    Row(
-                        f"{gid}/{source}",
-                        source,
-                        "source",
-                        gid,
-                        {"segment": seg, "source": source},
-                    )
-                )
-    return rows
+    prefix = LEGACY_IDS.get(hierarchy, f"{hierarchy}:")
+    order = ORDERS[hierarchy]
+    rows = [Row(f"{prefix}total", "Total", "total", None, {}, hierarchy)]
 
+    def nest(depth: int, mine: list, parent: str, path: tuple, dims: dict) -> None:
+        dim = order[depth]
+        for label in dict.fromkeys(m[dim] for m in mine):
+            put = {**dims, dim: label}
+            if dim == "source":
+                put.pop("source.group", None)
+            here = {d: put[d] for d in LEVEL_OF if d in put}  # one canonical key order
+            names = (*path, label)
+            ident = prefix + "/".join(names)
+            rows.append(Row(ident, label, LEVEL_OF[dim], parent, here, hierarchy))
+            if depth + 1 < len(order):
+                nest(depth + 1, [m for m in mine if m[dim] == label], ident, names, here)
 
-def _group_rows(lanes) -> list[Row]:
-    """The second order: source group, then segment, then source. A source belongs to one group, so the leaves
-    are the segment order's leaves. The rows carry their own ids (`group:` first)."""
-    members = [_members(lane) for lane in lanes]
-    top = "group:total"
-    rows = [Row(top, "Total", "total", None, {}, "source_group")]
-    for group in dict.fromkeys(m["source.group"] for m in members):
-        mine = [m for m in members if m["source.group"] == group]
-        gid = f"group:{group}"
-        rows.append(
-            Row(
-                gid, group, "source_group", top, {"source.group": group}, "source_group"
-            )
-        )
-        for seg in dict.fromkeys(m["segment"] for m in mine):
-            sid = f"{gid}/{seg}"
-            rows.append(
-                Row(
-                    sid,
-                    seg,
-                    "segment",
-                    gid,
-                    {"segment": seg, "source.group": group},
-                    "source_group",
-                )
-            )
-            for source in dict.fromkeys(
-                m["source"] for m in mine if m["segment"] == seg
-            ):
-                rows.append(Row(f"{sid}/{source}", source, "source", sid, {"segment": seg, "source": source}, "source_group"))  # fmt: skip
+    nest(0, members, f"{prefix}total", (), {})
     return rows
 
 
@@ -296,7 +272,7 @@ def _plan_cell(
 
 
 def _evidence_cell(
-    found: dict | None, stage: str, ids: set, across: bool = False
+    found: dict | None, stage: str, ids: set, across: str | None = None
 ) -> dict:
     """A rate or median shows no actual to date (it would be censored); `modeled` is the engine's evidence value
     at the lane the plan states it, the one the forecast uses, else null and why."""
@@ -304,7 +280,7 @@ def _evidence_cell(
         return {
             "actual_note": CENSORED,
             "modeled_note": f"the engine states no evidence value for {stage} at this level"
-            + (": it is stated per segment and source group (see the rows beneath), not across segments" if across else ""),
+            + (ACROSS.get(across) or ""),
         }  # fmt: skip
     value = found["evidence_value"]
     field, noun = EVIDENCED[stage]
@@ -315,6 +291,13 @@ def _evidence_cell(
         "basis": None if value is None else {"count": found[field], "noun": noun},
         "evidence_id": found["item_id"] if found["item_id"] in ids else None,
     }  # fmt: skip
+
+
+def _across(row: Row) -> str | None:
+    """Which words explain a rate with no figure at a row that spans segments: a source group alone, or a source."""
+    if set(row.dims) == {"source.group"}:
+        return "group"
+    return "source" if set(row.dims) == {"source"} else None
 
 
 def _average_deal(cells: dict) -> None:
@@ -450,7 +433,7 @@ def _plan_scope(stage: str, out: list, cover: list) -> dict:
 def funnel_block(src: dict, items: list[dict], evidence_ids: set) -> dict:
     """The block from the sources, the bridge's item entries (with their evidence values) and the ids of the evidence views."""
     lanes = list(src["ahead"])
-    rows = [*_rows(lanes), *(group_rows := _group_rows(lanes))]
+    rows = [row for hierarchy in ORDERS for row in _order_rows(lanes, hierarchy)]
     members = {lane: _members(lane) for lane in lanes}
     plan = _Plan(src["plan_lines"], src["year"], src["to_date"])
     year, closed = list(src["year"]), set(src["to_date"])
@@ -526,7 +509,7 @@ def funnel_block(src: dict, items: list[dict], evidence_ids: set) -> dict:
                 cell.update(
                     _evidence_cell(
                         evidence.get((stage, _key(row.dims))), stage, evidence_ids,
-                        across=set(row.dims) == {"source.group"},
+                        across=_across(row),
                     )
                 )  # fmt: skip
                 implied = (None, None, {})
@@ -568,19 +551,15 @@ def funnel_block(src: dict, items: list[dict], evidence_ids: set) -> dict:
             )
 
     by_dims = {}
-    for row in reversed(
-        rows
-    ):  # a row's cells are built after its children's: derived plans sum them
-        if row.hierarchy == "segment":
-            build(row)
-            by_dims[_key(row.dims)] = row.id
-    for row in reversed(
-        group_rows
-    ):  # the group order's rows with the same dims are the segment order's cells
-        if _key(row.dims) in by_dims:
-            cells[row.id] = copy.deepcopy(cells[by_dims[_key(row.dims)]])
-        else:
-            build(row)
+    for hierarchy in ORDERS:
+        for row in reversed(
+            [r for r in rows if r.hierarchy == hierarchy]
+        ):  # a row's cells are built after its children's (derived plans sum them); a grain an earlier order built is that cell
+            if _key(row.dims) in by_dims:
+                cells[row.id] = copy.deepcopy(cells[by_dims[_key(row.dims)]])
+            else:
+                build(row)
+                by_dims[_key(row.dims)] = row.id
     return {
         "window": src["window"],
         "stages": [{"id": s, "label": label, "kind": kind, "unit": unit} for s, label, kind, unit in STAGES],
@@ -606,6 +585,7 @@ GRAINS = (  # each level's grouping; a source group alone is the second order's 
     ("source_group", ["segment", "source.group"]),
     ("source", ["segment", "source"]),
     ("source_group", ["source.group"]),
+    ("source", ["source"]),  # a source across segments: the source first orders' top rows (its key has one member)
 )
 
 
@@ -650,6 +630,7 @@ def _levels(m: dict):
         ("source_group", (m["segment"], m["source.group"])),
         ("source", (m["segment"], m["source"])),
         ("source_group", (m["source.group"],)),
+        ("source", (m["source"],)),
     )
 
 

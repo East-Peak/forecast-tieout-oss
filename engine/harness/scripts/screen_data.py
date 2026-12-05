@@ -12,6 +12,8 @@ Schema 4 adds `funnel`: segments down, the eight funnel stages across, each cell
 Schema 5 adds to `funnel` a monthly series on every volume and money cell (`cell.monthly`), the opportunity
 records behind Opportunities created (`funnel.records`), and a second row order (source group first; `hierarchy`
 on every row).
+Schema 6 carries five row orders in `funnel` (segment, source group, source group > source > segment,
+source > segment, segment > source), so the page can split by any order of its dimensions.
 """
 
 import argparse
@@ -87,7 +89,7 @@ from engine.harness.scripts.backtest_dev import (
     generate_company,
 )
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 FISCAL_YEAR_START_MONTH = 2
 ROUNDING_TOLERANCE_CENTS = 100
 RATE_TOLERANCE = 1e-9
@@ -1981,6 +1983,36 @@ def _leaf_checks(funnel_rows: list[dict]) -> list[dict]:
                    reason="the funnel has no source rows")]  # fmt: skip
 
 
+SEGMENT_ORDER, OTHER_ORDERS = "segment", tuple(h for h in funnel_data.ORDERS if h not in ("segment", "source_group"))  # fmt: skip
+
+
+def _row_order_checks(funnel_rows: list[dict]) -> list[dict]:
+    """The source first orders against the segment order: every leaf (a segment's source, the row with no children)
+    is the same cell, and every order's total row is the segment order's total."""
+    rows = {r["id"]: r for r in funnel_rows}
+    parents = {r["parent"] for r in funnel_rows}
+    leaf = lambda order: {
+        (p["segment"], p["source"]): r
+        for r in funnel_rows
+        if r["hierarchy"] == order and r["id"] not in parents
+        for p in [_path(rows, r)]
+    }
+    mine = leaf(SEGMENT_ORDER)
+    differ = compared = 0
+    for order in OTHER_ORDERS:
+        theirs = leaf(order)
+        compared += len(theirs | mine) if theirs else 0
+        differ += sum(theirs[k]["cells"] != mine[k]["cells"] if k in mine else 1 for k in theirs) + (len(mine.keys() - theirs.keys()) if theirs else 0)  # fmt: skip
+    totals = {r["hierarchy"]: r["cells"] for r in funnel_rows if r["level"] == "total"}
+    bad = sum(totals[h] != totals[SEGMENT_ORDER] for h in totals if h != SEGMENT_ORDER)
+    return [
+        _check("funnel_row_orders_leaves_equal_segment_leaves", differ, 0, unit="count", compared=compared,
+               reason="no source first order has rows"),
+        _check("funnel_row_orders_totals_equal_segment_total", bad, 0, unit="count", compared=len(totals) - 1,
+               reason="the funnel has one row order"),
+    ]  # fmt: skip
+
+
 def _belongs(path: dict, record: dict) -> bool:
     """Whether an opportunity record is one of the row whose segment, source group and source `path` names."""
     return all(record[field] == path[level] for level, field in (("segment", "segment"), ("source_group", "source_group"), ("source", "source")) if level in path)  # fmt: skip
@@ -2148,7 +2180,14 @@ def _funnel_checks(doc: dict) -> list[dict]:
             "funnel_source_group_children_sum_to_parent",
             "funnel_source_group",
         )
+        + [  # an order whose plan rows are all of mixed bases has nothing to compare there: no check, not a skipped one
+            c
+            for order in OTHER_ORDERS
+            for c in _children_sum_checks(by_order(order), f"funnel_{order.replace('-', '_')}_children_sum_to_parent", f"funnel_{order.replace('-', '_')}")  # fmt: skip
+            if c["status"] != "skipped"
+        ]
         + _leaf_checks(funnel["rows"])
+        + _row_order_checks(funnel["rows"])
         + _record_checks(funnel)
         + _monthly_funnel_checks(funnel)
     )
