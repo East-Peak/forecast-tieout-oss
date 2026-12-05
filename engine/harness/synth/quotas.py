@@ -6,10 +6,24 @@ each recording day, draws only from its own keyed stream, and gives no existing 
 row. The over-assignment, the ramp and the departure relief are synthetic assumptions of ours.
 """
 
+from dataclasses import dataclass
+from datetime import date
 from fractions import Fraction
 
-from .params import SalesOrgParams
+from .params import SEGMENTS, CompanyParams, SalesOrgParams
+from .people import Person, requisition_rows
+from .plan import split_exact
 from .rng import Streams
+from .sim import ts
+
+# When, on the day it is known, each recording is made (the extract of a day is cut at 23:00 UTC).
+PLAN_SEC = 18 * 3600  # the plan: after its lines, which are stated by 16:00
+HIRE_SEC = (
+    9 * 3600
+)  # a hire is known when it starts (the same stamp as the user record)
+EXIT_SEC = (
+    17 * 3600
+)  # a departure is known on the last day (the people extract shows the end)
 
 
 def ramp_pct(tenure_day: int, ramp: tuple[tuple[int, int], ...]) -> int:
@@ -50,3 +64,298 @@ def draw_over_assignment(p: SalesOrgParams, streams: Streams) -> int:
     """The company's over-assignment in whole percent: one draw from the `quota_over` stream."""
     lo, hi = p.over_assignment_pct
     return lo + int(streams.uniform("quota_over") * (hi - lo + 1))
+
+
+@dataclass(frozen=True)
+class Quarter:
+    label: str  # for example FY25-Q1
+    first: date
+    last: date
+
+    @property
+    def days(self) -> int:
+        return self.last.toordinal() - self.first.toordinal() + 1
+
+
+@dataclass(frozen=True)
+class Seat:
+    """A seat of the ledger: who or what it stands for on the plan date, and its planned start."""
+
+    seat_id: str
+    segment: str
+    team: str
+    source: str  # employee | requisition | plan_added
+    source_key: str  # person id, requisition id, or the plan's added-hire key
+    planned_start: date
+
+    def row(self) -> dict:
+        return {
+            "SeatId": self.seat_id,
+            "Segment": self.segment,
+            "Team": self.team,
+            "Source": self.source,
+            "SourceKey": self.source_key,
+            "PlannedStart": self.planned_start.isoformat(),
+        }
+
+
+@dataclass(frozen=True)
+class Stay:
+    """One person in a seat as known at some moment: the end is None until it is known."""
+
+    person_id: str
+    start: int  # ordinal of the first day
+    end: int | None  # ordinal of the last day, once known
+
+
+@dataclass(frozen=True)
+class QuotaBuild:
+    seats: tuple[Seat, ...]
+    plans: tuple[dict, ...]
+    assignments: tuple[dict, ...]  # every revision of every seat-quarter, oldest first
+    seat_of: dict[str, str]  # person id -> seat id, for matched AEs
+    unmatched: tuple[str, ...]  # hires inside the quota window that match no seat
+
+
+def _iso(day: int) -> str:
+    return date.fromordinal(day).isoformat()
+
+
+def plan_ledger(
+    people: list[Person], p: CompanyParams, plan_date: date, added: list[dict]
+) -> list[Seat]:
+    """The seats on the plan date, and nothing else: AEs employed that day (the people extract's
+    own reading of an end date), requisitions open that day, and the plan's added AE hires. A
+    person who leaves later, or a requisition opened later, is not here."""
+    team_of = {s.name: s.team for s in p.segments}
+    seg_of = {t: n for n, t in team_of.items()}
+    day = plan_date.toordinal()
+    found = [
+        (seg_of[x.team], x.team, "employee", x.pid, plan_date)
+        for x in people
+        if x.role == "AE" and x.start <= day and (x.end is None or x.end > day)
+    ]
+    for r in requisition_rows(p, people, plan_date):
+        if r["role"] == "AE" and r["status"] == "open":
+            start = date.fromisoformat(r["planned_start"])
+            found.append(
+                (seg_of[r["team"]], r["team"], "requisition", r["req_id"], start)
+            )
+    for a in added:
+        if a["role"] == "AE":
+            start = date.fromisoformat(a["planned_start"])
+            key = f"PLAN-AE-{a['segment']}"  # the plan's own key for its added hire
+            found.append(
+                (a["segment"], team_of[a["segment"]], "plan_added", key, start)
+            )
+    rank = {"employee": 0, "requisition": 1, "plan_added": 2}
+    found.sort(key=lambda f: (SEGMENTS.index(f[0]), rank[f[2]], f[3]))
+    return [Seat(f"QS-{i:03d}", *f) for i, f in enumerate(found, 1)]
+
+
+def match_hires(
+    people: list[Person], seats: list[Seat], plan_date: date, window_last: date
+) -> tuple[dict[str, list[Person]], tuple[str, ...]]:
+    """Each seat's chain of holders, oldest first, and the hires that match no seat.
+
+    An employee of the plan date holds the seat of their own id. A later hire matches by requisition
+    id (a requisition or plan-added seat) or, as a backfill (the `-B` id of its predecessor), takes
+    its predecessor's seat. Anything else is unmatched: no quota, never a convenient vacancy. Only
+    hires that start inside the quota window are counted."""
+    day = plan_date.toordinal()
+    by_key = {s.source_key: s.seat_id for s in seats}
+    chains: dict[str, list[Person]] = {s.seat_id: [] for s in seats}
+    seat_of: dict[str, str] = {}
+    unmatched = []
+    for x in sorted(
+        (x for x in people if x.role == "AE"), key=lambda x: (x.start, x.pid)
+    ):
+        if x.start <= day:
+            seat = by_key.get(x.pid)
+        elif x.req_id is not None:
+            seat = by_key.get(x.req_id)
+            if seat is not None and chains[seat]:
+                seat = None  # a seat takes one requisition hire
+        else:
+            seat = (
+                seat_of.get(x.pid.removesuffix("-B")) if x.pid.endswith("-B") else None
+            )
+        if seat is not None:
+            chains[seat].append(x)
+            seat_of[x.pid] = seat
+        elif day < x.start <= window_last.toordinal():
+            unmatched.append(x.pid)
+    return chains, tuple(sorted(unmatched))
+
+
+def known_stays(chain: list[Person], moment: str) -> list[Stay]:
+    """The chain as it is known at `moment`: a person from the day their start is recorded, and
+    their end only from the day it is recorded. Nothing later is visible."""
+    return [
+        Stay(
+            x.pid,
+            x.start,
+            x.end if x.end is not None and ts(x.end, EXIT_SEC) <= moment else None,
+        )
+        for x in chain
+        if ts(x.start, HIRE_SEC) <= moment
+    ]
+
+
+def day_labels(
+    planned: int, stays: list[Stay], quarter: Quarter, ramp: tuple[tuple[int, int], ...]
+) -> list[tuple[str | None, int]]:
+    """For each day of the quarter, who holds the seat (None when vacant) and the percent of quota
+    it carries. A holder ramps from their own start. A vacancy is zero before the planned start and
+    after a departure (departure relief); a planned seat still unfilled after its planned start
+    carries its planned quota, ramping from the planned start."""
+    out = []
+    for d in range(quarter.first.toordinal(), quarter.last.toordinal() + 1):
+        holder = next(
+            (s for s in stays if s.start <= d and (s.end is None or d <= s.end)), None
+        )
+        if holder is not None:
+            out.append((holder.person_id, ramp_pct(d - holder.start + 1, ramp)))
+        elif d < planned or any(s.end is not None and s.end < d for s in stays):
+            out.append((None, 0))
+        else:
+            out.append((None, ramp_pct(d - planned + 1, ramp)))
+    return out
+
+
+def weighted_pct_days(labels: list[tuple[str | None, int]]) -> int:
+    return sum(pct for _, pct in labels)
+
+
+def schedule(
+    labels: list[tuple[str | None, int]], quarter: Quarter, base: int | None
+) -> list[dict]:
+    """The complete interval schedule of one seat for one quarter: runs of one holder at one
+    percent, each with its share of the seat's quota (the total is exact in cents)."""
+    runs, first = [], quarter.first.toordinal()
+    for i, label in enumerate(labels):
+        if runs and runs[-1][0] == label:
+            runs[-1][2] = first + i
+        else:
+            runs.append([label, first + i, first + i])
+    total = seat_quota_cents(base, weighted_pct_days(labels), quarter.days)
+    shares = split_exact(total, [pct * (b - a + 1) for (_, pct), a, b in runs])
+    out = []
+    for ((who, pct), a, b), cents in zip(runs, shares, strict=True):
+        whole = a == quarter.first.toordinal() and b == quarter.last.toordinal()
+        basis = (
+            "vacant"
+            if who is None
+            else "ramping"
+            if pct < 100
+            else "full"
+            if whole
+            else "prorated"
+        )
+        out.append(
+            {
+                "PersonId": who,
+                "EffectiveFrom": _iso(a),
+                "EffectiveTo": _iso(b),
+                "QuotaCents": cents,
+                "Basis": basis,
+            }
+        )
+    return out
+
+
+def ramp_text(ramp: tuple[tuple[int, int], ...]) -> str:
+    parts, low = [], 1
+    for through, pct in ramp:
+        parts.append(
+            f"{low}-{through}: {pct}%" if low > 1 else f"days {low}-{through}: {pct}%"
+        )
+        low = through + 1
+    return "; ".join([*parts, f"{low}+: 100%"])
+
+
+def build_quotas(
+    people: list[Person],
+    p: CompanyParams,
+    plan_date: date,
+    quarters: tuple[Quarter, ...],
+    targets: dict[tuple[str, str], int],
+    added: list[dict],
+    over_pct: int,
+) -> QuotaBuild:
+    """Quotas for the quarters after the plan date. `targets` is cents by (segment, quarter label).
+
+    Revision 1 of every seat-quarter is recorded on the plan date from what that day knew (the
+    ledger, the plan's target and the over-assignment); it never reads a later start or end."""
+    so, ramp = p.sales_org, p.sales_org.quota_ramp
+    quarters = tuple(q for q in quarters if q.last >= plan_date)
+    seats = plan_ledger(people, p, plan_date, added)
+    chains, unmatched = match_hires(people, seats, plan_date, quarters[-1].last)
+    seat_of = {x.pid: sid for sid, chain in chains.items() for x in chain}
+    plan_moment = ts(plan_date.toordinal(), PLAN_SEC)
+    plans, assignments, base_of, latest = [], [], {}, {}
+
+    def record(seat: Seat, q: Quarter, moment: str, labels):
+        rows = schedule(labels, q, base_of[seat.segment, q.label])
+        shape = [tuple(r.values()) for r in rows]
+        revision = latest.get((seat.seat_id, q.label), (0, None))
+        if shape == revision[1]:
+            return  # nothing changed: no new revision
+        n = revision[0] + 1
+        latest[seat.seat_id, q.label] = (n, shape)
+        for k, r in enumerate(rows, 1):
+            assignments.append(
+                {
+                    "Id": f"QA-{seat.seat_id[3:]}-{q.label}-{n:02d}-{k:02d}",
+                    "SeatId": seat.seat_id,
+                    "FiscalQuarter": q.label,
+                    "Revision": n,
+                    "RecordedAt": moment,
+                    **r,
+                }
+            )
+
+    for q in quarters:
+        first = {
+            s.seat_id: day_labels(
+                s.planned_start.toordinal(),
+                known_stays(chains[s.seat_id], plan_moment),
+                q,
+                ramp,
+            )
+            for s in seats
+        }
+        for seg in SEGMENTS:
+            mine = [s for s in seats if s.segment == seg]
+            target = targets.get((seg, q.label), 0)
+            base = base_quota_cents(
+                target,
+                over_pct,
+                q.days,
+                sum(weighted_pct_days(first[s.seat_id]) for s in mine),
+                so.quota_round_cents,
+            )
+            base_of[seg, q.label] = base
+            for s in mine:
+                record(s, q, plan_moment, first[s.seat_id])
+            plans.append(
+                {
+                    "Id": f"QP-{q.label}-{seg}",
+                    "Segment": seg,
+                    "FiscalQuarter": q.label,
+                    "PlanTargetCents": target,
+                    "OverAssignmentPct": over_pct,
+                    "RampSchedule": ramp_text(ramp),
+                    "BaseQuotaCents": base,
+                    "AssignedTotalCents": sum(
+                        r["QuotaCents"]
+                        for r in assignments
+                        if r["FiscalQuarter"] == q.label
+                        and r["SeatId"] in {s.seat_id for s in mine}
+                    ),
+                    "RecordedAt": plan_moment,
+                }
+            )
+    return QuotaBuild(
+        tuple(seats), tuple(plans), tuple(assignments), seat_of, unmatched
+    )
