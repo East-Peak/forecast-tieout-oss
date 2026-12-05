@@ -8,9 +8,9 @@ import pytest
 
 from engine.harness.tests.contract_layer_baseline import (
     COMPANIES,
-    differences,
     fingerprints,
     load_baseline,
+    moved,
 )
 
 
@@ -25,25 +25,25 @@ def test_the_new_business_book_is_unchanged_on_development_seeds(
 ):
     before = baseline["companies"][f"{variant}/{seed}"]
     after = fingerprints(variant, seed, baseline["objects"])
-    moved = []
-    for part, digests in before.items():
-        for key, value in digests.items():
-            now = after[part].get(key)
-            if isinstance(
-                value, dict
-            ):  # a numeric image, compared within the tolerance
-                paths = differences(value, now or {})
-                moved += [f"{part}: {key}: {p}" for p in paths[:10]]
-            elif now != value:
-                moved.append(f"{part}: {key}")
-    appeared = [
-        f"{part}: {key}"
-        for part, digests in after.items()
-        for key in digests
-        if key not in before[part]
-    ]
-    assert not moved, "changed:\n" + "\n".join(moved)
-    assert not appeared, "new and not in the baseline:\n" + "\n".join(appeared)
+    places = moved(before, after)
+    assert not places, "\n".join(places)
+
+
+def test_compare_names_what_moved_what_is_new_and_what_is_missing():
+    from engine.harness.tests.contract_layer_baseline import compare
+
+    one = {
+        "extracts": {"d/sf/Opportunity": "aa"},
+        "pipeline": {"d/forecast": {"x": {"e": "h"}}},
+    }
+    same = {"companies": {"v/1": one, "v/2": one}}
+    assert compare(same, same) == {"v/1": [], "v/2": []}
+    other = {"extracts": {"d/sf/Opportunity": "bb", "d/sf/Extra": "cc"}, "pipeline": {}}
+    found = compare(same, {"companies": {"v/1": other}})
+    assert found["v/2"] == ["missing: after"]
+    assert "changed: extracts: d/sf/Opportunity" in found["v/1"]
+    assert "new: extracts: d/sf/Extra" in found["v/1"]
+    assert any(p.startswith("changed: pipeline: d/forecast") for p in found["v/1"])
 
 
 def test_every_extract_date_and_both_pipeline_dates_are_covered(baseline):

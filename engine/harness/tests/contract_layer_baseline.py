@@ -261,18 +261,92 @@ def load_baseline() -> dict:
     return json.loads(BASELINE.read_text())
 
 
+def moved(before: dict, after: dict) -> list[str]:
+    """Every place one company's digests differ from its baseline: `changed: ...` for a digest or numeric image that
+    moved (or is gone), `new: ...` for one the baseline does not have."""
+    out = []
+    for part, digests in before.items():
+        for key, value in digests.items():
+            now = after.get(part, {}).get(key)
+            if isinstance(
+                value, dict
+            ):  # a numeric image, compared within the tolerance
+                paths = differences(value, now if isinstance(now, dict) else {})
+                out += [f"changed: {part}: {key}: {p}" for p in paths[:10]]
+            elif now != value:
+                out.append(f"changed: {part}: {key}")
+    out += [
+        f"new: {part}: {key}"
+        for part, digests in after.items()
+        for key in digests
+        if key not in before.get(part, {})
+    ]
+    return out
+
+
+def compare(before: dict, after: dict) -> dict[str, list[str]]:
+    """Company by company, `moved` for every company on either side (one missing from a side says so)."""
+    result = {}
+    for name in sorted(before["companies"].keys() | after["companies"].keys()):
+        a, b = before["companies"].get(name), after["companies"].get(name)
+        result[name] = (
+            moved(a, b) if a and b else ["missing: " + ("after" if a else "before")]
+        )
+    return result
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--write", action="store_true", help="rewrite the baseline file")
+    ap.add_argument(
+        "--only",
+        help="companies as variant/seed, comma separated (development seeds 1 to 20 only)",
+    )
+    ap.add_argument(
+        "--objects",
+        type=Path,
+        help="a digest file whose object fields to project onto (the reference side's)",
+    )
+    ap.add_argument(
+        "--out", type=Path, help="write the digests here instead of the baseline file"
+    )
+    ap.add_argument(
+        "--compare",
+        nargs=2,
+        type=Path,
+        metavar=("BEFORE", "AFTER"),
+        help="compare two digest files",
+    )
     args = ap.parse_args(argv)
+    if args.compare:
+        before, after = (json.loads(p.read_text()) for p in args.compare)
+        found = compare(before, after)
+        for name, places in found.items():
+            print(
+                f"{name}: {'unchanged' if not places else f'{len(places)} places moved'}"
+            )
+            for place in places[:20]:
+                print(f"  {place}")
+        return 1 if any(found.values()) else 0
     from engine.harness.contract.schemas import SCHEMAS
 
+    companies = COMPANIES
+    if args.only:
+        companies = tuple(
+            (v, int(s)) for v, s in (c.split("/") for c in args.only.split(","))
+        )
+        if any(not 1 <= s <= 20 for _, s in companies):
+            ap.error("development seeds are 1 to 20; held-out seeds are never run")
+    objects = json.loads(args.objects.read_text())["objects"] if args.objects else None
     data = {
-        "objects": {name: [f.name for f in s.fields] for name, s in SCHEMAS.items()},
-        "companies": {f"{v}/{s}": fingerprints(v, s) for v, s in COMPANIES},
+        "objects": objects
+        or {name: [f.name for f in s.fields] for name, s in SCHEMAS.items()},
+        "companies": {f"{v}/{s}": fingerprints(v, s, objects) for v, s in companies},
     }
     text = json.dumps(data, indent=1, sort_keys=True) + "\n"
-    if args.write:
+    if args.out:
+        args.out.write_text(text)
+    elif args.write and not args.only:
         BASELINE.write_text(text)
     print(_sha(text))
     return 0
