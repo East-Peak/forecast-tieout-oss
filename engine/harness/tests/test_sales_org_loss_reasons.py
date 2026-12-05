@@ -187,3 +187,70 @@ def test_the_salesforce_extract_carries_loss_reasons_and_validates(tmp_path):
     written = [json.loads(x) for x in path.read_text().splitlines()]
     assert written == loss_reason_rows(sim(), "2022-08-31T23:00:00Z")
     assert Counter(r["Episode"] for r in written)[1] > 0
+
+
+def test_unsupported_loss_histories_fail_loudly_naming_the_deal():
+    import pytest
+
+    with pytest.raises(ValueError, match="deal 77.*Closed Lost"):
+        loss_episodes([image(1, "01-05", "Closed Lost")], deal=77)
+    won_then_lost = [
+        image(1, "01-05", "Evaluation"),
+        image(2, "02-01", "Closed Won"),
+        image(3, "03-01", "Closed Lost"),
+    ]
+    with pytest.raises(ValueError, match="deal 78.*Closed Won"):
+        loss_episodes(won_then_lost, deal=78)
+    # won, reopened to an open stage, then lost is an ordinary second episode
+    ok = [
+        *won_then_lost[:2],
+        image(3, "03-01", "Proposal"),
+        image(4, "04-01", "Closed Lost"),
+    ]
+    assert [e.last_open for e in loss_episodes(ok, deal=79)] == ["Proposal"]
+
+
+def test_a_deal_whose_first_image_is_lost_stops_the_rows_with_the_deal_named():
+    import pytest
+
+    s = sim()
+    o = next(o for o in s.opps if o.status == "lost" and not o.dead)
+    keep = list(o.images)
+    try:
+        o.images[:] = [(1, o.images[0][1], "Closed Lost", 1, 0)]
+        with pytest.raises(ValueError, match=f"deal {o.n}"):
+            loss_reason_rows(s, END)
+    finally:
+        o.images[:] = keep
+
+
+def test_the_id_of_a_loss_reason_cannot_collide_across_episodes():
+    import pytest
+
+    s = sim()
+    o = next(o for o in s.opps if o.status == "lost" and not o.dead)
+    keep = list(o.images)
+    try:
+        flips = []
+        for k in range(100):  # 100 losses, each reopened but the last
+            flips += [
+                (
+                    1,
+                    f"2022-12-01T{k // 4:02d}:{k % 4 * 10:02d}:00Z",
+                    "Evaluation",
+                    1,
+                    0,
+                ),
+                (
+                    1,
+                    f"2022-12-01T{k // 4:02d}:{k % 4 * 10 + 5:02d}:00Z",
+                    "Closed Lost",
+                    1,
+                    0,
+                ),
+            ]
+        o.images[:] = [i for i in keep if i[2] != "Closed Lost"] + flips
+        with pytest.raises(ValueError, match=f"deal {o.n}.*100"):
+            loss_reason_rows(s, END)
+    finally:
+        o.images[:] = keep

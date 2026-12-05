@@ -117,3 +117,21 @@ def test_the_salesforce_extract_carries_industry_and_validates(tmp_path):
     assert written == account_industry_rows(sim(), "2022-08-31T23:00:00Z")
     accounts = (folder / "salesforce" / "Account.jsonl").read_text().splitlines()
     assert len(accounts) == len(written)
+
+
+def test_an_account_without_a_deal_is_an_error_not_a_missing_row():
+    import pytest
+
+    s = sim()
+    keep = list(s.opps)
+    gone = keep[0].account.n
+    try:
+        s.opps[:] = [o for o in keep if o.account.n != gone]
+        with pytest.raises(ValueError, match=f"account {gone}"):
+            account_industry_rows(s, END)
+        # an account not yet created at the extract time is not required to have one
+        early = min(a.created for a in s.accounts if a.n == gone)
+        assert account_industry_rows(s, "2000-01-01T00:00:00Z") == []
+        assert early > "2000"
+    finally:
+        s.opps[:] = keep

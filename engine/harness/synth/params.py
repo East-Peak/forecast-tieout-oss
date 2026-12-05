@@ -194,6 +194,17 @@ class SalesOrgParams:
     p_reason_blank: float = (
         0.15  # a loss whose reason field was never filled in (recorded as null)
     )
+    # the reporting line, fixed by configuration and keyed by team name, so a manager's id and name
+    # never depend on which teams happen to be staffed: team -> (manager id, manager name)
+    leader: tuple[str, str] = ("MGR-001", "Morgan Leadwell")
+    managers: dict[str, tuple[str, str]] = field(
+        default_factory=lambda: {
+            "AE-Enterprise": ("MGR-002", "Quinn Teamsby"),
+            "AE-MidMarket": ("MGR-003", "Robin Lineford"),
+            "AE-SMB": ("MGR-004", "Sasha Deskley"),
+            "BDR": ("MGR-005", "Taylor Rosterman"),
+        }
+    )
 
 
 @dataclass(frozen=True)

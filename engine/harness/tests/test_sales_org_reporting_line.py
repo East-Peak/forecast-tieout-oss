@@ -98,3 +98,45 @@ def test_the_people_system_extract_carries_the_line_and_validates(tmp_path):
     assert {r["person_id"] for r in people} <= {
         x.pid for x in sim().people
     }  # no manager rows there
+
+
+def person(pid, team, start, role="AE"):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(pid=pid, name=pid, role=role, team=team, start=start)
+
+
+def test_a_manager_keeps_id_and_name_whatever_other_teams_exist():
+    import pytest
+
+    full = reporting_line(sim().people)
+    managers = {m.person_id: m.name for m in full if m.role == "Sales Manager"}
+    assert managers == {
+        "MGR-002": "Quinn Teamsby",
+        "MGR-003": "Robin Lineford",
+        "MGR-004": "Sasha Deskley",
+        "MGR-005": "Taylor Rosterman",
+    }
+    # the same people with only the BDR team staffed: its manager is still MGR-005
+    only_bdr = reporting_line([person("p1", "BDR", 100, "BDR")])
+    assert {m.person_id for m in only_bdr if m.role == "Sales Manager"} == {"MGR-005"}
+    # a team with no configured manager is an error, not a renumbering
+    with pytest.raises(ValueError, match="AE-Nowhere"):
+        reporting_line([person("p1", "AE-Nowhere", 100)])
+
+
+def test_more_teams_than_names_is_a_clear_error_never_a_stop_iteration():
+    from dataclasses import replace
+
+    import pytest
+
+    from engine.harness.synth.params import SalesOrgParams
+
+    p = replace(SalesOrgParams(), managers={"A": ("MGR-002", "X")})
+    assert [m.person_id for m in reporting_line([person("p", "A", 50)], p)] == [
+        "MGR-001",
+        "MGR-002",
+        "p",
+    ]
+    with pytest.raises(ValueError, match="B"):
+        reporting_line([person("p", "A", 50), person("q", "B", 60)], p)

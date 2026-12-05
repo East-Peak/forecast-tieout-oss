@@ -11,20 +11,10 @@ from datetime import date
 
 from .params import SalesOrgParams
 from .rng import Streams
-from .sim import CLOSED_LOST, pick
+from .sim import CLOSED_LOST, CLOSED_WON, pick
 
 LEAD_DAYS = 30  # a manager is in the line this long before the first report starts
-LEADER, MANAGER_NAMES = (
-    "MGR-001",
-    (
-        "Morgan Leadwell",
-        "Quinn Teamsby",
-        "Robin Lineford",
-        "Sasha Deskley",
-        "Taylor Rosterman",
-        "Uma Pipelyne",
-    ),
-)
+MAX_EPISODES = 99  # a loss-reason id holds the episode in its last two digits
 
 
 @dataclass(frozen=True)
@@ -38,38 +28,45 @@ class Member:
     start: int  # first day, as an ordinal
 
 
-def reporting_line(people) -> list[Member]:
+def reporting_line(people, p: SalesOrgParams | None = None) -> list[Member]:
     """A static line over the AEs and BDRs: one manager per team, one leader above the managers.
 
-    Managers and the leader are not people of the simulation (no capacity, no deals); each starts
-    `LEAD_DAYS` before the earliest start of the people under them, so a manager exists before
-    every report. Marketing and customer success are not in the line."""
+    The line is built from the finished roster: a historical assignment, not an active roster (join
+    `people` for employment dates). Manager ids and names come from `SalesOrgParams.managers`, keyed
+    by team name, so they do not depend on which other teams exist; a staffed team with no
+    configured manager is an error. Managers and the leader are not people of the simulation (no
+    capacity, no deals); each manager starts `LEAD_DAYS` before the earliest start of the people
+    under them, so a manager exists before every report. Marketing and customer success are not in
+    the line."""
+    p = p or SalesOrgParams()
     teams: dict[str, list] = {}
     for x in people:
         if x.role in ("AE", "BDR"):
             teams.setdefault(x.team, []).append(x)
-    managers = []
-    for i, team in enumerate(sorted(teams), start=2):
-        start = min(x.start for x in teams[team]) - LEAD_DAYS
-        managers.append((f"MGR-{i:03d}", team, start))
-    if not managers:
+    unknown = sorted(set(teams) - set(p.managers))
+    if unknown:
+        raise ValueError(
+            f"no manager configured for team(s) {unknown}; add them to SalesOrgParams.managers"
+        )
+    if not teams:
         return []
-    names = iter(MANAGER_NAMES)
+    starts = {t: min(x.start for x in xs) - LEAD_DAYS for t, xs in teams.items()}
+    leader_id, leader_name = p.leader
     line = [
         Member(
-            LEADER,
-            next(names),
+            leader_id,
+            leader_name,
             "Sales Leader",
             None,
-            min(m[2] for m in managers) - LEAD_DAYS,
+            min(starts.values()) - LEAD_DAYS,
         )
     ]
-    ids = {team: pid for pid, team, _ in managers}
     line += [
-        Member(pid, next(names), "Sales Manager", LEADER, s) for pid, _, s in managers
+        Member(*p.managers[t], "Sales Manager", leader_id, starts[t])
+        for t in sorted(teams, key=lambda t: p.managers[t][0])
     ]
     line += [
-        Member(x.pid, x.name, x.role, ids[team], x.start)
+        Member(x.pid, x.name, x.role, p.managers[team][0], x.start)
         for team, xs in sorted(teams.items())
         for x in xs
     ]
@@ -116,9 +113,11 @@ def account_industry_rows(sim, at: str) -> list[dict]:
         first.setdefault(o.account.n, o)
     rows = []
     for a in sim.accounts:
-        o = first.get(a.n)
-        if o is None or a.created > at:
+        if a.created > at:
             continue
+        o = first.get(a.n)
+        if o is None:  # the simulator creates an account with its first deal
+            raise ValueError(f"account {a.n} was created but has no opportunity")
         rows.append(
             {
                 "Id": f"a1ISX{a.n:010d}",
@@ -144,14 +143,21 @@ class LossEpisode:
     last_open: str
 
 
-def loss_episodes(images) -> list[LossEpisode]:
+def loss_episodes(images, deal=None) -> list[LossEpisode]:
     """The loss episodes in a deal's stage images `(n, ts, stage, cents, close_day)`, oldest
     first. An episode starts at a Closed Lost image that follows an open stage; further Closed
     Lost images (a correction of the close) belong to the same episode; a reopening ends it. Only
-    images up to the loss are read, so nothing after it can alter the episode."""
+    images up to the loss are read, so nothing after it can alter the episode. A deal that starts
+    Closed Lost or is lost straight from Closed Won does not occur in the simulator and has no
+    policy here: it raises a ValueError naming `deal`."""
     episodes, previous = [], None
     for _, when, stage, _, _ in images:
-        if stage == CLOSED_LOST and previous not in (None, CLOSED_LOST):
+        if stage == CLOSED_LOST and previous in (None, CLOSED_WON):
+            raise ValueError(
+                f"deal {deal}: Closed Lost image after "
+                f"{'no earlier image' if previous is None else 'Closed Won'}; unsupported history"
+            )
+        if stage == CLOSED_LOST and previous != CLOSED_LOST:
             episodes.append(LossEpisode(len(episodes) + 1, when, previous))
         previous = stage
     return episodes
@@ -197,7 +203,11 @@ def loss_reason_rows(sim, at: str) -> list[dict]:
         shown = [i for i in o.images if i[1] <= at]
         if not shown or shown[-1][2] != CLOSED_LOST:
             continue
-        now = loss_episodes(shown)[-1]
+        now = loss_episodes(shown, o.n)[-1]
+        if now.episode > MAX_EPISODES:
+            raise ValueError(
+                f"deal {o.n}: episode {now.episode} exceeds {MAX_EPISODES}, the most an id holds"
+            )
         rows.append(
             {
                 "Id": f"a1LSX{o.n * 100 + now.episode:010d}",
