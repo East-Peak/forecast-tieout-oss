@@ -18,6 +18,8 @@ import numpy as np
 SALES_ORG_KEYS = ("industry", "loss_reason", "loss_blank")
 # The forecast-category extension's keys (the owner's habit, a stale update): also new keys.
 FORECAST_CATEGORY_KEYS = ("fc_habit", "fc_stale")
+# The quotas' own stream key (gate 3): one draw per company.
+QUOTA_KEYS = ("quota_over",)
 
 
 def _part(x: int | str) -> int:

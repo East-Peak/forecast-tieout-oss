@@ -70,3 +70,23 @@ def test_the_manifest_comparison_leaves_out_the_extension_parameters_and_nothing
     )
     assert one == comparable_manifest(base) == {"params": {"x": 1}, "seed": 1}
     assert comparable_manifest({"params": {"x": 2}, "seed": 1}) != one
+
+
+def test_the_quota_objects_are_ignored_by_the_projection_and_the_digests(tmp_path):
+    """Gate 3: the quota objects are new files of the plan file, never part of the reference side."""
+    from engine.harness.synth.cli import generate, small_params
+
+    quota = {"QuotaSeat", "QuotaPlan", "QuotaAssignment"}
+    assert not quota & set(default_objects())
+    generate(small_params("demand_limited"), 1, tmp_path, [date(2025, 1, 24)])
+    plan_file = tmp_path / "extracts" / "extract_2025-01-24" / "plan_file"
+    assert all(
+        (plan_file / f"{n}.jsonl").exists() for n in quota
+    )  # written, and ignored
+    digests = extract_digests(tmp_path)
+    assert not {k.rsplit("/", 1)[1] for k in digests} & quota
+    (plan_file / "QuotaAssignment.jsonl").write_text("")
+    assert extract_digests(tmp_path) == digests
+    assert any(
+        k.endswith("/plan_file/plan_lines") for k in digests
+    )  # the plan lines are compared

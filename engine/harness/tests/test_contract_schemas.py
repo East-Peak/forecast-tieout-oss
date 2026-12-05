@@ -15,6 +15,7 @@ DESIGN_OBJECTS = {
     "Contract", "Subscription", "OpportunityLineItem",  # the contract layer
     "PersonManager", "AccountIndustry", "OpportunityLossReason",  # the sales-org extension
     "OpportunityForecastCategory", "OpportunityForecastCategoryHistory",  # forecast category
+    "QuotaSeat", "QuotaPlan", "QuotaAssignment",  # the sales-org extension: quotas
 }  # fmt: skip
 
 CUSTOM_FIELDS = {

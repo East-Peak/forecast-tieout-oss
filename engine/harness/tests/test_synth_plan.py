@@ -102,7 +102,13 @@ def test_the_plan_file_validates_and_exists_only_from_the_plan_date():
         if folder.exists():
             assert validate_extract(folder) == []
             listed = json.loads((folder / "manifest.json").read_text())["objects"]
-            assert set(listed) == {"plan_lines"}
+            # the plan itself, and the quota objects recorded beside it (the sales-org extension)
+            assert set(listed) == {
+                "plan_lines",
+                "QuotaSeat",
+                "QuotaPlan",
+                "QuotaAssignment",
+            }
 
 
 def test_the_plan_is_frozen_the_same_bytes_in_every_later_extract():
