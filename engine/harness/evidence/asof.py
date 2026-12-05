@@ -175,6 +175,27 @@ class AsOf:
     def owner_at(self, opportunity_id: str) -> str | None:
         return self.field_at("Opportunity", opportunity_id, "OwnerId").value
 
+    def owners_on(self, days: dict[str, date]) -> dict[str, str | None]:
+        """The owner of each opportunity at the end of its own day, as known by K: `field_at`'s rule for OwnerId, for many
+        opportunities at once (each on its own business date). None where no owner is recorded by that day."""
+        ids = list(days)
+        if not ids:
+            return {}
+        ends = [
+            datetime.combine(days[i], datetime.min.time())
+            + timedelta(days=1, seconds=-1)
+            for i in ids
+        ]
+        rows = self._rows(
+            f"""SELECT d.id, arg_max_null(a.value, {ASOF_KEY}) FROM (SELECT unnest(?) AS id, unnest(?) AS day_end) d
+                JOIN assertion a ON a.entity = 'Opportunity' AND a.id = d.id AND a.field = 'OwnerId'
+                 AND a.recorded_at <= ? AND a.effective_at <= d.day_end GROUP BY d.id""",
+            ids,
+            ends,
+            self.k,
+        )
+        return dict(rows)
+
     def status_at(self, entity: str, record_id: str) -> Status:
         """Existence: deleted from the first extract that lacks the record (an upper bound, R4)."""
         last = self._rows(

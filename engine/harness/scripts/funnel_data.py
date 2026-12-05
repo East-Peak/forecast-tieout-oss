@@ -28,6 +28,7 @@ from engine.harness.evidence.snapshot_builder import _demand_status
 from engine.harness.planning.plan_assumptions import SOURCE_GROUP
 from engine.harness.planning.tieout import _cell_cents
 from engine.harness.query import query, records
+from engine.harness.scripts import funnel_facts as facts_module
 from engine.harness.scripts import report_common as rc
 
 STAGES = (
@@ -60,6 +61,7 @@ EVIDENCED = {  # rate or median: the item field behind its evidence value, and w
 }
 LEVELS = ("segment", "source.group", "source")
 UNKNOWN = "Unknown"
+UNKNOWN_OWNER = "Unknown"  # the owner bucket of a deal no owner was ever recorded for
 ORDERS = {  # the row orders: name (its dimensions, in order) -> the dimensions nested, top to bottom
     "segment": ("segment", "source.group", "source"),
     "source_group": ("source.group", "segment", "source"),
@@ -79,6 +81,10 @@ STATED = {  # what each estimate is, and the grain the engine states it at (a fa
 LANE_FIGURES = {
     "win_rate": ("win", "modeled_rate", "win rate"),
     "sales_cycle_median": ("cycle", "modeled_days", "sales cycle"),
+}
+RECORD_CLOCKS = {
+    "region": "the catalog's region as of the opportunity's creation; Unknown where the account has no country the rules place",
+    "owner": "the owner on the day the opportunity was admitted (its creation day when none was recorded yet, flagged owner_fallback)",
 }
 FLOORS = {
     "deals": 30,
@@ -669,9 +675,10 @@ def funnel_block(src: dict, items: list[dict], evidence_ids: set) -> dict:
         "window": src["window"],
         "stages": [{"id": s, "label": label, "kind": kind, "unit": unit} for s, label, kind, unit in STAGES],
         "rows": [{"id": r.id, "label": r.label, "level": r.level, "parent": r.parent, "hierarchy": r.hierarchy, "cells": cells[r.id]} for r in rows],
-        "records": {"opportunities": src["records"]["opportunities"]},
+        "records": {"opportunities": src["records"]["opportunities"], "clocks": RECORD_CLOCKS},
         "lanes": lane_rows,
         "evidence_floors": dict(FLOORS),
+        **({"facts": src["facts"]["block"], "owners": src["facts"]["owners"]} if src.get("facts") else {}),
     }  # fmt: skip
 
 
@@ -824,13 +831,19 @@ def admission_dates(asof) -> dict[str, str]:
 
 
 def opportunity_records(root, as_of: date, start: date) -> list[dict]:
+    store, catalog = _store(root, as_of)
+    return admission_records(store, catalog, as_of, start)
+
+
+def admission_records(store, catalog, as_of: date, start: date) -> list[dict]:
     """The opportunities the evidence layer counts as created over [start, as_of] (its `opportunities_created`
     records), with their state as known at the as-of date: the CRM extract's own fields, never the generator's.
-    `created` is the CRM creation day; `counted` the day the snapshot's admissions (and so the monthly actual) count it on."""
-    store, catalog = _store(root, as_of)
+    `created` is the CRM creation day; `counted` the day the snapshot's admissions (and so the monthly actual) count it on.
+    `region` is the catalog's (at creation, Unknown kept); `owner` is the opportunity's owner on the day it was counted
+    (on its creation day when none was recorded yet, flagged `owner_fallback`; "Unknown" when none ever was)."""
     known_at = _known_at(as_of)
     where = {}
-    for c in query(store, catalog, "opportunities_created", ["segment", "source"], None, (start, as_of), as_of, known_at=known_at):  # fmt: skip
+    for c in query(store, catalog, "opportunities_created", ["segment", "source", "region"], None, (start, as_of), as_of, known_at=known_at):  # fmt: skip
         for r in records(store, catalog, c):
             where[r.id] = c.key
     asof = make_asof(store, as_of, known_at)
@@ -844,18 +857,30 @@ def opportunity_records(root, as_of: date, start: date) -> list[dict]:
         {"Closed Won": "won", "Closed Lost": "lost"},
         admission_dates(asof),
     )
-    return sorted(
-        (
+    on_counted = asof.owners_on(
+        {
+            opp: date.fromisoformat(counted.get(opp) or str(created)[:10])
+            for opp, created, *_ in found
+        }
+    )
+    on_created = asof.owners_on(
+        {opp: date.fromisoformat(str(created)[:10]) for opp, created, *_ in found}
+    )
+    out = []
+    for opp, created, stage, close, cents in found:
+        owner = on_counted.get(opp)
+        fallback = owner is None and on_created.get(opp) is not None
+        out.append(
             {"id": opp, "segment": where[opp][0], "source": where[opp][1],
-             "source_group": SOURCE_GROUP.get(where[opp][1], UNKNOWN), "created": str(created)[:10],
-             "counted": counted.get(opp),
+             "source_group": SOURCE_GROUP.get(where[opp][1], UNKNOWN), "region": where[opp][2],
+             "owner": owner or on_created.get(opp) or UNKNOWN_OWNER,
+             **({"owner_fallback": True} if fallback else {}),
+             "created": str(created)[:10], "counted": counted.get(opp),
              "status": status.get(stage, "open"), "stage": stage,
              "closed": str(close)[:10] if stage in status and close is not None else None,
              "amount_cents": None if cents is None else int(cents)}
-            for opp, created, stage, close, cents in found
-        ),
-        key=lambda r: (r["created"], r["id"]),
-    )  # fmt: skip
+        )  # fmt: skip
+    return sorted(out, key=lambda r: (r["created"], r["id"]))
 
 
 def lane_figures(fc, months) -> dict:
@@ -926,6 +951,17 @@ def sources(
     ) in ahead.items():  # expected volumes ahead, but bookings for the whole year (measured plus forecast)
         figures["bookings"] = full[lane]["bookings"]
     months_ahead = [m for m in year if m not in to_date]
+    store, catalog = _store(root, as_of)
+    records_ = admission_records(store, catalog, as_of, start)
+    by_month = admissions_monthly(snapshot, to_date)
+    admitted = {
+        key: values
+        for (_, level, key), values in by_month.items()
+        if level == "source" and len(key) == 2
+    }
+    facts = facts_module.read_facts(
+        store, catalog, as_of, start, to_date, records_, admitted
+    )
     return {
         "window": {"fiscal_year_start": start.isoformat(), "as_of": as_of.isoformat(), "fiscal_year_end": end.isoformat()},
         "year": year,
@@ -937,7 +973,8 @@ def sources(
         "implied": {"year": lane_figures(implied, year), "to_date": lane_figures(implied, to_date)},
         "implied_by_month": {m: lane_figures(implied, [m]) for m in year},
         "out_of_scope": {"forecast": out_of_scope(forecast, roles), "plan": out_of_scope(implied, roles)},
-        "records": {"opportunities": opportunity_records(root, as_of, start)},
+        "records": {"opportunities": records_},
+        "facts": facts,
         "plan_lines": list(plan_lines),
         "lane_cohorts": lane_cohorts or {},
     }  # fmt: skip
