@@ -1,0 +1,61 @@
+"""The invariance tool compares every pre-existing object and ignores the sales-org extension by
+design: the extension objects are new files, never part of the reference side's projection."""
+
+import json
+from datetime import date
+
+from engine.harness.contract.schemas import CONTRACT_LAYER, SALES_ORG, SCHEMAS
+from engine.harness.tests.contract_layer_baseline import (
+    comparable_manifest,
+    default_objects,
+    extract_digests,
+    load_baseline,
+)
+from engine.harness.tests.sales_org_support import small_company
+
+
+def test_the_default_projection_is_the_reference_objects_and_fields_without_the_extension():
+    """No existing object gained or lost a field: the frozen baseline (main before the contract
+    layer) names every older object's fields, and the contract layer's objects are the only others."""
+    objects = default_objects()
+    older = {k: v for k, v in objects.items() if k not in CONTRACT_LAYER}
+    assert older == load_baseline()["objects"]
+    assert set(objects) == set(SCHEMAS) - set(SALES_ORG)
+
+
+def test_extract_digests_cover_old_objects_and_skip_the_extension(tmp_path):
+    from engine.harness.synth.records import write_extracts
+
+    write_extracts(small_company(), tmp_path, [date(2022, 8, 31)])
+    folder = tmp_path / "extracts" / "extract_2022-08-31"
+    assert (
+        folder / "people_system" / "PersonManager.jsonl"
+    ).exists()  # written, and ignored
+    digests = extract_digests(tmp_path)
+    assert digests == extract_digests(tmp_path, default_objects())
+    names = {k.rsplit("/", 1)[1] for k in digests}
+    assert not names & set(SALES_ORG)
+    assert {
+        "Opportunity",
+        "Account",
+        "User",
+        "people",
+        "OpportunityFieldHistory",
+    } <= names
+    # an extension file changing leaves every digest as it was; an old object changing does not
+    (folder / "salesforce" / "AccountIndustry.jsonl").write_text("")
+    assert extract_digests(tmp_path) == digests
+    accounts = folder / "salesforce" / "Account.jsonl"
+    rows = [json.loads(x) for x in accounts.read_text().splitlines()]
+    rows[0]["Name"] = "changed"
+    accounts.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    assert extract_digests(tmp_path) != digests
+
+
+def test_the_manifest_comparison_leaves_out_the_extension_parameters_and_nothing_else():
+    base = {"params": {"contracts": {"a": 1}, "x": 1}, "seed": 1}
+    one = comparable_manifest(
+        {"params": {**base["params"], "sales_org": {"b": 2}}, "seed": 1}
+    )
+    assert one == comparable_manifest(base) == {"params": {"x": 1}, "seed": 1}
+    assert comparable_manifest({"params": {"x": 2}, "seed": 1}) != one

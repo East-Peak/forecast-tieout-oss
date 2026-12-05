@@ -17,6 +17,10 @@ What is compared, keyed so a difference names its place:
 
 Manifests and whole-file hashes are not compared: they change by construction.
 
+The sales-org extension's objects (PersonManager, AccountIndustry, OpportunityLossReason) are new
+files, so they are never in a reference projection: `default_objects` leaves them out and the
+comparison of a later commit passes the reference's digest file as `--objects`.
+
 Rewrite the baseline (only from a commit whose new-business book is the reference):
 
     python -m engine.harness.tests.contract_layer_baseline --write
@@ -167,17 +171,28 @@ def _rows(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
 
 
+def default_objects() -> dict[str, list[str]]:
+    """Every object of the reference (the contract layer, commit 4684a2d) and its fields: the
+    schemas without the sales-org extension, whose objects are new files compared by nothing."""
+    from engine.harness.contract.schemas import SALES_ORG, SCHEMAS
+
+    return {
+        name: [f.name for f in s.fields]
+        for name, s in SCHEMAS.items()
+        if name not in SALES_ORG
+    }
+
+
 def extract_digests(
     out: Path, objects: dict[str, list[str]] | None = None
 ) -> dict[str, str]:
     """`<date>/<system>/<object>` -> digest of its new-business rows on its own fields.
 
-    `objects` names each object's fields (from the baseline); None reads them from the schemas."""
+    `objects` names each object's fields (from the reference side); None takes the reference's
+    objects from the schemas. An object not named is not compared."""
     from engine.harness.contract.schemas import SCHEMAS
 
-    fields = objects or {
-        name: [f.name for f in s.fields] for name, s in SCHEMAS.items()
-    }
+    fields = objects or default_objects()
     result = {}
     for folder in sorted((out / "extracts").iterdir()):
         sf = folder / "salesforce" / "Opportunity.jsonl"
@@ -206,6 +221,17 @@ def extract_digests(
     return result
 
 
+def comparable_manifest(manifest: dict) -> dict:
+    """The truth manifest without parameters only one side has: the contract layer's, the old
+    renewal clutter's that it replaces, and the sales-org extension's."""
+    params = {
+        k: v
+        for k, v in manifest["params"].items()
+        if k not in ("contracts", "p_renewal_clutter", "sales_org")
+    }
+    return {**manifest, "params": params}
+
+
 def truth_digests(out: Path) -> dict[str, str]:
     truth = out / "truth"
     result = {
@@ -213,10 +239,7 @@ def truth_digests(out: Path) -> dict[str, str]:
         for p in sorted(truth.iterdir())
         if p.is_file() and p.name != "manifest.json"
     }
-    manifest = json.loads((truth / "manifest.json").read_text())
-    # the contract layer's parameters, and the old renewal clutter's that it replaces
-    manifest["params"].pop("contracts", None)
-    manifest["params"].pop("p_renewal_clutter", None)
+    manifest = comparable_manifest(json.loads((truth / "manifest.json").read_text()))
     for key, value in sorted(manifest.items()):
         result[f"manifest.json/{key}"] = digest(value)
     return result
@@ -328,8 +351,6 @@ def main(argv=None) -> int:
             for place in places[:20]:
                 print(f"  {place}")
         return 1 if any(found.values()) else 0
-    from engine.harness.contract.schemas import SCHEMAS
-
     companies = COMPANIES
     if args.only:
         companies = tuple(
@@ -339,8 +360,7 @@ def main(argv=None) -> int:
             ap.error("development seeds are 1 to 20; held-out seeds are never run")
     objects = json.loads(args.objects.read_text())["objects"] if args.objects else None
     data = {
-        "objects": objects
-        or {name: [f.name for f in s.fields] for name, s in SCHEMAS.items()},
+        "objects": objects or default_objects(),
         "companies": {f"{v}/{s}": fingerprints(v, s, objects) for v, s in companies},
     }
     text = json.dumps(data, indent=1, sort_keys=True) + "\n"
