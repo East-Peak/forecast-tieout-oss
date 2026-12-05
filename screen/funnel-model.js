@@ -42,7 +42,7 @@ const signedPct = (ratio) => {
 };
 
 // where a CRM rate exists when its row is too coarse to show one
-const RATE_GRAIN = { mql_to_opportunity: { depth: 3, name: "source" }, win_rate: { depth: 2, name: "source group" }, sales_cycle_median: { depth: 2, name: "source group" } };
+const RATE_GRAIN = { mql_to_opportunity: { depth: 3, name: "source" } };
 
 const SOURCE_FIRST = new Set(["source-segment", "source_group-source-segment"]);
 
@@ -66,7 +66,7 @@ const coarserThan = (level, stageId) => {
 
 // ---- where a rate is stated, from the order the grid is in -------------------------------------------------
 
-const GRAIN = { win_rate: ["segment", "source_group"], sales_cycle_median: ["segment", "source_group"], mql_to_opportunity: ["source"] };
+const GRAIN = { mql_to_opportunity: ["source"] }; // win rate and sales cycle are stated at every row; only a blank says why
 const DIM_WORD = { segment: "segment", source_group: "source group", source: "source" };
 /** A source belongs to one group, so a row split by source is the same grain with or without its group. */
 const grainSet = (dims) => new Set(dims.includes("source") ? dims.filter((d) => d !== "source_group") : dims);
@@ -149,7 +149,8 @@ export function cellFigures(cell, stage, period, level = "source", cells = null,
   // a row the run has no forecast for says so, where a forecast would have shown (not in a closed period, which expects none)
   const noForecast = !modeled && has && !aheadOnly && !hasLine && (!sub || p.hasAhead);
   const notCompared = modeled && has && cell.evidence_scope?.comparable === false; // an estimate over a different basis than its plan: shown, not scored
-  const left = notCompared ? (basis ? `modeled, ${basis}` : "modeled") : aheadOnly ? "Forecast" : hasLine ? `Forecast ${brief(pv.lineForecast, stage.unit)}` : noForecast ? "no forecast" : basis;
+  const lanes = modeled ? cell.aggregate : null; // an estimate the engine states per lane and the page adds up: no plan at this grain
+  const left = lanes ? (has ? `modeled, ${basis}` : "") : notCompared ? (basis ? `modeled, ${basis}` : "modeled") : aheadOnly ? "Forecast" : hasLine ? `Forecast ${brief(pv.lineForecast, stage.unit)}` : noForecast ? "no forecast" : basis;
   const plan = pv.plan;
   const why = !has ? (modeled ? (cell.modeled_note ?? cell.actual_note) : cell.actual_note) ?? cell.plan_note
     : lowerBound(cell, stage) ? cell.actual_note
@@ -160,8 +161,8 @@ export function cellFigures(cell, stage, period, level = "source", cells = null,
     pct: "",
     verdict: "none",
     bar: null,
-    left: has ? left : cell.not_applicable ? "" : (hint ?? coarserThan(level, stage.id)),
-    right: has ? "no plan" : "",
+    left: has ? left : lanes ? (cell.modeled_note ?? "") : cell.not_applicable ? "" : (hint ?? coarserThan(level, stage.id)),
+    right: has ? (lanes ? (cell.plan_note ?? "no plan") : "no plan") : "",
     why,
     fy: pv.fy,
     forecastNote: has && (hasLine || aheadOnly) && cell.forecast_scope?.excluded?.length ? scopeText("forecast", cell.forecast_scope, stage) : null,
@@ -192,6 +193,34 @@ const asPeriod = (period) => (typeof period === "string" ? { kind: period === "t
 export function forecastUses(cell, stage) {
   if (stage.id !== "average_deal" || cell.modeled == null) return null;
   return `The forecast uses ${show(cell.modeled, stage.unit)}${cell.basis ? `, estimated from ${count(cell.basis.count)} ${cell.basis.noun}` : ""}`;
+}
+
+const STATISTIC = {
+  win_rate: { many: "Average of the modeled win rates of the sources in this row, weighted by deals", one: "Modeled win rate of this source" },
+  sales_cycle_median: { many: "Average of the modeled median cycles of the sources in this row, weighted by deals", one: "Modeled median cycle of this source" },
+};
+
+const laneCounts = (a) => `${count(a.deals)} deals: ${count(a.won)} won, ${count(a.lost)} lost, ${count(a.unresolved)} unresolved`;
+const laneLeftOut = (a) => (a.left_out?.deals > 0 ? `${count(a.left_out.deals)} deals with no source are left out` : null);
+
+/** The counts behind a figure built from lanes, what the figure is, and the deals it leaves out, one plain line each. */
+export function laneLines(cell, stage) {
+  const a = cell.aggregate;
+  if (!a) return [];
+  const what = STATISTIC[stage.id];
+  return [laneCounts(a), cell.modeled != null && what ? (a.single ? what.one : what.many) : null, laneLeftOut(a)].filter(Boolean);
+}
+
+/** How a figure built from lanes is made, in two or three sentences without a full stop (the drawer adds it). */
+export function laneHow(cell, stage) {
+  const a = cell.aggregate;
+  const w = a?.window;
+  const since = w?.recency_months ? `the ${w.recency_months} months to ${w.created_through}` : "the estimator's window";
+  return [
+    `Built from deals created in ${since}; deals still open count as undecided`,
+    "Sources with few deals lean on their segment and the company",
+    STATISTIC[stage.id]?.[a?.single ? "one" : "many"],
+  ].filter(Boolean);
 }
 
 const WINDOW_TEXT = [
@@ -450,7 +479,7 @@ export function cellTitle(funnel, row, stage, period) {
   const value = isModeled(stage) ? figureOf(cell, stage) : pv.value;
   if (value === null && !(sub && pv.forecast !== null)) {
     const why = isModeled(stage) ? (cell.modeled_note ?? cell.actual_note) : cell.actual_note;
-    return [...lines, `Unavailable: ${why ?? cell.plan_note ?? "no value at this level"}`];
+    return [...lines, `Unavailable: ${why ?? cell.plan_note ?? "no value at this level"}`, ...laneLines(cell, stage)];
   }
   const basis = cell.basis ? ` (${count(cell.basis.count)} ${cell.basis.noun})` : "";
   const note = cell.actual_note && !isModeled(stage) ? ` (${cell.actual_note})` : "";
@@ -460,7 +489,8 @@ export function cellTitle(funnel, row, stage, period) {
   if (pv.forecast !== null && pv.forecast !== undefined) lines.push(`${sub ? "Forecast" : "Annual forecast"}${when} ${fmt(pv.forecast)}`);
   else if (!sub && cell.forecast !== null) lines.push(`Annual forecast ${fmt(cell.forecast)}`);
   const name = isModeled(stage) ? "Plan" : p.kind === "todate" ? "Plan to date" : sub ? `Plan${when}` : "Annual plan";
-  lines.push(pv.plan === null ? `No plan${cell.plan_note ? `: ${cell.plan_note}` : ""}` : `${name} ${fmt(pv.plan)}${cell.plan_basis === "implied" ? ` (${IMPLIED})` : ""}`);
+  if (isModeled(stage)) lines.push(...laneLines(cell, stage));
+  lines.push(pv.plan === null ? (cell.aggregate ? "No plan at this grain" : `No plan${cell.plan_note ? `: ${cell.plan_note}` : ""}`) : `${name} ${fmt(pv.plan)}${cell.plan_basis === "implied" ? ` (${IMPLIED})` : ""}`);
   const sum = planSumNote(funnel, row, stage.id);
   if (sum) lines.push(sum);
   if (pv.fy) lines.push("A full-year figure; it is not available by month.");
@@ -490,10 +520,14 @@ export function figuresDrawer(funnel, row, stage, period) {
   const boxes = [
     ...(value === null ? [] : [{ label: isModeled(stage) ? "Estimate" : sub ? "Actual" : "Actual to date", text: `${lowerBound(cell, stage) ? "≥" : ""}${fmt(value)}` }]),
     ...(forecast === null ? [] : [{ label: sub ? "Forecast" : "Annual forecast", text: fmt(forecast), ...(cell.forecast_scope?.excluded?.length ? { note: scopeText("forecast", cell.forecast_scope, stage) } : {}) }]),
-    { label: planLabel, text: plan === null ? "Not stated" : fmt(plan), ...(plan !== null && cell.plan_scope?.excluded?.length ? { note: scopeText("plan", cell.plan_scope, stage) } : {}) },
+    { label: planLabel, text: plan === null ? (cell.aggregate ? "None here" : "Not stated") : fmt(plan), ...(plan !== null && cell.plan_scope?.excluded?.length ? { note: scopeText("plan", cell.plan_scope, stage) } : {}) },
   ];
   const scopeNotes = [...new Set(boxes.map((b) => b.note).filter(Boolean))];
   const first = isModeled(stage) ? cell.modeled_note : cell.actual_note;
-  const notes = [first, forecastUses(cell, stage), implied ? null : sub && plan === null ? (cell.monthly_note ?? cell.plan_note) : cell.plan_note, planSumNote(funnel, row, stage.id), ...evidenceLines(cell)].filter(Boolean);
-  return { crumb: path.join(" › ") || totalLabel(row), title: stage.label, period: p, boxes, scopeNotes, notes };
+  const a = cell.aggregate;
+  const notes = [first, ...(a ? [laneCounts(a), ...(value === null ? [] : laneHow(cell, stage)), laneLeftOut(a)] : []), forecastUses(cell, stage), implied || a ? null : sub && plan === null ? (cell.monthly_note ?? cell.plan_note) : cell.plan_note, planSumNote(funnel, row, stage.id), ...evidenceLines(cell)].filter(Boolean);
+  const unit = stage.unit;
+  const seen = a?.lanes.filter((x) => x.deals > 0) ?? []; // a source with no deals has no weight: it only borrows its segment's value
+  const lanes = seen.length ? { title: "Sources in this row", head: ["Source", "Deals", stage.label], rows: seen.map((x) => [x.lane, count(x.deals), show(x.value, unit)]) } : null;
+  return { crumb: path.join(" › ") || totalLabel(row), title: stage.label, period: p, boxes, scopeNotes, notes, lanes };
 }

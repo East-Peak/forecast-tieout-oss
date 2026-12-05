@@ -35,7 +35,7 @@ STAGES = (
     ("mql_to_opportunity", "MQL to opportunity", "rate", "ratio"),
     ("opportunities_created", "Opportunities created", "volume", "count"),
     ("win_rate", "Win rate", "rate", "ratio"),
-    ("sales_cycle_median", "Sales cycle (median)", "days", "days"),
+    ("sales_cycle_median", "Sales cycle", "days", "days"),
     ("won_deals", "Won deals", "volume", "count"),
     ("average_deal", "Average deal", "money", "cents"),
     ("bookings", "Bookings", "money", "cents"),
@@ -67,14 +67,24 @@ ORDERS = {  # the row orders: name (its dimensions, in order) -> the dimensions 
     "source-segment": ("source", "segment"),
     "segment-source": ("segment", "source"),
 }
-LEGACY_IDS = {"segment": "", "source_group": "group:"}  # the first two orders' row ids predate the rest
+LEGACY_IDS = {
+    "segment": "",
+    "source_group": "group:",
+}  # the first two orders' row ids predate the rest
 LEVEL_OF = {"segment": "segment", "source.group": "source_group", "source": "source"}
 STATED = {  # what each estimate is, and the grain the engine states it at (a fact about the stage, true at any row)
     "mql_to_opportunity": ("MQL to opportunity", "per source"),
-    "win_rate": ("win rate", "per segment and source group"),
-    "sales_cycle_median": ("sales cycle", "per segment and source group"),
     "average_deal": ("average deal", "per segment and source group"),
 }
+LANE_FIGURES = {
+    "win_rate": ("win", "modeled_rate", "win rate"),
+    "sales_cycle_median": ("cycle", "modeled_days", "sales cycle"),
+}
+FLOORS = {
+    "deals": 30,
+    "won_deals_for_cycle": 5,
+}  # fewest deals (unresolved included), and for a cycle won deals, a row states
+NO_PLAN_HERE = "no plan at this grain"
 IMPLIED_BASIS = "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row"
 
 
@@ -117,7 +127,9 @@ def _order_rows(lanes, hierarchy: str) -> list[Row]:
             ident = prefix + "/".join(names)
             rows.append(Row(ident, label, LEVEL_OF[dim], parent, here, hierarchy))
             if depth + 1 < len(order):
-                nest(depth + 1, [m for m in mine if m[dim] == label], ident, names, here)
+                nest(
+                    depth + 1, [m for m in mine if m[dim] == label], ident, names, here
+                )
 
     nest(0, members, f"{prefix}total", (), {})
     return rows
@@ -287,7 +299,10 @@ def _evidence_scope(block: dict | None) -> dict | None:
         "comparable": block.get("comparable"),
         "comparable_reason": block.get("comparable_reason"),
         "window": block.get("estimation_window"),
-        "excluded": [{"lane": _lane_label(x["lane"]), "reason": x["reason"]} for x in raw.get("lanes_excluded") or ()],
+        "excluded": [
+            {"lane": _lane_label(x["lane"]), "reason": x["reason"]}
+            for x in raw.get("lanes_excluded") or ()
+        ],
     }
 
 
@@ -297,18 +312,79 @@ def _evidence_cell(found: dict | None, stage: str, ids) -> dict:
     only which exist); `evidence_scope` carries each estimate's window, exclusions and comparability."""
     if found is None:
         noun, where = STATED[stage]
-        return {"actual_note": CENSORED, "modeled_note": f"the engine states {noun} only {where}"}
+        return {
+            "actual_note": CENSORED,
+            "modeled_note": f"the engine states {noun} only {where}",
+        }
     value = found["evidence_value"]
     field, noun = EVIDENCED[stage]
     known = found["item_id"] in ids
     return {
         "actual_note": CENSORED,
         "modeled": value,
-        "modeled_note": None if value is not None else found["evidence_note"] or "the engine has no evidence value for this lane",
+        "modeled_note": None
+        if value is not None
+        else found["evidence_note"] or "the engine has no evidence value for this lane",
         "basis": None if value is None else {"count": found[field], "noun": noun},
         "evidence_id": found["item_id"] if known else None,
-        "evidence_scope": _evidence_scope(ids.get(found["item_id"])) if known and hasattr(ids, "get") else None,
+        "evidence_scope": _evidence_scope(ids.get(found["item_id"]))
+        if known and hasattr(ids, "get")
+        else None,
     }
+
+
+def _lane_table(lanes: list, items: list[dict], views, cohorts: dict) -> list[dict]:
+    """One entry per model lane: its deals created in the estimator's window (resolved or not), their outcomes and the
+    engine's pooled win rate and cycle for the lane. Figures come from the evidence views of the items that carry them
+    (each lane sits under exactly one plan item); a lane the engine does not estimate keeps its deal counts from
+    `cohorts` and no value."""
+    found = defaultdict(dict)
+    for i in items:
+        figure = LANE_FIGURES.get(i["metric"])
+        view = views.get(i["item_id"]) if hasattr(views, "get") else None
+        for x in ((view or {}).get("estimator") or {}).get("by_model_lane") or ():
+            if figure and figure[1] in x:
+                found[x["lane"]] |= {figure[0]: x[figure[1]], "deals": round(x["exposure"]), "won": x["wins"],
+                                     "lost": x["losses"], "unresolved": x["censored"]}  # fmt: skip
+    out = []
+    for lane in lanes:
+        m = _members(lane)
+        counts = found.get(lane) or {
+            k: (cohorts.get(lane) or {}).get(k, 0)
+            for k in ("deals", "won", "lost", "unresolved")
+        }
+        out.append({"lane": lane, "segment": m["segment"], "source": m["source"], "source_group": m["source.group"],
+                    **{k: counts[k] for k in ("deals", "won", "lost", "unresolved")},
+                    "win": found.get(lane, {}).get("win"), "cycle": found.get(lane, {}).get("cycle")})  # fmt: skip
+    return out
+
+
+def _lane_cell(stage: str, entries: list[dict], window) -> dict:
+    """A row the plan states no win rate or cycle for: the engine's own aggregation (each lane's pooled value weighted by
+    its deals) over the lanes in the row, or why it is blank. A figure needs `FLOORS`; the counts are always given."""
+    key = LANE_FIGURES[stage][0]
+    have = [x for x in entries if x[key] is not None]
+    gone = [x for x in entries if x[key] is None]
+    deals, won = (sum(x[k] for x in have) for k in ("deals", "won"))
+    left = sum(x["deals"] for x in gone)
+    need = FLOORS["won_deals_for_cycle"] if stage == "sales_cycle_median" else None
+    if not have and left:
+        why = f"Deals with no source are not estimated: {left} deals"
+    elif deals < FLOORS["deals"]:
+        why = f"Too few deals to state: {deals} of the {FLOORS['deals']} needed"
+    elif need and won < need:
+        why = f"Too few won deals to state a cycle: {won} of the {need} needed"
+    else:
+        why = None
+    value = None if why else sum(x[key] * x["deals"] for x in have) / deals
+    aggregate = {
+        "deals": deals, "won": won, "lost": sum(x["lost"] for x in have), "unresolved": sum(x["unresolved"] for x in have),
+        "single": len(entries) == 1, "window": window, "floor": {"deals": FLOORS["deals"], "won": need},
+        "lanes": [{"lane": _lane_label(x["lane"]), "deals": x["deals"], "value": x[key]} for x in have],
+        "left_out": {"deals": left, "lanes": [_lane_label(x["lane"]) for x in gone]} if gone else None,
+    }  # fmt: skip
+    return {"actual_note": CENSORED, "modeled": value, "modeled_note": why,
+            "basis": None if why else {"count": deals, "noun": "deals"}, "aggregate": aggregate}  # fmt: skip
 
 
 def _average_deal(cells: dict) -> None:
@@ -457,6 +533,9 @@ def funnel_block(src: dict, items: list[dict], evidence_ids: set) -> dict:
     kids = defaultdict(list)
     for r in rows:
         kids[r.parent].append(r)
+    lane_rows = _lane_table(lanes, items, evidence_ids, src.get("lane_cohorts", {}))
+    table = {x["lane"]: x for x in lane_rows}
+    window = next((v.get("estimation_window") for i in items if i["metric"] in LANE_FIGURES for v in [evidence_ids.get(i["item_id"]) if hasattr(evidence_ids, "get") else None] if v), None)  # fmt: skip
     cells, gaps = {}, {}
     scope = {k: src.get("out_of_scope", {}).get(k, {}) for k in ("forecast", "plan")}
 
@@ -518,9 +597,13 @@ def funnel_block(src: dict, items: list[dict], evidence_ids: set) -> dict:
                     m: lanes_gone for m, (_, lanes_gone) in found.items()
                 }
             else:
-                cell.update(
-                    _evidence_cell(evidence.get((stage, _key(row.dims))), stage, evidence_ids)
-                )  # fmt: skip
+                found = evidence.get((stage, _key(row.dims)))
+                if found is None and stage in LANE_FIGURES:
+                    cell.update(
+                        _lane_cell(stage, [table[lane] for lane in mine], window)
+                    )
+                else:
+                    cell.update(_evidence_cell(found, stage, evidence_ids))
                 implied = (None, None, {})
             below = [{**cells[k.id][stage], "label": k.label} for k in kids[row.id]]
             plan_value, to_date, basis, note, by_month = _plan_cell(
@@ -542,7 +625,10 @@ def funnel_block(src: dict, items: list[dict], evidence_ids: set) -> dict:
                 if basis == "absent":
                     note = cell["plan_scope"]["note"]
             cell.update(
-                plan=plan_value, plan_to_date=to_date, plan_basis=basis, plan_note=note
+                plan=plan_value,
+                plan_to_date=to_date,
+                plan_basis=basis,
+                plan_note=NO_PLAN_HERE if "aggregate" in cell else note,
             )
             if kind in ("volume", "money"):
                 cell["monthly"] = [
@@ -574,6 +660,8 @@ def funnel_block(src: dict, items: list[dict], evidence_ids: set) -> dict:
         "stages": [{"id": s, "label": label, "kind": kind, "unit": unit} for s, label, kind, unit in STAGES],
         "rows": [{"id": r.id, "label": r.label, "level": r.level, "parent": r.parent, "hierarchy": r.hierarchy, "cells": cells[r.id]} for r in rows],
         "records": {"opportunities": src["records"]["opportunities"]},
+        "lanes": lane_rows,
+        "evidence_floors": dict(FLOORS),
     }  # fmt: skip
 
 
@@ -594,7 +682,10 @@ GRAINS = (  # each level's grouping; a source group alone is the second order's 
     ("source_group", ["segment", "source.group"]),
     ("source", ["segment", "source"]),
     ("source_group", ["source.group"]),
-    ("source", ["source"]),  # a source across segments: the source first orders' top rows (its key has one member)
+    (
+        "source",
+        ["source"],
+    ),  # a source across segments: the source first orders' top rows (its key has one member)
 )
 
 
@@ -806,6 +897,7 @@ def sources(
     implied,
     snapshot,
     roles: dict,
+    lane_cohorts: dict | None = None,
 ) -> dict:
     """What `funnel_block` reads. `roles` is each model lane's declared role (mql, bdr, ae_self, run_rate), from the run's options. `forecast` is the current run (the grid's forecast); `implied` the tie-out's
     run from the plan's inputs; `snapshot` the evidence snapshot whose admissions are the opportunities to date. Months ahead are the run's own months in the fiscal year after the as-of date."""
@@ -837,4 +929,5 @@ def sources(
         "out_of_scope": {"forecast": out_of_scope(forecast, roles), "plan": out_of_scope(implied, roles)},
         "records": {"opportunities": opportunity_records(root, as_of, start)},
         "plan_lines": list(plan_lines),
+        "lane_cohorts": lane_cohorts or {},
     }  # fmt: skip

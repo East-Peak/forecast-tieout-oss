@@ -233,7 +233,7 @@ def test_a_month_is_closed_once_its_last_day_has_passed():
 
 def test_the_document_is_versioned_and_labeled_synthetic():
     doc = small_doc()
-    assert doc["schema_version"] == 6
+    assert doc["schema_version"] == 7
     assert doc["meta"]["synthetic"] is True
     assert doc["meta"]["as_of"] == "2025-07-31" and doc["meta"]["fiscal_year"] == 2025
     assert (
@@ -1053,7 +1053,7 @@ def test_a_passing_document_is_written(monkeypatch, tmp_path):
         )
         == 0
     )
-    assert json.loads(out.read_text())["schema_version"] == 6
+    assert json.loads(out.read_text())["schema_version"] == 7
 
 
 # ---- the sensitivity of the bridge to how much thin lanes borrow, one pooling family at a time -------------
@@ -2935,7 +2935,10 @@ def test_the_composition_parts_sum_exactly_when_the_cells_carry_real_cents():
 
 
 def test_the_unavailable_index_is_the_same_whether_or_not_the_document_already_carries_one():
-    doc = {"a": screen_data.unavailable("no run"), "b": {"c": [screen_data.unavailable("none")]}}
+    doc = {
+        "a": screen_data.unavailable("no run"),
+        "b": {"c": [screen_data.unavailable("none")]},
+    }
     first = screen_data.list_unavailable(doc)
     assert [u["path"] for u in first] == ["a", "b.c.0"]
     doc["unavailable"] = first

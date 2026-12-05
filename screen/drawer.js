@@ -389,8 +389,11 @@ const scopeLine = (notes) => (notes?.length ? `<div class="small scopeline">${no
 function renderFigures(d) {
   const boxes = boxesHtml(d.boxes);
   return `${head(d.title, `${d.crumb} · ${d.period.name}`)}<div class="rates${d.boxes.length === 2 ? " two" : ""}">${boxes}</div>${scopeLine(d.scopeNotes)}
-    ${d.notes.map((n) => `<div class="small">${esc(n)}.</div>`).join("")}`;
+    ${d.notes.map((n) => `<div class="small">${esc(n)}.</div>`).join("")}${d.lanes ? laneList(d.lanes) : ""}`;
 }
+
+/** The sources a figure was added up from: each with its deals and its own value. */
+const laneList = (l) => `<div class="lanelist" role="table" aria-label="${esc(l.title)}"><div class="lh" role="row">${l.head.map((h, i) => `<span role="columnheader"${i ? ` class="r"` : ""}>${esc(h)}</span>`).join("")}</div>${l.rows.map((r) => `<div role="row">${r.map((c, i) => `<span role="cell"${i ? ` class="r"` : ""}>${esc(c)}</span>`).join("")}</div>`).join("")}</div>`;
 
 /** The drawer behind a volume or money cell: the figures for the period, the chart, then the records. */
 function renderSeriesDrawer(d) {

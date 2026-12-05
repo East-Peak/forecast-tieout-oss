@@ -332,3 +332,8 @@ details.cfam[open] > summary::before { transform: rotate(45deg); top: 14px; }
 .cmem li.nc { display: block; }
 .cmem li.nc .cd { display: block; margin-top: 2px; white-space: normal; color: var(--ink-3); }
 .indep { font-style: normal; font-size: 11px; color: var(--ink-3); margin-left: 6px; cursor: help; }
+
+.lanelist { margin-top: 14px; display: grid; font-size: 12px; color: var(--ink); }
+.lanelist > div { display: grid; grid-template-columns: minmax(0, 1fr) 64px 80px; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); }
+.lanelist > .lh { color: var(--ink-2); font-size: 11px; border-top: 0; }
+.lanelist .r { text-align: right; font-variant-numeric: tabular-nums; }
