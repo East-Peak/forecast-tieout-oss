@@ -159,17 +159,10 @@ jobs:
           path: ${{ runner.temp }}/out/demand_limited_1.json
           retention-days: 3
 
-      - name: The committed document is the rebuilt one (apart from the commit it names)
-        run: |
-          python - "$RUNNER_TEMP/out/demand_limited_1.json" screen/data/demand_limited_1.json <<'PY'
-          import json, sys
-          new, old = (json.load(open(p)) for p in sys.argv[1:3])
-          for d in (new, old):
-              d.get("meta", {}).pop("commit", None)
-          differ = sorted(k for k in set(new) | set(old) if new.get(k) != old.get(k))
-          print("blocks that differ:", differ)
-          sys.exit(1 if differ else 0)
-          PY
+      # Exact, except the commit the document names and floats within one part in a billion: two runners with
+      # different processors disagree in the last bits.
+      - name: The committed document is the rebuilt one
+        run: python -m engine.harness.scripts.document_same "$RUNNER_TEMP/out/demand_limited_1.json" screen/data/demand_limited_1.json
 
   # The harness: contract, evidence, catalog and planning model. Independent of the other jobs.
   # The suite is split by test file across six machines that run at once: every test file lands in exactly one
