@@ -9,6 +9,10 @@ collection, and no existing object gains a field or a row.
 from dataclasses import dataclass
 from datetime import date
 
+from .params import SalesOrgParams
+from .rng import Streams
+from .sim import pick
+
 LEAD_DAYS = 30  # a manager is in the line this long before the first report starts
 LEADER, MANAGER_NAMES = (
     "MGR-001",
@@ -86,3 +90,43 @@ def person_manager_rows(line: list[Member], when: date) -> list[dict]:
         for m in line
         if m.start <= day
     ]
+
+
+# ---- industry -------------------------------------------------------------------------------
+
+T_ACCOUNT = (
+    9 * 3600 + 2
+)  # an account is created at this time of its first deal's day (see sim)
+
+
+def industry_of(
+    p: SalesOrgParams, streams: Streams, account: int, segment: str, day: int
+) -> str:
+    """The account's industry: one draw from its segment's mix, keyed by the account alone, so
+    nothing that happens to the account or its deals can move it."""
+    weights = dict(zip(p.industries, p.industry_mix[segment], strict=True))
+    return pick(weights, streams.uniform("industry", account, day=day))
+
+
+def account_industry_rows(sim, at: str) -> list[dict]:
+    """`AccountIndustry` as extracted at `at`: one row per account created by then. The segment is
+    the one the account was created in (its first deal's), the industry is fixed for life."""
+    first = {}
+    for o in sim.opps:
+        first.setdefault(o.account.n, o)
+    rows = []
+    for a in sim.accounts:
+        o = first.get(a.n)
+        if o is None or a.created > at:
+            continue
+        rows.append(
+            {
+                "Id": f"a1ISX{a.n:010d}",
+                "AccountId": f"001SY{a.n:010d}",
+                "Industry": industry_of(
+                    sim.p.sales_org, sim.streams, a.n, o.seg, o.created_day
+                ),
+                "CreatedDate": a.created,
+            }
+        )
+    return rows

@@ -143,6 +143,31 @@ class ContractSegmentSpec:
 
 
 @dataclass(frozen=True)
+class SalesOrgParams:
+    """The sales-org extension's knobs (reporting line, industry, loss reasons): synthetic
+    assumptions of ours, not measurements. Industry depends on the account's segment alone."""
+
+    industries: tuple[str, ...] = (
+        "Software",
+        "Manufacturing",
+        "Logistics",
+        "Healthcare",
+        "Retail",
+        "Financial Services",
+        "Education",
+        "Professional Services",
+    )
+    # relative weights over `industries`, by the segment the account is created in
+    industry_mix: dict[str, tuple[float, ...]] = field(
+        default_factory=lambda: {
+            "SMB": (16, 8, 8, 10, 22, 6, 10, 20),
+            "Mid-Market": (18, 16, 12, 14, 10, 10, 6, 14),
+            "Enterprise": (14, 18, 10, 16, 6, 20, 6, 10),
+        }
+    )
+
+
+@dataclass(frozen=True)
 class ContractParams:
     """The contract layer's knobs. Timing is in days around a term's boundary."""
 
@@ -548,6 +573,7 @@ class CompanyParams:
     )  # the first Enterprise deal created from here is the very large one
     whale_amount: float = 3_000_000
     contracts: ContractParams = field(default_factory=ContractParams)
+    sales_org: SalesOrgParams = field(default_factory=SalesOrgParams)
 
     @classmethod
     def for_variant(cls, variant: str, **overrides: Any) -> "CompanyParams":
