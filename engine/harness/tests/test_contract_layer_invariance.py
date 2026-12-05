@@ -8,6 +8,7 @@ import pytest
 
 from engine.harness.tests.contract_layer_baseline import (
     COMPANIES,
+    differences,
     fingerprints,
     load_baseline,
 )
@@ -24,12 +25,17 @@ def test_the_new_business_book_is_unchanged_on_development_seeds(
 ):
     before = baseline["companies"][f"{variant}/{seed}"]
     after = fingerprints(variant, seed, baseline["objects"])
-    moved = [
-        f"{part}: {key}"
-        for part, digests in before.items()
-        for key, value in digests.items()
-        if after[part].get(key) != value
-    ]
+    moved = []
+    for part, digests in before.items():
+        for key, value in digests.items():
+            now = after[part].get(key)
+            if isinstance(
+                value, dict
+            ):  # a numeric image, compared within the tolerance
+                paths = differences(value, now or {})
+                moved += [f"{part}: {key}: {p}" for p in paths[:10]]
+            elif now != value:
+                moved.append(f"{part}: {key}")
     appeared = [
         f"{part}: {key}"
         for part, digests in after.items()
@@ -51,14 +57,29 @@ def test_every_extract_date_and_both_pipeline_dates_are_covered(baseline):
         assert any(key.endswith("plan_file/plan_lines") for key in digests["extracts"])
 
 
-def test_digests_ignore_last_bit_float_noise_between_platforms_but_not_real_change():
+def test_float_images_hold_within_tolerance_and_catch_real_change():
     import numpy as np
 
-    from engine.harness.tests.contract_layer_baseline import digest
+    from engine.harness.tests.contract_layer_baseline import differences, numeric_image
 
-    a = np.array([1.0, 123456.789012345, 1e-7, -2.5, 0.0])
-    assert digest(a) == digest(np.nextafter(a, np.inf))
-    assert digest(a) != digest(a * (1 + 1e-6))
-    assert digest({"x": 0.1 + 0.2}) == digest({"x": 0.3})
-    assert digest(-0.0) == digest(0.0)
-    assert digest(np.array([1, 2])) != digest(np.array([1.0, 2.0]))
+    a = np.array([1.0, 123456.789012345, 1e-7, -2.5, 0.0, 1.0000000005])
+    noisy = np.nextafter(a, np.inf)
+    noisy[-1] = 1.0000000004999999  # straddles a nine-digit rounding boundary
+    assert differences(numeric_image({"x": a}), numeric_image({"x": noisy})) == []
+    moved = a * (1 + 1e-6)
+    assert differences(numeric_image({"x": a}), numeric_image({"x": moved})) == ["x"]
+    assert differences(numeric_image({"k": "a"}), numeric_image({"k": "b"})) == ["k"]
+    assert differences(numeric_image({"n": 3}), numeric_image({"n": 3.0})) == ["n"]
+    gone = differences(numeric_image({"x": a}), numeric_image({"y": a}))
+    assert {p.split("#")[0] for p in gone} == {"x", "y"}
+
+
+def test_nan_and_infinity_are_counted_not_summed():
+    import numpy as np
+
+    from engine.harness.tests.contract_layer_baseline import differences, numeric_image
+
+    a = np.array([np.nan, 1.0, np.inf])
+    assert differences(numeric_image({"x": a}), numeric_image({"x": a.copy()})) == []
+    b = np.array([np.nan, np.nan, np.inf])
+    assert differences(numeric_image({"x": a}), numeric_image({"x": b})) == ["x"]

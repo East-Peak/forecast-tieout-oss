@@ -45,31 +45,12 @@ def _sha(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-DIGITS = 9  # significant digits compared: Mac and Linux agree to about 1e-12 (platform_fingerprint)
-
-
-def _nine(v) -> str:
-    """A float to nine significant digits, magnitudes below 1e-9 folded into zero (complex: both parts)."""
-    if isinstance(v, complex):
-        return f"{_nine(v.real)}{_nine(v.imag)}j"
-    if math.isnan(v):
-        return "nan"
-    if abs(v) < 1e-9:  # noise around zero is absolute, not relative
-        v = 0.0
-    return f"{v + 0.0:.{DIGITS - 1}e}"
-
-
 def canon(x):
     """A JSON-ready, deterministic image of a result object (dataclasses, arrays, containers)."""
     if dataclasses.is_dataclass(x) and not isinstance(x, type):
         return {f.name: canon(getattr(x, f.name)) for f in dataclasses.fields(x)}
     if isinstance(x, np.ndarray) and x.dtype == object:  # bytes would be pointers
         return ["ndarray", "object", list(x.shape), canon(x.ravel().tolist())]
-    if (
-        isinstance(x, np.ndarray) and x.dtype.kind in "fc"
-    ):  # platforms differ in the last bits
-        text = ",".join(_nine(v) for v in np.ascontiguousarray(x).ravel().tolist())
-        return ["ndarray", str(x.dtype), list(x.shape), _sha(text)]
     if isinstance(x, np.ndarray):
         return [
             "ndarray",
@@ -89,7 +70,7 @@ def canon(x):
     if isinstance(x, (set, frozenset)):
         return sorted((canon(v) for v in x), key=repr)
     if isinstance(x, float):
-        return _nine(x)
+        return "nan" if math.isnan(x) else repr(x)
     if isinstance(x, date):
         return x.isoformat()
     if x is None or isinstance(x, (str, int, bool)):
@@ -99,6 +80,82 @@ def canon(x):
 
 def digest(x) -> str:
     return _sha(json.dumps(canon(x), separators=(",", ":")))
+
+
+TOLERANT = (
+    "assumptions",
+    "forecast",
+)  # the estimation numerics: compared within the tolerance
+TOLERANCE = 1e-7  # relative, against the absolute sum: platform noise is about 1e-12
+
+
+def _floats(values) -> dict:
+    v = np.asarray(values, dtype=float).ravel()
+    finite = v[np.isfinite(v)]
+    return {"f": [int(v.size), int(np.isnan(v).sum()), int(np.isposinf(v).sum()),
+                  int(np.isneginf(v).sum()), float(finite.sum()), float(np.abs(finite).sum()),
+                  float((finite * finite).sum())]}  # fmt: skip
+
+
+def numeric_image(x) -> dict[str, dict]:
+    """Every leaf of a result, grouped by path with list positions as `*`: a group's floats as
+    tolerant aggregates, its other leaves as one exact digest of their values in order."""
+    floats: dict[str, list] = {}
+    exact: dict[str, list] = {}
+
+    def walk(v, at):
+        if dataclasses.is_dataclass(v) and not isinstance(v, type):
+            for f in dataclasses.fields(v):
+                walk(getattr(v, f.name), f"{at}/{f.name}" if at else f.name)
+        elif isinstance(v, dict):
+            for k in sorted(v, key=repr):
+                walk(v[k], f"{at}/{k}" if at else str(k))
+        elif (isinstance(v, np.ndarray) and v.dtype.kind == "f") or (
+            isinstance(v, (list, tuple)) and v and all(isinstance(e, float) for e in v)
+        ):
+            floats.setdefault(at, []).extend(
+                np.asarray(v, dtype=float).ravel().tolist()
+            )
+            exact.setdefault(at + "#shape", []).append(list(np.shape(v)))
+        elif isinstance(v, (list, tuple)):
+            exact.setdefault(at + "#len", []).append(f"{type(v).__name__}:{len(v)}")
+            for e in v:
+                walk(e, f"{at}/*")
+        elif isinstance(v, (float, np.floating)):
+            floats.setdefault(at, []).append(float(v))
+        else:
+            leaf = (
+                digest(v)
+                if isinstance(v, np.ndarray)
+                else f"{type(v).__name__}:{canon(v)}"
+            )
+            exact.setdefault(at, []).append(leaf)
+
+    walk(x, "")
+    image = {k: _floats(v) for k, v in floats.items()}
+    image.update({k: {"e": _sha(json.dumps(v))} for k, v in exact.items()})
+    return image
+
+
+def _close(a: list, b: list) -> bool:
+    if a[:4] != b[:4]:
+        return False
+    scale = max(abs(a[5]), abs(b[5]), 1e-300)
+    sq = max(abs(a[6]), abs(b[6]), 1e-300)
+    return (abs(a[4] - b[4]) <= TOLERANCE * scale and abs(a[5] - b[5]) <= TOLERANCE * scale
+            and abs(a[6] - b[6]) <= TOLERANCE * sq)  # fmt: skip
+
+
+def _differs(a: dict | None, b: dict | None) -> bool:
+    if a is None or b is None or set(a) != set(b):
+        return True
+    return a["e"] != b["e"] if "e" in a else not _close(a["f"], b["f"])
+
+
+def differences(before: dict, after: dict) -> list[str]:
+    """Paths whose leaves differ beyond the tolerance (or exist on one side only)."""
+    keys = sorted(set(before) | set(after))
+    return [k for k in keys if _differs(before.get(k), after.get(k))]
 
 
 def _rows(path: Path) -> list[dict]:
@@ -176,7 +233,9 @@ def pipeline_digests(variant: str, seed: int) -> dict[str, str]:
                       default_horizon_months(when), ForecastOptions(step_days=7))  # fmt: skip
         for name, value in (("snapshot", s.snapshot), ("deal_observations", s.deals),
                             ("roster", s.roster), ("assumptions", s.evidence), ("forecast", fc)):  # fmt: skip
-            result[f"{when}/{name}"] = digest(value)
+            result[f"{when}/{name}"] = (
+                numeric_image(value) if name in TOLERANT else digest(value)
+            )
     return result
 
 
