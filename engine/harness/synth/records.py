@@ -16,6 +16,7 @@ from ..contract.schemas import SYSTEMS
 from .contracts import book_rows, build_book
 from .people import day_of, requisition_rows
 from .run import Company
+from .sales_org import person_manager_rows, reporting_line
 from .sim import CLOSED_LOST, CLOSED_WON, Simulation, iso, sfid, ts
 
 HS_STAGE = {
@@ -63,6 +64,7 @@ class Writer:
             lead.rows.sort(key=lambda r: (r[1], r[0]))
         self.opp_by_n = {o.n: o for o in sim.opps}
         self.book = build_book(sim)  # the contract layer: its own records and ID ranges
+        self.line = reporting_line(sim.people)  # the sales-org extension, likewise
 
     # ---- Salesforce ------------------------------------------------------
     def salesforce(self, at: str) -> dict[str, list[dict]]:
@@ -336,6 +338,7 @@ class Writer:
         return {
             "people": people,
             "requisitions": requisition_rows(sim.p, sim.people, when),
+            "PersonManager": person_manager_rows(self.line, when),
         }
 
     def spend_sheet(self, when: date) -> dict[str, list[dict]]:
