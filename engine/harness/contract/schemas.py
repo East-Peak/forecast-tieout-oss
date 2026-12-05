@@ -562,6 +562,9 @@ _OBJECTS = [
 ]
 
 SCHEMAS = {s.name: s for s in _OBJECTS}
+# The contract layer's objects. An estate that does not extract them (an older estate, another
+# adapter) has contracts unavailable, never zero: no file and no manifest entry.
+CONTRACT_LAYER = ("Contract", "Subscription", "OpportunityLineItem")
 SYSTEMS: dict[str, tuple[str, ...]] = {}
 for _s in _OBJECTS:
     SYSTEMS[_s.system] = (*SYSTEMS.get(_s.system, ()), _s.name)
