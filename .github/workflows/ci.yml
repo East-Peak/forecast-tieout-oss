@@ -194,7 +194,7 @@ jobs:
         run: |
           mapfile -t files < <(ls engine/harness/tests/test_*.py | LC_ALL=C sort | awk -v s="$SLICE" '(NR - 1) % 6 == s')
           printf '%s test files in this slice\n' "${#files[@]}"
-          python -m pytest "${files[@]}" -n auto --durations=25
+          python -m pytest "${files[@]}" -n auto --durations=25 -o faulthandler_timeout=900
 
   # Checks on the harness that are not the test suite.
   harness-checks:
