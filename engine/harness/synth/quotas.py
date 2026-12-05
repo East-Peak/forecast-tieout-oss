@@ -356,6 +356,113 @@ def build_quotas(
                     "RecordedAt": plan_moment,
                 }
             )
+    # Events, each on the day it is known and not before: a hire on its start day (a requisition
+    # hire or a backfill), a departure on the last day. Every seat-quarter not yet over gets a whole
+    # new schedule built from the stays known at that moment; the earlier revisions stay as they are.
+    day = plan_date.toordinal()
+    events = {
+        (ts(x.start, HIRE_SEC), sid)
+        for sid, chain in chains.items()
+        for x in chain
+        if x.start > day
+    } | {
+        (ts(x.end, EXIT_SEC), sid)
+        for sid, chain in chains.items()
+        for x in chain
+        if x.end is not None and x.end > day
+    }
+    seat_by_id = {s.seat_id: s for s in seats}
+    for moment, sid in sorted(events):
+        seat = seat_by_id[sid]
+        for q in quarters:
+            if q.last.isoformat() >= moment[:10]:
+                stays = known_stays(chains[sid], moment)
+                labels = day_labels(seat.planned_start.toordinal(), stays, q, ramp)
+                record(seat, q, moment, labels)
     return QuotaBuild(
         tuple(seats), tuple(plans), tuple(assignments), seat_of, unmatched
     )
+
+
+def latest_revision_rows(assignments, cutoff: str) -> list[dict]:
+    """The rule for reading quota at a cutoff: for each seat-quarter, the latest revision recorded at
+    or before `cutoff` (a UTC timestamp), whole. Earlier revisions are ignored, never edited."""
+    latest: dict[tuple[str, str], int] = {}
+    for r in assignments:
+        if r["RecordedAt"] <= cutoff:
+            key = (r["SeatId"], r["FiscalQuarter"])
+            latest[key] = max(latest.get(key, 0), r["Revision"])
+    return [
+        r
+        for r in assignments
+        if r["RecordedAt"] <= cutoff
+        and r["Revision"] == latest[r["SeatId"], r["FiscalQuarter"]]
+    ]
+
+
+def carried_quota_cents(assignments, cutoff: str) -> int:
+    """Quota carried at a cutoff: the sum of the selected revisions' intervals."""
+    return sum(r["QuotaCents"] for r in latest_revision_rows(assignments, cutoff))
+
+
+def quota_problems(
+    b: QuotaBuild, people: list[Person], quarters: tuple[Quarter, ...]
+) -> list[str]:
+    """What is wrong with the assignments, as messages (empty when sound). Each revision is a
+    complete schedule: its intervals lie inside the quarter, follow each other without overlap or
+    gap, and cover it. A person's interval lies within their employment as known at the revision's
+    own recording moment: not before their recorded start, not after an end already recorded, and
+    not cut short by an end that was not yet recorded (a leak of the future)."""
+    by_pid = {x.pid: x for x in people}
+    quarter = {q.label: q for q in quarters}
+    groups: dict[tuple[str, str, int], list[dict]] = {}
+    for r in b.assignments:
+        groups.setdefault((r["SeatId"], r["FiscalQuarter"], r["Revision"]), []).append(
+            r
+        )
+    problems = []
+    for (seat, label, revision), rows in sorted(groups.items()):
+        q, tag = quarter[label], f"{seat} {label} r{revision}"
+        moments = {r["RecordedAt"] for r in rows}
+        if len(moments) != 1:
+            problems.append(f"{tag}: one revision recorded at several moments")
+        moment = min(moments)
+        covered = q.first.toordinal() - 1  # the last day covered so far
+        held: dict[str, int] = {}  # person -> last day held in this revision
+        open_ended: set[str] = (
+            set()
+        )  # people whose end was not yet recorded at its moment
+        for r in sorted(rows, key=lambda r: r["EffectiveFrom"]):
+            a = date.fromisoformat(r["EffectiveFrom"]).toordinal()
+            z = date.fromisoformat(r["EffectiveTo"]).toordinal()
+            if a < q.first.toordinal() or z > q.last.toordinal() or z < a:
+                problems.append(f"{tag}: interval outside the quarter")
+            if a <= covered:
+                problems.append(f"{tag}: intervals overlap")
+            elif a > covered + 1:
+                problems.append(f"{tag}: gap before {r['EffectiveFrom']}")
+            covered = max(covered, z)
+            who = by_pid.get(r["PersonId"])
+            if r["PersonId"] is None:
+                continue
+            if who is None or a < who.start or ts(who.start, HIRE_SEC) > moment:
+                problems.append(f"{tag}: {r['PersonId']} outside employment (start)")
+                continue
+            ended = who.end is not None and ts(who.end, EXIT_SEC) <= moment
+            if ended and z > who.end:
+                problems.append(f"{tag}: {r['PersonId']} outside employment (end)")
+            held[r["PersonId"]] = max(held.get(r["PersonId"], 0), z)
+            if not ended:
+                open_ended.add(r["PersonId"])
+        problems += [
+            f"{tag}: {who} stops before the quarter's end with no end recorded yet (leak)"
+            for who in sorted(open_ended)
+            if held[who] < q.last.toordinal()
+        ]
+        if covered != q.last.toordinal():
+            problems.append(f"{tag}: gap at the end of the quarter")
+    for seat, label in {(s, f) for s, f, _ in groups}:
+        got = sorted(r for s, f, r in groups if (s, f) == (seat, label))
+        if got != list(range(1, len(got) + 1)):
+            problems.append(f"{seat} {label}: revisions {got} are not 1, 2, 3...")
+    return problems
