@@ -1127,7 +1127,7 @@ test("stale or unknown values in a link are ignored and drop out of the address"
 
 test("a lane, a cell or a sibling order whose row the filter leaves out is dropped; the ones that remain stay", () => {
   const s = decodeHash("lanes-enterprise-smb-order-smb-enterprise-cell-smb-bookings-filter-segment-enterprise", real);
-  assert.deepEqual(s.lanes, ["Enterprise"]);
+  assert.deepEqual(s.lanes, []); // Enterprise is the total there, not a row
   assert.equal(s.cell, null);
   assert.deepEqual(s.order, []);
   const kept = decodeHash("lanes-enterprise-smb-order-smb-enterprise-filter-segment-enterprise+smb", real);

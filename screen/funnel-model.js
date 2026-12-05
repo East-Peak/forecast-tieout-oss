@@ -4,7 +4,7 @@ import { slug, emptyDeals, encodeDeals, readDealsToken, finishDeals, DEAL_WORDS 
 import { normalizeOrder } from "./lane-order.js";
 import { periodValues, periodWord, readPeriodWord, resolvePeriod, hierarchyView } from "./period-model.js";
 import { ORDERS, DEFAULT_DIMS, dimsWords, readDims, hierarchyOf } from "./orders.js";
-import { filterWords, readFilter, normalizeFilters, visibleIds, NOTHING_MATCHES } from "./filter-model.js";
+import { filterWords, readFilter, normalizeFilters, shownRows, NOTHING_MATCHES } from "./filter-model.js";
 
 export { slug };
 
@@ -17,7 +17,7 @@ const IMPLIED = "calculated from the plan's inputs";
 /** A lane's name on screen: the source nobody recorded reads as such. */
 /** The total row's name: it totals whatever the rows below it are. */
 const TOTALS = { segment: "All segments", source_group: "All source groups", source: "All sources" };
-export const totalLabel = (row) => (row.selected ? "Selected" : TOTALS[ORDERS[row.hierarchy ?? "segment"][0]]);
+export const totalLabel = (row) => (row.selected ? row.label : TOTALS[ORDERS[row.hierarchy ?? "segment"][0]]);
 
 export const displayLabel = (row) => (row.label === "Unknown" && (row.level === "source_group" || row.level === "source") ? "No source recorded" : row.label);
 
@@ -409,13 +409,14 @@ export function decodeHash(hash, funnel) {
   }
   state.deals = finishDeals(state.deals);
   const byId = new Map(rowList.map((r) => [r.id, r]));
-  const visible = visibleIds(funnel, hierarchy, dims.length, state.filters);
-  const shown = rowList.filter((r) => visible.has(r.id));
+  const shown = shownRows(funnel, hierarchy, dims.length, state.filters);
+  const visible = new Set(shown.map((r) => r.id));
+  const shownById = new Map(shown.map((r) => [r.id, r]));
   state.lanes = state.lanes.filter((id) => visible.has(id) && shown.some((r) => r.parent === id)); // a lane opens only where there is something under it
   if (state.cell && !visible.has(state.cell.row)) state.cell = null;
   if (state.cell) {
     // a cell is drawn only inside open lanes: open the ones above it
-    for (let p = byId.get(byId.get(state.cell.row).parent); p && p.level !== "total"; p = byId.get(p.parent)) {
+    for (let p = shownById.get(shownById.get(state.cell.row).parent); p && p.level !== "total"; p = shownById.get(p.parent)) {
       if (!state.lanes.includes(p.id)) state.lanes.push(p.id);
     }
   }

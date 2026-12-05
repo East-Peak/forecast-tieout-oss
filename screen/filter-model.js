@@ -200,39 +200,75 @@ function mergeScope(scopes, extra) {
 }
 
 const total = (xs) => xs.reduce((a, b) => a + b, 0);
+const known = (x) => x !== null && x !== undefined;
 
-function sumStage(parts, crumbs, stageId) {
-  const cells = parts.map((r) => r.cells[stageId]);
+/**
+ * Where the engine's aggregation rule applies to parts: a part the metric is not defined for adds nothing; a part whose lanes the
+ * run never forecasts is sealed (its to-date actual stands as its forecast, nothing further assumed); any other part without a
+ * forecast is incomplete and blanks the sum.
+ */
+const sealed = (c) => c.forecast_scope?.covered_lanes === 0 && known(c.actual);
+
+function sumStage(funnel, u, parts, crumbs, stageId) {
+  const live = parts.map((row, i) => ({ row, cell: row.cells[stageId], crumb: crumbs[i] })).filter((x) => !x.cell.not_applicable);
+  if (!live.length) return { ...blank(parts[0].cells[stageId].actual_note), not_applicable: true };
+  const cells = live.map((x) => x.cell);
   const cell = blank();
-  const gone = cells.findIndex((c) => c.actual === null || c.actual === undefined);
+  const gone = cells.findIndex((c) => !known(c.actual));
   cell.actual = sum(cells.map((c) => c.actual));
-  cell.actual_note = gone >= 0 ? `No figure for ${crumbs[gone]}${cells[gone].actual_note ? `: ${cells[gone].actual_note}` : ""}` : stageId === "opportunities_created" ? (cells.map((c) => c.actual_note).find(Boolean) ?? null) : null;
-  cell.forecast = sum(cells.map((c) => c.forecast));
+  cell.actual_note = gone >= 0 ? `No figure for ${live[gone].crumb}${cells[gone].actual_note ? `: ${cells[gone].actual_note}` : ""}` : stageId === "opportunities_created" ? (cells.map((c) => c.actual_note).find(Boolean) ?? null) : null;
+  cell.forecast = sum(cells.map((c) => c.forecast ?? (sealed(c) ? c.actual : null)));
+  // plans: the bases must agree (once); then each figure is a sum where every part has it, on its own
   const bases = new Set(cells.map((c) => c.plan_basis));
-  const planned = cells.every((c) => c.plan !== null && c.plan !== undefined) && bases.size === 1;
-  if (planned) {
-    cell.plan = sum(cells.map((c) => c.plan));
-    cell.plan_to_date = sum(cells.map((c) => c.plan_to_date));
+  const compatible = bases.size === 1 && !bases.has("absent") && !bases.has(null) && !bases.has(undefined);
+  const planned = (pick) => (compatible ? sum(cells.map(pick)) : null);
+  cell.plan = planned((c) => c.plan);
+  cell.plan_to_date = planned((c) => c.plan_to_date);
+  const months = cells.map((c) => c.monthly);
+  const whole = months.every(Boolean) && months.every((m) => m.length === months[0].length && m.every((x, i) => x.month === months[0][i].month));
+  if (whole) {
+    const open = cells.map((c) => !sealed(c)); // a sealed part has no months ahead: it adds nothing there
+    cell.monthly = months[0].map((m, i) => {
+      const own = months.filter((_, k) => open[k]).map((x) => x[i].forecast);
+      return { month: m.month, actual: sum(months.map((x) => x[i].actual)), plan: compatible ? sum(months.map((x) => x[i].plan)) : null, forecast: own.length ? sum(own) : null };
+    });
+  }
+  const anyPlan = known(cell.plan) || known(cell.plan_to_date) || (cell.monthly ?? []).some((m) => known(m.plan));
+  if (compatible && anyPlan) {
     const [basis] = bases;
     cell.plan_basis = basis === "stated" ? "derived" : basis;
-    cell.plan_note = `${PLAN_NOTE[basis] ?? "sum of the plans"}: ${crumbs.join(" + ")}`;
+    cell.plan_note = `${PLAN_NOTE[basis] ?? "sum of the plans"}: ${live.map((x) => x.crumb).join(" + ")}`;
   }
-  const months = cells.map((c) => c.monthly);
-  if (months.every(Boolean) && months.every((m) => m.length === months[0].length && m.every((x, i) => x.month === months[0][i].month))) {
-    cell.monthly = months[0].map((m, i) => ({ month: m.month, actual: sum(months.map((x) => x[i].actual)), plan: planned ? sum(months.map((x) => x[i].plan)) : null, forecast: sum(months.map((x) => x[i].forecast)) }));
+  const lanesIn = (row) => {
+    const own = populationOf(u, row);
+    return (funnel.lanes ?? []).filter((l) => own.segments.has(l.segment) && own.sources.has(l.source)).length;
+  };
+  const scopes = cells.map((c) => c.forecast_scope);
+  if (scopes.some(Boolean)) {
+    cell.forecast_scope = {
+      excluded: [...new Set(scopes.filter(Boolean).flatMap((s) => s.excluded))],
+      excluded_actual: scopes.some((s) => s && known(s.excluded_actual)) ? total(scopes.filter(Boolean).map((s) => s.excluded_actual ?? 0)) : null,
+      covered_lanes: total(live.map((x, i) => scopes[i]?.covered_lanes ?? lanesIn(x.row))),
+      note: "",
+    };
   }
-  cell.forecast_scope = mergeScope(cells.map((c) => c.forecast_scope), { excluded_actual: total, covered_lanes: total });
-  cell.plan_scope = mergeScope(cells.map((c) => c.plan_scope), {});
+  const plans = cells.map((c) => c.plan_scope).filter(Boolean);
+  if (plans.length) cell.plan_scope = { excluded: [...new Set(plans.flatMap((s) => s.excluded))], note: "" };
   return cell;
 }
 
+/** The average deal of a selection: bookings over won deals, in the year and in each month, and no plan at any period. */
 function averageDeal(bookings, won) {
   const cell = blank();
-  const over = (b, w) => (b !== null && w ? Math.round(b / w) : null);
+  const over = (b, w) => (known(b) && w ? Math.round(b / w) : null);
   cell.actual = over(bookings.actual, won.actual);
   cell.forecast = over(bookings.forecast, won.forecast);
   cell.actual_note = cell.actual !== null ? "bookings over deals won" : "no deals won: no average";
   cell.plan_note = "no plan for a selection: bookings over deals won, for actual and forecast only";
+  cell.plan_none = true;
+  if (bookings.monthly && won.monthly) {
+    cell.monthly = bookings.monthly.map((b, i) => ({ month: b.month, actual: over(b.actual, won.monthly[i].actual), forecast: over(b.forecast, won.monthly[i].forecast), plan: null }));
+  }
   return cell;
 }
 
@@ -289,7 +325,7 @@ export function cellsFor(funnel, S, C, named = null) {
   const crumbs = parts.map((r) => crumbOf(u, r));
   const cells = {};
   for (const stage of funnel.stages) {
-    if (ADDITIVE.has(stage.id)) cells[stage.id] = sumStage(parts, crumbs, stage.id);
+    if (ADDITIVE.has(stage.id)) cells[stage.id] = sumStage(funnel, u, parts, crumbs, stage.id);
     else if (LANE_STAGES[stage.id]) cells[stage.id] = laneCell(funnel, S, C, stage.id, windowOf(funnel));
   }
   for (const stage of funnel.stages) {
@@ -301,34 +337,52 @@ export function cellsFor(funnel, S, C, named = null) {
 
 // ---- the rows ---------------------------------------------------------------------------------------------------
 
+/** The rows of a row order (to a depth) that the filters leave: each with its parent, which is not always the engine's. */
+export function shownRows(funnel, hierarchy, depth, filters) {
+  const base = hierarchyView(funnel, hierarchy, depth);
+  if (!isFiltered(filters)) return base.rows;
+  const u = universe(funnel);
+  const sel = selection(u, filters);
+  const left = base.rows.filter((row) => {
+    const own = populationOf(u, row);
+    return row.level === "total" || (meet(own.segments, sel.segments).size > 0 && meet(own.sources, sel.sources).size > 0);
+  });
+  // a row whose only child is the same deals again shows no such level: its children are the first level that divides it
+  let items = left.map((row) => ({ row, parent: row.parent }));
+  for (;;) {
+    const hit = items.find((it) => items.filter((x) => x.parent === it.row.id).length === 1);
+    if (!hit) break;
+    const only = items.find((x) => x.parent === hit.row.id);
+    items = items.filter((x) => x !== only);
+    for (const x of items) if (x.parent === only.row.id) x.parent = hit.row.id;
+  }
+  return items.map((it) => (it.parent === it.row.parent ? it.row : { ...it.row, parent: it.parent }));
+}
+
+/** What the total of a selection is called: the one value chosen, or Selected. */
+function selectedName(filters) {
+  const dims = FILTER_DIMS.filter((d) => filters[d]);
+  return dims.length === 1 && filters[dims[0]].length === 1 ? valueLabel(dims[0], filters[dims[0]][0]) : "Selected";
+}
+
 /** The rows of a row order (to a depth) that the filters leave, with the figures of what each stands for under them. */
 export function filteredView(funnel, hierarchy, depth, filters) {
   const base = hierarchyView(funnel, hierarchy, depth);
   if (!isFiltered(filters)) return base;
   const u = universe(funnel);
   const sel = selection(u, filters);
-  const rows = [];
-  for (const row of base.rows) {
+  const rows = shownRows(funnel, hierarchy, depth, filters).map((row) => {
     const own = populationOf(u, row);
     const now = intersect(u, own, sel);
     const cells = () => cellsFor(funnel, now.segments, now.sources, now.named);
-    if (row.level === "total") rows.push({ ...row, selected: true, cells: cells() });
-    else if (now.segments.size && now.sources.size) rows.push(FILTER_DIMS.every((d) => (now.named[d]?.length ?? 0) === (own.named[d]?.length ?? 0)) ? row : { ...row, cells: cells() });
-  }
+    if (row.level === "total") return { ...row, selected: true, label: selectedName(filters), cells: cells() };
+    return FILTER_DIMS.every((d) => (now.named[d]?.length ?? 0) === (own.named[d]?.length ?? 0)) ? row : { ...row, cells: cells() };
+  });
   return { ...base, rows };
 }
 
 /** The ids of the rows of a row order that the filters leave (a cheap look, with no figures). */
-export function visibleIds(funnel, hierarchy, depth, filters) {
-  const base = hierarchyView(funnel, hierarchy, depth);
-  if (!isFiltered(filters)) return new Set(base.rows.map((r) => r.id));
-  const u = universe(funnel);
-  const sel = selection(u, filters);
-  return new Set(base.rows.filter((row) => {
-    const own = populationOf(u, row);
-    return row.level === "total" || (meet(own.segments, sel.segments).size > 0 && meet(own.sources, sel.sources).size > 0);
-  }).map((r) => r.id)); // fmt: skip
-}
+export const visibleIds = (funnel, hierarchy, depth, filters) => new Set(shownRows(funnel, hierarchy, depth, filters).map((r) => r.id));
 
 /** What a drawer's records are limited to under the filters: the segments and sources of the row's own population (null where it is every one). */
 export function recordScope(funnel, row, filters) {

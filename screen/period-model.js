@@ -91,7 +91,7 @@ export function periodValues(cells, stage, period) {
     const w = periodValues(cells, { id: "won_deals", kind: "volume" }, period);
     const value = b.value !== null && w.value ? b.value / w.value : null;
     const forecast = b.forecast !== null && w.forecast ? b.forecast / w.forecast : null;
-    return { value, forecast, lineForecast: forecast, plan: ratio(b.plan, w.plan), open: b.open && w.open, fy: false };
+    return { value, forecast, lineForecast: forecast, plan: cell.plan_none ? null : ratio(b.plan, w.plan), open: b.open && w.open, fy: false };
   }
   if (!MONTH_STAGES.has(stage.id) || !cell.monthly) return { ...own(false), fy: true };
   const by = new Map(cell.monthly.map((m) => [m.month, m]));

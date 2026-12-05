@@ -10,7 +10,7 @@ import { sidebarHtml } from "./shell.js";
 import { dealsHtml, assumptionsHtml, checksHtml } from "./views.js";
 import { forecastUses, cellFigures, cellTitle, drawerFor, visibleStages, funnelRows, toggleLane, encodeHash, decodeHash, headline, displayLabel, totalLabel, legendLabels, gridLevel, columnScope, hintFor } from "./funnel-model.js";
 import { resolvePeriod, periodList, hierarchyView } from "./period-model.js";
-import { FILTER_DIMS, filteredView, visibleIds, normalizeFilters, toggleFilter, clearFilter, filterChips, selectionText, dimensionValues, filterDimensionName, valueLabel, isFiltered } from "./filter-model.js";
+import { FILTER_DIMS, filteredView, shownRows, normalizeFilters, toggleFilter, clearFilter, filterChips, selectionText, dimensionValues, filterDimensionName, valueLabel, isFiltered } from "./filter-model.js";
 
 installTips();
 
@@ -307,16 +307,10 @@ function setTable(scope, change, options = {}) {
   render();
 }
 
-/** The rows of a row order that the filters leave. */
-const shownRows = (hierarchy, depth, filters) => {
-  const visible = visibleIds(funnel, hierarchy, depth, filters);
-  return hierarchyView(funnel, hierarchy, depth).rows.filter((r) => visible.has(r.id));
-};
-
 /** New filters: the grid follows; open lanes, the open cell and a sibling order stay where their rows still are, and go quietly where not. */
 function setFilters(filters, options = {}) {
   const next = normalizeFilters(funnel, filters);
-  const rows = shownRows(state.hierarchy, state.dims.length, next);
+  const rows = shownRows(funnel, state.hierarchy, state.dims.length, next);
   const here = new Set(rows.map((r) => r.id));
   go({
     filters: next,
@@ -344,6 +338,7 @@ const actions = {
   },
   addfiltermenu() {
     ui.menu = ui.menu === "addfilter" ? null : "addfilter";
+    ui.opener = "fbtn:addfilter";
     ui.fsearch = "";
     render();
     if (ui.menu) $app.querySelector(".addmenu .pitem")?.focus();
@@ -357,6 +352,7 @@ const actions = {
   fvmenu(el) {
     const id = `fv:${el.dataset.dim}`;
     ui.menu = ui.menu === id ? null : id;
+    ui.opener = `fbtn:fv:${el.dataset.dim}`;
     ui.fsearch = "";
     render();
     if (ui.menu) $app.querySelector(".fvmenu .fsearch, .fvmenu input")?.focus();
@@ -510,7 +506,7 @@ function applyPivot(result, focus) {
   if (result.dims.join() !== state.dims.join()) {
     if (result.hierarchy !== state.hierarchy) go({ dims: result.dims, hierarchy: result.hierarchy, lanes: [], cell: null, order: [] });
     else {
-      const rows = shownRows(result.hierarchy, result.dims.length, state.filters);
+      const rows = shownRows(funnel, result.hierarchy, result.dims.length, state.filters);
       const here = new Set(rows.map((r) => r.id));
       go({ dims: result.dims, lanes: state.lanes.filter((id) => rows.some((r) => r.parent === id)), cell: state.cell && here.has(state.cell.row) ? state.cell : null, order: normalizeOrder({ rows }, state.order.filter((id) => here.has(id))) });
     }
@@ -699,10 +695,10 @@ document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
   // Escape closes an open filter menu first, and puts focus back on its button
   if (ui.menu) {
-    const key = `fbtn:${ui.menu}`;
+    const key = ui.menu === "addsplit" ? "fbtn:addsplit" : (ui.opener ?? `fbtn:${ui.menu}`);
     ui.menu = null;
     render();
-    // a checklist opened from Add filter has no chip yet: focus goes back to that button
+    // focus goes back to the button that opened the menu (the Add filter button where the filter has no chip any more)
     ($app.querySelector(`[data-key="${CSS.escape(key)}"]`) ?? $app.querySelector('[data-key="fbtn:addfilter"]'))?.focus();
     return;
   }
