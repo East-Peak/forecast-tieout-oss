@@ -8,7 +8,7 @@ import { applyOrder, moveSibling, nudgeSibling, moveText, siblingsOf, promoteOf 
 import { installTips } from "./tip.js";
 import { sidebarHtml } from "./shell.js";
 import { dealsHtml, assumptionsHtml, checksHtml } from "./views.js";
-import { forecastUses, cellFigures, cellTitle, drawerFor, visibleStages, funnelRows, toggleLane, encodeHash, decodeHash, headline, displayLabel, legendLabels, gridLevel, columnScope } from "./funnel-model.js";
+import { forecastUses, cellFigures, cellTitle, drawerFor, visibleStages, funnelRows, toggleLane, encodeHash, decodeHash, headline, displayLabel, totalLabel, legendLabels, gridLevel, columnScope } from "./funnel-model.js";
 import { resolvePeriod, periodList, hierarchyView } from "./period-model.js";
 
 installTips();
@@ -99,7 +99,7 @@ const LANE_GRIP = `<span class="lgrip" aria-hidden="true">${GRIP}</span>`;
 
 function renderRow(row, stages, cols) {
   const total = row.level === "total";
-  const name = total ? "All segments" : displayLabel(row);
+  const name = total ? totalLabel(row) : displayLabel(row);
   const cls = `lane${row.indent > 0 ? " sub" : ""}`;
   const chev = `<svg class="chev" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"></path></svg>`;
   const move = `data-lane="${esc(row.id)}" data-key="lane:${esc(row.id)}" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"`;

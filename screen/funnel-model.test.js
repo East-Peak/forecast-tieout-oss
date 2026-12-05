@@ -18,6 +18,7 @@ import {
   drawerFor,
   rowScope,
   headline,
+  totalLabel,
   cellTitle,
   figuresDrawer,
   displayLabel,
@@ -753,4 +754,12 @@ test("the legend names the period once, and leaves out what the period has none 
   assert.deepEqual(legendLabels(P("q3")), { period: "Q3", actual: null, forecast: "Forecast", plan: "Plan" });
   assert.deepEqual(legendLabels({ ...P("q2"), months: P("q2").months, closed: ["2025-05", "2025-06"], ahead: ["2025-07"], hasAhead: true }), { period: "Q2", actual: "Actual", forecast: "Forecast", plan: "Plan" });
   assert.deepEqual(legendLabels("full"), legendLabels(P("full")));
+});
+
+test("the total row is named for the row order: all segments, or all source groups", () => {
+  const total = fixture.rows.find((r) => r.id === "total");
+  assert.equal(totalLabel(total), "All segments");
+  const byGroup = { ...total, id: "group:total", hierarchy: "source_group" };
+  assert.equal(totalLabel(byGroup), "All source groups");
+  assert.equal(figuresDrawer(fixture, byGroup, stage("mqls"), "full").crumb, "All source groups");
 });

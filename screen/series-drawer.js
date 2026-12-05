@@ -1,7 +1,7 @@
 // The view model of the drawer behind a volume or money cell: the figures for the period, the chart, then the records.
 // Pure: no DOM, no I/O.
 import { cellDrawer, opportunitiesTable } from "./model.js";
-import { figuresDrawer, rowScope } from "./funnel-model.js";
+import { figuresDrawer, rowScope, totalLabel } from "./funnel-model.js";
 import { seriesView } from "./series-model.js";
 import { emptyFilters } from "./deals-model.js";
 
@@ -32,7 +32,7 @@ export function seriesDrawer(doc, grid, row, stage, period, opts = {}, known = n
   return {
     kind: "series",
     title: stage.label,
-    subtitle: scope.crumb || "All segments",
+    subtitle: scope.crumb || totalLabel(row),
     period,
     boxes: base.boxes,
     scopeNotes: base.scopeNotes,

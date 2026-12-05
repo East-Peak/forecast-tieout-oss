@@ -13,6 +13,9 @@ const HIDDEN_BY_DEFAULT = new Set(["mql_to_opportunity", "sales_cycle_median"]);
 const IMPLIED = "calculated from the plan's inputs";
 
 /** A lane's name on screen: the source nobody recorded reads as such. */
+/** The total row's name: it totals whatever the rows below it are. */
+export const totalLabel = (row) => (row.hierarchy === "source_group" ? "All source groups" : "All segments");
+
 export const displayLabel = (row) => (row.label === "Unknown" && (row.level === "source_group" || row.level === "source") ? "No source recorded" : row.label);
 
 const LEVEL_DEPTH = { total: 0, segment: 1, source_group: 2, source: 3 };
@@ -399,5 +402,5 @@ export function figuresDrawer(funnel, row, stage, period) {
   const scopeNotes = [...new Set(boxes.map((b) => b.note).filter(Boolean))];
   const first = isModeled(stage) ? cell.modeled_note : cell.actual_note;
   const notes = [first, forecastUses(cell, stage), implied ? null : sub && plan === null ? (cell.monthly_note ?? cell.plan_note) : cell.plan_note].filter(Boolean);
-  return { crumb: path.join(" › ") || "All segments", title: stage.label, period: p, boxes, scopeNotes, notes };
+  return { crumb: path.join(" › ") || totalLabel(row), title: stage.label, period: p, boxes, scopeNotes, notes };
 }

@@ -170,3 +170,11 @@ test("won deals open on the period's close months too, so the list agrees with t
   const q3 = seriesDrawer(doc, grid, row, stage("won_deals"), P("q3"), {});
   assert.equal(arrangeTable(q3.records.table, { filters: openingTable("won_deals", P("q3")).filters }).matching, 0, "a period ahead lists none, not all");
 });
+
+test("the total row's drawer names the row order it sits in", () => {
+  for (const [h, name] of [["segment", "All segments"], ["source_group", "All source groups"]]) {
+    const grid = hierarchyView(funnel, h);
+    const m = seriesDrawer(doc, grid, grid.rows[0], stage("bookings"), P("full"), {});
+    assert.equal(m.subtitle, name);
+  }
+});
