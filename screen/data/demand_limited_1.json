@@ -7,7 +7,7 @@
   "freeze_date": "2025-01-24",
   "plan_version": "FY25-v1",
   "fiscal_year": 2025,
-  "commit": "1e25c4f31f8e8e844ab1d7b1de3c7cb890832b10",
+  "commit": "7626089d10f10fd45cd7939943408a1bb8b07a4e",
   "synthetic": true,
   "focus_segment": "Enterprise"
  },
@@ -185880,6 +185880,42 @@
    "tolerance": 0
   },
   {
+   "name": "funnel_lane_cell_claims_equal_lanes:win_rate",
+   "ok": true,
+   "status": "ok",
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "count",
+   "difference": 0,
+   "tolerance": 0
+  },
+  {
+   "name": "funnel_lane_cell_claims_equal_lanes:sales_cycle_median",
+   "ok": true,
+   "status": "ok",
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "count",
+   "difference": 0,
+   "tolerance": 0
+  },
+  {
+   "name": "funnel_lane_figures_equal_estimator",
+   "ok": true,
+   "status": "ok",
+   "kind": "document_consistency",
+   "basis": null,
+   "difference_cents": 0,
+   "tolerance_cents": 0,
+   "unit": "count",
+   "difference": 0,
+   "tolerance": 0
+  },
+  {
    "name": "funnel_lanes_equal_plan_item_lanes",
    "ok": true,
    "status": "ok",
@@ -186305,7 +186341,7 @@
   }
  ],
  "check_summary": {
-  "ok": 761,
+  "ok": 764,
   "skipped": 15,
   "failed": 0
  },

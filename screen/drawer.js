@@ -381,7 +381,7 @@ function renderItemDrawer(d) {
 /** The figures at the top of a cell drawer; one with a scope carries a dotted underline and its note on hover. */
 const boxesHtml = (boxes) =>
   boxes
-    .map((b) => `<div><span class="label${b.note ? " scoped" : ""}"${b.note ? ` title="${esc(b.note)}"` : ""}>${esc(b.label)}</span><span class="big">${esc(b.text)}</span></div>`)
+    .map((b) => `<div><span class="label${b.note ? " scoped" : ""}"${b.note ? ` title="${esc(b.note)}"` : ""}>${esc(b.label)}</span><span class="big${b.absent ? " na" : ""}">${esc(b.text)}</span></div>`)
     .join("");
 
 const scopeLine = (notes) => (notes?.length ? `<div class="small scopeline">${notes.map(esc).join(" ")}</div>` : "");

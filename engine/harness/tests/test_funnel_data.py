@@ -1005,6 +1005,8 @@ LANE_CHECKS = (
     "funnel_lane_deals_equal_outcomes", "funnel_lane_value_is_deal_weighted_average:win_rate",
     "funnel_lane_value_is_deal_weighted_average:sales_cycle_median", "funnel_lane_counts_sum_to_parent",
     "funnel_lane_cells_agree_across_orders", "funnel_lane_floors_hold", "funnel_lanes_equal_plan_item_lanes",
+    "funnel_lane_cell_claims_equal_lanes:win_rate", "funnel_lane_cell_claims_equal_lanes:sales_cycle_median",
+    "funnel_lane_figures_equal_estimator",
 )  # fmt: skip
 
 
@@ -1066,6 +1068,95 @@ def test_a_lane_missing_from_the_plan_items_lanes_fails():
     assert (
         lane_checks(broken)["funnel_lanes_equal_plan_item_lanes"]["status"] == "failed"
     )
+
+
+CLAIMS = "funnel_lane_cell_claims_equal_lanes"
+FIGURES = "funnel_lane_figures_equal_estimator"
+
+
+def test_the_cell_claims_and_the_lane_figures_checks_pass_on_a_consistent_funnel():
+    found = lane_checks()
+    for name in (f"{CLAIMS}:win_rate", f"{CLAIMS}:sales_cycle_median", FIGURES):
+        assert found[name]["status"] == "ok", found[name]
+
+
+@pytest.mark.parametrize("stage", ["win_rate", "sales_cycle_median"])
+def test_a_denominator_or_exclusion_that_differs_from_the_lanes_fails_for_either_stage(
+    stage,
+):
+    name = f"{CLAIMS}:{stage}"
+    for mutate in (
+        lambda c: c["basis"].update(count=c["basis"]["count"] + 67),
+        lambda c: c["aggregate"].update(deals=c["aggregate"]["deals"] + 67),
+        lambda c: c["aggregate"].update(won=c["aggregate"]["won"] + 1),
+        lambda c: c["aggregate"].update(lost=c["aggregate"]["lost"] - 1),
+        lambda c: c["aggregate"].update(unresolved=c["aggregate"]["unresolved"] + 1),
+        lambda c: c["aggregate"].update(left_out=None),
+        lambda c: c["aggregate"].update(
+            left_out={"deals": 0, "lanes": ["Alpha / Unknown"]}
+        ),
+        lambda c: c["aggregate"]["lanes"].pop(),
+        lambda c: c["aggregate"]["lanes"][0].update(value=0.99),
+    ):
+        broken = copy.deepcopy(lane_block())
+        mutate(cell(broken, "total", stage))
+        assert lane_checks(broken)[name]["status"] == "failed"
+
+
+def test_a_basis_on_a_blank_cell_or_a_missing_basis_on_a_figure_fails():
+    broken = copy.deepcopy(lane_block())
+    cell(broken, "total", "win_rate")["basis"] = None
+    assert lane_checks(broken)[f"{CLAIMS}:win_rate"]["status"] == "failed"
+    broken = copy.deepcopy(lane_block())
+    cell(broken, "Alpha/Sales/BDR Outbound", "win_rate")["basis"] = {
+        "count": 12,
+        "noun": "deals",
+    }
+    assert lane_checks(broken)[f"{CLAIMS}:win_rate"]["status"] == "failed"
+
+
+def test_an_exported_lane_that_differs_from_its_estimators_provenance_fails():
+    for field, change in (
+        ("win", 0.5),
+        ("deals", 41),
+        ("won", 9),
+        ("lost", 29),
+        ("unresolved", 5),
+        ("cycle", 61.0),
+    ):
+        broken = copy.deepcopy(lane_block())
+        next(x for x in broken["lanes"] if x["lane"] == PAID)[field] = change
+        assert lane_checks(broken)[FIGURES]["status"] == "failed", field
+
+
+def test_a_lane_the_estimator_has_no_value_for_but_the_funnel_exports_one_fails():
+    broken = copy.deepcopy(lane_block())
+    next(x for x in broken["lanes"] if x["lane"] == UNKNOWN)["win"] = 0.2
+    assert lane_checks(broken)[FIGURES]["status"] == "failed"
+
+
+def test_a_lane_cohort_that_disagrees_with_the_estimators_own_counts_stops_the_build():
+    wrong = {**COHORTS, PAID: {"deals": 41, "won": 8, "lost": 29, "unresolved": 4}}
+    with pytest.raises(ValueError, match="Alpha / Paid"):
+        block(sources(lane_cohorts=wrong), LANE_ITEMS, LANE_VIEWS)
+    agreeing = {**COHORTS, PAID: {"deals": 40, "won": 8, "lost": 28, "unresolved": 4}}
+    block(sources(lane_cohorts=agreeing), LANE_ITEMS, LANE_VIEWS)
+
+
+def test_the_lane_cohorts_are_read_from_the_observations_the_estimator_fitted():
+    import numpy as np
+
+    fitted = SimpleNamespace(
+        stage_labels=("Qualify", "creation"),
+        stage=np.array([1, 1, 1, 0]),
+        event=np.array([1, 2, 0, 1]),
+        lane=np.array([0, 0, 1, 1]),
+        lanes=(PAID, UNKNOWN),
+    )
+    assert screen_data._lane_cohorts(fitted) == {
+        PAID: {"deals": 2, "won": 1, "lost": 1, "unresolved": 0},
+        UNKNOWN: {"deals": 1, "won": 0, "lost": 0, "unresolved": 1},
+    }
 
 
 # ---- the opportunity records ---------------------------------------------------------------------
@@ -1723,7 +1814,7 @@ def seed_one():
 
 def test_seed_one_funnel_reconciles_to_the_grid_and_the_deals(seed_one):
     names = [c for c in seed_one["checks"] if c["name"].startswith("funnel_")]
-    assert len(names) == 139 and not [c for c in names if c["status"] == "failed"]
+    assert len(names) == 142 and not [c for c in names if c["status"] == "failed"]
     not_compared = [c for c in names if c["status"] == "skipped"]
     assert len(not_compared) == 15 and all(c["reason"] for c in not_compared)
     assert (

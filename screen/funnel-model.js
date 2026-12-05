@@ -162,9 +162,10 @@ export function cellFigures(cell, stage, period, level = "source", cells = null,
     verdict: "none",
     bar: null,
     left: has ? left : lanes ? (cell.modeled_note ?? "") : cell.not_applicable ? "" : (hint ?? coarserThan(level, stage.id)),
-    right: has ? (lanes ? (cell.plan_note ?? "no plan") : "no plan") : "",
+    right: has && !lanes ? "no plan" : "", // a figure built from lanes has no plan line: the tooltip and drawer say so
     why,
-    fy: pv.fy,
+    fy: lanes ? false : pv.fy,
+    historical: !!lanes,
     forecastNote: has && (hasLine || aheadOnly) && cell.forecast_scope?.excluded?.length ? scopeText("forecast", cell.forecast_scope, stage) : null,
     forecastSig: has && (hasLine || aheadOnly) ? scopeSig(cell.forecast_scope) : null,
     planNote: has && plan !== null && cell.plan_scope?.excluded?.length ? scopeText("plan", cell.plan_scope, stage) : null,
@@ -208,18 +209,23 @@ export function laneLines(cell, stage) {
   const a = cell.aggregate;
   if (!a) return [];
   const what = STATISTIC[stage.id];
-  return [laneCounts(a), cell.modeled != null && what ? (a.single ? what.one : what.many) : null, laneLeftOut(a)].filter(Boolean);
+  const figure = cell.modeled != null;
+  return [laneCounts(a), figure && what ? (a.single ? what.one : what.many) : null, figure ? HISTORICAL : null, figure ? windowLine(a) : null, laneLeftOut(a)].filter(Boolean);
 }
+
+const HISTORICAL = "Historical model estimate; it does not change with the period";
+const windowLine = (a) => (a.window?.created_after ? `Deals created after ${a.window.created_after} and through ${a.window.created_through}` : null);
 
 /** How a figure built from lanes is made, in two or three sentences without a full stop (the drawer adds it). */
 export function laneHow(cell, stage) {
   const a = cell.aggregate;
   const w = a?.window;
-  const since = w?.recency_months ? `the ${w.recency_months} months to ${w.created_through}` : "the estimator's window";
+  const since = w?.created_after ? `deals created after ${w.created_after} and through ${w.created_through}` : "the deals the estimator was fitted on";
   return [
-    `Built from deals created in ${since}; deals still open count as undecided`,
+    `Built from ${since}; deals still open count as undecided`,
     "Sources with few deals lean on their segment and the company",
     STATISTIC[stage.id]?.[a?.single ? "one" : "many"],
+    HISTORICAL,
   ].filter(Boolean);
 }
 
@@ -493,7 +499,7 @@ export function cellTitle(funnel, row, stage, period) {
   lines.push(pv.plan === null ? (cell.aggregate ? "No plan at this grain" : `No plan${cell.plan_note ? `: ${cell.plan_note}` : ""}`) : `${name} ${fmt(pv.plan)}${cell.plan_basis === "implied" ? ` (${IMPLIED})` : ""}`);
   const sum = planSumNote(funnel, row, stage.id);
   if (sum) lines.push(sum);
-  if (pv.fy) lines.push("A full-year figure; it is not available by month.");
+  if (pv.fy && !cell.aggregate) lines.push("A full-year figure; it is not available by month.");
   const uses = forecastUses(cell, stage);
   return [...lines, ...(uses ? [uses] : []), ...evidenceLines(cell)];
 }
@@ -520,7 +526,7 @@ export function figuresDrawer(funnel, row, stage, period) {
   const boxes = [
     ...(value === null ? [] : [{ label: isModeled(stage) ? "Estimate" : sub ? "Actual" : "Actual to date", text: `${lowerBound(cell, stage) ? "≥" : ""}${fmt(value)}` }]),
     ...(forecast === null ? [] : [{ label: sub ? "Forecast" : "Annual forecast", text: fmt(forecast), ...(cell.forecast_scope?.excluded?.length ? { note: scopeText("forecast", cell.forecast_scope, stage) } : {}) }]),
-    { label: planLabel, text: plan === null ? (cell.aggregate ? "None here" : "Not stated") : fmt(plan), ...(plan !== null && cell.plan_scope?.excluded?.length ? { note: scopeText("plan", cell.plan_scope, stage) } : {}) },
+    { label: planLabel, text: plan === null ? (cell.aggregate ? "No plan at this grain" : "Not stated") : fmt(plan), ...(plan === null ? { absent: true } : {}), ...(plan !== null && cell.plan_scope?.excluded?.length ? { note: scopeText("plan", cell.plan_scope, stage) } : {}) },
   ];
   const scopeNotes = [...new Set(boxes.map((b) => b.note).filter(Boolean))];
   const first = isModeled(stage) ? cell.modeled_note : cell.actual_note;

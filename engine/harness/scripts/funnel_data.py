@@ -353,6 +353,16 @@ def _lane_table(lanes: list, items: list[dict], views, cohorts: dict) -> list[di
             k: (cohorts.get(lane) or {}).get(k, 0)
             for k in ("deals", "won", "lost", "unresolved")
         }
+        reread = cohorts.get(lane)
+        if (
+            lane in found
+            and reread
+            and any(reread[k] != found[lane][k] for k in reread)
+        ):
+            raise ValueError(
+                f"the cohort read for {_lane_label(lane)} ({reread}) differs from the counts the estimator fitted "
+                f"({ {k: found[lane][k] for k in reread} })"
+            )
         out.append({"lane": lane, "segment": m["segment"], "source": m["source"], "source_group": m["source.group"],
                     **{k: counts[k] for k in ("deals", "won", "lost", "unresolved")},
                     "win": found.get(lane, {}).get("win"), "cycle": found.get(lane, {}).get("cycle")})  # fmt: skip

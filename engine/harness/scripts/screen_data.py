@@ -2288,6 +2288,73 @@ def _lane_checks(doc: dict) -> list[dict]:
             )
             bad += (c["modeled"] is None) != (short or not a["lanes"]) or (c["modeled"] is None and not c["modeled_note"]) or (c["modeled"] is not None and c["modeled_note"] is not None)  # fmt: skip
     out.append(_check("funnel_lane_floors_hold", bad, 0, unit="count", compared=compared, reason="no row is aggregated"))  # fmt: skip
+    label = lambda x: " / ".join(parse_lane_key(x["lane"]).values())
+    for stage, key in stages:
+        bad = compared = 0
+        for r in funnel["rows"]:
+            c = r["cells"][stage]
+            a = c.get("aggregate")
+            if a is None:
+                continue
+            compared += 1
+            mine = [x for x in lanes if _lane_in(x, _row_dims(rows, r))]
+            have = [x for x in mine if x[key] is not None]
+            gone = [x for x in mine if x[key] is None]
+            sums = tuple(
+                sum(x[k] for x in have) for k in ("deals", "won", "lost", "unresolved")
+            )
+            left = (
+                {
+                    "deals": sum(x["deals"] for x in gone),
+                    "lanes": [label(x) for x in gone],
+                }
+                if gone
+                else None
+            )
+            listed = [
+                {"lane": label(x), "deals": x["deals"], "value": x[key]} for x in have
+            ]
+            basis = (
+                c["basis"] is None
+                if c["modeled"] is None
+                else c["basis"] == {"count": sums[0], "noun": "deals"}
+            )
+            same = (a["deals"], a["won"], a["lost"], a["unresolved"]) == sums and a[
+                "left_out"
+            ] == left
+            bad += not (
+                same
+                and a["lanes"] == listed
+                and basis
+                and a["single"] == (len(mine) == 1)
+            )
+        out.append(_check(f"funnel_lane_cell_claims_equal_lanes:{stage}", bad, 0, unit="count", compared=compared,
+                          reason="no row is aggregated"))  # fmt: skip
+    seen = {"win": {}, "cycle": {}}
+    bad = compared = 0
+    fitted = {
+        "win": ("win_rate", "modeled_rate"),
+        "cycle": ("sales_cycle_median", "modeled_days"),
+    }
+    for v in views.values():
+        for key, (metric, field) in fitted.items():
+            if v.get("metric") != metric:
+                continue
+            for e in (v.get("estimator") or {}).get("by_model_lane") or ():
+                if field not in e:
+                    continue
+                x = next((x for x in lanes if x["lane"] == e["lane"]), None)
+                compared += 1
+                seen[key][e["lane"]] = True
+                same = x is not None and x[key] == e[field] and (x["deals"], x["won"], x["lost"], x["unresolved"]) == (round(e["exposure"]), e["wins"], e["losses"], e["censored"])  # fmt: skip
+                bad += not same
+    bad += sum(
+        x[key] is not None and not seen[key].get(x["lane"])
+        for x in lanes
+        for key in seen
+    )
+    out.append(_check("funnel_lane_figures_equal_estimator", bad, 0, unit="count", compared=compared or None,
+                      reason="the document carries no estimator lanes"))  # fmt: skip
     plan_lanes = {x["lane"] for v in views.values() if v.get("metric") == "win_rate" for x in (v.get("estimator") or {}).get("by_model_lane") or () if "modeled_rate" in x}  # fmt: skip
     have = {x["lane"] for x in lanes if x["win"] is not None}
     total = next((r for r in funnel["rows"] if r["level"] == "total"), None)
@@ -2573,9 +2640,9 @@ def _observed(mid):
     return observe(mid.deals, rc.MID_YEAR, mid.known_at, options), options
 
 
-def _lane_cohorts(mid) -> dict:
-    """Every lane's deals created in the estimator's window by outcome, estimated or not (`unresolved` is censored)."""
-    obs, _ = _observed(mid)
+def _lane_cohorts(obs) -> dict:
+    """Every lane's deals created in the estimator's window by outcome, estimated or not (`unresolved` is censored),
+    read from the observations the estimator fitted."""
     creation = obs.stage_labels.index(CREATION)
     out = {}
     for r in np.flatnonzero(obs.stage == creation):
@@ -2751,9 +2818,9 @@ def _size_input(mid, item: Item, won: list[dict], window: dict, totals: dict) ->
     return {"rows": rows, "window": window, "estimator_lanes": lanes}
 
 
-def _item_inputs(b: GapBridge, mid) -> dict:
+def _item_inputs(b: GapBridge, mid, observed) -> dict:
     """Every traceable item's cohort and estimator lanes, or why its cohort cannot be read."""
-    obs, options = _observed(mid)
+    obs, options = observed
     amounts = _latest_amounts(mid.deals, mid.known_at)
     T, K = check_clocks(rc.MID_YEAR, mid.known_at)
     months = _estimate_options().size_months
@@ -3557,7 +3624,8 @@ def build(root: Path, variant: str, seed: int, sensitivity: bool = False) -> dic
         freeze.snapshot, freeze.deals, freeze.roster, plan, freeze.evidence,
         plan.frozen_on, replace(ForecastOptions(), known_at=freeze.known_at),
     )  # fmt: skip
-    inputs = {**_item_inputs(b, mid), **_nondeal_inputs(b, mid, plan, fc)}
+    observed = _observed(mid)
+    inputs = {**_item_inputs(b, mid, observed), **_nondeal_inputs(b, mid, plan, fc)}
     months = _fiscal_months(b)
     explore = {
         "monthly": _monthly(b, fc, tie),
@@ -3574,7 +3642,7 @@ def build(root: Path, variant: str, seed: int, sensitivity: bool = False) -> dic
             tie.forecast,
             mid.snapshot,
             {lane: _lane_role(_estimate_options(), lane) for lane in fc.lanes},
-            _lane_cohorts(mid),
+            _lane_cohorts(observed[0]),
         ),
     }
     return assemble(
