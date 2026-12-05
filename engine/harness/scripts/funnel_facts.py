@@ -15,6 +15,7 @@ from engine.harness.evidence.lanes import make_asof
 from engine.harness.query import query, records
 
 UNKNOWN = "Unknown"
+NO_CAMPAIGN = "None"
 NO_OWNER = "No owner recorded"
 ACTUAL_COLUMNS = [
     "segment",
@@ -46,34 +47,90 @@ def _known_at(as_of: date) -> datetime:
     return datetime(as_of.year, as_of.month, as_of.day, 23, 59, 59)
 
 
-def owner_table(ids, people) -> dict:
-    """Every owner id the facts name, with the person's name, role and the day they left (a departed rep stays). An id with
-    no person row stays an id with no name."""
+def people_table(ids, people) -> dict:
+    """Every person id the facts name (an owner or a sourcing rep): name, role, team, first and last day (a departed rep
+    stays). An id with no person row stays an id with no name; `Unknown` reads "No owner recorded"."""
     by_user = {p["user_id"]: p for p in people}
+    day = lambda d: None if d is None else str(d)[:10]
     table = {}
     for i in sorted(ids):
         if i == UNKNOWN:
-            table[i] = {"name": NO_OWNER, "role": None, "left": None}
+            table[i] = {
+                "name": NO_OWNER,
+                "role": None,
+                "team": None,
+                "start": None,
+                "end": None,
+            }
             continue
         p = by_user.get(i)
-        left = p["end_date"] if p else None
         table[i] = {
             "name": p["name"] if p else None,
             "role": p["role"] if p else None,
-            "left": None if left is None else str(left)[:10],
+            "team": p["team"] if p else None,
+            "start": day(p["start_date"]) if p else None,
+            "end": day(p["end_date"]) if p else None,
         }
     return table
 
 
 def _people(store, as_of: date, known_at) -> list[dict]:
-    """The roster rows that name a Salesforce user: user id, name, role and last day, from the evidence's person view."""
+    """The roster rows that name a Salesforce user, from the evidence's person view as of the as-of date (a team never
+    changes in the data; were it to, this is the team on the as-of date)."""
     asof = make_asof(store, as_of, known_at)
     rows = asof._rows(
-        "SELECT user_id, name, role, end_date FROM asof_person(?, ?) WHERE user_id IS NOT NULL",
+        "SELECT user_id, name, role, team, start_date, end_date FROM asof_person(?, ?) WHERE user_id IS NOT NULL",
         asof.t,
         asof.k,
     )
-    return [{"user_id": u, "name": n, "role": r, "end_date": e} for u, n, r, e in rows]
+    keys = ("user_id", "name", "role", "team", "start_date", "end_date")
+    return [dict(zip(keys, r, strict=True)) for r in rows]
+
+
+def opportunity_attributes(store, as_of: date, known_at) -> dict:
+    """Per new-business opportunity: its sourcing rep (the catalog's `sourcing_person`: the Salesforce user id, `Unknown`
+    where none), its campaign (the opportunity's own, else its converted lead's first touch, by the attribution policy's
+    order; `None` where neither) and the month it closed. The lead is the earliest conversion, the touch the earliest
+    response, as the catalog's relationships choose them."""
+    asof = make_asof(store, as_of, known_at)
+    found = asof._rows(
+        """WITH conv AS (SELECT converted_opportunity_id AS oid, arg_min(lead_id, (converted_date, lead_id)) AS lead_id
+                           FROM asof_lead(?, ?) WHERE converted_opportunity_id IS NOT NULL GROUP BY 1),
+                first AS (SELECT lead_id, arg_min(campaign_id, (first_responded_date, touch_id)) AS campaign_id
+                            FROM asof_touch(?, ?) GROUP BY lead_id)
+           SELECT o.opportunity_id, o.sourcing_user_id, o.campaign_id, f.campaign_id, o.stage, o.close_date
+             FROM asof_opportunity(?, ?) o LEFT JOIN conv c ON c.oid = o.opportunity_id
+             LEFT JOIN first f ON f.lead_id = c.lead_id WHERE o.type = 'New Business'""",
+        *[asof.t, asof.k] * 3,
+    )
+    return {
+        opp: {
+            "sourcing_rep": rep or UNKNOWN,
+            "campaign": own or lead or NO_CAMPAIGN,
+            "closed_month": str(close)[:7]
+            if stage in ("Closed Won", "Closed Lost") and close
+            else None,
+        }
+        for opp, rep, own, lead, stage, close in found
+    }
+
+
+def _campaigns(store, as_of: date, known_at, ids) -> dict:
+    asof = make_asof(store, as_of, known_at)
+    named = {
+        c: (n, t)
+        for c, n, t in asof._rows(
+            "SELECT campaign_id, name, type FROM asof_campaign(?, ?)", asof.t, asof.k
+        )
+    }
+    table = {}
+    for i in sorted(ids):
+        name, kind = (None, None) if i == NO_CAMPAIGN else named.get(i, (None, None))
+        table[i] = {
+            "name": "No campaign recorded" if i == NO_CAMPAIGN else name,
+            "type": kind,
+        }
+    return table
 
 
 def _fallbacks(store, catalog, metric, window, as_of, known_at) -> int:
@@ -84,32 +141,36 @@ def _fallbacks(store, catalog, metric, window, as_of, known_at) -> int:
     return sum(c.contract.counts.get("attribute_fallback_current", 0) for c in cells)
 
 
-def _by_deal(store, catalog, metric, window, as_of, known_at) -> dict:
-    """Each record the metric counts with its region and its booking owner: a coarse query, each of its few cells
-    resolved to its records once."""
+def _index(store, catalog, metric, by, window, as_of, known_at) -> dict:
+    """Each record the metric counts, with the key of the coarse cell it falls in and the cell's per-record value: a
+    few cells, each resolved to its records once."""
     out = {}
-    for c in query(
-        store,
-        catalog,
-        metric,
-        ["region", "booking_owner"],
-        None,
-        window,
-        as_of,
-        known_at=known_at,
-    ):
+    for c in query(store, catalog, metric, by, None, window, as_of, known_at=known_at):
         if c.value:
             for r in records(store, catalog, c):
-                out[r.id] = (c.key[0], c.key[1])
+                out[r.id] = (tuple(c.key), r.value)
     return out
+
+
+def _deals(store, catalog, metric, window, as_of, known_at) -> dict:
+    """`{id: (segment, source, region, owner, value)}` for the records of a metric: its lane from one coarse query, its
+    region and booking owner from another."""
+    lane = _index(
+        store, catalog, metric, ["segment", "source"], window, as_of, known_at
+    )
+    who = _index(
+        store, catalog, metric, ["region", "booking_owner"], window, as_of, known_at
+    )
+    return {i: (*lane[i][0], *who[i][0], lane[i][1]) for i in lane if i in who}
 
 
 def read_facts(
     store, catalog, as_of: date, start: date, months, admission_records, admitted
 ) -> dict:
-    """`block` (what the funnel carries as `facts`), `owners` (the name table) and `by_deal` (each won, lost and open
-    deal's region and owner, for the Deals lists). `admission_records` are the opportunity records with their region and
-    owner; `admitted` is the snapshot's admissions by lane and month, `{(segment, source): {month: count or None}}`."""
+    """`block` (what the funnel carries as `facts`), `people` and `campaigns` (the name tables) and `by_deal` (each won,
+    lost and open deal's region, owner, sourcing rep and campaign, for the Deals lists). `admission_records` are the
+    opportunity records with their region, owner, sourcing rep and campaign; `admitted` is the snapshot's admissions by
+    lane and month, `{(segment, source): {month: count or None}}`."""
     known_at, window, months = _known_at(as_of), (start, as_of), list(months)
     lanes = set(admitted)
     facts = defaultdict(lambda: [0, 0, 0, 0])
@@ -212,17 +273,83 @@ def read_facts(
             store, catalog, metric, win, as_of, known_at
         )
         attribution[family].setdefault("owner_fallback", 0)
-    by_deal = {
-        "won": _by_deal(store, catalog, "won_deals", window, as_of, known_at),
-        "lost": _by_deal(store, catalog, "lost_deals", window, as_of, known_at),
-        "open": _by_deal(store, catalog, "open_pipeline_deals", None, as_of, known_at),
+    attrs = opportunity_attributes(store, as_of, known_at)
+    who = lambda i: attrs.get(i, {"sourcing_rep": UNKNOWN, "campaign": NO_CAMPAIGN})
+    deals = {
+        "won": _deals(store, catalog, "bookings", window, as_of, known_at),
+        "lost": _deals(store, catalog, "lost_deals", window, as_of, known_at),
+        "open": _deals(store, catalog, "open_pipeline_deals", None, as_of, known_at),
     }
+    by_deal = {
+        kind: {
+            i: (d[2], d[3], who(i)["sourcing_rep"], who(i)["campaign"])
+            for i, d in found.items()
+        }
+        for kind, found in deals.items()
+    }
+    # the sourcing rep and campaign tables: the same events, record by record, keyed by the dimension and not by region or owner
+    tables = {
+        "sourcing_rep": defaultdict(lambda: [0, 0, 0, 0]),
+        "campaign": defaultdict(lambda: [0, 0, 0, 0]),
+    }
+
+    def event(family, segment, source, month, rep, campaign, column, cents=0):
+        for name, key in (("sourcing_rep", rep), ("campaign", campaign)):
+            row = tables[name][segment, source, key, month]
+            row[column] += 1
+            if column == 1:
+                row[2] += cents
+        a = attribution[family]
+        a["sourcing_rep_unknown"] += rep == UNKNOWN
+        a["campaign_none"] += campaign == NO_CAMPAIGN
+
+    for family in FAMILIES:
+        attribution[family]["sourcing_rep_unknown"] = attribution[family][
+            "campaign_none"
+        ] = 0
+    for r in admission_records:
+        month = (r.get("counted") or "")[:7]
+        if month in months:
+            event(
+                "opportunities_created",
+                r["segment"],
+                r["source"],
+                month,
+                r["sourcing_rep"],
+                r["campaign"],
+                0,
+            )
+    for kind, family, column in (("won", "won_deals", 1), ("lost", "lost_deals", 3)):
+        for i, (segment, source, _, _, cents) in deals[kind].items():
+            month = who(i).get("closed_month")
+            if month in months:
+                event(
+                    family,
+                    segment,
+                    source,
+                    month,
+                    who(i)["sourcing_rep"],
+                    who(i)["campaign"],
+                    column,
+                    cents or 0,
+                )
+    for i in deals["open"]:
+        attribution["open"]["sourcing_rep_unknown"] += who(i)["sourcing_rep"] == UNKNOWN
+        attribution["open"]["campaign_none"] += who(i)["campaign"] == NO_CAMPAIGN
     owners = (
         {k[3] for k in facts}
         | {k[3] for k in open_rows}
-        | {o for d in by_deal.values() for _, o in d.values()}
+        | {v[1] for d in by_deal.values() for v in d.values()}
         | {r["owner"] for r in admission_records}
     )
+    reps = {k[2] for k in tables["sourcing_rep"]} | {
+        v[2] for d in by_deal.values() for v in d.values()
+    }
+    campaigns = {k[2] for k in tables["campaign"]} | {
+        v[3] for d in by_deal.values() for v in d.values()
+    }
+    campaigns |= {r["campaign"] for r in admission_records}
+    measures = ["opportunities_created", "won_deals", "bookings_cents", "lost_deals"]
     return {
         "block": {
             "months": months,
@@ -231,10 +358,18 @@ def read_facts(
                 "columns": ACTUAL_COLUMNS,
                 "rows": [[*k, *v] for k, v in sorted(facts.items())],
             },
+            "by_sourcing_rep": {
+                "columns": ["segment", "source", "sourcing_rep", "month", *measures],
+                "rows": [[*k, *v] for k, v in sorted(tables["sourcing_rep"].items())],
+            },
+            "by_campaign": {
+                "columns": ["segment", "source", "campaign", "month", *measures],
+                "rows": [[*k, *v] for k, v in sorted(tables["campaign"].items())],
+            },
             "unattributed": {
                 "columns": ["segment", "source", "month", "opportunities_created"],
                 "rows": residual,
-                "note": "admissions the snapshot counts for a lane and month that have no opportunity record to attribute to a region or owner",
+                "note": "admissions the snapshot counts for a lane and month that have no opportunity record to attribute to a region, owner, sourcing rep or campaign",
             },
             "open": {
                 "as_of": as_of.isoformat(),
@@ -251,6 +386,7 @@ def read_facts(
             },
             "attribution": attribution,
         },
-        "owners": owner_table(owners, _people(store, as_of, known_at)),
+        "people": people_table(owners | reps, _people(store, as_of, known_at)),
+        "campaigns": _campaigns(store, as_of, known_at, campaigns),
         "by_deal": by_deal,
     }

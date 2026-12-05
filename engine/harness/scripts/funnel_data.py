@@ -678,7 +678,11 @@ def funnel_block(src: dict, items: list[dict], evidence_ids: set) -> dict:
         "records": {"opportunities": src["records"]["opportunities"], "clocks": RECORD_CLOCKS},
         "lanes": lane_rows,
         "evidence_floors": dict(FLOORS),
-        **({"facts": src["facts"]["block"], "owners": src["facts"]["owners"]} if src.get("facts") else {}),
+        **(
+            {"facts": src["facts"]["block"], "people": src["facts"]["people"], "campaigns": src["facts"]["campaigns"]}
+            if src.get("facts")
+            else {}
+        ),
     }  # fmt: skip
 
 
@@ -866,6 +870,7 @@ def admission_records(store, catalog, as_of: date, start: date) -> list[dict]:
     on_created = asof.owners_on(
         {opp: date.fromisoformat(str(created)[:10]) for opp, created, *_ in found}
     )
+    attrs = facts_module.opportunity_attributes(store, as_of, known_at)
     out = []
     for opp, created, stage, close, cents in found:
         owner = on_counted.get(opp)
@@ -873,6 +878,8 @@ def admission_records(store, catalog, as_of: date, start: date) -> list[dict]:
         out.append(
             {"id": opp, "segment": where[opp][0], "source": where[opp][1],
              "source_group": SOURCE_GROUP.get(where[opp][1], UNKNOWN), "region": where[opp][2],
+                "sourcing_rep": attrs[opp]["sourcing_rep"],
+                "campaign": attrs[opp]["campaign"],
              "owner": owner or on_created.get(opp) or UNKNOWN_OWNER,
              **({"owner_fallback": True} if fallback else {}),
              "created": str(created)[:10], "counted": counted.get(opp),

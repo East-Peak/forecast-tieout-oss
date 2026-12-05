@@ -2984,20 +2984,31 @@ def test_seed_one_carries_the_facts_their_owners_and_the_clocks(
     ]
     assert facts["open"]["as_of"] == seed_one_light_document["meta"]["as_of"]
     assert {r[2] for r in facts["actual"]["rows"]} == {"North America", "EMEA"}
-    assert set(funnel["owners"]) >= {r[3] for r in facts["actual"]["rows"]} | {
+    assert set(funnel["people"]) >= {r[3] for r in facts["actual"]["rows"]} | {
         r[3] for r in facts["open"]["rows"]
+    } | {r[2] for r in facts["by_sourcing_rep"]["rows"]}
+    eli = funnel["people"]["005SY0000000025"]  # a departed rep stays
+    assert (eli["name"], eli["role"], eli["end"]) == (
+        "Eli Samplewood",
+        "AE",
+        "2025-06-17",
+    )
+    assert {p["team"] for p in funnel["people"].values() if p["role"] == "AE"} <= {
+        "AE-Enterprise",
+        "AE-MidMarket",
+        "AE-SMB",
     }
-    assert funnel["owners"]["005SY0000000025"] == {
-        "name": "Eli Samplewood",
-        "role": "AE",
-        "left": "2025-06-17",
-    }  # a departed rep stays
+    assert set(funnel["campaigns"]) >= {r[2] for r in facts["by_campaign"]["rows"]} | {
+        "None"
+    }
     assert all(
-        "region" in r and "owner" in r for r in funnel["records"]["opportunities"]
+        {"region", "owner", "sourcing_rep", "campaign"} <= r.keys()
+        for r in funnel["records"]["opportunities"]
     )
     deals = seed_one_light_document["deals"]
     assert all(
-        "region" in r and "owner" in r for r in deals["closed_won"] + deals["open"]
+        {"region", "owner", "sourcing_rep", "campaign"} <= r.keys()
+        for r in deals["closed_won"] + deals["open"]
     )
     assert set(facts["owner_clocks"]) == {
         "opportunities_created",
@@ -3058,9 +3069,11 @@ def test_seed_one_facts_checks_ran_passed_and_compared_something(
         "funnel_facts_opportunity_records_agree",
         "funnel_facts_won_deal_rows_agree",
         "funnel_facts_open_deal_rows_agree",
-        "funnel_facts_owner_ids_are_in_the_owner_table",
+        "funnel_facts_owner_ids_are_in_the_people_table",
     } <= set(found)
-    assert len(found) == 17
+    assert (
+        len(found) == 41
+    )  # the three tables' nine lane checks each, the open balance, the records and rows, the ids
     assert all(c["status"] == "ok" for c in found.values()), [
         c for c in found.values() if c["status"] != "ok"
     ]
@@ -3174,11 +3187,63 @@ def test_a_record_whose_region_or_owner_disagrees_with_the_facts_fails(
 def test_an_owner_missing_from_the_table_fails_the_check(seed_one_light_document):
     def drop(doc):
         owner = doc["funnel"]["facts"]["actual"]["rows"][0][3]
-        del doc["funnel"]["owners"][owner]
+        del doc["funnel"]["people"][owner]
 
     assert (
         _broken(seed_one_light_document, drop)[
-            "funnel_facts_owner_ids_are_in_the_owner_table"
+            "funnel_facts_owner_ids_are_in_the_people_table"
+        ]["status"]
+        == "failed"
+    )
+
+
+def test_a_sourcing_rep_or_campaign_fact_that_no_longer_adds_to_its_lane_fails(
+    seed_one_light_document,
+):
+    def rep(doc):
+        doc["funnel"]["facts"]["by_sourcing_rep"]["rows"][0][5] += 1
+
+    def campaign(doc):
+        next(r for r in doc["funnel"]["facts"]["by_campaign"]["rows"] if r[5])[5] += 1
+
+    assert (
+        _broken(seed_one_light_document, rep)[
+            "funnel_facts_sourcing_rep_equal_leaf_monthly_actuals:won_deals"
+        ]["status"]
+        == "failed"
+    )
+    assert (
+        _broken(seed_one_light_document, campaign)[
+            "funnel_facts_campaign_equal_leaf_monthly_actuals:won_deals"
+        ]["status"]
+        == "failed"
+    )
+
+
+def test_a_record_or_deal_row_that_disagrees_on_sourcing_rep_or_campaign_fails(
+    seed_one_light_document,
+):
+    def record(doc):
+        doc["funnel"]["records"]["opportunities"][0]["campaign"] = "701SY9999999999"
+
+    def deal(doc):
+        doc["deals"]["closed_won"][0]["sourcing_rep"] = "005SY0000000099"
+
+    assert (
+        _broken(seed_one_light_document, record)[
+            "funnel_facts_campaign_opportunity_records_agree"
+        ]["status"]
+        == "failed"
+    )
+    assert (
+        _broken(seed_one_light_document, deal)[
+            "funnel_facts_sourcing_rep_won_deal_rows_agree"
+        ]["status"]
+        == "failed"
+    )
+    assert (
+        _broken(seed_one_light_document, record)[
+            "funnel_facts_campaign_ids_are_in_the_campaigns_table"
         ]["status"]
         == "failed"
     )

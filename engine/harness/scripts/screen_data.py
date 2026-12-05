@@ -1357,7 +1357,7 @@ def deals_block(raw: dict | None, grid: dict, as_of: date) -> dict:
 
 
 def attribute_deals(deals: dict, facts: dict | None) -> None:
-    """Give each won and open deal row its region and owner, from the same governed queries as the funnel's facts: a won
+    """Give each won and open deal row its region, owner, sourcing rep and campaign, from the same governed queries as the funnel's facts: a won
     deal's owner is the one at the close, an open deal's the one on the as-of date. A row the queries do not list has
     neither (null), and the count of those is stated."""
     if not facts or "closed_won" not in deals:
@@ -1366,14 +1366,23 @@ def attribute_deals(deals: dict, facts: dict | None) -> None:
     for kind, name in (("won", "closed_won"), ("open", "open")):
         lost = 0
         for row in deals[name]:
-            region, owner = facts["by_deal"][kind].get(row["id"], (None, None))
-            row["region"], row["owner"] = region, owner
+            region, owner, rep, campaign = facts["by_deal"][kind].get(
+                row["id"], (None,) * 4
+            )
+            row["region"], row["owner"], row["sourcing_rep"], row["campaign"] = (
+                region,
+                owner,
+                rep,
+                campaign,
+            )
             lost += region is None
         missing[name] = lost
     deals["definitions"] = {
         **deals["definitions"],
         "region": "the catalog's region as of the deal's creation; Unknown where the account has no country the rules place",
         "owner": "closed_won: the owner at the close (the catalog's booking_owner); open: the owner on the as-of date",
+        "sourcing_rep": "the catalog's sourcing_person: the Salesforce user who sourced the deal, Unknown where none",
+        "campaign": "the opportunity's campaign, else its converted lead's first touch; None where neither",
     }
     deals["rows_without_region_or_owner"] = missing
 
@@ -2050,30 +2059,22 @@ def _gap(left: dict, right: dict) -> int:
     )
 
 
-def _facts_checks(doc: dict) -> list[dict]:
-    """The facts behind a region or owner split against the figures the document already states: every lane's monthly and
-    to-date actuals, the total, the open balance against the grid (and the deals with no known lane against the
-    document), the records and the Deals rows against the facts, and every owner id against the owner table."""
-    funnel = doc["funnel"]
-    if not _usable(funnel) or "facts" not in funnel:
-        return []
-    facts, rows = funnel["facts"], {r["id"]: r for r in funnel["rows"]}
-    months = facts["months"]
-    leaves = {
-        (p["segment"], p["source"]): r
-        for r in funnel["rows"]
-        if r["hierarchy"] == "segment-source" and r["level"] == "source"
-        for p in [_path(rows, r)]
-    }
-    by_month, residual = defaultdict(lambda: defaultdict(int)), defaultdict(int)
-    for stage, col in FACT_STAGES:
-        for r in facts["actual"]["rows"]:
-            by_month[stage][r[0], r[1], r[4]] += r[col]
-    for segment, source, month, n in facts["unattributed"]["rows"]:
-        residual[segment, source, month] += n
+def _lane_sum_checks(table, prefix, rows, leaves, months, residual) -> list[dict]:
+    """A facts table summed over everything but segment, source and month against each lane's monthly and to-date actual
+    (admissions plus the unattributed residual) and against the total, for the three additive stages."""
+    month_at = table["columns"].index("month")
+    by_month = defaultdict(lambda: defaultdict(int))
+    for stage, offset in (
+        ("opportunities_created", 1),
+        ("won_deals", 2),
+        ("bookings", 3),
+    ):
+        for r in table["rows"]:
+            by_month[stage][r[0], r[1], r[month_at]] += r[month_at + offset]
     checks = []
     for stage, _ in FACT_STAGES:
         extra = residual if stage == "opportunities_created" else {}
+        unit = "cents" if stage == "bookings" else "count"
         month_gaps, todate_gaps = [], []
         for (segment, source), leaf in leaves.items():
             cell = leaf["cells"][stage]
@@ -2098,30 +2099,58 @@ def _facts_checks(doc: dict) -> list[dict]:
         )  # admissions of a deal with no lane are in no snapshot lane
         checks += [
             _check(
-                f"funnel_facts_equal_leaf_monthly_actuals:{stage}",
+                f"{prefix}_equal_leaf_monthly_actuals:{stage}",
                 max(month_gaps, default=0),
                 0,
-                unit="count" if stage != "bookings" else "cents",
+                unit=unit,
                 compared=len(month_gaps),
                 reason="no lane had a monthly actual",
             ),
             _check(
-                f"funnel_facts_equal_leaf_actual_to_date:{stage}",
+                f"{prefix}_equal_leaf_actual_to_date:{stage}",
                 max(todate_gaps, default=0),
                 0,
-                unit="count" if stage != "bookings" else "cents",
+                unit=unit,
                 compared=len(todate_gaps),
                 reason="no lane had an actual",
             ),
             _check(
-                f"funnel_facts_equal_total_actual:{stage}",
+                f"{prefix}_equal_total_actual:{stage}",
                 0 if total is None else shown - total,
                 0,
-                unit="count" if stage != "bookings" else "cents",
+                unit=unit,
                 compared=0 if total is None else 1,
                 reason="the total has no actual",
             ),
         ]
+    return checks
+
+
+def _facts_checks(doc: dict) -> list[dict]:
+    """The facts behind a region or owner split against the figures the document already states: every lane's monthly and
+    to-date actuals, the total, the open balance against the grid (and the deals with no known lane against the
+    document), the records and the Deals rows against the facts, and every owner id against the owner table."""
+    funnel = doc["funnel"]
+    if not _usable(funnel) or "facts" not in funnel:
+        return []
+    facts, rows = funnel["facts"], {r["id"]: r for r in funnel["rows"]}
+    months = facts["months"]
+    leaves = {
+        (p["segment"], p["source"]): r
+        for r in funnel["rows"]
+        if r["hierarchy"] == "segment-source" and r["level"] == "source"
+        for p in [_path(rows, r)]
+    }
+    residual = defaultdict(int)
+    for segment, source, month, n in facts["unattributed"]["rows"]:
+        residual[segment, source, month] += n
+    checks = []
+    for table, prefix in (
+        ("actual", "funnel_facts"),
+        ("by_sourcing_rep", "funnel_facts_sourcing_rep"),
+        ("by_campaign", "funnel_facts_campaign"),
+    ):
+        checks += _lane_sum_checks(facts[table], prefix, rows, leaves, months, residual)
     known = lambda r: (r[0], r[1]) in leaves
     grid, segments = doc["grid"], [s for s in doc["grid"] if s != "Total"]
     open_rows = facts["open"]["rows"]
@@ -2235,23 +2264,97 @@ def _facts_checks(doc: dict) -> list[dict]:
             )
         )
         named = {r.get("owner") for r in deals["closed_won"] + live}
+        for name, key in (("sourcing_rep", "sourcing_rep"), ("campaign", "campaign")):
+            table = facts[
+                "by_sourcing_rep" if name == "sourcing_rep" else "by_campaign"
+            ]
+            at = table["columns"].index(key)
+            want = _tally(
+                [r for r in table["rows"] if known(r) and r[at + 3]],
+                lambda r, at=at: (r[0], r[1], r[at]),
+                lambda r, at=at: r[at + 3],
+            )
+            got = _tally(won, lambda r, key=key: (*_lane_of(r), r.get(key)))
+            checks.append(
+                _check(
+                    f"funnel_facts_{name}_won_deal_rows_agree",
+                    _gap(got, want),
+                    0,
+                    unit="count",
+                    compared=len(got | want),
+                    reason="no won deal row or fact",
+                )
+            )
+        named_reps = {r.get("sourcing_rep") for r in deals["closed_won"] + live}
+        named_campaigns = {r.get("campaign") for r in deals["closed_won"] + live}
     else:
-        named = set()
+        named, named_reps, named_campaigns = set(), set(), set()
+    opp_records = funnel["records"]["opportunities"]
+    for name, key, table in (
+        ("sourcing_rep", "sourcing_rep", "by_sourcing_rep"),
+        ("campaign", "campaign", "by_campaign"),
+    ):
+        at = facts[table]["columns"].index(key)
+        mine = _tally(
+            records,
+            lambda r, key=key: (r["segment"], r["source"], r[key], r["counted"][:7]),
+        )
+        theirs = {
+            (r[0], r[1], r[at], r[at + 1]): r[at + 2]
+            for r in facts[table]["rows"]
+            if r[at + 2]
+        }
+        checks.append(
+            _check(
+                f"funnel_facts_{name}_opportunity_records_agree",
+                _gap(mine, theirs),
+                0,
+                unit="count",
+                compared=len(mine | theirs),
+                reason="no opportunity record or fact",
+            )
+        )
     named |= (
         {r[3] for r in facts["actual"]["rows"]}
         | {r[3] for r in open_rows}
-        | {r["owner"] for r in funnel["records"]["opportunities"]}
+        | {r["owner"] for r in opp_records}
     )
-    checks.append(
+    reps = (
+        named_reps
+        | {r[2] for r in facts["by_sourcing_rep"]["rows"]}
+        | {r["sourcing_rep"] for r in opp_records}
+    )
+    campaigns = (
+        named_campaigns
+        | {r[2] for r in facts["by_campaign"]["rows"]}
+        | {r["campaign"] for r in opp_records}
+    )
+    checks += [
         _check(
-            "funnel_facts_owner_ids_are_in_the_owner_table",
-            len(named - set(funnel["owners"])),
+            "funnel_facts_owner_ids_are_in_the_people_table",
+            len(named - set(funnel["people"])),
             0,
             unit="count",
             compared=len(named),
             reason="no owner id",
-        )
-    )
+        ),
+        _check(
+            "funnel_facts_sourcing_rep_ids_are_in_the_people_table",
+            len(reps - set(funnel["people"])),
+            0,
+            unit="count",
+            compared=len(reps),
+            reason="no sourcing rep id",
+        ),
+        _check(
+            "funnel_facts_campaign_ids_are_in_the_campaigns_table",
+            len(campaigns - set(funnel["campaigns"])),
+            0,
+            unit="count",
+            compared=len(campaigns),
+            reason="no campaign id",
+        ),
+    ]
     return checks
 
 

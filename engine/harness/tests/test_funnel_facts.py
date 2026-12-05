@@ -16,14 +16,15 @@ MONTHS = ["2025-02", "2025-03", "2025-04", "2025-05", "2025-06"]
 WEB = {"LeadSource": "Web"}  # every deal here is Inbound
 
 
-def estate(root):
+def estate(root, rich=False):
     """Five deals and four accounts (Tier 1 Enterprise US, Tier 2 Mid-Market Germany, Tier 3 in Atlantis so no region,
     Platinum so no segment):
     P1 Enterprise: owner 005X1 until 03-05, then 005X2, won 04-10 for 100,000.00.
     P2 Mid-Market: owner 005X3, lost 05-20.
     P3 SMB: no region, owner 005X2, still open with 200,000.00.
     P4 no segment (no known lane): owner 005X1, won 06-15 for 300,000.00.
-    P5 Enterprise: owner 005X4, lost 06-02."""
+    P5 Enterprise: owner 005X4, lost 06-02.
+    `rich` adds campaigns, sourcing reps and their people (see the people tests)."""
     p1 = opp(
         "006X1",
         AccountId="001X1",
@@ -82,6 +83,28 @@ def estate(root):
         IsWon=False,
         **WEB,
     )
+    campaigns, extra_users, extra_people = [], [], []
+    if rich:
+        for o, campaign, rep in (
+            (p1, "701X1", None),
+            (p3, "701X2", "005X5"),
+            (p4, "701X1", "005X5"),
+            (p5, None, "005X6"),
+        ):
+            o.update(CampaignId=campaign, Sourcing_User__c=rep)
+        stamp = "2025-01-01T09:00:00Z"
+        campaigns = [
+            {"Id": "701X1", "Name": "Spring Web Series", "Type": "Web Inbound", "StartDate": None, "EndDate": None, "IsActive": True, "CreatedDate": stamp, "SystemModstamp": stamp},
+            {"Id": "701X2", "Name": "Newsletter", "Type": "Email", "StartDate": None, "EndDate": None, "IsActive": True, "CreatedDate": stamp, "SystemModstamp": stamp},
+        ]  # fmt: skip
+        extra_users = [
+            {"Id": "005X5", "Name": "Mia Marketing", "Email": "mia@example.com", "Title": "Marketer", "IsActive": True, "CreatedDate": stamp, "SystemModstamp": stamp},
+            {"Id": "005X6", "Name": "Bo Outbound", "Email": "bo@example.com", "Title": "Business Development Rep", "IsActive": True, "CreatedDate": stamp, "SystemModstamp": stamp},
+        ]  # fmt: skip
+        extra_people = [
+            {"person_id": "P-5", "name": "Mia Marketing", "email": "mia@example.com", "role": "Marketing", "team": "Marketing", "segment": None, "region": "NA", "start_date": "2024-02-01", "end_date": None},
+            {"person_id": "P-6", "name": "Bo Outbound", "email": "bo@example.com", "role": "BDR", "team": "BDR", "segment": None, "region": "NA", "start_date": "2024-03-01", "end_date": None},
+        ]  # fmt: skip
     history = [
         ohist(
             "008X1", "006X1", "Discovery", 1000.0, "2025-04-30", "2025-02-10T09:00:00Z"
@@ -165,7 +188,10 @@ def estate(root):
     ]
     return [
         write_extract(
-            root, "2025-06-30T23:00:00Z", "people_system", {"people": people}
+            root,
+            "2025-06-30T23:00:00Z",
+            "people_system",
+            {"people": people + extra_people},
         ),
         write_extract(
             root,
@@ -178,9 +204,9 @@ def estate(root):
                 "Lead": [],
                 "LeadHistory": [],
                 "Account": accounts,
-                "Campaign": [],
+                "Campaign": campaigns,
                 "CampaignMember": [],
-                "User": users,
+                "User": users + extra_users,
             },
         ),
     ]
@@ -360,29 +386,42 @@ def test_each_measure_names_its_owner_clock(found):
     assert "as-of" in clocks["open"]
 
 
-def test_owners_are_stable_ids_with_names_a_departed_rep_kept_and_unknown_named(world):
-    owners = world[1]["owners"]
-    assert owners["005X1"] == {"name": "Ann Active", "role": "AE", "left": None}
-    assert owners["005X3"] == {
+def test_owners_are_stable_ids_with_names_a_departed_rep_kept(world):
+    people = world[1]["people"]
+    assert people["005X1"] == {
+        "name": "Ann Active",
+        "role": "AE",
+        "team": "AE-Enterprise",
+        "start": "2024-01-10",
+        "end": None,
+    }
+    assert people["005X3"] == {
         "name": "Dee Departed",
         "role": "AE",
-        "left": "2025-05-25",
+        "team": "AE-MidMarket",
+        "start": "2024-01-10",
+        "end": "2025-05-25",
     }
-    assert owners["005X2"] == {
+    assert people["005X2"] == {
         "name": None,
         "role": None,
-        "left": None,
+        "team": None,
+        "start": None,
+        "end": None,
     }  # an id with no person row stays an id
-    assert set(owners) == {
+    assert set(people) == {
         "005X1",
         "005X2",
         "005X3",
         "005X4",
-    }  # every owner the facts name, and no one else
+        "Unknown",
+    }  # every owner the facts name; Unknown is the bucket of a deal with no rep
 
 
 def test_buckets_and_fallbacks_are_counted_per_family(found):
     zero = {"region_fallback_current": 0, "owner_fallback": 0}
+    # no deal here has a sourcing rep or a campaign, so every one is in those buckets
+    nobody = lambda n: {"sourcing_rep_unknown": n, "campaign_none": n}
     assert found["attribution"] == {
         "opportunities_created": {
             "facts": 5,
@@ -392,6 +431,7 @@ def test_buckets_and_fallbacks_are_counted_per_family(found):
             "unattributed": 1,
             "outside_months": 0,
             **zero,
+            **nobody(5),
         },
         "won_deals": {
             "facts": 2,
@@ -400,6 +440,7 @@ def test_buckets_and_fallbacks_are_counted_per_family(found):
             "owner_unknown": 0,
             "unattributed": 0,
             **zero,
+            **nobody(2),
         },
         "lost_deals": {
             "facts": 2,
@@ -408,6 +449,7 @@ def test_buckets_and_fallbacks_are_counted_per_family(found):
             "owner_unknown": 0,
             "unattributed": 0,
             **zero,
+            **nobody(2),
         },
         "open": {
             "facts": 1,
@@ -416,6 +458,7 @@ def test_buckets_and_fallbacks_are_counted_per_family(found):
             "owner_unknown": 0,
             "unattributed": 0,
             **zero,
+            **nobody(1),
         },
     }
 
@@ -430,13 +473,15 @@ def test_each_record_gets_its_region_and_its_owner_on_the_right_clock(world):
     assert (by["006X3"]["region"], by["006X3"]["owner"]) == ("Unknown", "005X2")
     assert by["006X5"]["owner"] == "005X4"
     assert facts["by_deal"]["won"] == {
-        "006X1": ("North America", "005X2"),
-        "006X4": ("North America", "005X1"),
+        "006X1": ("North America", "005X2", "Unknown", "None"),
+        "006X4": ("North America", "005X1", "Unknown", "None"),
     }
-    assert facts["by_deal"]["open"] == {"006X3": ("Unknown", "005X2")}
+    assert facts["by_deal"]["open"] == {
+        "006X3": ("Unknown", "005X2", "Unknown", "None")
+    }
     assert facts["by_deal"]["lost"] == {
-        "006X2": ("EMEA", "005X3"),
-        "006X5": ("North America", "005X4"),
+        "006X2": ("EMEA", "005X3", "Unknown", "None"),
+        "006X5": ("North America", "005X4", "Unknown", "None"),
     }
 
 
@@ -459,4 +504,4 @@ def test_a_deal_no_owner_was_ever_recorded_for_is_the_unknown_bucket_and_counted
         0,
         0,
     ] in facts["block"]["actual"]["rows"]
-    assert facts["owners"]["Unknown"]["name"] == "No owner recorded"
+    assert facts["people"]["Unknown"]["name"] == "No owner recorded"
