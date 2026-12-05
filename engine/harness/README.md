@@ -40,6 +40,22 @@ not touch it.
 - `workload_b/`: the hand-computed workload (eight months, arrivals stop after July); `contract/workload.py` loads it
   as a `Snapshot`. Arithmetic is in `ARITHMETIC.md`.
 
+## Sales-org extension objects (data dictionary)
+
+Three objects the generator writes beside the existing ones. Each is its own object in its own id
+namespace: no existing object gained a field or a row, so a source that lacks one has it
+**unavailable** (no file, no manifest entry), which is different from an empty object. Everything
+is synthetic and drawn after the simulation from new keyed streams (`industry`, `loss_reason`,
+`loss_blank`), so no existing record or value moved; `tests/contract_layer_baseline.py` compares
+every pre-existing object and ignores these three by design. The numbers behind them
+(`SalesOrgParams`) are our own synthetic assumptions, not measurements.
+
+| Object (system) | What a row is | What null means |
+|---|---|---|
+| `PersonManager` (people_system), key `PersonId` | One person of the sales reporting line: every AE and BDR (their `people.person_id`), one `Sales Manager` per team and one `Sales Leader` (ids `MGR-001...`, not rows of `people`). Static for the whole history: no changes over time. Managers hold no capacity, never own or source deals and are not roster roles. A manager starts 30 days before the first report, so a manager exists before every report. Marketing and customer success have no row. | `ManagerId` null: the person has no manager (the sales leader). It does not mean the line is unknown. |
+| `AccountIndustry` (salesforce), key `Id` | The industry of an account (one of eight), drawn once when the account is created from its segment at that time and never changed. | Not nullable. Industries are spread unevenly over segments, so any difference between industries in the data is a **mix effect**, not an industry effect; nothing is tilted by outcome or by any latent. |
+| `OpportunityLossReason` (salesforce), key `Id` | The **recorded reason** of a new-business loss, one row per loss episode while the opportunity is closed lost. It is what the record says, not the simulated cause. Drawn from the last open stage and the segment. A correction of the close keeps the row and the reason; a reopening clears it (the row is gone from later extracts); a second loss is episode 2 with a new draw. Renewal and expansion opportunities have none. | `Reason` null: the field is supported but was not filled in (about 15 percent of losses). |
+
 ## Notes for the generator builder
 
 - Emit each system's extract with `build_manifest` and check it with `validate_extract`; `extract_id` is derived from system and time.
