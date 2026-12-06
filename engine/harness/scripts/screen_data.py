@@ -984,6 +984,11 @@ def _quantile_point(loads: list[float], after: list[float], q: float) -> float:
     return float(np.clip(np.quantile(loads, q), low, max(low, float(np.median(after)))))
 
 
+def _one_decimal(value) -> str:
+    """A load figure as the reader sees it: one decimal place, or the value's own words when it is not a number."""
+    return f"{value:.1f}" if isinstance(value, (int, float)) and not isinstance(value, bool) else str(value)
+
+
 def _capacity_block(item: Item, s: dict) -> dict:
     rows, est, ramp = s["rows"], s["estimator"], s["carry_ramp"]
     used = [r for r in rows if r["used_for_ceiling"]]
@@ -1019,7 +1024,7 @@ def _capacity_block(item: Item, s: dict) -> dict:
             if est["status"] == "estimated" and used
             else est["reason"] or f"the ceiling is {est['status']}",
         }
-    how = f"the {est['quantile']} quantile of the constrained months' month-end open deals per ramped AE, kept within the median month-end load and the median load after admissions. The highest month-end load seen outside a departure overhang is {est['observed_upper_tail']}"
+    how = f"the {est['quantile']} quantile of the constrained months' month-end open deals per ramped AE, kept within the median month-end load and the median load after admissions. The highest month-end load seen outside a departure overhang is {_one_decimal(est['observed_upper_tail'])}"
     basis = {
         **CAPACITY_BASIS,
         "not_comparable": (

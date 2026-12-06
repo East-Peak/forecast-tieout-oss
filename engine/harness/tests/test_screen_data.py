@@ -2232,6 +2232,14 @@ def test_capacity_evidence_is_team_months_with_the_estimators_rule_named():
     assert ev["evidence_value"] == 13.0 and ev["plan_value"] == 7.0
 
 
+def test_capacity_text_prints_the_highest_load_to_one_decimal():
+    s = capacity_input()
+    s["estimator"]["observed_upper_tail"] = 25.666666666666668
+    text = json.dumps(nd(nd2_doc(**{CAP_ID: s}), CAP_ID))
+    assert "25.666" not in text.replace('"observed_upper_tail": 25.666666666666668', "")
+    assert "is 25.7" in text
+
+
 def test_capacity_checks_rebuild_the_ceiling_from_the_rows():
     doc = nd2_doc()
     names = {f"evidence_constrained_rows_equal_estimator_months@{CAP_ID}", f"evidence_usable_rows_equal_estimator_months_used@{CAP_ID}",
