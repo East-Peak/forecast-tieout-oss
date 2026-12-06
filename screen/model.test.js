@@ -724,7 +724,7 @@ test("won deals in the open month are reported apart and kept out of the closed 
   d.deals.reconciliation[d.deals.closed_won[0].segment].won_after_last_closed_month_cents = d.deals.closed_won[0].amount_cents;
   const t = cellDrawer(d, "Total", "closed").table;
   assert.equal(t.rows.length, d.deals.closed_won.length - 1);
-  assert.match(t.note, /booked later this month/);
+  assert.match(t.note, /booked so far in the current, incomplete month/);
 });
 
 // ---- the item drawers --------------------------------------------------------------------------

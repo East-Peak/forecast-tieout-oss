@@ -754,7 +754,7 @@ function closedTable(doc, name, { segmentColumn = false, sources = null, segment
     defaultSort: { key: "closed", dir: "desc" },
     filterField: "source",
     fields: dealFields(doc, name, { id: "month", label: "Close month", byValue: true, all: doc.monthly[name].map((m) => m.month), labelOf: (m) => `${MONTHS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}` }),
-    note: later.length ? `${fmtMillions(laterCents)} booked later this month is excluded from bookings to date.` : null,
+    note: later.length ? `${fmtMillions(laterCents)} booked so far in the current, incomplete month is excluded from bookings to date.` : null,
   });
 }
 

@@ -411,7 +411,7 @@ export function weekly(doc) {
       fmtDate(p.date, true),
       `${plural(p.count, "deal", "deals")}, ${fmtMillions(p.face_cents)} face value, unweighted`,
       ...(p.without_amount ? [`${p.without_amount} with no amount, counted as deals and left out of the face value`] : []),
-      ...(p.without_lane ? [`${p.without_lane} with no known segment and source (${fmtMillions(p.without_lane_face_cents)}), counted here and left out of the forecast's open deals`] : []),
+      ...(p.without_lane ? [`${p.without_lane} outside the segments and sources the forecast covers (${fmtMillions(p.without_lane_face_cents)}), counted here and left out of the forecast's open deals`] : []),
       "Every commercially open new-business deal at the end of the day. Click for the figures.",
     ].join("\n"),
     label: `${fmtDate(p.date)}: ${plural(p.count, "deal", "deals")}, ${fmtMillions(p.face_cents)} open face value`,
@@ -448,7 +448,7 @@ export const SHORT_CAUSE = {
 
 const CAUSE_COLOR = { won: "#42c17e", lost: "#e23b37", new: "#4fa5c6", reopened: "#4fa5c6" };
 const MOVES_COLOR = "#f48d2f"; // close-date moves, amount causes and anything else the document lists
-const LEFT_BY_CLOSING = "Opening deals that closed during the quarter, valued at their amount on record at the opening date rather than booked dollars.";
+const LEFT_BY_CLOSING = "Opening deals that closed between the walk's two dates, valued at their amount on record at the opening date rather than booked dollars.";
 
 /** One cause's rule for its tip: the valuation for won and lost, its place in the precedence for the rest. */
 function causeRule(doc, c) {
@@ -694,7 +694,7 @@ function openPointDrawer(doc, date) {
       box("Open deals", String(p.count)),
       box("Face value", fmtMillions(p.face_cents)),
       ...(p.without_amount ? [box("Without an amount", String(p.without_amount))] : []),
-      ...(p.without_lane ? [box("No known segment and source", `${p.without_lane}, ${fmtMillions(p.without_lane_face_cents)}`)] : []),
+      ...(p.without_lane ? [box("Outside forecast coverage", `${p.without_lane}, ${fmtMillions(p.without_lane_face_cents)}`)] : []),
       ...(e ? [box("Independent count", `${plural(e.count, "deal", "deals")}, ${fmtMillions(e.face_cents)}`)] : []),
     ],
     notes: [doc.history.open_balance.basis, doc.history.open_balance.evidence_basis, "Only the count and face value are kept for each week end. The deals open on that date are not listed."].filter(Boolean),
@@ -713,7 +713,7 @@ function walkDrawer(doc, index, cause) {
     return base({
       title: cause === "opening" ? `Opening, ${fmtDate(b.window.opening_date, true)}` : `At ${fmtDate(b.window.closing_date, true)}`,
       subtitle: `${q.quarter.label}: ${fmtDate(q.quarter.start)} to ${fmtDate(q.quarter.end, true)}`,
-      boxes: [box("Open deals", String(side.count)), box("Face value", fmtMillions(side.face_cents)), ...(pop?.without_amount ? [box("Without an amount", String(pop.without_amount))] : []), ...(pop?.without_lane ? [box("No known segment and source", String(pop.without_lane))] : [])],
+      boxes: [box("Open deals", String(side.count)), box("Face value", fmtMillions(side.face_cents)), ...(pop?.without_amount ? [box("Without an amount", String(pop.without_amount))] : []), ...(pop?.without_lane ? [box("Outside forecast coverage", String(pop.without_lane))] : [])],
       notes: [doc.history.bridge_basis, list ? list.line : NO_DEAL_LIST],
       lists: list ? [list] : [],
     });
@@ -764,7 +764,7 @@ function pipelineTileDrawer(doc) {
   const face = new Map((next.bridge.closing.items ?? []).map((i) => [i.id, i.face_cents]));
   const noLaneCents = sum(noLane.map((id) => face.get(id) ?? 0));
   const explained = list && !list.listed.ties && noLane.length && noLane.every((id) => face.has(id)) && list.listed.cents + noLaneCents === next.bridge.closing.face_cents && list.table.rows.length + noLane.length === next.bridge.closing.count;
-  const reason = explained ? `The difference is ${plural(noLane.length, "deal", "deals")} with no known segment and source (${noLane.join(", ")}), ${fmtMillions(noLaneCents)}. The bridge counts them. The open deal list leaves them out.` : "";
+  const reason = explained ? `The difference is ${plural(noLane.length, "deal", "deals")} outside the segments and sources the forecast covers (${noLane.join(", ")}), ${fmtMillions(noLaneCents)}. The bridge counts them. The open deal list leaves them out.` : "";
   return base({
     title: `Open pipeline for ${next.quarter.label}`,
     subtitle: `CRM close date ${fmtDate(next.quarter.start)} to ${fmtDate(next.quarter.end, true)}`,

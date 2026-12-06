@@ -720,16 +720,16 @@ test("the pipeline tile keeps its old drawer where the open rows carry no close 
   assert.ok(d.notes.includes(NO_LIST));
 });
 
-test("the pipeline tile names the deals with no known segment and source when they account for the difference exactly", () => {
+test("the pipeline tile names the deals with outside the segments and sources the forecast covers when they account for the difference exactly", () => {
   const d = withDealLists();
   const cents = doc.deals.open.slice(0, 3).reduce((a, x) => a + x.amount_cents, 0);
   const closing = d.history.bridges[1].bridge.closing;
   Object.assign(closing, { count: 4, face_cents: cents + 777, items: [{ id: "L1", face_cents: 777 }] });
   d.history.bridges[1].population.closing.without_lane_ids = ["L1"];
-  const note = drawerFor(d, "tile:pipeline").notes.find((n) => n.includes("no known segment and source"));
+  const note = drawerFor(d, "tile:pipeline").notes.find((n) => n.includes("outside the segments and sources the forecast covers"));
   assert.ok(note && note.includes("L1") && note.includes("leaves them out"), note);
   closing.face_cents += 1;
-  assert.ok(!drawerFor(d, "tile:pipeline").notes.some((n) => n.includes("no known segment and source")));
+  assert.ok(!drawerFor(d, "tile:pipeline").notes.some((n) => n.includes("outside the segments and sources the forecast covers")));
 });
 
 // The same ties against the committed document, which carries the lists: they fail, not skip, if the lists go missing.
@@ -786,4 +786,10 @@ test("every list of deals is one line a deal: five columns, the amount last, seg
     assert.ok(t.rows.every((r) => !r.cells.segment), id);
   }
   assert.equal(drawerFor(d, "walk:0:won").lists[0].table.columns.at(-1).hint, "Change in open face value");
+});
+
+test("a quarter walk says deals closed between the walk's two dates, not during the named quarter", async () => {
+  const src = await (await import("node:fs/promises")).readFile(new URL("./overview-model.js", import.meta.url), "utf8");
+  assert.ok(!src.includes("closed during the quarter"));
+  assert.ok(src.includes("closed between the walk's two dates"));
 });
