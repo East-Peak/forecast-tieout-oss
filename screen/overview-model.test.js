@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { headline, tiles, burnUp, forecastWalk, weekly } from "./overview-model.js";
+import { headline, tiles, burnUp, forecastWalk, weekly, walks } from "./overview-model.js";
 
 const doc = JSON.parse(readFileSync(new URL("./data/demand_limited_1.json", import.meta.url)));
 import { fmtMillions as fmtM } from "./model.js";
@@ -263,4 +263,73 @@ test("the week axis names each month where it begins", () => {
   assert.deepEqual(w.months.map((m) => m.text), ["Feb", "Mar", "Apr", "May", "Jun", "Jul"]);
   assert.equal(w.months[0].x, 0);
   assert.ok(w.months.every((m, i) => i === 0 || m.x > w.months[i - 1].x));
+});
+
+// ---- quarter walks ------------------------------------------------------------------------------------------
+
+test("two walks, this quarter and next, from the document's bridges in its own order", () => {
+  const [now, next] = walks(doc);
+  assert.equal(now.title, "This quarter: May 1 to Jul 31");
+  assert.equal(next.title, "Next quarter: Aug 1 to Oct 31");
+  assert.equal(now.sub, "Open face value with a CRM close date in the quarter, from Apr 30 to Jul 31");
+  assert.deepEqual(now.columns.map((c) => c.id), ["opening", "new", "won", "lost", "close_date_out", "reopened", "closing"]);
+  assert.deepEqual(now.columns.map((c) => c.text), ["$5.30M", "+$0.26M", "−$1.95M", "−$1.89M", "−$0.19M", "+$0.14M", "$1.67M"]);
+  assert.equal(now.columns[4].label, "Close date moved out of the quarter");
+  assert.equal(now.columns[0].sub, "128 deals");
+  assert.equal(now.columns[2].sub, "60 deals");
+  assert.deepEqual(next.columns.map((c) => c.id), ["opening", "new", "lost", "close_date_in", "closing"]);
+  assert.equal(next.columns.at(-1).label, "At Jul 31");
+  assert.equal(next.columns.at(-1).sub, "123 deals");
+});
+
+test("the walk colors: totals gray, won green, lost red, new and reopened blue, the rest orange", () => {
+  const [now, next] = walks(doc);
+  const color = (w) => Object.fromEntries(w.columns.map((c) => [c.id, c.color]));
+  assert.deepEqual(color(now), { opening: "#8b9a92", new: "#4fa5c6", won: "#42c17e", lost: "#e23b37", close_date_out: "#f48d2f", reopened: "#4fa5c6", closing: "#8b9a92" });
+  assert.equal(color(next).close_date_in, "#f48d2f");
+});
+
+test("ties: each walk's opening plus its causes (and what is unexplained) is its closing", () => {
+  for (const w of walks(doc)) {
+    const cents = (id) => w.columns.find((c) => c.id === id).cents;
+    const causes = w.columns.filter((c) => c.kind === "step");
+    assert.equal(cents("opening") + sum(causes.map((c) => c.signed)), cents("closing"), w.title);
+    assert.equal(w.ties, true);
+  }
+  assert.ok(doc.history.bridges.every((b) => b.bridge.closes && b.bridge.unexplained.cents === 0));
+});
+
+test("causes the demo does not have are drawn in the document's order, and an unexplained remainder gets a column", () => {
+  const d = { ...doc, history: { ...doc.history, bridges: structuredClone(doc.history.bridges) } };
+  const b = d.history.bridges[1].bridge;
+  b.causes.splice(1, 0, { cause: "amount_increased", label: "Amount increased", deals: 4, cents: 5000000 }, { cause: "amount_decreased", label: "Amount decreased", deals: 3, cents: -2000000 });
+  b.closing.face_cents += 3000000;
+  b.unexplained = { deals: 1, cents: 7000000 };
+  b.closing.face_cents += 7000000;
+  const next = walks(d)[1];
+  assert.deepEqual(next.columns.map((c) => c.id), ["opening", "new", "amount_increased", "amount_decreased", "lost", "close_date_in", "unexplained", "closing"]);
+  assert.equal(next.columns[2].color, "#f48d2f");
+  assert.equal(next.columns.find((c) => c.id === "unexplained").text, "+$0.07M");
+  assert.equal(next.ties, true);
+  b.closing.face_cents += 1;
+  assert.equal(walks(d)[1].ties, false);
+});
+
+test("a walk says what it adds: late deals in a closed quarter, and the plan beside the next one's forecast", () => {
+  const [now, next] = walks(doc);
+  assert.deepEqual(now.foot, ["23 deals worth $1.67M still carry a close date in a quarter that ended on Jul 31."]);
+  assert.deepEqual(next.foot, ["Plan for the quarter is $3.74M. The forecast expects $3.24M to book in it."]);
+  const d = { ...doc, history: { ...doc.history, bridges: structuredClone(doc.history.bridges) } };
+  d.history.bridges[0].bridge.without_amount = { opening: 0, closing: 2, deals: ["a", "b"] };
+  assert.match(walks(d)[0].foot.join(" "), /2 deals without an amount sit outside the money/);
+});
+
+test("every walk column has a tip with its figures and rule, and a place to click", () => {
+  const [now] = walks(doc);
+  const won = now.columns.find((c) => c.id === "won");
+  assert.match(won.tip, /^Won: 60 deals, −\$1\.95M\n/);
+  assert.match(won.tip, /not booked dollars/);
+  assert.equal(won.drawerId, "walk:0:won");
+  assert.match(now.columns[0].tip, /^Opening: 128 deals, \$5\.30M at Apr 30/);
+  assert.ok(now.columns.every((c) => c.aria.includes(c.label)));
 });

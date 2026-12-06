@@ -399,3 +399,71 @@ export function weekly(doc) {
   const aria = `Open pipeline face value by week, from ${labels[0].text} to ${labels.at(-1).text}`;
   return { half: HALF, scale, weeks, months, line: { points, labels, aria }, aria: `Deals created, won and lost per week, ${weeks.length} weeks` };
 }
+
+// ---- quarter walks -----------------------------------------------------------------------------------
+
+const CAUSE_COLOR = { won: "#42c17e", lost: "#e23b37", new: "#4fa5c6", reopened: "#4fa5c6" };
+const MOVES_COLOR = "#f48d2f"; // close-date moves, amount causes and anything else the document lists
+const LEFT_BY_CLOSING = "Opening pipeline that left by closing, valued at the amount on record at the opening date, not booked dollars.";
+
+/** One cause's rule for its tip: the valuation for won and lost, its place in the precedence for the rest. */
+function causeRule(doc, c) {
+  if (c.cause === "won" || c.cause === "lost") return LEFT_BY_CLOSING;
+  const order = doc.history.bridge_precedence ?? [];
+  const at = order.indexOf(c.cause);
+  const place = at < 0 ? "" : ` This cause is ${at + 1} of ${order.length} in the order of precedence.`;
+  return `Each deal's whole change in open face value goes to one cause, taken from its state at the two ends.${place}`;
+}
+
+/** The deals of a close-date move whose amount also differed are counted beside it, outside the walk's arithmetic. */
+const differs = (c) => (c.amount_differs?.deals ? `${plural(c.amount_differs.deals, "deal", "deals")} of this move also changed amount (${fmtMillions(c.amount_differs.cents)}); counted beside the walk, not in it.` : "");
+
+/** The quarter pipeline walks: opening balance, each cause the document lists in its order, closing balance. */
+export function walks(doc) {
+  const as = doc.funnel.window.as_of;
+  return quarters(doc).map((q, i) => {
+    const b = q.bridge;
+    const day = (iso) => fmtDate(iso);
+    const causes = [...b.causes];
+    if (b.unexplained?.cents) causes.push({ cause: "unexplained", label: "Unexplained", deals: b.unexplained.deals, cents: b.unexplained.cents });
+    const cols = [{ id: "opening", label: "Opening", cents: b.opening.face_cents, from: 0, to: b.opening.face_cents, total: true, kind: "total", color: GRAY, text: fmtMillions(b.opening.face_cents), sub: plural(b.opening.count, "deal", "deals"), tip: `Opening: ${plural(b.opening.count, "deal", "deals")}, ${fmtMillions(b.opening.face_cents)} at ${day(b.window.opening_date)}\nOpen face value with a CRM close date in the quarter. Click for the figures.` }];
+    let run = b.opening.face_cents;
+    for (const c of causes) {
+      const extra = differs(c);
+      cols.push({
+        id: c.cause,
+        label: c.label,
+        cents: c.cents,
+        signed: c.cents,
+        from: run,
+        to: run + c.cents,
+        kind: "step",
+        color: c.cause === "unexplained" ? "#fdecea" : (CAUSE_COLOR[c.cause] ?? MOVES_COLOR),
+        outline: c.cause === "unexplained" ? "#e23b37" : null,
+        text: fmtSignedMillions(c.cents),
+        sub: plural(c.deals, "deal", "deals"),
+        tip: [`${c.label}: ${plural(c.deals, "deal", "deals")}, ${fmtSignedMillions(c.cents)}`, c.cause === "unexplained" ? "Change in the balance no cause accounts for." : causeRule(doc, c), ...(extra ? [extra] : []), "Click for the figures."].join("\n"),
+      });
+      run += c.cents;
+    }
+    cols.push({ id: "closing", label: `At ${day(b.window.closing_date)}`, cents: b.closing.face_cents, from: 0, to: b.closing.face_cents, total: true, kind: "total", color: GRAY, text: fmtMillions(b.closing.face_cents), sub: plural(b.closing.count, "deal", "deals"), tip: `At ${day(b.window.closing_date)}: ${plural(b.closing.count, "deal", "deals")}, ${fmtMillions(b.closing.face_cents)}\nOpen face value with a CRM close date in the quarter. Click for the figures.` });
+    const plan = quarterPlan(doc, q.quarter);
+    const foot = [];
+    if (q.quarter.end <= as && b.closing.count > 0) foot.push(`${plural(b.closing.count, "deal", "deals")} worth ${fmtMillions(b.closing.face_cents)} still carry a close date in a quarter that ended on ${day(q.quarter.end)}.`);
+    if (q.quarter.start > as && isNumber(plan.plan)) foot.push(`Plan for the quarter is ${fmtMillions(plan.plan)}. The forecast expects ${fmtMillions(plan.forecast)} to book in it.`);
+    const noAmount = (b.without_amount?.opening ?? 0) + (b.without_amount?.closing ?? 0);
+    if (noAmount) foot.push(`${plural(Math.max(b.without_amount.opening, b.without_amount.closing), "deal", "deals")} without an amount sit outside the money.`);
+    const { columns, zero } = walkGeometry(cols);
+    const title = quarters(doc).length === 2 ? `${i ? "Next" : "This"} quarter: ${day(q.quarter.start)} to ${day(q.quarter.end)}` : `${q.quarter.label}: ${day(q.quarter.start)} to ${day(q.quarter.end)}`;
+    return {
+      id: `walk:${i}`,
+      quarter: q.quarter,
+      title,
+      sub: `Open face value with a CRM close date in the quarter, from ${day(b.window.opening_date)} to ${day(b.window.closing_date)}`,
+      zero,
+      columns: columns.map((c) => ({ ...c, drawerId: `walk:${i}:${c.id}`, aria: `${c.label} ${c.text}, ${c.sub}` })),
+      foot,
+      ties: cols[0].cents + sum(cols.filter((c) => c.kind === "step").map((c) => c.signed)) === b.closing.face_cents,
+    };
+  });
+}
