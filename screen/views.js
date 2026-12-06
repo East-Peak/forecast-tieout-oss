@@ -18,9 +18,9 @@ function renderItem(v, it, d, extra = "") {
   const count = it.count ? `<span class="imeta">${esc(it.count)}</span>` : "";
   const evNote = it.evidence.note ? ` title="${esc(it.evidence.note)}"` : "";
   const unlike = it.notLikeForLike ? `<span class="pill" title="${esc(it.notLikeForLike.reason)}">${esc(it.notLikeForLike.text)}</span>` : "";
-  const body = `<span class="iname"><span><span class="${it.hasDrawer ? "opens" : ""}" style="font-weight:${live ? 600 : 500}">${esc(it.name)}</span>${unlike}</span><span class="imeta">${esc(it.lane)}</span></span>
+  const body = `<span class="iname"><span><span class="nm${it.hasDrawer ? " opens" : ""}">${esc(it.name)}</span>${unlike}</span><span class="imeta">${esc(it.lane)}</span></span>
     <span class="r plan">${esc(it.plan.text)}</span>
-    <span class="r"><b style="font-weight:600"${evNote}>${it.evidence.kind === "na" ? show(it.evidence) : esc(it.evidence.text)}</b>${count}</span>
+    <span class="r"><b${evNote}>${it.evidence.kind === "na" ? show(it.evidence) : esc(it.evidence.text)}</b>${count}</span>
     <span class="ibarcell">${bar}</span>
     ${rangeText}`;
   const cls = `item cols${live ? " live" : ""}${extra}`;

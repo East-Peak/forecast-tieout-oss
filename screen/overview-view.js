@@ -42,8 +42,8 @@ function walkColumns(w, height, idOf, cls = "") {
   const cols = w.columns
     .map((c) => {
       const bar = `<i class="ov-bar" style="bottom:${pct(c.bottom)};height:${pct(c.height)};background:${c.color};${c.outline ? `box-shadow:inset 0 0 0 1px ${c.outline}` : ""}"></i>
-        <i class="ov-conn" style="bottom:${pct(c.conn)};opacity:${c.connOn}"></i><span class="ov-val" style="bottom:${pct(c.labelBottom)};font-weight:${c.weight}">${esc(c.text)}</span>`;
-      const body = `<span class="ov-box" style="height:${height}px">${w.zero ? `<i class="ov-zero" style="bottom:${pct(w.zero)}"></i>` : ""}${bar}</span><span class="ov-cl" style="font-weight:${c.weight}">${esc(c.label)}</span><span class="ov-cs">${esc(c.sub)}</span>`;
+        <i class="ov-conn" style="bottom:${pct(c.conn)};opacity:${c.connOn}"></i><span class="ov-val${c.weight >= 600 ? " strong" : ""}" style="bottom:${pct(c.labelBottom)}">${esc(c.text)}</span>`;
+      const body = `<span class="ov-box" style="height:${height}px">${w.zero ? `<i class="ov-zero" style="bottom:${pct(w.zero)}"></i>` : ""}${bar}</span><span class="ov-cl${c.weight >= 600 ? " strong" : ""}">${esc(c.label)}</span><span class="ov-cs">${esc(c.sub)}</span>`;
       return mark(idOf(c), c.tip, c.aria, "ov-col", "", body);
     })
     .join("");

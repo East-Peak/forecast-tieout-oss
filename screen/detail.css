@@ -21,6 +21,8 @@ button.item:hover, button.item:focus-visible { background: var(--mist); outline:
 .item.live { background: var(--mist); box-shadow: inset 3px 0 0 var(--peak); padding-left: 8px; }
 .item .r { text-align: right; }
 .item .imeta, .imeta { display: block; font-size: var(--fs-caption); line-height: var(--lh-caption); font-weight: 400; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item .nm { font-weight: 500; }
+.item.live .nm { font-weight: 600; }
 .item .plan { color: var(--ink-2); }
 .iname { display: flex; flex-direction: column; min-width: 0; }
 .ibarcell { display: block; padding: 0 4px; }

@@ -57,6 +57,7 @@
 .ov-col .ov-val { position: absolute; left: 0; right: 0; margin-bottom: 4px; font-size: var(--fs-label); line-height: var(--lh-label); white-space: nowrap; }
 .ov-col .ov-cl { margin-top: 2px; padding: 0 4px; font-size: var(--fs-label); line-height: var(--lh-label); overflow-wrap: anywhere; }
 .ov-col .ov-cs { padding: 0 4px; font-size: var(--fs-caption); line-height: var(--lh-caption); color: var(--ink-3); text-align: center; }
+.ov-col .strong { font-weight: 600; }
 .ov-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 /* weekly columns: one mark per week, created above the axis, won then lost below it */
 .ov-weeks { position: relative; display: flex; gap: 6px; height: 168px; }
