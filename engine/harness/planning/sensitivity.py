@@ -21,9 +21,13 @@ per family and end. The caller supplies `reestimate(state, {family: choice})`, w
 evidence and the strength fits it made, by family, so the alternates can be told apart from the best.
 """
 
+import os
 from collections.abc import Callable
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import date
+from multiprocessing import get_context
 
 from .assumptions import AssumptionSet
 from .bridge import GapBridge, Item, State, gap_bridge
@@ -258,6 +262,146 @@ def _cents(item: Item, measure: str) -> int | None:
     ).cents
 
 
+@dataclass(frozen=True)
+class _Alternate:
+    """One rerun, everything it reads, so a worker process needs nothing but this (and the module): the
+    family and end, both states, the plan, and the best fits when they are known."""
+
+    family: str
+    name: str
+    freeze: State
+    today: State
+    plan_lines: object
+    as_of: date
+    options: object
+    reestimate: Callable[[State, dict], tuple[AssumptionSet, dict]]
+    best_fits: dict | None
+
+
+@dataclass(frozen=True, eq=False)
+class _Made:
+    """What one rerun reports: what each estimate said it did, the counts per state, and the bridge (None
+    when nothing was fitted or nothing moved, where the caller keeps or skips as the serial path does)."""
+
+    witnesses: tuple[Witness, ...]
+    rows: dict  # state label -> the counts this run sets
+    fitted: bool
+    moved: bool
+    bridge: GapBridge | None
+
+
+def _rerun(job: _Alternate) -> _Made:
+    """One family at one end of its intervals, in both states: the body of the serial loop. Pure in its
+    arguments (a fresh estimate and bridge from them; no random draws), so reruns do not depend on each other."""
+    family, name, best_fits = job.family, job.name, job.best_fits
+    states = (("freeze", job.freeze), ("today", job.today))
+    known = best_fits is not None
+    requested = {family: CHOICES[name]}
+    end, made = END[name], []
+    for label, state in states:
+        if known and not _can_move(best_fits[label], family, end):
+            made.append((label, state.evidence, best_fits[label], True))
+        else:
+            evidence, fits = job.reestimate(state, requested)
+            made.append((label, evidence, fits, False))
+    witnesses = tuple(
+        _witness(label, requested, f, reused) for label, _, f, reused in made
+    )
+    rows = {}
+    for label, _, fits, reused in made:
+        rows[label] = {
+            "fitted": len(_fitted(fits, family)),
+            "open_high": sum(f.interval_open[1] for f in _fitted(fits, family)),
+            f"moved_{name}": 0 if reused else _moved(fits, family),
+            f"at_bound_{name}": 0 if reused else _at_bound(fits, family, end),
+        }
+    fitted = any(rows[label]["fitted"] for label, _ in states)
+    moved = any(rows[label][f"moved_{name}"] for label, _ in states)
+    bridge = None
+    if fitted and moved:
+        f, t = (
+            replace(s, evidence=e)
+            for (_, s), (_, e, _, _) in zip(states, made, strict=True)
+        )
+        bridge = gap_bridge(f, t, job.plan_lines, job.as_of, job.options)
+    return _Made(witnesses, rows, fitted, moved, bridge)
+
+
+BLAS_THREADS = (  # one thread per worker: the workers are the parallelism, not the linear algebra in each
+    "OMP_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "VECLIB_MAXIMUM_THREADS",
+    "NUMEXPR_NUM_THREADS",
+)
+
+
+@contextmanager
+def _single_threaded_blas():
+    """Workers are spawned with these set (they must be set before numpy loads in the child); restored after."""
+    saved = {k: os.environ.get(k) for k in BLAS_THREADS}
+    os.environ.update(dict.fromkeys(BLAS_THREADS, "1"))
+    try:
+        yield
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+def _run_ordered(
+    fn, items: list, wanted: Callable[[int, list], bool], jobs: int
+) -> list:
+    """`fn` over `items`, results in `items` order whatever order they finish in. `wanted(i, results)` says,
+    from the results before item i, whether the serial path would run it; an unwanted item's result (and
+    any exception it raised) is dropped, as if it had not run. With one job this IS the serial loop: no
+    pool, items run in order, an exception propagates at once. With more, at most `jobs` items are in
+    flight in spawned worker processes; the first wanted item (in order) that failed raises its own
+    exception; if a failure stopped submission, items never submitted run here when they are wanted."""
+    results: list = []
+    if jobs <= 1:
+        for i, item in enumerate(items):
+            results.append(fn(item) if wanted(i, results) else None)
+        return results
+    outcomes: dict[int, tuple[object, BaseException | None]] = {}
+    with (
+        _single_threaded_blas(),
+        ProcessPoolExecutor(
+            max_workers=min(jobs, len(items)), mp_context=get_context("spawn")
+        ) as pool,
+    ):
+        pending, nxt = {}, 0
+        while pending or (
+            nxt < len(items) and not any(e for _, e in outcomes.values())
+        ):
+            while (
+                nxt < len(items)
+                and len(pending) < jobs
+                and not any(e for _, e in outcomes.values())
+            ):
+                pending[pool.submit(fn, items[nxt])] = nxt
+                nxt += 1
+            done, _ = wait(pending, return_when=FIRST_COMPLETED)
+            for future in done:
+                error = future.exception()
+                outcomes[pending.pop(future)] = (
+                    None if error else future.result(),
+                    error,
+                )
+    for i, item in enumerate(items):
+        if not wanted(i, results):
+            results.append(None)
+        elif i not in outcomes:
+            results.append(fn(item))
+        elif outcomes[i][1] is not None:
+            raise outcomes[i][1]
+        else:
+            results.append(outcomes[i][0])
+    return results
+
+
 def bridge_sensitivity(
     freeze: State,
     today: State,
@@ -267,15 +411,44 @@ def bridge_sensitivity(
     reestimate: Callable[[State, dict], tuple[AssumptionSet, dict]],
     best: GapBridge | None = None,
     best_fits: dict | None = None,
+    jobs: int = 1,
 ) -> BridgeSensitivity:
     """The bridge as `gap_bridge` gives it, and for each pooling family with a fitted strength, again with
     each state's evidence re-estimated with that family alone at the low and at the high end of its
     intervals (`reestimate(state, {family: choice})` returns the evidence and its fits by family). A family
     with no fitted strength gets no run; an end at which no strength moves reuses the best bridge. A
     `best` bridge already run on these states is taken as the best run; `best_fits` are the fits
-    ({"freeze": ..., "today": ...}) of the estimates that built the two states, kept as the best run's witness."""
+    ({"freeze": ..., "today": ...}) of the estimates that built the two states, kept as the best run's witness.
+
+    The reruns are independent of each other, so with `jobs` > 1 they run in that many worker processes
+    (`reestimate` must then be picklable: a module-level function or an object, not a closure). The result is
+    assembled here in the serial order and is the same for any `jobs`."""
     best = best or gap_bridge(freeze, today, plan_lines, as_of, options)
     states = (("freeze", freeze), ("today", today))
+    feeding = [family for family in FAMILIES if family in FEEDING]
+    items = [
+        _Alternate(
+            family,
+            name,
+            freeze,
+            today,
+            plan_lines,
+            as_of,
+            options,
+            reestimate,
+            best_fits,
+        )
+        for family in feeding
+        for name in ALTERNATES
+    ]  # the serial order: a family's low end, then its high end
+    first = len(ALTERNATES)
+
+    def wanted(i: int, done: list) -> bool:
+        """A family's later end is not run once its first end found nothing fitted (the serial `break`)."""
+        k = i % first
+        return k == 0 or all(done[i - j].fitted for j in range(1, k + 1))
+
+    runs = iter(_run_ordered(_rerun, items, wanted, jobs))
     families: dict[str, FamilyRuns] = {}
     for family in FAMILIES:
         if family not in FEEDING:
@@ -283,43 +456,25 @@ def bridge_sensitivity(
             continue
         counts: dict = {label: {} for label, _ in states}
         bridges, witnesses, unchanged = {}, {}, []
-        known = best_fits is not None
-        if known:  # the best estimates already say what is fitted
+        if best_fits is not None:  # the best estimates already say what is fitted
             for label, _ in states:
                 fitted = _fitted(best_fits[label], family)
                 counts[label]["fitted"] = len(fitted)
                 counts[label]["open_high"] = sum(f.interval_open[1] for f in fitted)
-        for name in ALTERNATES:
-            requested = {family: CHOICES[name]}
-            end, made = END[name], []
-            for label, state in states:
-                if known and not _can_move(best_fits[label], family, end):
-                    made.append((label, state.evidence, best_fits[label], True))
-                else:
-                    evidence, fits = reestimate(state, requested)
-                    made.append((label, evidence, fits, False))
-            witnesses[name] = tuple(
-                _witness(label, requested, f, reused) for label, _, f, reused in made
-            )
-            for label, _, fits, reused in made:
-                row = counts[label]
-                row["fitted"] = len(_fitted(fits, family))
-                row["open_high"] = sum(
-                    f.interval_open[1] for f in _fitted(fits, family)
-                )
-                row[f"moved_{name}"] = 0 if reused else _moved(fits, family)
-                row[f"at_bound_{name}"] = 0 if reused else _at_bound(fits, family, end)
-            if not any(counts[label]["fitted"] for label, _ in states):
+        mine = [next(runs) for _ in ALTERNATES]
+        for name, got in zip(ALTERNATES, mine, strict=True):
+            if got is None:  # not run: an earlier end found nothing fitted
                 break
-            if not any(counts[label][f"moved_{name}"] for label, _ in states):
+            witnesses[name] = got.witnesses
+            for label, _ in states:
+                counts[label].update(got.rows[label])
+            if not got.fitted:
+                break
+            if not got.moved:
                 unchanged.append(name)
                 bridges[name] = best
                 continue
-            f, t = (
-                replace(s, evidence=e)
-                for (_, s), (_, e, _, _) in zip(states, made, strict=True)
-            )
-            bridges[name] = gap_bridge(f, t, plan_lines, as_of, options)
+            bridges[name] = got.bridge
         if not any(counts[label].get("fitted") for label, _ in states):
             families[family] = FamilyRuns(
                 family, "no fitted strength: every strength is given or a fallback",

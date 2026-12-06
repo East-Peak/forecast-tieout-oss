@@ -1,11 +1,14 @@
 """The bridge run three ways, one pooling family at a time."""
 
 import dataclasses
+import json
+import os
 from pathlib import Path
 
+import pytest
+from engine.harness.planning import sensitivity
 from engine.harness.planning.bridge import RunStatus, gap_bridge
 from engine.harness.planning.forecast import ForecastOptions
-from engine.harness.planning.pooling import StrengthFit
 from engine.harness.planning.sensitivity import (
     BORROW_LEAST,
     BORROW_MOST,
@@ -13,8 +16,9 @@ from engine.harness.planning.sensitivity import (
     _coverage_differs,
     bridge_sensitivity,
 )
+from engine.harness.scripts.screen_data import sensitivity_block
 from engine.harness.tests import bridge_support as bs
-from engine.harness.tests.forecast_support import deal_size
+from engine.harness.tests.sensitivity_support import MOVES, Workers, fit, reestimate
 
 OPTIONS = ForecastOptions(step_days=bs.OPTIONS_STEP)
 
@@ -29,48 +33,10 @@ def states():
     return bs.state(bs.FREEZE), bs.state(bs.TODAY)
 
 
-def fit(choice, moved=True, bound=False, interval=(2.0, 400.0)):
-    """A fitted strength: the best is the plateau's top (10); a moved one sits at an interval end."""
-    strength = (
-        10.0
-        if choice == "best" or not moved
-        else {"interval_low": 2.0, "interval_high": 400.0}[choice]
-    )
-    return StrengthFit(strength, "empirical_bayes", False, (8.0, 10.0), interval, (False, bound), choice)  # fmt: skip
-
-
-def fits_of(requested, fitted=("win_probability", "deal_size"), still=("deal_size",)):
-    """The fits an estimate would log: the requested family at its choice, every other at best."""
-    out = {family: [fit("best")] for family in fitted}
-    out["offers_per_mql"] = [StrengthFit(20.0, "fallback")]
-    for family, choice in requested.items():
-        if family in fitted:
-            out[family] = [fit(choice, moved=family not in still)]
-    return out
-
-
-def reestimate(log=None, size=None):
-    def run(state, requested):
-        if log is not None:
-            log.append((state.as_of, tuple(requested.items())))
-        evidence = state.evidence
-        if requested and size:
-            value = size[next(iter(requested.values()))]
-            evidence = bs.stamped(
-                bs.evidence_at(**{f"deal_size|{bs.SMB}": deal_size(value)}), state.as_of
-            )
-        return evidence, fits_of(requested)
-
-    return run
-
-
 def run(**kw):
     freeze, today = states()
     s = bridge_sensitivity(freeze, today, plan(), bs.TODAY, OPTIONS, reestimate(**kw))
     return freeze, today, s
-
-
-MOVES = {"interval_low": 8_000.0, "interval_high": 15_000.0}
 
 
 def test_the_best_run_is_the_ordinary_bridge_itself():
@@ -277,3 +243,68 @@ def test_a_triple_names_its_unchanged_ends_and_an_item_counts_moved_strengths_at
     }  # (at the bound, moved), both states
     deal = s._item("average_deal", "segment=SMB;source=Paid")
     assert deal.removal.unchanged == (BORROW_MOST,)
+
+
+# ---- parallel reruns: the same result as the serial path, whatever the worker count or finishing order ----
+
+
+def structure(s):
+    return dataclasses.asdict(s)
+
+
+def canonical(s):
+    return json.dumps(sensitivity_block(s), indent=1)
+
+
+def sens(reest, **kw):
+    freeze, today = states()
+    return bridge_sensitivity(freeze, today, plan(), bs.TODAY, OPTIONS, reest, **kw)
+
+
+def test_two_workers_return_the_serial_result_structure_and_bytes():
+    serial, parallel = sens(Workers()), sens(Workers(), jobs=2)
+    assert structure(parallel) == structure(serial)
+    assert canonical(parallel) == canonical(serial)
+
+
+def test_the_result_does_not_depend_on_which_run_finishes_first():
+    reverse = Workers(delays={"win_probability": 1.0})  # the first runs finish last
+    serial, parallel = sens(Workers()), sens(reverse, jobs=2)
+    assert canonical(parallel) == canonical(serial)
+    assert structure(parallel) == structure(serial)
+
+
+def test_one_job_runs_in_process_and_never_creates_a_pool(monkeypatch):
+    def refuse(*a, **k):
+        raise AssertionError("a pool was created for jobs=1")
+
+    monkeypatch.setattr(sensitivity, "ProcessPoolExecutor", refuse)
+    sens(reestimate(size=MOVES))  # the default is the serial path
+    sens(reestimate(size=MOVES), jobs=1)
+
+
+def test_a_failing_rerun_raises_what_the_serial_path_raises():
+    with pytest.raises(ValueError, match="deal_size estimate failed") as serial:
+        sens(Workers(fail="deal_size"))
+    with pytest.raises(ValueError, match="deal_size estimate failed") as parallel:
+        sens(Workers(fail="deal_size"), jobs=2)
+    assert type(parallel.value) is type(serial.value)
+    assert str(parallel.value) == str(serial.value)
+
+
+def test_workers_are_limited_to_one_blas_thread_and_the_environment_is_restored(
+    monkeypatch,
+):
+    seen = {}
+
+    class Spy:
+        def __init__(self, *a, **k):
+            seen.update({k_: os.environ.get(k_) for k_ in sensitivity.BLAS_THREADS})
+            raise RuntimeError("stop")
+
+    monkeypatch.setattr(sensitivity, "ProcessPoolExecutor", Spy)
+    monkeypatch.setenv("OMP_NUM_THREADS", "7")
+    with pytest.raises(RuntimeError, match="stop"):
+        sens(reestimate(size=MOVES), jobs=2)
+    assert set(seen.values()) == {"1"}
+    assert os.environ["OMP_NUM_THREADS"] == "7"
