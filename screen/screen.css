@@ -23,7 +23,7 @@
 .planpill span { font-weight: 400; color: var(--ink-3); }
 .asof { font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink-2); }
 .period { display: flex; padding: 2px; border-radius: var(--radius-control); background: var(--hover); }
-.period button { display: flex; align-items: center; height: 28px; padding: 0 10px; border: 0; border-radius: 4px; background: transparent; font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink-2); cursor: pointer; }
+.period button { display: flex; align-items: center; height: 28px; padding: 0 10px; border: 0; border-radius: var(--radius-control); background: transparent; font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink-2); cursor: pointer; }
 .period button[aria-pressed="true"] { background: var(--paper); font-weight: 500; color: var(--ink); }
 .alert { margin: 16px 24px 0; padding: 10px 14px; border-radius: var(--radius-control); background: var(--behind-wash); color: var(--behind-text); font-weight: 500; }
 .alert ul { margin: 4px 0 0; padding-left: 18px; font-weight: 400; }
@@ -37,7 +37,7 @@
 .chip { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-control); background: var(--paper); font-size: var(--fs-body); line-height: var(--lh-body); font-weight: 500; }
 .chip.last { box-shadow: inset 0 -3px 0 var(--highlighter); }
 .chip.has-x { padding-right: 6px; }
-.chip .x { width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--ink-3); cursor: pointer; font-size: var(--fs-body); line-height: 20px; }
+.chip .x { width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-bar); background: transparent; color: var(--ink-3); cursor: pointer; font-size: var(--fs-body); line-height: 20px; }
 .chip .x:hover, .tool:hover { background: var(--hover); }
 .tool { height: 28px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-control); background: var(--paper); font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink-2); cursor: pointer; }
 .tool.dashed { border-style: dashed; background: transparent; }
@@ -109,7 +109,7 @@ button.lane[aria-expanded="true"] .chev { transform: rotate(90deg); color: var(-
   .drawer { top: 0; }
 }
 .panel { margin-top: 12px; }
-.panel .expand { border: 1px solid var(--line); border-radius: var(--radius-panel); padding: 18px 16px 20px; background: var(--paper); }
+.panel .expand { border: 1px solid var(--line); border-radius: var(--radius-panel); padding: 16px; background: var(--paper); }
 .foot { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 
 /* the period control: a button that says what it covers, and its menu */
@@ -140,12 +140,12 @@ button.lane[aria-expanded="true"] .chev { transform: rotate(90deg); color: var(-
 .dim .grip { color: var(--ink-3); }
 .dim.dragging { background: var(--hover); border-style: dashed; }
 .dims.moving, .dims.moving .dim { cursor: grabbing; }
-.dims.moving::after { content: ""; position: absolute; left: var(--drop); top: -3px; bottom: -3px; width: 2px; background: var(--peak); border-radius: 1px; }
+.dims.moving::after { content: ""; position: absolute; left: var(--drop); top: -3px; bottom: -3px; width: 2px; background: var(--peak); border-radius: var(--radius-bar); }
 .dim .nudge { display: none; gap: 2px; margin-left: 2px; }
 .dim:focus-visible .nudge, .dim:focus-within .nudge { display: inline-flex; }
-.dim .nudge i { display: block; width: 16px; height: 18px; border-radius: 4px; font-style: normal; font-size: var(--fs-figure-small); line-height: 16px; text-align: center; color: var(--ink-2); cursor: pointer; }
+.dim .nudge i { display: block; width: 16px; height: 18px; border-radius: var(--radius-bar); font-style: normal; font-size: var(--fs-figure-small); line-height: 16px; text-align: center; color: var(--ink-2); cursor: pointer; }
 .dim .nudge i:hover { background: var(--line); }
-.dim .rm { display: block; width: 16px; height: 18px; margin-right: -4px; border-radius: 4px; font-style: normal; font-size: var(--fs-figure-small); line-height: 17px; text-align: center; color: var(--ink-3); cursor: pointer; }
+.dim .rm { display: block; width: 16px; height: 18px; margin-right: -4px; border-radius: var(--radius-bar); font-style: normal; font-size: var(--fs-figure-small); line-height: 17px; text-align: center; color: var(--ink-3); cursor: pointer; }
 .dim .rm:hover { background: var(--line); color: var(--ink); }
 .addsplit { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px dashed var(--line-strong); border-radius: var(--radius-control); background: transparent; font-size: var(--fs-body); line-height: var(--lh-body); font-weight: 500; color: var(--ink-2); cursor: pointer; }
 .addsplit:hover { background: var(--hover); color: var(--ink); }
@@ -210,7 +210,7 @@ div.lane[data-lane]:focus-visible { outline: 2px solid var(--link); outline-offs
 .gridinner.moving, .gridinner.moving .lane { cursor: grabbing; }
 .row.dragging { opacity: 0.6; }
 .row.dragging, .row.dragging .lane { background: var(--hover); }
-.dropline { position: absolute; left: 0; right: 0; height: 2px; z-index: 3; background: var(--peak); border-radius: 1px; pointer-events: none; }
+.dropline { position: absolute; left: 0; right: 0; height: 2px; z-index: 3; background: var(--peak); border-radius: var(--radius-bar); pointer-events: none; }
 .promote { position: absolute; left: 0; right: 0; z-index: 2; border: 2px dashed var(--line-strong); border-radius: var(--radius-control); pointer-events: none; }
 .promote span { position: absolute; top: -26px; left: 50%; transform: translateX(-50%); padding: 0 8px; border-radius: var(--radius-control); background: var(--paper); border: 1px solid var(--line-strong); color: var(--ink-2); font-size: var(--fs-label); font-weight: 500; line-height: 22px; white-space: nowrap; }
 .promote.on { border: 2px solid var(--peak); }

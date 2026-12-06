@@ -56,3 +56,16 @@ test("main values are neutral ink: ahead and behind color deltas and status, nev
   assert.doesNotMatch(detail, /\.rates [^{]*\.big[^{]*\{[^}]*color: var\(--(behind|ahead)-text\)/);
   assert.match(score, /\.sfig \.value\.bad \{ color: var\(--ink\); \}/);
 });
+
+test("surfaces: one card padding, radii from the tokens only", () => {
+  const all = COMPONENTS.map(css).join("\n");
+  for (const sel of [".overview .ov-tile", ".ov-card", ".panel .expand", ".toggle"]) {
+    const rule = all.split("\n").find((l) => l.startsWith(`${sel} {`));
+    assert.ok(rule, sel);
+    assert.match(rule, /padding: 16px[;\s]/, sel);
+  }
+  for (const [, v] of all.matchAll(/border-radius:\s*([^;}]+)/g)) {
+    const raw = v.replace(/var\(--radius-(bar|control|panel)\)/g, "").trim();
+    assert.ok(/^(0|50%|999px)?(\s*(0|50%))*$/.test(raw), `raw radius: ${v}`);
+  }
+});
