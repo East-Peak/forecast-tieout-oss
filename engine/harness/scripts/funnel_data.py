@@ -330,7 +330,8 @@ def _evidence_cell(found: dict | None, stage: str, ids) -> dict:
         "modeled": value,
         "modeled_note": None
         if value is not None
-        else found["evidence_note"] or "the model has no estimate for this segment and source",
+        else found["evidence_note"]
+        or "the model has no estimate for this segment and source",
         "basis": None if value is None else {"count": found[field], "noun": noun},
         "evidence_id": found["item_id"] if known else None,
         "evidence_scope": _evidence_scope(ids.get(found["item_id"]))

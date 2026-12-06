@@ -149,9 +149,7 @@ CYCLE_DEFINITIONS = {
 PLAN_CYCLE_BASIS = "synthetic plan: the prior fiscal year's median days from creation to close of closed-won deals, by segment and source group. Groups with fewer than 4 wins use the segment median"
 MODELED_CYCLE_BASIS = "estimated median time to win: each modeled segment and source takes the median of its pooled win incidence up to its support limit, and the results are exposure-weighted"
 CYCLE_NOT_COMPARABLE = "the plan's figure is the median days of closed-won deals. The modeled figure is a median over supported win incidence by segment and source, so the two are different statistics"
-ADDITIVE_REASON = (
-    "each what-if is computed alone on the model-estimate forecast, so two cannot be summed"
-)
+ADDITIVE_REASON = "each what-if is computed alone on the model-estimate forecast, so two cannot be summed"
 COMPOUND_LABELS = {
     "provisional_ramp_days": "the plan's {role} ramp schedule",
     "provisional_planned_heads": "the plan's monthly headcount",
@@ -681,7 +679,8 @@ def _cycle_block(item: Item, rows, window, lanes) -> dict:
             [_days(r) for r in rows if r["outcome"] == "won"], "won"
         ),
         "estimator": estimator_block(
-            lanes, rate="median day of the cumulative win incidence, counted from creation"
+            lanes,
+            rate="median day of the cumulative win incidence, counted from creation",
         ),
         "row_basis": ROW_BASIS,
         "definitions": {**DEFINITIONS, **CYCLE_DEFINITIONS},
@@ -830,11 +829,7 @@ def _offer_ratio_sentence(support: list[dict]) -> str:
         return ""
     per_lane = ". ".join(
         f"{x['lane']}: "
-        + (
-            "the team fallback applied"
-            if x["group"] == "its team"
-            else "its own ratio"
-        )
+        + ("the team fallback applied" if x["group"] == "its team" else "its own ratio")
         + (", floored at 1" if x["floored_at_one"] else ", not floored")
         for x in support
     )
@@ -987,7 +982,11 @@ def _quantile_point(loads: list[float], after: list[float], q: float) -> float:
 
 def _one_decimal(value) -> str:
     """A load figure as the reader sees it: one decimal place, or the value's own words when it is not a number."""
-    return f"{value:.1f}" if isinstance(value, (int, float)) and not isinstance(value, bool) else str(value)
+    return (
+        f"{value:.1f}"
+        if isinstance(value, (int, float)) and not isinstance(value, bool)
+        else str(value)
+    )
 
 
 def _capacity_block(item: Item, s: dict) -> dict:

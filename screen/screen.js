@@ -9,6 +9,7 @@ import { installTips } from "./tip.js";
 import { decodeRoute, encodeRoute } from "./route.js";
 import { overviewHtml, overviewDrawerHtml } from "./overview-view.js";
 import { drawerFor } from "./overview-model.js";
+import { closesDrawer, INTERACTIVE } from "./dismiss.js";
 import { sidebarHtml } from "./shell.js";
 import { loadCompany, companyHref, pickerHtml } from "./company.js";
 import { dealsHtml, assumptionsHtml, checksHtml } from "./views.js";
@@ -276,7 +277,7 @@ function render() {
   const old = document.getElementById("gridbox");
   const keep = { grid: old?.scrollLeft ?? 0, room: old?.style.getPropertyValue("--room") ?? "", drawer: $app.querySelector(".drawer")?.scrollTop ?? 0 };
   const open = currentDrawer();
-  $app.innerHTML = `<div class="shell">${renderSidebar()}<div class="main${open ? " with-drawer" : ""}">${renderTopbar()}${renderAlert()}
+  $app.innerHTML = `<div class="shell">${renderSidebar()}<div class="main">${renderTopbar()}${renderAlert()}
     ${renderPage()}</div>
     ${open ? (open.drawer.kind === "overview" ? overviewDrawerHtml(open.model) : drawerHtml(open.drawer, open.model)) : ""}</div>`;
   const box = document.getElementById("gridbox");
@@ -510,6 +511,15 @@ document.addEventListener("click", (event) => {
   if (!dragClick) return;
   event.stopImmediatePropagation();
   event.preventDefault();
+}, true);
+
+// a click off the drawer, on nothing that does something, puts it away. A drag that selected text inside the drawer and ended outside does not.
+document.addEventListener("click", (event) => {
+  const drawer = $app.querySelector(".drawer");
+  if (!drawer || !event.target.closest) return;
+  const selection = getSelection();
+  const selecting = !!selection && !selection.isCollapsed && drawer.contains(selection.anchorNode);
+  if (closesDrawer({ inDrawer: !!event.target.closest(".drawer"), interactive: !!event.target.closest(INTERACTIVE), selecting })) closeDrawer();
 }, true);
 
 document.addEventListener("click", (event) => {

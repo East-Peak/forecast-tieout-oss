@@ -793,3 +793,15 @@ test("a quarter walk says deals closed between the walk's two dates, not during 
   assert.ok(!src.includes("closed during the quarter"));
   assert.ok(src.includes("closed between the walk's two dates"));
 });
+
+test("the booked label sits above both lines at the as-of month, in every company, so it never lies on a line", () => {
+  for (const [file, behind] of [["demand_limited_1.json", false], ["capacity_constrained_9.json", true], ["demand_limited_4.json", true]]) {
+    const c = burnUp(JSON.parse(readFileSync(new URL(`./data/${file}`, import.meta.url))));
+    const label = c.endLabels.find((l) => l.key === "booked");
+    const month = c.months.filter((m) => m.closed).at(-1);
+    const mark = c.marks.find((m) => m.month === month.month);
+    assert.equal(month.cumActual < month.cumPlan, behind, file);
+    if (behind) assert.ok(label.y < mark.y - 8, `${file}: the label clears the plan line above the booked point`);
+    else assert.equal(label.y, mark.y - 8, file);
+  }
+});

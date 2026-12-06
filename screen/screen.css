@@ -161,18 +161,6 @@ a.pitem { color: inherit; }
 .path .note:empty { display: none; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* with the drawer open, what sits left of it wraps in the room it has; the grid keeps its width and scrolls */
-@media (min-width: 776px) {
-  .main.with-drawer .page { padding-right: calc(560px + 24px); }
-  .main.with-drawer .page.funnel-page { padding-right: 24px; }
-  .main.with-drawer .funnel-page > :not(.gridbox) { margin-right: 560px; }
-  .main.with-drawer .panel .expand { grid-template-columns: minmax(0, 1fr); }
-  /* the assumptions list drops its small bar column to fit the room: every value stays in view */
-  .main.with-drawer .items .cols { grid-template-columns: minmax(80px, 1.2fr) 40px 116px 150px; gap: 6px; min-width: 0; }
-  .main.with-drawer .items .cols .rng, .main.with-drawer .items .cols .ibarcell { display: none; }
-  .main.with-drawer .items .imeta { white-space: normal; overflow: visible; text-overflow: clip; }
-}
-
 .subs.solo { justify-content: flex-end; }
 
 /* a figure with a scope or a missing forecast: a quiet dotted underline, its note on hover */
@@ -185,7 +173,6 @@ a.pitem { color: inherit; }
 .lper { font-weight: 600; color: var(--ink); }
 .nav .count.pending { min-width: 66px; text-align: right; }
 
-/* the strip's right-hand controls: at the right of the row, or, with the drawer open, a row of their own at the right */
 /* the bar: the row split on one side, the filters beside it; two lines when narrow */
 .path { row-gap: 10px; column-gap: 28px; }
 .psplit, .pfilter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
@@ -199,7 +186,6 @@ a.pitem { color: inherit; }
 .fvmenu { top: 34px; }
 .fchip .fvmenu { left: -10px; }
 .pathtools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-@media (min-width: 776px) { .main.with-drawer .pathtools { flex-basis: 100%; justify-content: flex-end; } }
 
 /* the lanes: a grip on the label, drag to reorder among siblings or to the top band */
 .lane[data-lane] { cursor: grab; user-select: none; }

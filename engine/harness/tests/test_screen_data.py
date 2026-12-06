@@ -2664,9 +2664,7 @@ def test_the_offer_ratio_fallback_and_floor_are_stated_per_lane_with_the_rows_th
     )
     assert second["group"] == "the lane" and second["floored_at_one"] is False
     text = ev["modeled_basis"]
-    assert (
-        f"{MQL_LANES[0]}: the team fallback applied, floored at 1" in text
-    )
+    assert f"{MQL_LANES[0]}: the team fallback applied, floored at 1" in text
     assert f"{MQL_LANES[1]}: its own ratio, not floored" in text
 
 
