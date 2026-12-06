@@ -61,7 +61,7 @@ const picker = pickerHtml(manifest, b, { page: "index.html", hash: "#deals", ope
 const closed = pickerHtml(manifest, b, { page: "index.html", hash: "#deals" });
 
 test("the button says the current company and its kind, and tells whether the list is open", () => {
-  assert.match(closed, /<button type="button" class="pbtn"[^>]*data-action="comenu"[^>]*aria-haspopup="menu" aria-expanded="false" aria-label="Company"[^>]*><b>Company B<\/b><span>Capacity-constrained<\/span>/);
+  assert.match(closed, /<button type="button" class="pbtn"[^>]*data-action="comenu"[^>]*aria-haspopup="menu" aria-expanded="false" aria-label="Company"[^>]*><b>Six Chairs Inc\.<\/b><span>Capacity-constrained<\/span>/);
   assert.ok(!closed.includes("<a "), "a closed list shows no options");
   assert.match(picker, /aria-expanded="true"/);
 });
@@ -69,12 +69,12 @@ test("the button says the current company and its kind, and tells whether the li
 test("the open list has one link per company, the current one marked", () => {
   assert.equal(picker.match(/<a /g).length, 3);
   assert.equal(picker.match(/aria-checked="true"/g).length, 1);
-  assert.match(picker, /<a class="pitem" role="menuitemradio" aria-checked="true" href="index\.html\?co=b#deals"[^>]*><b>Company B<\/b><span>Capacity-constrained<\/span><\/a>/);
+  assert.match(picker, /<a class="pitem" role="menuitemradio" aria-checked="true" href="index\.html\?co=b#deals"[^>]*><b>Six Chairs Inc\.<\/b><span>Capacity-constrained<\/span><\/a>/);
 });
 
 test("each link goes to the same page and hash with its own company", () => {
-  assert.match(picker, /href="index\.html#deals"[^>]*><b>Company A<\/b><span>Demand-limited/);
-  assert.match(picker, /href="index\.html\?co=c#deals"[^>]*><b>Company C<\/b><span>Demand-limited/);
+  assert.match(picker, /href="index\.html#deals"[^>]*><b>Hasty Hare Labs<\/b><span>Demand-limited/);
+  assert.match(picker, /href="index\.html\?co=c#deals"[^>]*><b>Tortoise Mutual<\/b><span>Demand-limited/);
 });
 
 test("the picker escapes what the manifest says", () => {
@@ -114,18 +114,18 @@ test("a missing company file names the company and keeps the manifest", async ()
   assert.equal(r.doc, null);
   assert.equal(r.company, b);
   assert.equal(r.manifest, manifest);
-  assert.equal(r.error, "Company B could not be loaded.");
+  assert.equal(r.error, "Six Chairs Inc. could not be loaded.");
 });
 
 test("a network failure is the same as a missing file", async () => {
   const r = await loadCompany(serve({ "data/companies.json": manifest, "data/demand_limited_1.json": new Error("offline") }), "");
-  assert.equal(r.error, "Company A could not be loaded.");
+  assert.equal(r.error, "Hasty Hare Labs could not be loaded.");
 });
 
 test("a file at another schema version is refused, naming the company", async () => {
   const r = await loadCompany(serve({ "data/companies.json": manifest, "data/demand_limited_4.json": { schema_version: SCHEMA_VERSION - 1 } }), "?co=c");
   assert.equal(r.doc, null);
-  assert.equal(r.error, "Company C has data this page cannot read.");
+  assert.equal(r.error, "Tortoise Mutual has data this page cannot read.");
 });
 
 test("with no manifest and no document the page says so plainly", async () => {
