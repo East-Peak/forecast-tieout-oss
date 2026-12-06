@@ -5,6 +5,7 @@ from datetime import date
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 from engine.harness.planning.engine import OpenDealExpectation
 from engine.harness.scripts import overview_data as od
@@ -58,7 +59,7 @@ def doc(**over):
 
 def test_the_document_carries_the_history_and_the_per_deal_forecast_at_schema_nine():
     d = doc()
-    assert d["schema_version"] == screen_data.SCHEMA_VERSION == 9
+    assert d["schema_version"] == screen_data.SCHEMA_VERSION == 10
     assert (
         d["history"]["scope"] == "new-business"
         and d["history"]["window"]["as_of"] == d["meta"]["as_of"]
@@ -144,3 +145,73 @@ def test_the_runs_open_book_tie_runs_in_the_document_and_a_wrong_figure_fails_it
     assert failed == [
         "deal_forecast_monthly_cents_equal_the_runs_open_book:current_spell"
     ]
+
+
+# ---- the deals behind the figures ----------------------------------------------------------------
+
+
+def test_the_open_deal_rows_carry_the_crm_close_date_as_known_at_the_as_of_date():
+    deals = od.index_deals(
+        [("p1", D("2025-03-01"), "admission"), ("p2", D("2025-03-01"), "admission")],
+        [("p1", D("2025-03-01"), 1500, D("2025-09-15")), ("p2", D("2025-03-01"), 2500, None)],
+        {},
+    )  # fmt: skip
+    d = doc_with({x.id: x for x in deals})
+    rows = {r["id"]: r for r in d["deals"]["open"]}
+    assert rows["p1"]["close_date"] == "2025-09-15" and rows["p2"]["close_date"] is None
+    assert "close_date" in d["deals"]["definitions"]
+    assert "close_date" not in d["deals"]["closed_won"][0]
+
+
+def doc_with(deals):
+    history = {**sources(), "deals": {**sources()["deals"], **deals}}
+    return screen_data.assemble(meta(), small_bridge(), BOOK, evidence_input(), SOURCES, explore_input(history=history))  # fmt: skip
+
+
+def deal_list_checks(d):
+    return {
+        c["name"]: c
+        for c in d["checks"]
+        if "deal_list" in c["name"]
+        or "deal_index" in c["name"]
+        or "one_cause" in c["name"]
+        or "open_deal_close" in c["name"]
+    }
+
+
+def test_the_deal_list_checks_run_and_pass_with_the_right_kinds():
+    d = doc()
+    checks = deal_list_checks(d)
+    assert {
+        "history_bridge_deal_lists_equal_their_causes:FY2025 Q2",
+        "history_bridge_each_deal_has_one_cause:FY2025 Q2",
+        "history_bridge_deal_lists_reconcile_entries_and_exits:FY2025 Q2",
+        "history_week_deal_lists_equal_the_weeks_figures",
+        "history_deal_index_resolves_every_listed_deal_once",
+        "history_open_deal_close_dates_give_the_next_quarters_closing_deals",
+    } <= set(checks)
+    assert all(c["status"] == "ok" for c in checks.values()), checks
+    tie = checks["history_open_deal_close_dates_give_the_next_quarters_closing_deals"]
+    assert tie["kind"] == screen_data.INDEPENDENT
+    assert (
+        checks["history_week_deal_lists_equal_the_weeks_figures"]["kind"]
+        == screen_data.CONSISTENCY
+    )
+
+
+@pytest.mark.parametrize(
+    ("edit", "name"),
+    [
+        (lambda h: h["bridges"][0]["bridge"]["causes"][0]["items"].pop(), "history_bridge_deal_lists_equal_their_causes:FY2025 Q2"),
+        (lambda h: next(w for w in h["weeks"] if w["deals"]["admissions"])["deals"]["admissions"].pop(), "history_week_deal_lists_equal_the_weeks_figures"),
+        (lambda h: h.update(deal_index=[]), "history_deal_index_resolves_every_listed_deal_once"),
+    ],
+)  # fmt: skip
+def test_a_list_that_disagrees_with_its_figure_fails_its_check_by_name(edit, name):
+    d = doc()
+    edit(d["history"])
+    failed = {
+        c["name"]
+        for c in screen_data.blocking(screen_data.run_checks(copy.deepcopy(d)))
+    }
+    assert name in failed

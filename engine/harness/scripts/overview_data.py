@@ -48,6 +48,7 @@ import json
 import math
 from collections import defaultdict
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
@@ -135,6 +136,9 @@ class Deal:
     events: tuple
     points: tuple
     lane_intervals: tuple
+    lane: str | None = (
+        None  # the deal's latest lane as the record names it, for the index of deals behind the figures
+    )
 
     def status_on(self, day: date) -> str | None:
         """open, won, lost or deleted at the end of `day`; None before the deal existed."""
@@ -175,9 +179,17 @@ class Daily:
     lost: list
     lost_cents: list
     lost_without_amount: list
+    ids: dict = dataclass_field(
+        default_factory=dict
+    )  # series -> day offset -> [(opportunity, cents or None)], kept with the counts
 
 
-FIELDS = tuple(Daily.__dataclass_fields__)[1:]
+FIELDS = tuple(f for f in Daily.__dataclass_fields__ if f not in ("start", "ids"))
+LISTED = {
+    "admissions": "admissions",
+    "won": "won",
+    "lost": "lost",
+}  # the series whose deals a week lists
 
 
 # ---- calendars -----------------------------------------------------------------------------------
@@ -229,6 +241,7 @@ def daily_activity(admitted: dict, rows, deals: dict, start: date, end: date) ->
     admitted; `rows` are the `Latest` rows; `deals` give the amount on record on the admission day."""
     n = (end - start).days + 1
     d = Daily(start, *([0] * n for _ in FIELDS))
+    d.ids = {series: defaultdict(list) for series in LISTED}
     for opp, day in admitted.items():
         if not start <= day <= end:
             continue
@@ -237,6 +250,7 @@ def daily_activity(admitted: dict, rows, deals: dict, start: date, end: date) ->
         d.admissions[i] += 1
         d.admissions_cents[i] += amount or 0
         d.admissions_without_amount[i] += amount is None
+        d.ids["admissions"][i].append((opp, amount))
     for r in rows:
         if r.close_date is None or not start <= r.close_date <= end:
             continue
@@ -247,16 +261,29 @@ def daily_activity(admitted: dict, rows, deals: dict, start: date, end: date) ->
         getattr(d, side)[i] += 1
         getattr(d, f"{side}_cents")[i] += r.amount_cents or 0
         getattr(d, f"{side}_without_amount")[i] += r.amount_cents is None
+        d.ids[side][i].append((r.opp, r.amount_cents))
     return d
 
 
-def rollup(daily: Daily, spans) -> list[dict]:
-    """Each (first day, last day) span as the sum of its days."""
+def _listed(pairs, key) -> list[dict]:
+    """(deal, cents) pairs as rows, largest first (a deal with no amount last), then by id."""
+    return [{"id": i, "cents": c} for i, c in sorted(pairs, key=key)]
+
+
+def rollup(daily: Daily, spans, deals: bool = False) -> list[dict]:
+    """Each (first day, last day) span as the sum of its days; with `deals`, also the deals behind its admissions, wins and
+    losses, taken from the same days (`cents` is the amount the day's figure counted, null where it counted none)."""
     out = []
     for a, b in spans:
         i, j = (a - daily.start).days, (b - daily.start).days + 1
-        out.append({"start": a.isoformat(), "end": b.isoformat(), "days": j - i,
-                    **{f: sum(getattr(daily, f)[i:j]) for f in FIELDS}})  # fmt: skip
+        row = {"start": a.isoformat(), "end": b.isoformat(), "days": j - i,
+               **{f: sum(getattr(daily, f)[i:j]) for f in FIELDS}}  # fmt: skip
+        if deals:
+            row["deals"] = {
+                series: _listed((p for k in range(i, j) for p in daily.ids[series].get(k, ())), lambda p: (-(p[1] or 0), p[1] is None, p[0]))
+                for series in LISTED
+            }  # fmt: skip
+        out.append(row)
     return out
 
 
@@ -338,6 +365,13 @@ def _cause(deal: Deal, opening: date, closing: date, quarter) -> str | None:
     return None
 
 
+def _faces(pairs) -> list[dict]:
+    return [
+        {"id": i, "face_cents": c}
+        for i, c in sorted(pairs, key=lambda p: (-p[1], p[0]))
+    ]
+
+
 def quarter_bridge(
     deals: dict, quarter: tuple[date, date], start: date, end: date
 ) -> dict:
@@ -345,6 +379,13 @@ def quarter_bridge(
     the end of `end`, split by the one cause of each deal's change. Money only: a deal with no amount is listed beside."""
     opening = start - timedelta(days=1)
     found = {c: [0, 0] for c in (*CAUSES, UNEXPLAINED)}
+    behind = {
+        c: [] for c in found
+    }  # each cause's deals with their signed cents, from the same pass as the counts
+    held = {
+        "opening": [],
+        "closing": [],
+    }  # the priced deals at each end with their face value
     ends = {
         "opening": [0, 0, 0],
         "closing": [0, 0, 0],
@@ -362,12 +403,15 @@ def quarter_bridge(
                 ends[name][amount is None] += 1
                 ends[name][2] += amount or 0
                 cents[name] = amount or 0
+                if amount is not None:
+                    held[name].append((deal.id, amount))
                 if name == "closing" and amount is None:
                     unpriced.append(deal.id)
         if cents["opening"] != cents["closing"]:
             cause = _cause(deal, opening, end, quarter) or UNEXPLAINED
             found[cause][0] += 1
             found[cause][1] += cents["closing"] - cents["opening"]
+            behind[cause].append((deal.id, cents["closing"] - cents["opening"]))
             if cause in MOVES and deal.amount_on(opening) != deal.amount_on(end):
                 differs[cause][0] += 1
                 differs[cause][1] += (deal.amount_on(end) or 0) - (
@@ -378,20 +422,28 @@ def quarter_bridge(
         ends["closing"],
     )
     moved = sum(v[1] for v in found.values())
+    by_change = lambda p: (-abs(p[1]), p[0])
     return {
         "window": {"opening_date": opening.isoformat(), "closing_date": end.isoformat()},
-        "opening": {"count": first, "face_cents": opening_cents},
-        "closing": {"count": last, "face_cents": closing_cents},
+        "opening": {"count": first, "face_cents": opening_cents, "items": _faces(held["opening"])},
+        "closing": {"count": last, "face_cents": closing_cents, "items": _faces(held["closing"])},
         "causes": [{"cause": c, "label": CAUSE_LABELS[c], "deals": found[c][0], "cents": found[c][1],
-                    **({"amount_differs": {"deals": differs[c][0], "cents": differs[c][1]}} if c in MOVES else {})}
+                    **({"amount_differs": {"deals": differs[c][0], "cents": differs[c][1]}} if c in MOVES else {}),
+                    "items": _listed(behind[c], by_change)}
                    for c in CAUSES if found[c][0]],
-        "unexplained": {"deals": found[UNEXPLAINED][0], "cents": found[UNEXPLAINED][1]},
+        "unexplained": {"deals": found[UNEXPLAINED][0], "cents": found[UNEXPLAINED][1], "items": _listed(behind[UNEXPLAINED], by_change)},
         "residual_cents": opening_cents + moved - closing_cents,
         "closes": opening_cents + moved == closing_cents,
         "without_amount": {"opening": no_first, "closing": no_last, "deals": sorted(unpriced)},
     }  # fmt: skip
 
 
+DEAL_INDEX_BASIS = (
+    "the deals named by the weeks' lists (`deals`) and the bridges' lists (`items`) that the document's `deals` block has no row for, "
+    "as the record stands at the as-of date: `status` is the latest (open, won, lost, deleted), `close_date` the CRM close date "
+    "(the effective close for a won or lost deal), `amount_cents` the latest amount on record. A deal in a list is in the "
+    "index or in the `deals` block, never both; its amount in a list is the figure that list's own total counted"
+)
 EVIDENCE_OPEN_BASIS = (
     "the same week ends read by the evidence layer's own open-deal query (not this module's predicate, nor its amount reading), kept to the same "
     "population: the new-business opportunities of this block; count and the face value of the known amounts on record"
@@ -409,9 +461,59 @@ def _evidence_part(weeks_read) -> dict:
 # ---- the block -----------------------------------------------------------------------------------
 
 
-def history_block(sources: dict, start: date, as_of: date) -> dict:
+def _referenced(weeks_rows, bridges) -> set:
+    ids = {i["id"] for w in weeks_rows for lists in w["deals"].values() for i in lists}
+    for item in bridges:
+        b = item["bridge"]
+        ids |= {
+            i["id"]
+            for c in (*b["causes"], b["unexplained"], b["opening"], b["closing"])
+            for i in c["items"]
+        }
+    return ids
+
+
+STATUS_OF_STAGE = {"Closed Won": "won", "Closed Lost": "lost"}
+
+
+def deal_index(ids, deals: dict, latest_rows, as_of: date, segment=None) -> list[dict]:
+    """One row for each of `ids`, the minimum a drawer row needs, as the record stands at the as-of date: the document's
+    own names (`segment`, `source_lane`, `created`, `amount_cents`), the latest `status` (open, won, lost or deleted) and the
+    CRM `close_date` (the effective close for a won or lost deal). The lane is null where the record names none. A deal with no
+    history of its own is described by its latest row alone."""
+    rows = {r.opp: r for r in latest_rows}
+    out = []
+    for i in sorted(ids):
+        deal, row = deals.get(i), rows.get(i)
+        lane = deal.lane if deal else None
+        close = deal.close_on(as_of) if deal else row.close_date if row else None
+        out.append({
+            "id": i,
+            "segment": segment(lane) if lane and segment else None,
+            "source_lane": lane,
+            "status": deal.status_on(as_of) if deal else STATUS_OF_STAGE.get(row.stage, "open") if row else None,
+            "created": min(d for d, _ in deal.events).isoformat() if deal and deal.events else None,
+            "close_date": close.isoformat() if close else None,
+            "amount_cents": deal.amount_on(as_of) if deal else row.amount_cents if row else None,
+        })  # fmt: skip
+    return out
+
+
+def close_dates(deals: dict, as_of: date) -> dict:
+    """Each deal's CRM close date as known at the end of `as_of` (ISO, or None where none is known)."""
+    return {
+        i: (d.close_on(as_of).isoformat() if d.close_on(as_of) else None)
+        for i, d in deals.items()
+    }
+
+
+def history_block(
+    sources: dict, start: date, as_of: date, described=(), segment=None
+) -> dict:
     """The history block from `sources`: `deals` (id -> Deal), `admitted` (opportunity -> counted day) and `latest`
-    (the `Latest` rows). Pure: nothing is read or estimated here."""
+    (the `Latest` rows). Pure: nothing is read or estimated here. `described` are the deals the document already has rows
+    for (the index leaves them out: a list names such a deal by its id alone); `segment` turns a lane into the document's
+    segment name."""
     deals, daily = (
         sources["deals"],
         daily_activity(
@@ -419,6 +521,7 @@ def history_block(sources: dict, start: date, as_of: date) -> dict:
         ),
     )
     spans = weeks(start, as_of)
+    weekly = rollup(daily, spans, deals=True)
     current, upcoming = quarters(as_of)
     window_start = current[1]
     bridges = []
@@ -438,7 +541,7 @@ def history_block(sources: dict, start: date, as_of: date) -> dict:
         "series": SERIES,
         "activity_basis": ACTIVITY_BASIS,
         "daily": {"start": start.isoformat(), **{f: list(getattr(daily, f)) for f in FIELDS}},
-        "weeks": rollup(daily, spans),
+        "weeks": weekly,
         "monthly": [{"month": label, **row} for (label, a, b), row in zip(months(start, as_of), rollup(daily, [(a, b) for _, a, b in months(start, as_of)]), strict=True)],
         "open_balance": {
             "weeks": [open_balance(deals, b) for _, b in spans],
@@ -449,6 +552,8 @@ def history_block(sources: dict, start: date, as_of: date) -> dict:
         "bridges": bridges,
         "bridge_basis": BRIDGE_BASIS,
         "bridge_precedence": list(CAUSES),
+        "deal_index_basis": DEAL_INDEX_BASIS,
+        "deal_index": deal_index(_referenced(weekly, bridges) - set(described), deals, sources["latest"], as_of, segment),
     }  # fmt: skip
 
 
@@ -570,21 +675,30 @@ def extract_folders(root, when: date) -> list[Path]:
     return found
 
 
-def index_deals(events, points, lane_coverage: dict) -> list[Deal]:
+def index_deals(
+    events, points, lane_coverage: dict, lanes: dict | None = None
+) -> list[Deal]:
     """`Deal`s from the flat rows: `events` are (opportunity, day, kind) in the order they happened, `points` are
-    (opportunity, day, amount cents, close date) in order, `lane_coverage` maps an opportunity to its covered-lane intervals."""
+    (opportunity, day, amount cents, close date) in order, `lane_coverage` maps an opportunity to its covered-lane intervals,
+    `lanes` an opportunity to its latest lane name."""
     by_events, by_points = defaultdict(list), defaultdict(list)
     for opp, day, kind in events:
         by_events[opp].append((day, kind))
     for opp, day, cents, close in points:
         by_points[opp].append((day, cents, close))
     return [
-        Deal(opp, tuple(sorted(by_events[opp], key=lambda e: e[0])), tuple(sorted(by_points[opp], key=lambda p: p[0])), lane_coverage.get(opp, ()))
+        Deal(opp, tuple(sorted(by_events[opp], key=lambda e: e[0])), tuple(sorted(by_points[opp], key=lambda p: p[0])), lane_coverage.get(opp, ()), (lanes or {}).get(opp))
         for opp in by_events
     ]  # fmt: skip
 
 
-def read_sources(store, as_of: date, known_at: datetime, lane_coverage: dict) -> dict:
+def read_sources(
+    store,
+    as_of: date,
+    known_at: datetime,
+    lane_coverage: dict,
+    lanes: dict | None = None,
+) -> dict:
     """The deals and the latest rows of the new-business opportunities, read once from the evidence store as of `as_of`
     and the knowledge instant `known_at` (the one knowledge date of the document)."""
     asof = make_asof(store, as_of, known_at)
@@ -602,7 +716,7 @@ def read_sources(store, as_of: date, known_at: datetime, lane_coverage: dict) ->
     )  # fmt: skip
     return {
         "latest": [Latest(opp, stage, close, None if cents is None else int(cents)) for opp, stage, close, cents in rows],
-        "deals": {d.id: d for d in index_deals(events, points, lane_coverage)},
+        "deals": {d.id: d for d in index_deals(events, points, lane_coverage, lanes)},
     }  # fmt: skip
 
 
@@ -635,6 +749,18 @@ def lane_coverage(deals, lanes) -> dict[str, tuple]:
     return {opp: tuple(runs) for opp, runs in found.items()}
 
 
+def latest_lanes(deals) -> dict[str, str]:
+    """Each deal's latest lane name from the deal observations' lane history."""
+    order = sorted(
+        range(len(deals.lane_deal)),
+        key=lambda r: (deals.lane_deal[r], deals.lane_valid_from[r]),
+    )
+    return {
+        str(deals.deal_ids[deals.lane_deal[r]]): deals.lanes[deals.lane_index[r]]
+        for r in order
+    }
+
+
 def evidence_open_balances(store, days, known_at: datetime, ids: set) -> list[dict]:
     """The open deals at the end of each of `days`, from the evidence layer's own queries (`AsOf.open_ids`, and each open
     deal's `AsOf.field_at` for its Amount on that day), kept to `ids`, the new-business opportunities of the history block:
@@ -664,7 +790,11 @@ def history_sources(
     store = load(extract_folders(root, as_of))
     known_at = datetime(as_of.year, as_of.month, as_of.day, 23, 59, 59)
     found = read_sources(
-        store, as_of, known_at, lane_coverage(deal_observations, lanes)
+        store,
+        as_of,
+        known_at,
+        lane_coverage(deal_observations, lanes),
+        latest_lanes(deal_observations),
     )
     admitted = {
         r["id"]: date.fromisoformat(r["counted"] or r["created"]) for r in records
@@ -718,7 +848,103 @@ def _row(
             "compared": compared, "basis": basis, "reason": reason}  # fmt: skip
 
 
-def history_comparisons(history: dict, funnel: dict | None) -> list[dict]:
+OPEN_ROWS_BASIS = "the open deal rows of the document's deals block (the forecast's open book), each with its CRM close date as known at the as-of date"
+
+
+def _deal_list_rows(
+    history: dict, described: set | None, open_rows: list[dict] | None
+) -> list[dict]:
+    """The checks that the deals listed behind a figure are the figure: each list's length and total against its count and
+    dollars, one cause per deal, entries and exits against the two ends, every listed deal described in exactly one place,
+    and the open deal rows' close dates against the next quarter's closing population."""
+    rows, described = [], set(described or ())
+    for item in history["bridges"]:
+        label, b = item["quarter"]["label"], item["bridge"]
+        gaps = [
+            abs(len(c["items"]) - c["deals"])
+            + abs(sum(i["cents"] for i in c["items"]) - c["cents"])
+            for c in (*b["causes"], b["unexplained"])
+        ]
+        gaps += [abs(len(b[e]["items"]) - b[e]["count"]) + abs(sum(i["face_cents"] for i in b[e]["items"]) - b[e]["face_cents"]) for e in ("opening", "closing")]  # fmt: skip
+        rows.append(
+            _row(
+                f"history_bridge_deal_lists_equal_their_causes:{label}",
+                max(gaps),
+                0,
+                len(gaps),
+                "cents",
+            )
+        )
+        listed = [i["id"] for c in (*b["causes"], b["unexplained"]) for i in c["items"]]
+        rows.append(
+            _row(
+                f"history_bridge_each_deal_has_one_cause:{label}",
+                len(listed) - len(set(listed)),
+                0,
+                len(listed),
+            )
+        )
+        face = {
+            e: {i["id"]: i["face_cents"] for i in b[e]["items"]}
+            for e in ("opening", "closing")
+        }
+        stray = [i["id"] for c in b["causes"] for i in c["items"] if i["cents"] != face["closing"].get(i["id"], 0) - face["opening"].get(i["id"], 0)]  # fmt: skip
+        changed = {
+            i
+            for i in {*face["opening"], *face["closing"]}
+            if face["opening"].get(i, 0) != face["closing"].get(i, 0)
+        }
+        rows.append(_row(f"history_bridge_deal_lists_reconcile_entries_and_exits:{label}", len(stray) + len(changed - set(listed)), 0, len(changed)))  # fmt: skip
+    gaps = [
+        abs(len(w["deals"][s]) - w[s]) + abs(sum(i["cents"] or 0 for i in w["deals"][s]) - w[f"{s}_cents"]) + abs(sum(i["cents"] is None for i in w["deals"][s]) - w[f"{s}_without_amount"])
+        for w in history["weeks"] for s in LISTED
+    ]  # fmt: skip
+    rows.append(
+        _row(
+            "history_week_deal_lists_equal_the_weeks_figures",
+            max(gaps, default=0),
+            0,
+            len(gaps),
+            "cents",
+        )
+    )
+    index = [r["id"] for r in history["deal_index"]]
+    referenced = _referenced(history["weeks"], history["bridges"])
+    unresolved = len(referenced - set(index) - described) + len(set(index) & described) + len(index) - len(set(index)) + len(set(index) - referenced)  # fmt: skip
+    rows.append(
+        _row(
+            "history_deal_index_resolves_every_listed_deal_once",
+            unresolved,
+            0,
+            len(referenced),
+        )
+    )
+    ahead = history["bridges"][-1]
+    start, end = ahead["quarter"]["start"], ahead["quarter"]["end"]
+    wanted = {
+        r["id"]
+        for r in open_rows or ()
+        if "close_date" in r and r["close_date"] and start <= r["close_date"] <= end
+    }
+    closing = {i["id"] for i in ahead["bridge"]["closing"]["items"]} | set(
+        ahead["bridge"]["without_amount"]["deals"]
+    )
+    missing, extra = wanted - closing, closing - wanted
+    # the book leaves out the deals with no known lane: those, and only those, may be in the population without a row
+    gap = len(missing) + max(
+        0, len(extra) - ahead["population"]["closing"]["without_lane"]
+    )
+    rows.append(_row("history_open_deal_close_dates_give_the_next_quarters_closing_deals", gap, 0, sum("close_date" in r for r in open_rows or ()),
+                     basis=OPEN_ROWS_BASIS, reason="the open deal rows were not supplied with close dates", kind=TIE))  # fmt: skip
+    return rows
+
+
+def history_comparisons(
+    history: dict,
+    funnel: dict | None,
+    described: set | None = None,
+    open_rows: list[dict] | None = None,
+) -> list[dict]:
     """The block's reconciliations, as rows of (name, left, right, unit, compared) that `screen_data` turns into checks:
     weeks and months are sums of the days; months and the year to date equal the Funnel's actuals (closed months only: the
     Funnel states no actual for the part month); each bridge closes to the cent with nothing unexplained and ends at the
@@ -812,7 +1038,7 @@ def history_comparisons(history: dict, funnel: dict | None) -> list[dict]:
             len(gap),
         )
     )
-    return rows
+    return rows + _deal_list_rows(history, described, open_rows)
 
 
 def deal_forecast_comparisons(

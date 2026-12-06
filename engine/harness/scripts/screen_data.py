@@ -89,7 +89,7 @@ from engine.harness.scripts.backtest_dev import (
     generate_company,
 )
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 FISCAL_YEAR_START_MONTH = 2
 ROUNDING_TOLERANCE_CENTS = 100
 RATE_TOLERANCE = 1e-9
@@ -2836,7 +2836,12 @@ def _overview_checks(doc: dict) -> list[dict]:
     if _usable(doc.get("history") or {"status": "unavailable"}):
         checks += [
             _comparison(r)
-            for r in overview_data.history_comparisons(doc["history"], funnel)
+            for r in overview_data.history_comparisons(
+                doc["history"],
+                funnel,
+                _described(deals) if deals and _usable(deals) else None,
+                deals["open"] if deals and _usable(deals) else None,
+            )
         ]
     forecast = doc.get("deal_forecast") or {"status": "unavailable"}
     if _usable(forecast):
@@ -2947,12 +2952,33 @@ def _link_items(doc: dict) -> None:
             entry["scenario_id"] = i if i in doc["scenario_by_item"] else None
 
 
-def history_block(sources: dict | None, b: GapBridge) -> dict:
-    """The history block for the as-of date and fiscal year of the bridge, or why there is none."""
+def history_block(sources: dict | None, b: GapBridge, described=()) -> dict:
+    """The history block for the as-of date and fiscal year of the bridge, or why there is none. `described` are the deals
+    the document's deals block has rows for."""
     if sources is None:
         return unavailable("the deal history was not supplied")
     start = date(b.fiscal_year, FISCAL_YEAR_START_MONTH, 1)
-    return overview_data.history_block(sources, start, date.fromisoformat(b.as_of))
+    return overview_data.history_block(
+        sources, start, date.fromisoformat(b.as_of), described, _segment
+    )
+
+
+def _described(deals: dict) -> set:
+    """The ids of the deals the deals block has rows for."""
+    return {r["id"] for name in ("closed_won", "open") for r in deals.get(name, ())}
+
+
+def attach_close_dates(deals: dict, history: dict | None, as_of: date) -> None:
+    """Give each open deal row its CRM close date as known at the as-of date (null where none), read from the history's deals."""
+    if not history or "open" not in deals:
+        return
+    known = overview_data.close_dates(history["deals"], as_of)
+    for row in deals["open"]:
+        row["close_date"] = known.get(row["id"])
+    deals["definitions"] = {
+        **deals["definitions"],
+        "close_date": "open: the deal's CRM close date as known at the as-of date, null where none is recorded; the open deals with a close date in a quarter are the deals behind that quarter's bridge closing population (less the deals with no known lane, which the forecast's open book leaves out)",
+    }
 
 
 def assemble(
@@ -2970,6 +2996,7 @@ def assemble(
     item = pick_item(b, focus) if focus else None
     ev, explore = evidence or {}, explore or {}
     grid = grid_blocks(b, book)
+    deals = deals_block(explore.get("deals"), grid, date.fromisoformat(b.as_of))
     supplied = dict(explore.get("evidence") or {})
     if item and item.metric == "win_rate" and evidence is not None:
         supplied[item_id(item)] = evidence
@@ -2997,16 +3024,22 @@ def assemble(
         "scenario": scenario_block(b, item, legacy=True),
         "monthly": monthly_blocks(explore.get("monthly")),
         "forecast_composition": composition_blocks(explore.get("composition"), grid),
-        "deals": deals_block(explore.get("deals"), grid, date.fromisoformat(b.as_of)),
+        "deals": deals,
         "evidence_by_item": evidence_by_item(b, supplied),
         "scenario_by_item": scenario_by_item(b),
         "reconciliation_sources": sources,
         "sensitivity": sensitivity_block(sensitivity),
-        "history": history_block(explore.get("history"), b),
+        "history": history_block(
+            explore.get("history"), b, _described(deals) if _usable(deals) else ()
+        ),
         "deal_forecast": explore.get("deal_forecast")
         or unavailable("the run's per-deal expectation was not supplied"),
     }
     attribute_deals(doc["deals"], (explore.get("funnel") or {}).get("facts"))
+    if _usable(deals):
+        attach_close_dates(
+            doc["deals"], explore.get("history"), date.fromisoformat(b.as_of)
+        )
     doc["funnel"] = funnel_blocks(explore.get("funnel"), b, doc["evidence_by_item"])
     _link_items(doc)
     doc["checks"] = run_checks(doc)
