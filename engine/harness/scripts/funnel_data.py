@@ -271,7 +271,7 @@ def _plan_cell(
                     year,
                     to_date,
                     "derived",
-                    f"sum of the stated {_words(metric)} lines of {n} plan lines that name no segment or source, since there is no stated total line",
+                    f"sum of the {n} stated {_words(metric)} plan lines that name no segment or source, since the plan states no total",
                     plan.unmapped_months(metric, months),
                 )
         if implied[0] is not None:

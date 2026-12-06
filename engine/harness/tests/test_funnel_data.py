@@ -351,7 +351,7 @@ def test_a_plan_with_no_total_line_is_derived_by_summing_the_stated_lines_with_t
 def test_a_total_is_derived_from_lines_that_name_no_segment_or_source():
     c = cell(block(), "total", "mqls")
     assert (c["plan"], c["plan_to_date"], c["plan_basis"]) == (36.0, 18.0, "derived")
-    assert "2 lanes" in c["plan_note"]
+    assert "sum of the 2 stated" in c["plan_note"]
 
 
 def test_a_plan_stated_for_part_of_the_window_is_not_summed_and_the_implied_run_stands_in():
@@ -2014,7 +2014,7 @@ def test_seed_one_every_estimate_says_what_it_stands_on_and_the_source_level_rat
     assert paid["excluded"] == [
         {
             "lane": "Enterprise / Paid",
-            "reason": "no MQLs in the window, so this segment and source's demand is not MQL-driven",
+            "reason": "no MQLs in the window: this lane's demand is not MQL-driven",
         }
     ]
     assert paid["window"]["offers_per_mql_months"] == ["2024-06", "2025-05"]
@@ -2035,7 +2035,7 @@ def test_seed_one_every_estimate_says_what_it_stands_on_and_the_source_level_rat
     ]  # the two older orders have the same case
     assert (
         cycle["comparable"] is False
-        and "not the same statistic" in cycle["comparable_reason"]
+        and "different statistics" in cycle["comparable_reason"]
     )
     assert (
         cell(funnel, "group:Marketing/Enterprise", "sales_cycle_median")[

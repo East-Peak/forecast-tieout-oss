@@ -779,7 +779,7 @@ def _mql(ctx: _Ctx) -> list[Assumption]:
             float(s.arrivals.values[i, idx].sum()),
         )
         if mqls == 0:
-            why[lane] = "no MQLs in the window, so this segment and source's demand is not MQL-driven"
+            why[lane] = "no MQLs in the window: this lane's demand is not MQL-driven"
             continue
         data[lane] = Counts(arrivals, mqls)
     pooled = (
