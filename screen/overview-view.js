@@ -29,10 +29,11 @@ function burnUpHtml(doc) {
     ${poly("ov-plan", c.lines.plan)}${poly("ov-fc", c.lines.forecast)}${poly("ov-act", c.lines.actual)}
     ${c.endLabels.map((l) => `<text class="ov-end ${l.key}" x="${l.x.toFixed(1)}" y="${l.y.toFixed(1)}" text-anchor="${l.anchor}">${esc(l.text)}</text>`).join("")}
   </svg>`;
-  const marks = c.marks.map((m, i) => mark(m.id, m.tip, m.label, `ov-pt ${c.months[i].closed ? "shut" : "ahead"}`, `left:${pct((m.x / c.width) * 100)};top:${pct((m.y / c.height) * 100)}`)).join("");
+  const step = c.marks.length > 1 ? c.marks[1].x - c.marks[0].x : c.right - c.left;
+  const marks = c.marks.map((m, i) => mark(m.id, m.tip, m.label, `ov-band ${c.months[i].closed ? "shut" : "ahead"}`, `left:${pct(((m.x - step / 2) / c.width) * 100)};width:${pct((step / c.width) * 100)};--y:${pct((m.y / c.height) * 100)}`)).join("");
   return `<section class="ov-card"><div class="ov-head"><h2>Bookings burn-up</h2><span class="ov-sub">Cumulative, fiscal year, by month</span>
     <span class="ov-key"><span><i class="ov-ln"></i> Actual</span><span><i class="ov-ln dash"></i> Forecast</span><span><i class="ov-ln thin"></i> Plan</span></span></div>
-    <div class="ov-plot" style="aspect-ratio:${c.width}/${c.height}">${svg}${marks}</div>
+    <div class="ov-plot" style="aspect-ratio:${c.width}/${c.height};--t:${pct((c.top / c.height) * 100)};--b:${pct(((c.height - c.zero) / c.height) * 100)}">${svg}${marks}</div>
     <div class="ov-sub">No range is drawn around the forecast. How far it has been off before is on <a href="scorecard.html">Forecast accuracy</a>.</div></section>`;
 }
 
@@ -62,7 +63,8 @@ function weeklyHtml(doc) {
     .join("");
   const l = w.line;
   const pts = l.points.map((p) => `${(p.x * 7.6).toFixed(1)},${(p.y * 0.8).toFixed(1)}`).join(" ");
-  const dots = l.points.map((p) => mark(p.id, p.tip, p.label, `ov-pt ahead${p.peak ? " peak" : ""}`, `left:${pct(p.x)};top:${pct(p.y)}`)).join("");
+  const gap = l.points.length > 1 ? l.points[1].x - l.points[0].x : 100;
+  const dots = l.points.map((p) => mark(p.id, p.tip, p.label, `ov-band ahead${p.peak ? " peak" : ""}`, `left:${pct(p.x - gap / 2)};width:${pct(gap)};--y:${pct(p.y)}`)).join("");
   const align = (x) => (x < 12 ? "left:0" : x > 88 ? "right:0" : `left:${pct(x)};transform:translateX(-50%)`);
   return `<section class="ov-card"><div class="ov-head"><h2>Pipeline build by week</h2><span class="ov-sub">${esc(notes(doc).weekly)}</span>
     <span class="ov-key"><span><i class="ov-sw" style="background:var(--series-2)"></i>Created</span><span><i class="ov-sw" style="background:var(--peak)"></i>Won</span><span><i class="ov-sw" style="background:var(--line-strong)"></i>Lost</span></span></div>

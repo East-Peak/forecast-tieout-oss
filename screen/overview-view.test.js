@@ -40,3 +40,13 @@ test("a drawer with deal lists lays each list under its title, an empty one sayi
   const html = overviewDrawerHtml(d);
   assert.ok(html.includes("Won: 1 deal, $0.01M") && html.includes("add up to the figure") && html.includes("None."));
 });
+
+test("each burn-up month and each open-pipeline week is a full-height band, so hovering anywhere over it shows the crosshair", () => {
+  const bands = [...html.matchAll(/<button type="button" class="ov-band[^"]*" style="([^"]*)"[^>]*data-ov="(month|open):/g)];
+  assert.equal(bands.length, 12 + 27);
+  for (const b of bands) assert.match(b[1], /^left:-?[\d.]+%;width:[\d.]+%;--y:[\d.]+%$/);
+  const widths = bands.slice(0, 12).map((b) => Number(b[1].match(/width:([\d.]+)%/)[1]));
+  assert.ok(widths.every((w) => Math.abs(w - widths[0]) < 0.02) && widths[0] > 5, "months tile the plot");
+  assert.match(html, /class="ov-plot" style="aspect-ratio:[^"]*;--t:[\d.]+%;--b:[\d.]+%"/);
+  assert.ok(!html.includes('class="ov-pt'), "no small point targets remain");
+});

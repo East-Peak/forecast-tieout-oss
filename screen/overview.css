@@ -36,13 +36,16 @@
 .ov-fc { fill: none; stroke: var(--peak); stroke-width: 2.5; stroke-dasharray: 6 5; }
 .ov-act { fill: none; stroke: var(--peak); stroke-width: 3; }
 .ov-plot.line .ov-act { stroke-width: 2; }
-/* a mark on a chart: an invisible target with a small dot; the dot grows on hover and focus */
-.ov-pt { position: absolute; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; }
-.ov-pt::after { content: ""; position: absolute; inset: 6px; border-radius: 50%; border: 2px solid var(--peak); background: var(--paper); }
-.ov-pt.shut::after { background: var(--peak); }
-.ov-plot.line .ov-pt::after { inset: 8px; border-width: 0; background: var(--peak); opacity: 0; }
-.ov-plot.line .ov-pt.peak::after { opacity: 1; }
-.ov-pt:hover::after, .ov-pt:focus-visible::after { inset: 4px; opacity: 1 !important; }
+/* a mark on a chart: a full-height band over its month or week; hovering anywhere in it draws a vertical line and grows the dot */
+.ov-band { position: absolute; top: 0; bottom: 0; padding: 0; border: 0; background: none; cursor: pointer; }
+.ov-band::before { content: ""; position: absolute; left: 50%; top: var(--t, 0%); bottom: var(--b, 0%); border-left: 1px solid var(--ink-3); opacity: 0; }
+.ov-band::after { content: ""; position: absolute; left: 50%; top: var(--y); width: 8px; height: 8px; margin: -4px 0 0 -4px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--peak); background: var(--paper); }
+.ov-band.shut::after { background: var(--peak); }
+.ov-plot.line .ov-band::after { width: 4px; height: 4px; margin: -2px 0 0 -2px; border-width: 0; background: var(--peak); opacity: 0; }
+.ov-plot.line .ov-band.peak::after { opacity: 1; }
+.ov-band:hover::before, .ov-band:focus-visible::before { opacity: 1; }
+.ov-band:hover::after, .ov-band:focus-visible::after { width: 12px; height: 12px; margin: -6px 0 0 -6px; opacity: 1; }
+.ov-plot.line .ov-band:hover::after, .ov-plot.line .ov-band:focus-visible::after { width: 8px; height: 8px; margin: -4px 0 0 -4px; }
 /* column walks */
 .ov-cols { display: flex; padding-top: 4px; }
 .ov-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 4px; text-align: center !important; border-radius: var(--radius-control); }
