@@ -282,7 +282,7 @@ def test_every_deals_whole_change_goes_to_one_cause():
         "deleted_or_restored": (2, -25000 + 60000),
         "close_date_known_or_unknown": (2, 90000 - 11000),
     }
-    assert b["unexplained"] == {"deals": 0, "cents": 0}
+    assert b["unexplained"] == {"deals": 0, "cents": 0, "items": []}
 
 
 def test_the_bridge_closes_to_the_cent_and_its_endpoints_are_the_open_balances_of_the_same_population():
@@ -347,7 +347,7 @@ def test_a_deal_no_rule_can_explain_is_counted_as_unexplained_and_the_bridge_say
         ((D("2025-01-01"), None),),
     )
     b = od.quarter_bridge({"odd": odd}, QUARTER, D("2025-05-01"), AS_OF)
-    assert b["unexplained"] == {"deals": 1, "cents": -100}
+    assert (b["unexplained"]["deals"], b["unexplained"]["cents"]) == (1, -100)
     assert b["closes"] is True  # the cents are accounted for, in the open
 
 

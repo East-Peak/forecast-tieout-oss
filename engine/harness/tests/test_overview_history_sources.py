@@ -269,6 +269,12 @@ def test_each_history_comparison_says_whether_it_is_arithmetic_or_a_tie_to_a_fig
         "history_bridge_endpoints_equal_open_balances": "arithmetic",
         "history_open_balance_at_as_of_equals_last_week_end": "arithmetic",
         "history_open_balance_equals_evidence_open_deals_at_week_end": "tie",
+        "history_bridge_deal_lists_equal_their_causes": "arithmetic",
+        "history_bridge_each_deal_has_one_cause": "arithmetic",
+        "history_bridge_deal_lists_reconcile_entries_and_exits": "arithmetic",
+        "history_week_deal_lists_equal_the_weeks_figures": "arithmetic",
+        "history_deal_index_resolves_every_listed_deal_once": "arithmetic",
+        "history_open_deal_close_dates_give_the_next_quarters_closing_deals": "tie",
     }
     rows = od.history_comparisons(block, funnel_of(block))
     assert all(r["basis"] for r in rows if r["kind"] == "tie")
