@@ -1,0 +1,5 @@
+[
+  {"id": "a", "label": "Company A", "kind": "Demand-limited", "file": "demand_limited_1.json"},
+  {"id": "b", "label": "Company B", "kind": "Capacity-constrained", "file": "capacity_constrained_9.json"},
+  {"id": "c", "label": "Company C", "kind": "Demand-limited", "file": "demand_limited_4.json"}
+]
