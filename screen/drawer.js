@@ -421,7 +421,7 @@ const sentences = (list) => list.map((n) => `<div class="small">${esc(n.charAt(0
 function renderFigures(d) {
   const boxes = boxesHtml(d.boxes);
   return `${head(d.title, `${d.crumb} · ${d.period.name}`)}${pageFilters(d.pageFilters)}<div class="rates${d.boxes.length === 2 ? " two" : ""}">${boxes}</div>${scopeLine(d.scopeNotes)}
-    ${d.rate?.resolution ? resolutionBar(d.rate.resolution) : ""}${sentences(d.notes)}${d.lanes ? laneList(d.lanes) : ""}${methodBlock(sentences(d.method))}`;
+    ${d.rate?.resolution ? resolutionBar(d.rate.resolution) : ""}${d.rate?.grid ? rateGridHtml(d.rate) : ""}${sentences(d.notes)}${d.lanes ? laneList(d.lanes) : ""}${methodBlock(sentences(d.method))}`;
 }
 
 /** How the deals of the scope resolved: one bar of won, lost and unresolved (hatched), the counts under it. No list of those deals exists, so the parts are not controls. */
@@ -454,11 +454,39 @@ export function drawerModel(doc, funnel, drawer, { row, stage, period, filters =
     const known = { evidence: new Set([...Object.keys(doc.evidence_by_item ?? {}), ...Object.keys(doc.scenario_by_item ?? {})]) };
     return seriesDrawer(doc, funnel, row, stage, period, { mode: ui.chart, records: ui.records, filters }, known);
   }
-  const rate = rateView(doc.funnel, row, stage.id, filters);
+  const rate = rateView(doc.funnel, row, stage, filters);
   return { ...figuresDrawer(funnel, row, stage, period, { counts: !rate?.resolution }), rate, pageFilters: filterChips(filters).map((c) => c.label) };
 }
 
 export function drawerHtml(drawer, model) {
   const inner = drawer.kind === "item" ? renderItemDrawer(model) : drawer.kind === "series" ? renderSeriesDrawer(model) : renderFigures(model);
   return `<aside class="drawer" role="dialog" aria-modal="false" aria-labelledby="dtitle">${inner}</aside>`;
+}
+
+// ---- the segment by source grid of a rate ----------------------------------------------------------------------------
+
+const GOOD_WORDS = { win_rate: ["above the overall rate", "below"], sales_cycle_median: ["under the overall cycle", "over"] };
+
+/** A button that opens the drawer of a lane, a source or a segment: the same rate, one row of the funnel. */
+const laneButton = (target, stage, cls, inner, title = "") =>
+  `<button type="button" class="${cls}" data-action="lane" data-row="${esc(target.row)}" data-hierarchy="${esc(target.hierarchy)}" data-stage="${esc(stage)}" data-key="lane:${esc(target.hierarchy)}:${esc(target.row)}:${esc(stage)}"${title ? ` title="${esc(title)}"` : ""}>${inner}</button>`;
+
+function rateCell(c, tick, r) {
+  if (!c) return `<td class="none">no deals</td>`;
+  if (c.none) return `<td class="none">no deals</td>`;
+  const inner = `<span class="lbar"><i style="width:${c.share}%"></i>${tick === null ? "" : `<b class="tick" style="left:${tick}%"></b>`}</span><span class="lv">${esc(c.text)}</span><span class="ls">${esc(c.sub)}</span>`;
+  return `<td>${laneButton(c.target, r.stage, `lc ${c.tone}${c.thin ? " thin" : ""}`, inner, `${c.segment}, ${c.source}: ${c.sub}${r.stage === "win_rate" ? " resolved" : ""}`)}</td>`;
+}
+
+/** Rows are sources, columns segments; each cell the lane's own figure on a shared scale, the dashed tick the scope's overall figure. A single column is a list. */
+function rateGridHtml(r) {
+  const g = r.grid;
+  const [above, below] = GOOD_WORDS[r.stage];
+  const wide = g.columns.length > 1;
+  const name = wide ? "by segment and source" : "by source";
+  const head = wide ? `<thead><tr><th scope="col">Source</th>${g.columns.map((seg, i) => `<th scope="col">${laneButton(g.columnTargets[i], r.stage, "name", esc(seg))}</th>`).join("")}</tr></thead>` : "";
+  const body = g.rows.map((row) => `<tr><th scope="row">${laneButton(row.target, r.stage, "name", esc(row.source))}</th>${row.cells.map((c) => rateCell(c, g.tick, r)).join("")}</tr>`).join("");
+  return `<div class="rategrid"><h3>${esc(r.title)} ${name}</h3>
+    <div class="legend"><span><i class="sw good"></i>${above}</span><span><i class="sw bad"></i>${below}</span><span><i class="sw thin"></i>fewer than 20 resolved</span><span><i class="sw dash"></i>overall</span></div>
+    <table>${head}<tbody>${body}</tbody></table></div>`;
 }

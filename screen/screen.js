@@ -5,6 +5,7 @@ import { dealView } from "./deal-model.js";
 import { dealDrawerHtml } from "./deal-view.js";
 import { ui, esc, drawerModel, drawerHtml } from "./drawer.js";
 import { openingTable } from "./series-drawer.js";
+import { openTarget } from "./rate-grid-model.js";
 import { dimensionName, moveDimension, nudge, orderText, removeDim, addDim, addChoices, expandAll, expandLabel, expandedChips } from "./pivot-model.js";
 import { applyOrder, moveSibling, nudgeSibling, moveText, siblingsOf, promoteOf, normalizeOrder } from "./lane-order.js";
 import { installTips } from "./tip.js";
@@ -470,6 +471,18 @@ const actions = {
     ui.support = false;
     go({ cell: same ? null : { row, stage } });
     if (!same) $app.querySelector(".close")?.focus();
+  },
+  // a lane, source or segment of a rate's grid: the same rate's drawer for that row (its row order and splits open with it)
+  lane(el) {
+    const { row, hierarchy, stage } = el.dataset;
+    ui.table = openingTable(stage, period);
+    ui.records = null;
+    ui.how = false;
+    ui.support = false;
+    go(openTarget(state, funnel, { row, hierarchy }, stage));
+    const panel = $app.querySelector(".drawer");
+    if (panel) panel.scrollTop = 0;
+    $app.querySelector(".close")?.focus();
   },
   close: closeDrawer,
   deal: (el) => openDeal(el.dataset.dealId),

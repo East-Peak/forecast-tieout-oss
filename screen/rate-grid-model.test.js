@@ -49,3 +49,151 @@ test("the parts are drawn in proportion, a part with no deals is left out, and t
   assert.equal(none.deals, 0);
   assert.deepEqual(none.parts, []);
 });
+
+// ---- the segment by source grid -----------------------------------------------------------------------------------
+
+import { rateGrid } from "./rate-grid-model.js";
+
+const stageOf = (doc, id) => doc.funnel.stages.find((s) => s.id === id);
+const gridOf = (doc, rowId, stageId = "win_rate", h = "segment", filters = {}) => {
+  const row = rowOf(doc, rowId, h);
+  return rateGrid(doc.funnel, row, stageOf(doc, stageId), rateScope(doc.funnel, row, filters));
+};
+const cellOf = (g, source, segment) => g.rows.find((r) => r.source === source).cells[g.columns.indexOf(segment)];
+
+test("the total row's grid has a column per segment and a row per source, the busiest source first, the unrecorded source left out", () => {
+  const { doc } = docs[0];
+  const g = gridOf(doc, "total");
+  assert.deepEqual(g.columns, ["Enterprise", "Mid-Market", "SMB"]);
+  assert.deepEqual(g.rows.map((r) => r.source), ["Paid", "BDR Outbound", "Inbound", "Events", "Partner", "AE Self-Sourced", "ABM"]);
+});
+
+test("a cell has its lane's rate, its counts, and a bar scaled to the largest rate shown", () => {
+  const { doc } = docs[0];
+  const g = gridOf(doc, "total");
+  const c = cellOf(g, "Inbound", "Mid-Market");
+  assert.deepEqual([c.text, c.sub, c.deals, c.won, c.resolved, c.thin], ["30.8%", "32 won of 117", 129, 32, 117, false]);
+  const best = Math.max(...g.rows.flatMap((r) => r.cells).filter((x) => x?.deals > 0).map((x) => x.value));
+  assert.equal(c.share, 100);
+  assert.ok(Math.abs(cellOf(g, "Paid", "SMB").share - (cellOf(g, "Paid", "SMB").value / best) * 100) < 1e-9);
+});
+
+test("a lane with no deals says so, a lane with no rate is left out, and a thin lane is flagged", () => {
+  const { doc } = docs[0];
+  const g = gridOf(doc, "total");
+  assert.equal(cellOf(g, "Paid", "Enterprise").none, true);
+  assert.equal(cellOf(g, "Paid", "Enterprise").text, undefined);
+  assert.equal(cellOf(g, "Inbound", "Enterprise").thin, true);
+  assert.equal(cellOf(g, "Inbound", "Enterprise").sub, "0 won of 1");
+  assert.ok(!g.rows.some((r) => r.source === "Unknown"));
+});
+
+test("the tick is the scope's overall rate on the bar's scale; a lane at or above it is good, below it bad", () => {
+  const { doc } = docs[0];
+  const g = gridOf(doc, "total");
+  const overall = rowOf(doc, "total").cells.win_rate.modeled;
+  assert.equal(g.overall, overall);
+  const best = Math.max(...g.rows.flatMap((r) => r.cells).filter((x) => x?.deals > 0).map((x) => x.value));
+  assert.ok(Math.abs(g.tick - (overall / best) * 100) < 1e-9);
+  for (const c of g.rows.flatMap((r) => r.cells).filter((x) => x && !x.none)) assert.equal(c.tone, c.value >= overall ? "good" : "bad");
+});
+
+test("for the sales cycle, days are the bar and a lane at or under the overall cycle is good", () => {
+  const { doc } = docs[0];
+  const g = gridOf(doc, "total", "sales_cycle_median");
+  const overall = rowOf(doc, "total").cells.sales_cycle_median.modeled;
+  assert.equal(g.overall, overall);
+  const c = cellOf(g, "Paid", "Mid-Market");
+  assert.deepEqual([c.text, c.sub], ["76 d", "62 won"]);
+  for (const x of g.rows.flatMap((r) => r.cells).filter((x) => x && !x.none)) assert.equal(x.tone, x.value <= overall ? "good" : "bad");
+});
+
+test("a segment row shows its own column, a source row its own sources, a lane no grid", () => {
+  const { doc } = docs[0];
+  const seg = gridOf(doc, "Mid-Market");
+  assert.deepEqual(seg.columns, ["Mid-Market"]);
+  assert.equal(seg.rows.length, 7);
+  const grp = gridOf(doc, "group:Sales", "win_rate", "source_group");
+  assert.deepEqual(grp.columns, ["Enterprise", "Mid-Market", "SMB"]);
+  assert.deepEqual(grp.rows.map((r) => r.source).sort(), ["AE Self-Sourced", "BDR Outbound"]);
+  assert.equal(gridOf(doc, "Mid-Market/Marketing/Paid"), null);
+});
+
+test("every grid's counts add up to the deals of its scope, for all three companies, every row, both rates", () => {
+  for (const { label, doc } of docs) {
+    for (const h of ["segment", "source_group", "source-segment"]) {
+      for (const row of hierarchyView(doc.funnel, h).rows) {
+        const scope = rateScope(doc.funnel, row);
+        const r = resolution(doc.funnel, scope);
+        for (const stageId of ["win_rate", "sales_cycle_median"]) {
+          const g = rateGrid(doc.funnel, row, stageOf(doc, stageId), scope);
+          if (!g) continue;
+          const cells = g.rows.flatMap((x) => x.cells).filter(Boolean);
+          assert.equal(cells.reduce((n, c) => n + c.deals, 0), r.deals, `${label} ${row.id} ${stageId}`);
+          assert.equal(cells.reduce((n, c) => n + c.won, 0), r.won, `${label} ${row.id} ${stageId}`);
+          for (const c of cells.filter((x) => !x.none)) assert.ok(c.share >= 0 && c.share <= 100 + 1e-9, `${label} ${row.id}`);
+        }
+      }
+    }
+  }
+});
+
+test("every cell and header of every grid opens the row of its own lane, source or segment, in the row order that has it", () => {
+  const scopeOf = (doc, t) => {
+    const row = hierarchyView(doc.funnel, t.hierarchy).rows.find((r) => r.id === t.row);
+    assert.ok(row, `${t.hierarchy} ${t.row} exists`);
+    return rateScope(doc.funnel, row);
+  };
+  let cells = 0;
+  for (const { label, doc } of docs) {
+    for (const row of hierarchyView(doc.funnel, "segment").rows) {
+      const g = rateGrid(doc.funnel, row, stageOf(doc, "win_rate"), rateScope(doc.funnel, row));
+      if (!g) continue;
+      g.columns.forEach((seg, i) => assert.deepEqual(scopeOf(doc, g.columnTargets[i]), { segments: [seg], sources: null }, `${label} ${seg}`));
+      for (const r of g.rows) {
+        assert.deepEqual(scopeOf(doc, r.target), { segments: null, sources: [r.source] }, `${label} ${r.source}`);
+        r.cells.forEach((c, i) => {
+          if (!c || c.none) return;
+          cells++;
+          assert.deepEqual(scopeOf(doc, c.target), { segments: [g.columns[i]], sources: [r.source] }, `${label} ${g.columns[i]} ${r.source}`);
+        });
+      }
+    }
+  }
+  assert.ok(cells > 100);
+});
+
+test("a lane is a source row under its segment's source group; a source across segments is a row of the source-first order", () => {
+  const { doc } = docs[0];
+  const g = gridOf(doc, "total");
+  assert.deepEqual(cellOf(g, "Paid", "Mid-Market").target, { hierarchy: "segment", row: "Mid-Market/Marketing/Paid" });
+  assert.deepEqual(g.rows[0].target, { hierarchy: "source-segment", row: "source-segment:Paid" });
+  assert.deepEqual(g.columnTargets[1], { hierarchy: "segment", row: "Mid-Market" });
+});
+
+// ---- opening a target ---------------------------------------------------------------------------------------------
+
+import { decodeRoute } from "./route.js";
+import { openTarget } from "./rate-grid-model.js";
+
+test("opening a lane from the total opens its drawer on the page, its segment and group open above it, the period kept", () => {
+  const { doc } = docs[0];
+  const state = decodeRoute("#cell-total-winrate-todate", doc.funnel);
+  const next = openTarget(state, doc.funnel, { hierarchy: "segment", row: "Mid-Market/Marketing/Paid" }, "win_rate");
+  assert.deepEqual(next.cell, { row: "Mid-Market/Marketing/Paid", stage: "win_rate" });
+  assert.equal(next.period, "todate");
+  assert.ok(next.lanes.includes("Mid-Market") && next.lanes.includes("Mid-Market/Marketing"));
+});
+
+test("opening a source across segments switches the rows to the order that states it; a row too deep for the splits in use opens them", () => {
+  const { doc } = docs[0];
+  const state = decodeRoute("#cell-total-winrate", doc.funnel);
+  const bySource = openTarget(state, doc.funnel, { hierarchy: "source-segment", row: "source-segment:Paid" }, "win_rate");
+  assert.equal(bySource.hierarchy, "source-segment");
+  assert.deepEqual(bySource.cell, { row: "source-segment:Paid", stage: "win_rate" });
+  const shallow = decodeRoute("#rows-segment-cell-total-winrate", doc.funnel);
+  assert.equal(shallow.dims.length, 1);
+  const lane = openTarget(shallow, doc.funnel, { hierarchy: "segment", row: "SMB/Marketing/Paid" }, "win_rate");
+  assert.deepEqual(lane.cell, { row: "SMB/Marketing/Paid", stage: "win_rate" });
+  assert.equal(lane.dims.length, 3);
+});
