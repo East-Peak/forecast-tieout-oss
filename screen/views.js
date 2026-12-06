@@ -1,5 +1,5 @@
 // The tie-out pages behind the sidebar: deals, plan assumptions with the gap bridge, checks. Same view models as ever.
-import { buildView, segmentDetail, cellDrawer, checksView } from "./model.js";
+import { buildView, segmentDetail, gapSteps, cellDrawer, checksView } from "./model.js";
 import { ui, esc, show, pctStyle, renderTable } from "./drawer.js";
 import { checkFamilies, notCompared } from "./checks-model.js";
 
@@ -32,13 +32,16 @@ function renderItem(v, it, d, extra = "") {
 
 function renderExpansion(doc, v, r) {
   const d = segmentDetail(doc, r.name, { active: ui.active });
-  const parts = d.parts
-    .map(
-      (p) => `<div class="part"><i class="sw" style="background:${p.color}"></i>
-        <span><span class="t">${esc(p.title)}</span><br><span class="n">${esc(p.note)}</span></span>
-        <span class="v ${p.tone === "neutral" ? "" : p.tone}"${p.reason ? ` title="${esc(p.reason)}"` : ""}>${esc(p.text)}${p.substituted ? "*" : ""}</span></div>`,
-    )
-    .join("");
+  const g = gapSteps(doc, r.name);
+  const pc = (n) => `${Number((n * 100).toFixed(2))}%`;
+  const row = (s, cls, name, swatch) => {
+    const edge = s.side === "left" ? `right:${pc(1 - s.left)};margin-right:6px` : `left:${pc(s.left + s.width)};margin-left:6px`;
+    const tone = s.tone === "neutral" ? "" : ` ${s.tone}`;
+    return `<div class="${cls}"><span class="sl"${s.note ? ` title="${esc(s.note)}"` : ""}>${swatch}<span>${esc(name)}</span></span>
+      <span class="strack"><i class="szero" style="left:${pc(g.zero)}"></i><i class="sbar" style="left:${pc(s.left)};width:${pc(s.width)};background:${swatch ? s.color : "var(--ink)"}"></i><span class="sval${tone}" style="${edge}"${s.reason ? ` title="${esc(s.reason)}"` : ""}>${esc(s.text)}${s.substituted ? "*" : ""}</span></span></div>`;
+  };
+  const parts =
+    g.steps.map((s) => row(s, "step", s.label, `<i class="sw" style="background:${s.color}"></i>`)).join("") + row(g.total, "step sum", "Gap to plan", "");
   const reconcile = d.reconciles ? "" : `Unreconciled: ${esc(d.difference)} cents`;
   const items = d.items.map((it) => renderItem(v, it, d)).join("");
   const smaller = d.smaller.count
@@ -48,8 +51,7 @@ function renderExpansion(doc, v, r) {
   return `<div class="expand">
     <div>
       <div class="xhead"><h3>${esc(d.heading)}</h3><span class="small">${reconcile}</span></div>
-      ${parts}
-      <div class="part sum"><span></span><span>Gap to plan</span><span class="v">${esc(d.total.text)}</span></div>
+      <div class="steps">${parts}</div>
     </div>
     <div class="items">
       <div class="cols thead"><h3>Assumptions</h3><span class="r">Plan</span><span class="r">Evidence</span>

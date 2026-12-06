@@ -535,6 +535,51 @@ function partRows(doc, name) {
   });
 }
 
+const STEP_NOTE_MAX = 60;
+const LABEL_ROOM = 0.22; // share of the axis kept free past a bar end that carries its printed value
+
+/**
+ * The gap bridge as signed steps: each part floats from the running total before it to the running total after it,
+ * zero parts left out, then the net as one bar from zero. Positions are fractions (0..1) of one shared dollar axis that
+ * keeps room past the bar ends for the printed values: a step that widens the gap prints to its right, one that narrows it to its left.
+ */
+export function gapSteps(doc, name) {
+  const gap = doc.grid[name].gap_cents;
+  let run = 0;
+  const steps = partRows(doc, name)
+    .filter((p) => p.cents)
+    .map((p) => {
+      const from = run;
+      run += p.cents;
+      return {
+        id: p.key,
+        label: p.title,
+        color: p.color,
+        cents: p.cents,
+        from,
+        to: run,
+        text: p.text,
+        tone: p.tone,
+        substituted: p.substituted,
+        reason: p.reason,
+        note: p.note.length <= STEP_NOTE_MAX ? p.note : null,
+      };
+    });
+  const total = { cents: gap, from: 0, to: gap, text: fmtSignedMillions(gap), tone: gapTone(gap) };
+  const all = [...steps, total];
+  const ends = [0, ...all.flatMap((s) => [s.from, s.to])];
+  const lo = Math.min(...ends);
+  const hi = Math.max(...ends);
+  const left = lo < 0 || all.some((s) => s.cents < 0) ? LABEL_ROOM : 0;
+  const right = hi > 0 || all.some((s) => s.cents > 0) ? LABEL_ROOM : 0;
+  const at = (c) => left + ((c - lo) / ((hi - lo) || 1)) * (1 - left - right);
+  const place = (s) => {
+    const a = at(Math.min(s.from, s.to));
+    return { ...s, left: a, width: at(Math.max(s.from, s.to)) - a, side: s.cents < 0 ? "left" : "right" };
+  };
+  return { steps: steps.map(place), total: place(total), zero: at(0) };
+}
+
 const MONTH_FULL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 export function segmentDetail(doc, name, { active = null } = {}) {
