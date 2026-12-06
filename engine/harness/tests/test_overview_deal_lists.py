@@ -227,3 +227,110 @@ def test_the_latest_lane_of_each_deal_is_the_last_row_of_its_lane_history():
         lane_valid_from=np.array(["2025-01-01", "2025-03-01", "2025-02-01"], dtype="datetime64[D]"),
     )  # fmt: skip
     assert od.latest_lanes(obs) == {"a": "Y;2", "b": "X;1"}
+
+
+TIE = "history_open_deal_close_dates_give_the_next_quarters_closing_deals"
+
+
+def lane_less_world():
+    """The bridge world with two next-quarter deals that have no known lane: the open book would not list them."""
+    deals = bridge_world()
+    for oid in ("steady", "out"):
+        d = deals[oid]
+        deals[oid] = od.Deal(d.id, d.events, d.points, ())
+    return deals
+
+
+def next_quarter_rows(block, deals, skip=()):
+    ahead = block["bridges"][1]
+    dates = od.close_dates(deals, AS_OF)
+    return [{"id": i, "close_date": dates[i]} for i, d in deals.items() if d.status_on(AS_OF) == "open" and i not in skip], ahead  # fmt: skip
+
+
+def test_the_closing_population_names_the_deals_with_no_known_lane_by_id():
+    deals = lane_less_world()
+    block = od.history_block(
+        {"admitted": {}, "latest": [], "deals": deals}, FY_START, AS_OF
+    )
+    for item in block["bridges"]:
+        closing = item["population"]["closing"]
+        assert len(closing["without_lane_ids"]) == closing["without_lane"]
+    assert set(block["bridges"][0]["population"]["closing"]["without_lane_ids"]) == {
+        "steady"
+    }
+    assert set(block["bridges"][1]["population"]["closing"]["without_lane_ids"]) == {
+        "out"
+    }
+
+
+def test_the_close_date_check_is_exact_by_identity_the_closing_ids_are_the_rows_plus_the_lane_less_ids():
+    deals = lane_less_world()
+    block = od.history_block(
+        {"admitted": {}, "latest": [], "deals": deals}, FY_START, AS_OF
+    )
+    rows, _ = next_quarter_rows(block, deals, skip={"steady", "out"})
+    run = lambda b, r: {
+        x["name"]: x for x in od.history_comparisons(b, None, set(), r)
+    }[TIE]
+    assert run(block, rows)["left"] == 0
+
+
+def test_a_wrong_id_with_the_same_count_fails_the_close_date_check():
+    deals = lane_less_world()
+    block = od.history_block(
+        {"admitted": {}, "latest": [], "deals": deals}, FY_START, AS_OF
+    )
+    rows, _ = next_quarter_rows(block, deals, skip={"steady", "out"})
+    run = lambda b, r: {
+        x["name"]: x for x in od.history_comparisons(b, None, set(), r)
+    }[TIE]
+    assert run(block, rows)["left"] == 0
+    closing = block["bridges"][1]["population"]["closing"]
+    assert closing["without_lane_ids"] == ["out"]
+    closing["without_lane_ids"] = [
+        "steady"
+    ]  # one id, as the count says, but not the deal the book left out
+    assert (
+        closing["without_lane"] == len(closing["without_lane_ids"])
+        and run(block, rows)["left"] > 0
+    )
+    closing["without_lane_ids"] = []  # fewer left out than the book dropped
+    assert run(block, rows)["left"] > 0
+
+
+def test_the_close_date_check_is_a_tie_only_on_the_id_population_and_says_so():
+    block = full_block()
+    row = {r["name"]: r for r in od.history_comparisons(block, None, set(), [])}[TIE]
+    assert row["kind"] == "tie"
+    assert "same call" in row["basis"] and "not independent" in row["basis"]
+
+
+def test_the_index_status_is_the_commercial_status_so_a_closed_row_without_a_usable_close_date_is_open():
+    no_date = od.Deal(
+        "nd",
+        ((D("2025-03-01"), "admission"),),
+        ((D("2025-03-01"), 100, None),),
+        (),
+        "A;s",
+    )
+    late = od.Deal("late", ((D("2025-03-01"), "admission"),), ((D("2025-03-01"), 100, D("2025-09-01")),), (), "A;s")  # fmt: skip
+    rows = [latest("nd", "Closed Won", "2025-03-01", 100)._replace(close_date=None), latest("late", "Closed Lost", "2025-09-01", 100)]  # fmt: skip
+    got = {
+        r["id"]: r
+        for r in od.deal_index(
+            ["nd", "late"], {"nd": no_date, "late": late}, rows, AS_OF
+        )
+    }
+    assert got["nd"]["status"] == "open" and got["late"]["status"] == "open"
+    assert (
+        "commercial status" in od.DEAL_INDEX_BASIS
+        and "not the latest recorded CRM stage" in od.DEAL_INDEX_BASIS
+    )
+
+
+def test_the_index_basis_says_the_lane_is_governed_attribution_and_null_means_unknown_or_outside_the_model():
+    basis = od.DEAL_INDEX_BASIS
+    assert (
+        "governed attribution" in basis
+        and "unknown or outside the model's coverage" in basis
+    )
