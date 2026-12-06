@@ -301,11 +301,16 @@ def _selected(deal: Deal, day: date, quarter) -> bool:
 
 
 def open_balance(
-    deals: dict, day: date, quarter: tuple[date, date] | None = None
+    deals: dict,
+    day: date,
+    quarter: tuple[date, date] | None = None,
+    name_lane_less: bool = False,
 ) -> dict:
     """The commercially open deals at the end of `day`: their count and the face value of the known amounts, with the
-    deals that have no amount and the deals with no known lane on that day counted apart (they stay in the count)."""
+    deals that have no amount and the deals with no known lane on that day counted apart (they stay in the count); with
+    `name_lane_less`, the ids of the latter too (`without_lane_ids`, sorted)."""
     count = cents = no_amount = no_lane = no_lane_cents = 0
+    lane_less = []
     for deal in deals.values():
         if not _selected(deal, day, quarter):
             continue
@@ -316,8 +321,10 @@ def open_balance(
         if not deal.lane_known_on(day):
             no_lane += 1
             no_lane_cents += amount or 0
+            lane_less.append(deal.id)
     return {"date": day.isoformat(), "count": count, "face_cents": cents, "without_amount": no_amount,
-            "without_lane": no_lane, "without_lane_face_cents": no_lane_cents}  # fmt: skip
+            "without_lane": no_lane, "without_lane_face_cents": no_lane_cents,
+            **({"without_lane_ids": sorted(lane_less)} if name_lane_less else {})}  # fmt: skip
 
 
 # ---- the quarter bridge --------------------------------------------------------------------------
@@ -440,9 +447,14 @@ def quarter_bridge(
 
 DEAL_INDEX_BASIS = (
     "the deals named by the weeks' lists (`deals`) and the bridges' lists (`items`) that the document's `deals` block has no row for, "
-    "as the record stands at the as-of date: `status` is the latest (open, won, lost, deleted), `close_date` the CRM close date "
-    "(the effective close for a won or lost deal), `amount_cents` the latest amount on record. A deal in a list is in the "
-    "index or in the `deals` block, never both; its amount in a list is the figure that list's own total counted"
+    "as the record stands at the as-of date. `status` is the commercial status (open, won, lost, deleted) under the rule that "
+    "gives the counts, not the latest recorded CRM stage: a closing counts only on its effective close date, so a deal recorded "
+    "Closed Won or Closed Lost with no close date, or one after the as-of date, is `open`. `close_date` is the CRM close date "
+    "as known at the as-of date (the effective close for a won or lost deal), `amount_cents` the latest amount on record. "
+    "`segment` and `source_lane` are governed attribution from the deal observations (which may be as of the deal's creation); "
+    "null means unknown or outside the model's coverage (a lane outside the model's lane axis is not carried), not that the record "
+    "names none. A deal in a list is in the index or in the `deals` block, never both; its amount in a list is the figure that "
+    "list's own total counted"
 )
 EVIDENCE_OPEN_BASIS = (
     "the same week ends read by the evidence layer's own open-deal query (not this module's predicate, nor its amount reading), kept to the same "
@@ -531,7 +543,7 @@ def history_block(
             "quarter": {"label": label, "start": first.isoformat(), "end": last.isoformat()},
             "bridge": bridge,
             "population": {"opening": open_balance(deals, window_start - timedelta(days=1), (first, last)),
-                           "closing": open_balance(deals, as_of, (first, last))},
+                           "closing": open_balance(deals, as_of, (first, last), name_lane_less=True)},
         })  # fmt: skip
     return {
         "basis": BASIS,
@@ -848,7 +860,12 @@ def _row(
             "compared": compared, "basis": basis, "reason": reason}  # fmt: skip
 
 
-OPEN_ROWS_BASIS = "the open deal rows of the document's deals block (the forecast's open book), each with its CRM close date as known at the as-of date"
+OPEN_ROWS_BASIS = (
+    "the ids of the open deal rows of the document's deals block (the forecast's open book) with a CRM close date in the quarter, "
+    "against the quarter's closing population (the bridge's closing deals, priced and unpriced): equal, apart from exactly the "
+    "closing deals named as having no known lane, which the book leaves out. Only this population of ids is independent evidence: "
+    "the close dates are read by the same call (`Deal.close_on`) that selects the bridge's population, so they are not independent"
+)
 
 
 def _deal_list_rows(
@@ -929,11 +946,9 @@ def _deal_list_rows(
     closing = {i["id"] for i in ahead["bridge"]["closing"]["items"]} | set(
         ahead["bridge"]["without_amount"]["deals"]
     )
-    missing, extra = wanted - closing, closing - wanted
-    # the book leaves out the deals with no known lane: those, and only those, may be in the population without a row
-    gap = len(missing) + max(
-        0, len(extra) - ahead["population"]["closing"]["without_lane"]
-    )
+    # the book leaves out the deals with no known lane: the population is the rows' ids and exactly those ids
+    left_out = set(ahead["population"]["closing"].get("without_lane_ids", ()))
+    gap = len(closing ^ (wanted | left_out)) + len(wanted & left_out)
     rows.append(_row("history_open_deal_close_dates_give_the_next_quarters_closing_deals", gap, 0, sum("close_date" in r for r in open_rows or ()),
                      basis=OPEN_ROWS_BASIS, reason="the open deal rows were not supplied with close dates", kind=TIE))  # fmt: skip
     return rows
