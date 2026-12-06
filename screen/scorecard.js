@@ -16,7 +16,7 @@ const esc = (s) =>
 
 const shell = (inner) => `<div class="shell">${sidebarHtml({
   current: "accuracy",
-  href: (view) => (view === "funnel" ? "index.html" : `index.html#${view}`),
+  href: (view) => (view === "overview" ? "index.html" : `index.html#${view}`),
   checksPending: true,
   note: "Synthetic companies",
 })}<div class="main">${inner}</div></div>`;

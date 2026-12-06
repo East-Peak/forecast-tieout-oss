@@ -11,7 +11,7 @@ const CAP = 100; // rows painted before "show all"
  * What the open drawer remembers between renders: its table's sort and filters, the what-if, the open "how".
  * `page` and `chart` mirror the URL hash (screen.js sets them before each render); `menu` is the open filter menu.
  */
-export const ui = { table: {}, how: false, support: false, active: null, small: false, unused: false, item: null, segment: null, page: null, chart: "monthly", records: null, menu: null };
+export const ui = { table: {}, how: false, support: false, active: null, small: false, unused: false, item: null, segment: null, page: null, chart: "monthly", records: null, menu: null, ov: null };
 
 export const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -35,7 +35,7 @@ Object.assign(COL_WIDTH, {
 const PAGE_WIDTH = { segment: "104px", prob: "80px" };
 const FIT_WIDTH = { id: "110px", source: "minmax(0,1.2fr)", stage: "minmax(0,1fr)", closed: "82px", created: "82px", status: "52px", cycle: "40px", amount: "62px", expected: "72px" };
 
-function head(title, subtitle) {
+export function head(title, subtitle) {
   return `<div class="dhead"><div class="grow"><div class="small">${esc(subtitle)}</div><h2 id="dtitle">${esc(title)}</h2></div>
     <button type="button" class="close" data-action="close" aria-label="Close"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 2l10 10M12 2L2 12"/></svg></button></div>`;
 }

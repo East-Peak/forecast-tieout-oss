@@ -7,7 +7,7 @@ const hrefs = (view) => `index.html#${view}`;
 
 test("the sidebar lists the views and the trust pages, and marks the current one", () => {
   const html = sidebarHtml({ current: "accuracy", href: hrefs, checks: "665 of 665", note: "Synthetic company" });
-  for (const label of ["Funnel", "Deals", "Plan assumptions", "Forecast accuracy", "Checks"]) assert.ok(html.includes(label), label);
+  for (const label of ["Overview", "Funnel", "Pipeline", "Plan assumptions", "Forecast accuracy", "Checks"]) assert.ok(html.includes(label), label);
   assert.equal(html.match(/aria-current="page"/g).length, 1);
   assert.match(html, /<a class="nav" href="scorecard.html" aria-current="page"[^>]*>[\s\S]*Forecast accuracy/);
   assert.match(html, /href="index.html#deals"/);

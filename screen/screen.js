@@ -6,9 +6,12 @@ import { openingTable } from "./series-drawer.js";
 import { dimensionName, moveDimension, nudge, orderText, removeDim, addDim, addChoices, expandAll, expandLabel, expandedChips } from "./pivot-model.js";
 import { applyOrder, moveSibling, nudgeSibling, moveText, siblingsOf, promoteOf, normalizeOrder } from "./lane-order.js";
 import { installTips } from "./tip.js";
+import { decodeRoute, encodeRoute } from "./route.js";
+import { overviewHtml, overviewDrawerHtml } from "./overview-view.js";
+import { drawerFor } from "./overview-model.js";
 import { sidebarHtml } from "./shell.js";
 import { dealsHtml, assumptionsHtml, checksHtml } from "./views.js";
-import { forecastUses, cellFigures, cellTitle, drawerFor, visibleStages, funnelRows, toggleLane, encodeHash, decodeHash, headline, displayLabel, totalLabel, legendLabels, gridLevel, columnScope, hintFor } from "./funnel-model.js";
+import { forecastUses, cellFigures, cellTitle, drawerFor as funnelDrawerFor, visibleStages, funnelRows, toggleLane, headline, displayLabel, totalLabel, legendLabels, gridLevel, columnScope, hintFor } from "./funnel-model.js";
 import { resolvePeriod, periodList, hierarchyView } from "./period-model.js";
 import { FILTER_DIMS, filteredView, shownRows, normalizeFilters, toggleFilter, clearFilter, filterChips, selectionText, dimensionValues, filterDimensionName, valueLabel, isFiltered } from "./filter-model.js";
 
@@ -30,7 +33,7 @@ function renderSidebar() {
   const checks = checksView(doc);
   return sidebarHtml({
     current: state.view,
-    href: (view) => `#${encodeHash({ ...state, view, cell: null }, funnel)}`,
+    href: (view) => `#${encodeRoute({ ...state, view, cell: null }, funnel)}`,
     checks: `${checks.passing} of ${checks.total}`,
     checksNote: checks.notCompared ? `${checks.notCompared} not compared` : "",
     note: doc.meta.synthetic ? "Demo company" : "",
@@ -196,6 +199,7 @@ function renderAlert() {
 }
 
 function renderPage() {
+  if (state.view === "overview") return overviewHtml(doc);
   if (state.view === "deals") return dealsHtml(doc);
   if (state.view === "assumptions") return assumptionsHtml(doc);
   if (state.view === "checks") return checksHtml(doc);
@@ -208,12 +212,16 @@ function currentDrawer() {
     const drawer = { kind: "item", id: ui.item };
     return { drawer, model: drawerModel(doc, grid, drawer, {}), ctx: {} };
   }
+  if (state.view === "overview") {
+    const model = ui.ov ? drawerFor(doc, ui.ov) : null;
+    return model ? { drawer: { kind: "overview" }, model, ctx: {} } : null;
+  }
   if (!state.cell || state.view !== "funnel") return null;
   const row = grid.rows.find((r) => r.id === state.cell.row);
   const stage = funnel.stages.find((s) => s.id === state.cell.stage);
   const known = { evidence: new Set([...Object.keys(doc.evidence_by_item ?? {}), ...Object.keys(doc.scenario_by_item ?? {})]), grid: new Set(Object.keys(doc.grid)) };
   const ctx = { row, stage, period, filters: state.filters };
-  let drawer = drawerFor(row, stage.id, known, grid);
+  let drawer = funnelDrawerFor(row, stage.id, known, grid);
   let model = drawer.kind === "figures" ? null : drawerModel(doc, grid, drawer, ctx);
   if (!model) {
     drawer = { kind: "figures" };
@@ -251,7 +259,7 @@ function render() {
   const open = currentDrawer();
   $app.innerHTML = `<div class="shell">${renderSidebar()}<div class="main${open ? " with-drawer" : ""}">${renderTopbar()}${renderAlert()}
     ${renderPage()}</div>
-    ${open ? drawerHtml(open.drawer, open.model) : ""}</div>`;
+    ${open ? (open.drawer.kind === "overview" ? overviewDrawerHtml(open.model) : drawerHtml(open.drawer, open.model)) : ""}</div>`;
   const box = document.getElementById("gridbox");
   if (box) {
     if (keep.room && $app.querySelector(".drawer")) box.style.setProperty("--room", keep.room);
@@ -273,12 +281,20 @@ function render() {
 function go(change, { replace = false, keepMenu = false } = {}) {
   state = { ...state, ...change };
   if (!keepMenu) ui.menu = null;
-  const hash = encodeHash(state, funnel);
+  const hash = encodeRoute(state, funnel);
   history[replace ? "replaceState" : "pushState"](null, "", hash ? `#${hash}` : location.pathname + location.search);
   render();
 }
 
 function closeDrawer() {
+  if (ui.ov) {
+    const key = `ov:${ui.ov}`;
+    ui.ov = null;
+    ui.table = {};
+    render();
+    $app.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
+    return;
+  }
   if (ui.item) {
     const key = `item:${ui.item}`;
     ui.item = null;
@@ -397,6 +413,12 @@ const actions = {
     if (!same) $app.querySelector(".close")?.focus();
   },
   close: closeDrawer,
+  ov(el) {
+    ui.ov = el.dataset.ov;
+    ui.table = { sort: drawerFor(doc, ui.ov)?.table?.sort };
+    render();
+    $app.querySelector(".close")?.focus();
+  },
   item(el) {
     ui.item = el.dataset.itemId;
     ui.table = {};
@@ -711,9 +733,10 @@ function startTable() {
 }
 
 window.addEventListener("popstate", () => {
-  state = decodeHash(location.hash, funnel);
+  state = decodeRoute(location.hash, funnel);
   startTable();
   ui.item = null;
+  ui.ov = null;
   ui.menu = null;
   ui.fsearch = "";
   render();
@@ -727,7 +750,7 @@ try {
   doc = await res.json();
   funnel = doc.funnel;
   if (!funnel) throw new Error("the document has no funnel block");
-  state = decodeHash(location.hash, funnel);
+  state = decodeRoute(location.hash, funnel);
   startTable();
   render();
 } catch (err) {
