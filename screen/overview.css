@@ -1,5 +1,5 @@
 /* The Overview page: tiles, the burn-up, column walks, weekly columns. Brand tokens only; colors that carry meaning also carry words. */
-.overview { display: flex; flex-direction: column; gap: 22px; max-width: 1148px; }
+.overview { container: ov / inline-size; display: flex; flex-direction: column; gap: 22px; max-width: 1148px; }
 .ov-why { margin: -12px 0 0; max-width: 760px; color: var(--ink-2); }
 .overview button { cursor: pointer; background: none; border: 0; padding: 0; text-align: inherit; }
 .ov-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
@@ -17,25 +17,25 @@
 .ov-card h3 { margin: 0; font: 600 13px/20px var(--sans); }
 .ov-head { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; }
 .ov-key { margin-left: auto; display: flex; gap: 14px; font-size: 12px; color: var(--ink-2); }
-.ov-key .ln { display: inline-block; width: 16px; border-top: 3px solid var(--peak); vertical-align: middle; }
-.ov-key .ln.dash { border-top-style: dashed; }
-.ov-key .ln.thin { border-top: 2px solid var(--ink-3); }
-.ov-key .sw { display: inline-block; width: 10px; height: 10px; margin-right: 4px; }
+.ov-key .ov-ln { display: inline-block; width: 16px; border-top: 3px solid var(--peak); vertical-align: middle; }
+.ov-key .ov-ln.dash { border-top-style: dashed; }
+.ov-key .ov-ln.thin { border-top: 2px solid var(--ink-3); }
+.ov-key .ov-sw { display: inline-block; width: 10px; height: 10px; margin-right: 4px; }
 .ov-now { margin-left: auto; font: 600 14px/20px var(--display); }
 .ov-sub.warn { color: var(--behind-text); }
 .ov-plot { position: relative; }
 .ov-plot svg { width: 100%; height: auto; display: block; }
 .ov-plot.line { height: 80px; margin-top: 4px; }
 .ov-plot.line svg { height: 80px; }
-.ov-plot .grid { stroke: var(--line); }
-.ov-plot .asof { stroke: var(--line-strong); stroke-dasharray: 3 3; }
+.ov-plot .ov-grid { stroke: var(--line); }
+.ov-plot .ov-asof { stroke: var(--line-strong); stroke-dasharray: 3 3; }
 .ov-plot text { font: 400 11px var(--sans); fill: var(--ink-3); }
-.ov-plot .end { font-size: 12px; fill: var(--ink-2); }
-.ov-plot .end.forecast, .ov-plot .end.booked { font-weight: 600; fill: var(--peak); }
-.ln-plan { fill: none; stroke: var(--ink-3); stroke-width: 1.5; }
-.ln-forecast { fill: none; stroke: var(--peak); stroke-width: 2.5; stroke-dasharray: 6 5; }
-.ln-actual { fill: none; stroke: var(--peak); stroke-width: 3; }
-.ov-plot.line .ln-actual { stroke-width: 2; }
+.ov-plot .ov-end { font-size: 12px; fill: var(--ink-2); }
+.ov-plot .ov-end.forecast, .ov-plot .ov-end.booked { font-weight: 600; fill: var(--peak); }
+.ov-plan { fill: none; stroke: var(--ink-3); stroke-width: 1.5; }
+.ov-fc { fill: none; stroke: var(--peak); stroke-width: 2.5; stroke-dasharray: 6 5; }
+.ov-act { fill: none; stroke: var(--peak); stroke-width: 3; }
+.ov-plot.line .ov-act { stroke-width: 2; }
 /* a mark on a chart: an invisible target with a small dot; the dot grows on hover and focus */
 .ov-pt { position: absolute; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; }
 .ov-pt::after { content: ""; position: absolute; inset: 6px; border-radius: 50%; border: 2px solid var(--peak); background: var(--paper); }
@@ -47,31 +47,36 @@
 .ov-cols { display: flex; padding-top: 4px; }
 .ov-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 4px; text-align: center !important; border-radius: var(--radius-control); }
 .ov-col:hover { background: var(--mist); }
-.ov-col .plot { position: relative; display: block; border-bottom: 1px solid var(--line-strong); }
-.ov-col .bar { position: absolute; left: 16%; right: 16%; border-radius: var(--radius-bar) var(--radius-bar) 0 0; }
-.ov-col .conn { position: absolute; left: 84%; width: 32%; border-top: 1px dashed #9aa7a0; }
-.ov-col .zero { position: absolute; left: 0; right: 0; border-top: 1px solid var(--ink); }
-.ov-col .val { position: absolute; left: 0; right: 0; margin-bottom: 4px; font-size: 12px; line-height: 16px; white-space: nowrap; }
-.ov-col .cl { margin-top: 2px; padding: 0 4px; font-size: 12px; line-height: 16px; }
-.ov-col .cs { padding: 0 4px; font-size: 11px; line-height: 15px; color: var(--ink-3); }
+.ov-col .ov-box { position: relative; display: block; border-bottom: 1px solid var(--line-strong); }
+.ov-col .ov-bar { position: absolute; left: 16%; right: 16%; border-radius: var(--radius-bar) var(--radius-bar) 0 0; }
+.ov-col .ov-conn { position: absolute; left: 84%; width: 32%; border-top: 1px dashed #9aa7a0; }
+.ov-col .ov-zero { position: absolute; left: 0; right: 0; border-top: 1px solid var(--ink); }
+.ov-col .ov-val { position: absolute; left: 0; right: 0; margin-bottom: 4px; font-size: 12px; line-height: 16px; white-space: nowrap; }
+.ov-col .ov-cl { margin-top: 2px; padding: 0 4px; font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+.ov-col .ov-cs { padding: 0 4px; font-size: 11px; line-height: 15px; color: var(--ink-3); text-align: center; }
 .ov-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-/* weekly columns: created above the axis, won then lost below it */
-.ov-weeks { display: flex; gap: 6px; height: 84px; }
-.ov-weeks.dn { border-top: 1px solid var(--ink); }
-.ov-wk { flex: 1 1 0; min-width: 0; display: flex; align-items: flex-end; height: 84px; }
-.ov-wk i { display: block; width: 100%; border-radius: 2px 2px 0 0; }
-.ov-wk.dn { align-items: flex-start; }
-.ov-wk.dn span { display: block; width: 100%; }
-.ov-wk.dn i { border-radius: 0; }
+/* weekly columns: one mark per week, created above the axis, won then lost below it */
+.ov-weeks { position: relative; display: flex; gap: 6px; height: 168px; }
+.ov-weeks::after { content: ""; position: absolute; left: 0; right: 0; top: 84px; border-top: 1px solid var(--ink); pointer-events: none; }
+.ov-wk { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; height: 168px; }
+.ov-wk span { display: flex; flex-direction: column; height: 84px; }
+.ov-wk .up { justify-content: flex-end; }
+.ov-wk i { display: block; width: 100%; }
+.ov-wk .up i { border-radius: 2px 2px 0 0; }
 .ov-wk:hover, .ov-wk:focus-visible { background: var(--hover) !important; }
 .ov-months, .ov-ends { position: relative; height: 16px; font-size: 11px; color: var(--ink-3); }
 .ov-months span, .ov-ends span { position: absolute; white-space: nowrap; }
 .ov-foot { margin: 0; font-size: 12px; color: var(--ink-3); max-width: 820px; }
 /* the drawer */
+.ov-note { margin: 8px 0; font-size: 13px; line-height: 20px; color: var(--ink-2); }
 .ov-facts { margin: 14px 0 8px; display: grid; gap: 6px; }
 .ov-facts div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .ov-facts dt { color: var(--ink-2); }
 .ov-facts dd { margin: 0; font-weight: 600; text-align: right; }
 .ov-order { margin: 6px 0 12px; padding-left: 22px; color: var(--ink-2); }
-.ov-order .here { color: var(--ink); font-weight: 600; }
-@media (max-width: 900px) { .ov-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ov-pair { grid-template-columns: minmax(0, 1fr); } }
+.ov-order .ov-here { color: var(--ink); font-weight: 600; }
+/* by the page's own width, which a drawer takes 560px from: tiles two by two, walks one to a row, long notes dropped */
+@container ov (max-width: 820px) { .ov-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container ov (max-width: 940px) { .ov-pair { grid-template-columns: minmax(0, 1fr); } }
+@container ov (max-width: 760px) { .ov-cols.long .ov-cs { display: none; } }
+@container ov (max-width: 560px) { .ov-col .ov-val { font-size: 11px; } .ov-col .ov-cl { font-size: 11px; padding: 0 1px; } .ov-card { padding: 14px 12px; } }

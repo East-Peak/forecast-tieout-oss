@@ -17,8 +17,8 @@ test("the page has every section, and no figure is missing or malformed", () => 
 });
 
 test("every mark has a tip and a name, and every mark opens a drawer with something in it", () => {
-  // 4 tiles, 12 months, 7 + 7 + 5 walk columns, 27 weeks twice, 27 open-pipeline points
-  assert.equal(marks.length, 4 + 12 + 7 + 7 + 5 + 27 * 2 + 27);
+  // 4 tiles, 12 months, 7 + 7 + 5 walk columns, 27 weeks once, 27 open-pipeline points
+  assert.equal(marks.length, 4 + 12 + 7 + 7 + 5 + 27 + 27);
   for (const m of marks) {
     assert.match(m.tag, /data-tip="[^"]{10,}"/, m.id);
     assert.match(m.tag, /aria-label="[^"]+"/, m.id);
@@ -29,7 +29,7 @@ test("every mark has a tip and a name, and every mark opens a drawer with someth
 
 test("a drawer lays out its figures, its words, the precedence list and its deals", () => {
   const walk = overviewDrawerHtml(drawerFor(doc, "walk:0:close_date_out"));
-  assert.ok(walk.includes("Close date moved out of the quarter") && walk.includes('class="here"') && walk.includes("not in this document yet"));
+  assert.ok(walk.includes("Close date moved out of the quarter") && walk.includes('class="ov-here"') && walk.includes("<li>Won</li>") && !walk.includes("close_date") && walk.includes("not in this document yet"));
   const booked = overviewDrawerHtml(drawerFor(doc, "wf:booked"));
   assert.ok(booked.includes("Booked: closed-won deals") && booked.includes('class="dtable'));
 });

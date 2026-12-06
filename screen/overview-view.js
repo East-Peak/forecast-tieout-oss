@@ -23,51 +23,52 @@ function burnUpHtml(doc) {
   const c = burnUp(doc);
   const poly = (cls, pts) => (pts.length > 1 ? `<polyline class="${cls}" points="${pts.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ")}"/>` : "");
   const svg = `<svg viewBox="0 0 ${c.width} ${c.height}" role="img" aria-label="${esc(c.aria)}">
-    ${c.ticks.map((t) => `<line class="grid" x1="${c.left}" x2="${c.right}" y1="${t.y.toFixed(1)}" y2="${t.y.toFixed(1)}"/><text class="axis" x="${c.left - 6}" y="${(t.y + 4).toFixed(1)}" text-anchor="end">${esc(t.label)}</text>`).join("")}
-    ${c.monthLabels.map((m) => `<text class="axis" x="${m.x.toFixed(1)}" y="${c.height - 8}" text-anchor="middle">${esc(m.text)}</text>`).join("")}
-    <line class="asof" x1="${c.asOf.x.toFixed(1)}" x2="${c.asOf.x.toFixed(1)}" y1="${c.top}" y2="${c.zero}"/><text class="axis" x="${c.asOf.x.toFixed(1)}" y="12" text-anchor="middle">${esc(c.asOf.label)}</text>
-    ${poly("ln-plan", c.lines.plan)}${poly("ln-forecast", c.lines.forecast)}${poly("ln-actual", c.lines.actual)}
-    ${c.endLabels.map((l) => `<text class="end ${l.key}" x="${l.x.toFixed(1)}" y="${l.y.toFixed(1)}" text-anchor="${l.anchor}">${esc(l.text)}</text>`).join("")}
+    ${c.ticks.map((t) => `<line class="ov-grid" x1="${c.left}" x2="${c.right}" y1="${t.y.toFixed(1)}" y2="${t.y.toFixed(1)}"/><text class="ov-axis" x="${c.left - 6}" y="${(t.y + 4).toFixed(1)}" text-anchor="end">${esc(t.label)}</text>`).join("")}
+    ${c.monthLabels.map((m) => `<text class="ov-axis" x="${m.x.toFixed(1)}" y="${c.height - 8}" text-anchor="middle">${esc(m.text)}</text>`).join("")}
+    <line class="ov-asof" x1="${c.asOf.x.toFixed(1)}" x2="${c.asOf.x.toFixed(1)}" y1="${c.top}" y2="${c.zero}"/><text class="ov-axis" x="${c.asOf.x.toFixed(1)}" y="12" text-anchor="middle">${esc(c.asOf.label)}</text>
+    ${poly("ov-plan", c.lines.plan)}${poly("ov-fc", c.lines.forecast)}${poly("ov-act", c.lines.actual)}
+    ${c.endLabels.map((l) => `<text class="ov-end ${l.key}" x="${l.x.toFixed(1)}" y="${l.y.toFixed(1)}" text-anchor="${l.anchor}">${esc(l.text)}</text>`).join("")}
   </svg>`;
   const marks = c.marks.map((m, i) => mark(m.id, m.tip, m.label, `ov-pt ${c.months[i].closed ? "shut" : "ahead"}`, `left:${pct((m.x / c.width) * 100)};top:${pct((m.y / c.height) * 100)}`)).join("");
   return `<section class="ov-card"><div class="ov-head"><h2>Bookings burn-up</h2><span class="ov-sub">Cumulative, fiscal year, by month</span>
-    <span class="ov-key"><span><i class="ln"></i> Actual</span><span><i class="ln dash"></i> Forecast</span><span><i class="ln thin"></i> Plan</span></span></div>
+    <span class="ov-key"><span><i class="ov-ln"></i> Actual</span><span><i class="ov-ln dash"></i> Forecast</span><span><i class="ov-ln thin"></i> Plan</span></span></div>
     <div class="ov-plot" style="aspect-ratio:${c.width}/${c.height}">${svg}${marks}</div>
     <div class="ov-sub">No range is drawn around the forecast. How far it has been off before is on <a href="scorecard.html">Forecast accuracy</a>.</div></section>`;
 }
 
 /** A column waterfall: bars floating between running levels, each a button; a column's connector runs to the next. */
-function walkColumns(w, height, idOf) {
+function walkColumns(w, height, idOf, cls = "") {
   const cols = w.columns
     .map((c) => {
-      const bar = `<i class="bar" style="bottom:${pct(c.bottom)};height:${pct(c.height)};background:${c.color};${c.outline ? `box-shadow:inset 0 0 0 1px ${c.outline}` : ""}"></i>
-        <i class="conn" style="bottom:${pct(c.conn)};opacity:${c.connOn}"></i><span class="val" style="bottom:${pct(c.labelBottom)};font-weight:${c.weight}">${esc(c.text)}</span>`;
-      const body = `<span class="plot" style="height:${height}px">${w.zero ? `<i class="zero" style="bottom:${pct(w.zero)}"></i>` : ""}${bar}</span><span class="cl" style="font-weight:${c.weight}">${esc(c.label)}</span><span class="cs">${esc(c.sub)}</span>`;
+      const bar = `<i class="ov-bar" style="bottom:${pct(c.bottom)};height:${pct(c.height)};background:${c.color};${c.outline ? `box-shadow:inset 0 0 0 1px ${c.outline}` : ""}"></i>
+        <i class="ov-conn" style="bottom:${pct(c.conn)};opacity:${c.connOn}"></i><span class="ov-val" style="bottom:${pct(c.labelBottom)};font-weight:${c.weight}">${esc(c.text)}</span>`;
+      const body = `<span class="ov-box" style="height:${height}px">${w.zero ? `<i class="ov-zero" style="bottom:${pct(w.zero)}"></i>` : ""}${bar}</span><span class="ov-cl" style="font-weight:${c.weight}">${esc(c.label)}</span><span class="ov-cs">${esc(c.sub)}</span>`;
       return mark(idOf(c), c.tip, c.aria, "ov-col", "", body);
     })
     .join("");
-  return `<div class="ov-cols">${cols}</div>`;
+  return `<div class="ov-cols ${cls}">${cols}</div>`;
 }
 
 function forecastWalkHtml(doc) {
   return `<section class="ov-card"><div class="ov-head"><h2>What the forecast is made of</h2><span class="ov-sub">Full-year bookings, walked from booked to date up to the plan</span></div>
-    <div role="group" aria-label="What the forecast is made of, from booked to plan">${walkColumns(forecastWalk(doc), 170, (c) => `wf:${c.id}`)}</div></section>`;
+    <div role="group" aria-label="What the forecast is made of, from booked to plan">${walkColumns(forecastWalk(doc), 170, (c) => `wf:${c.id}`, "long")}</div></section>`;
 }
 
 function weeklyHtml(doc) {
   const w = weekly(doc);
-  const up = w.weeks.map((x) => mark(x.id, x.tip, `${x.label}, created`, "ov-wk", "", `<i style="height:${x.createdPx.toFixed(1)}px;background:var(--series-2)"></i>`)).join("");
-  const down = w.weeks.map((x) => mark(x.id, x.tip, `${x.label}, won and lost`, "ov-wk dn", "", `<span><i style="height:${x.wonPx.toFixed(1)}px;background:var(--peak)"></i><i style="height:${x.lostPx.toFixed(1)}px;background:var(--line-strong)"></i></span>`)).join("");
+  const cols = w.weeks
+    .map((x) => mark(x.id, x.tip, x.label, "ov-wk", "", `<span class="up"><i style="height:${x.createdPx.toFixed(1)}px;background:var(--series-2)"></i></span><span class="dn"><i style="height:${x.wonPx.toFixed(1)}px;background:var(--peak)"></i><i style="height:${x.lostPx.toFixed(1)}px;background:var(--line-strong)"></i></span>`))
+    .join("");
   const l = w.line;
   const pts = l.points.map((p) => `${(p.x * 7.6).toFixed(1)},${(p.y * 0.8).toFixed(1)}`).join(" ");
   const dots = l.points.map((p) => mark(p.id, p.tip, p.label, `ov-pt ahead${p.peak ? " peak" : ""}`, `left:${pct(p.x)};top:${pct(p.y)}`)).join("");
   const align = (x) => (x < 12 ? "left:0" : x > 88 ? "right:0" : `left:${pct(x)};transform:translateX(-50%)`);
   return `<section class="ov-card"><div class="ov-head"><h2>Pipeline build by week</h2><span class="ov-sub">${esc(notes(doc).weekly)}</span>
-    <span class="ov-key"><span><i class="sw" style="background:var(--series-2)"></i>Created</span><span><i class="sw" style="background:var(--peak)"></i>Won</span><span><i class="sw" style="background:var(--line-strong)"></i>Lost</span></span></div>
-    <div role="group" aria-label="${esc(w.aria)}"><div class="ov-weeks up">${up}</div><div class="ov-weeks dn">${down}</div></div>
+    <span class="ov-key"><span><i class="ov-sw" style="background:var(--series-2)"></i>Created</span><span><i class="ov-sw" style="background:var(--peak)"></i>Won</span><span><i class="ov-sw" style="background:var(--line-strong)"></i>Lost</span></span></div>
+    <div role="group" aria-label="${esc(w.aria)}"><div class="ov-weeks">${cols}</div></div>
     <div class="ov-months">${w.months.map((m) => `<span style="left:${pct(m.x)}">${esc(m.text)}</span>`).join("")}</div>
     <div class="ov-head"><h3>Open pipeline at each week end</h3><span class="ov-sub">Face value of every open deal, unweighted</span><span class="ov-now">${esc(l.now)}</span></div>
-    <div class="ov-plot line" role="group" aria-label="${esc(l.aria)}"><svg viewBox="0 0 760 80" preserveAspectRatio="none" aria-hidden="true"><polyline class="ln-actual" vector-effect="non-scaling-stroke" points="${pts}"/></svg>${dots}</div>
+    <div class="ov-plot line" role="group" aria-label="${esc(l.aria)}"><svg viewBox="0 0 760 80" preserveAspectRatio="none" aria-hidden="true"><polyline class="ov-act" vector-effect="non-scaling-stroke" points="${pts}"/></svg>${dots}</div>
     <div class="ov-ends">${l.labels.map((x) => `<span style="${align(x.x)}">${esc(x.text)}</span>`).join("")}</div></section>`;
 }
 
@@ -92,10 +93,10 @@ export function overviewHtml(doc) {
 /** The drawer behind a mark: its figures, the document's words, a list of deals when the document has one. */
 export function overviewDrawerHtml(m) {
   const list = m.list
-    ? `<div><h3>${esc(m.list.title)}</h3><ol class="ov-order">${m.list.items.map((c) => `<li${c === m.list.current ? ' class="here" aria-current="true"' : ""}>${esc(c.replace(/_/g, " "))}</li>`).join("")}</ol></div>`
+    ? `<div><h3>${esc(m.list.title)}</h3><ol class="ov-order">${m.list.items.map((i) => `<li${i.cause === m.list.current ? ' class="ov-here" aria-current="true"' : ""}>${esc(i.label)}</li>`).join("")}</ol></div>`
     : "";
   return `<aside class="drawer" role="dialog" aria-modal="false" aria-labelledby="dtitle">${head(m.title, m.subtitle)}
     <dl class="ov-facts">${m.boxes.map((b) => `<div><dt>${esc(b.label)}</dt><dd>${esc(b.text)}</dd></div>`).join("")}</dl>
-    ${m.notes.map((n) => `<div class="small">${esc(n)}</div>`).join("")}${list}
+    ${m.notes.map((n) => `<p class="ov-note">${esc(n)}</p>`).join("")}${list}
     ${m.table ? renderTable(m.table.table, "drawer") : ""}</aside>`;
 }
