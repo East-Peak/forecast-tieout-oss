@@ -18,12 +18,13 @@ source > segment, segment > source), so the page can split by any order of its d
 
 import argparse
 import json
+import os
 import shutil
 import statistics
 import subprocess
 import sys
 from collections import Counter, defaultdict
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -4060,11 +4061,12 @@ def _nondeal_inputs(b: GapBridge, mid, plan, fc) -> dict:
     return {item_id(i): readers[i.metric](i) for i in b.items if i.metric in readers}
 
 
-def _sensitivity(freeze, mid, plan, b: GapBridge, best_fits: dict) -> BridgeSensitivity:
-    """The bridge at best (`b` itself) and, family by family, at borrow least and borrow most; each estimate
-    reports the fits it made, which are kept as its witness."""
+@dataclass(frozen=True)
+class Reestimate:
+    """`estimate` at one pooling family's chosen strengths, reporting the fits it made. An object, not a
+    closure, so that worker processes can unpickle it."""
 
-    def reestimate(state, requested: dict):
+    def __call__(self, state, requested: dict):
         fits: dict = {}
         evidence = estimate(
             state.snapshot, state.deals, state.roster, _hierarchy(state.snapshot.lanes),
@@ -4073,14 +4075,22 @@ def _sensitivity(freeze, mid, plan, b: GapBridge, best_fits: dict) -> BridgeSens
         )  # fmt: skip
         return evidence, fits
 
+
+def _sensitivity(
+    freeze, mid, plan, b: GapBridge, best_fits: dict, jobs: int = 1
+) -> BridgeSensitivity:
+    """The bridge at best (`b` itself) and, family by family, at borrow least and borrow most; each estimate
+    reports the fits it made, which are kept as its witness. `jobs` worker processes run the reruns."""
     return bridge_sensitivity(
-        freeze, mid, plan, rc.MID_YEAR, ForecastOptions(), reestimate, best=b, best_fits=best_fits
+        freeze, mid, plan, rc.MID_YEAR, ForecastOptions(), Reestimate(), best=b, best_fits=best_fits, jobs=jobs
     )  # fmt: skip
 
 
-def build(root: Path, variant: str, seed: int, sensitivity: bool = False) -> dict:
+def build(
+    root: Path, variant: str, seed: int, sensitivity: bool = False, jobs: int = 1
+) -> dict:
     """The screen document for the generated company at `root`. `sensitivity` adds the family-by-family runs
-    (several bridges and estimates more: minutes)."""
+    (several bridges and estimates more: minutes; `jobs` worker processes share them, the document is the same)."""
     fits: dict[str, dict] = {"freeze": {}, "today": {}}
     freeze, mid, plan = (
         rc.build_state(root, rc.PLAN_DATE, fits["freeze"]),
@@ -4142,11 +4152,31 @@ def build(root: Path, variant: str, seed: int, sensitivity: bool = False) -> dic
         inputs.get(item_id(item)) if item and item.metric == "win_rate" else None,
         _sources(b, mid, plan, book, fc),
         explore,
-        _sensitivity(freeze, mid, plan, b, fits) if sensitivity else None,
+        _sensitivity(freeze, mid, plan, b, fits, jobs) if sensitivity else None,
     )
 
 
-def main(argv=None) -> int:
+# the reruns number about a dozen, and each worker holds both states and a bridge
+MAX_DEFAULT_JOBS = 8
+
+
+def resolve_jobs(flag: int | None, environ, cpus: int | None) -> int:
+    """The worker count: `--jobs`, else the `FT_JOBS` environment variable, else the cores up to a cap."""
+    if flag is None and environ.get("FT_JOBS"):
+        try:
+            flag = int(environ["FT_JOBS"])
+        except ValueError:
+            raise ValueError(
+                f"FT_JOBS must be a whole number, not {environ['FT_JOBS']!r}"
+            ) from None
+    if flag is None:
+        return max(1, min(cpus or 1, MAX_DEFAULT_JOBS))
+    if flag < 1:
+        raise ValueError(f"the worker count must be at least 1, not {flag}")
+    return flag
+
+
+def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--variant", choices=VARIANTS, required=True)
     ap.add_argument("--seed", type=int, required=True)
@@ -4160,13 +4190,31 @@ def main(argv=None) -> int:
     ap.add_argument(
         "--keep", action="store_true", help="keep the generated company's folder"
     )
+    ap.add_argument(
+        "--jobs",
+        type=int,
+        default=None,
+        help="worker processes for the --sensitivity reruns (default: $FT_JOBS, else the cores up to "
+        f"{MAX_DEFAULT_JOBS}); 1 runs them in this process; the document is the same for any value",
+    )
+    return ap
+
+
+def main(argv=None) -> int:
+    ap = parser()
     args = ap.parse_args(argv)
+    try:
+        jobs = resolve_jobs(args.jobs, os.environ, os.cpu_count())
+    except ValueError as e:
+        ap.error(str(e))
     if args.seed in HELD_OUT_SEEDS:
         ap.error(f"seed {args.seed} is held out for scoring; development uses 1 to 20")
     args.workdir.mkdir(parents=True, exist_ok=True)
     root = generate_company(args.variant, args.seed, args.workdir)
     try:
-        doc = build(root, args.variant, args.seed, sensitivity=args.sensitivity)
+        doc = build(
+            root, args.variant, args.seed, sensitivity=args.sensitivity, jobs=jobs
+        )
     finally:
         if not args.keep:
             shutil.rmtree(root, ignore_errors=True)
