@@ -521,7 +521,7 @@ test("deals filters, tab and sort sit in the hash beside the rest, and round-tri
     deals: dealsState({ tab: "open", filters: filt({ source: ["paid", "events"], stage: ["proposal"], band: ["10to50k"], q: "0062" }), sort: { key: "age", dir: "asc" } }),
   };
   const hash = encodeHash(state, fixture);
-  assert.equal(hash, "deals-lanes-enterprise-open-source-paid-events-stage-proposal-amount-10to50k-find-0062-sort-age-asc");
+  assert.equal(hash, "deals-lanes-enterprise-source-paid-events-stage-proposal-amount-10to50k-find-0062-sort-age-asc");
   assert.match(hash, /^[a-z0-9-]+$/);
   assert.deepEqual(decodeHash(`#${hash}`, fixture), state);
 });

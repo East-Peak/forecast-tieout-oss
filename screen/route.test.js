@@ -37,7 +37,7 @@ test("the Overview writes an empty address; the Funnel at rest writes its word, 
 
 test("an open deal is a word of the address, on any page", () => {
   const id = "006sy0000003244";
-  for (const hash of [`#deals-deal-${id}`, `#deals-open-sort-age-desc-deal-${id}`, `#lanes-enterprise-cell-enterprise-bookings-deal-${id}`, `#overview-deal-${id}`, `#deal-${id}`]) {
+  for (const hash of [`#deals-deal-${id}`, `#deals-won-sort-closed-desc-deal-${id}`, `#lanes-enterprise-cell-enterprise-bookings-deal-${id}`, `#overview-deal-${id}`, `#deal-${id}`]) {
     const state = decodeRoute(hash, funnel);
     assert.equal(state.deal, id, hash);
     assert.equal(encodeRoute(state, funnel), hash.slice(1), hash);

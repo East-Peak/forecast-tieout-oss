@@ -216,10 +216,10 @@ test("deals state at rest is no tokens", () => {
 test("filters, tab and sort are plain words, and round-trip", () => {
   const deals = { tab: "open", filters: withF({ segment: ["smb", "enterprise"], source: ["bdroutbound"], stage: ["proposal", "negotiation"], band: ["10to50k"], q: "006sy" }), sort: { key: "age", dir: "desc" } };
   const tokens = encodeDeals(deals);
-  assert.equal(tokens.join("-"), "open-segment-smb-enterprise-source-bdroutbound-stage-proposal-negotiation-amount-10to50k-find-006sy-sort-age-desc");
+  assert.equal(tokens.join("-"), "segment-smb-enterprise-source-bdroutbound-stage-proposal-negotiation-amount-10to50k-find-006sy-sort-age-desc");
   assert.deepEqual(decodeDeals(tokens), deals);
   const c = { tab: "closed", filters: withF({ month: ["202502", "202503"] }), sort: { key: "id", dir: "asc" } };
-  assert.equal(encodeDeals(c).join("-"), "closed-202502-202503-sort-id-asc");
+  assert.equal(encodeDeals(c).join("-"), "won-closed-202502-202503-sort-id-asc");
   assert.deepEqual(decodeDeals(encodeDeals(c)), c);
 });
 
@@ -251,4 +251,15 @@ test("switching tabs keeps what both tables share and drops the rest", () => {
 test("slugs are letters and digits in lower case", () => {
   assert.equal(slug("BDR Outbound"), "bdroutbound");
   assert.equal(slug("2025-02"), "202502");
+});
+
+test("the Deals page opens on open deals; closed won is named in the hash", () => {
+  assert.equal(emptyDeals().tab, "open");
+  assert.deepEqual(encodeDeals(emptyDeals()), []);
+  const won = switchTab(emptyDeals(), "closed");
+  assert.deepEqual(encodeDeals(won), ["won"]);
+  assert.equal(decodeDeals(["won"]).tab, "closed");
+  assert.equal(decodeDeals(["open"]).tab, "open"); // links made before the default changed
+  assert.equal(decodeDeals("closed-202502".split("-")).tab, "closed"); // a close month only exists on the closed-won table
+  assert.deepEqual(decodeDeals("closed-202502".split("-")).filters.month, ["202502"]);
 });

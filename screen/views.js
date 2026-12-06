@@ -66,7 +66,7 @@ export function dealsHtml(doc) {
   const button = (id, label) => `<button type="button" data-action="deals" data-value="${id}" data-key="deals:${id}" aria-pressed="${tab === id}">${label}</button>`;
   const table = cellDrawer(doc, "Total", tab === "closed" ? "closed" : "forecast", { segmentColumn: true }).table;
   return `<main class="page"><h1>Deals</h1>
-    <div class="path"><div class="period" role="group" aria-label="Deals">${button("closed", "Closed won")}${button("open", "Open")}</div></div>
+    <div class="path"><div class="period" role="group" aria-label="Deals">${button("open", "Open")}${button("closed", "Closed won")}</div></div>
     <div class="panel">${renderTable(table, "page")}</div></main>`;
 }
 

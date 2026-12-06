@@ -92,7 +92,7 @@ export function nextSort(current, key) {
 
 // ---- the page's state: tab, filters, sort -------------------------------------------------------
 
-export const emptyDeals = () => ({ tab: "closed", filters: emptyFilters(), sort: null });
+export const emptyDeals = () => ({ tab: "open", filters: emptyFilters(), sort: null });
 
 /** Months belong to the closed-won table, stages to the open one. */
 function forTab(deals) {
@@ -107,17 +107,18 @@ export function switchTab(deals, tab) {
 }
 
 // ---- the hash -----------------------------------------------------------------------------------
-// "open-segment-smb-source-paid-events-amount-10to50k-find-0062-sort-age-desc". Closed won is the
-// tab at rest; its months follow the word "closed".
+// "won-segment-smb-source-paid-events-amount-10to50k-find-0062-sort-closed-desc". Open deals are the
+// tab at rest; "won" names the closed-won table, whose months follow the word "closed". A link from
+// before the default changed may still say "open", or give close months without "won".
 
 const WORD = { segment: "segment", source: "source", stage: "stage", status: "status", month: "closed", band: "amount" };
-export const DEAL_WORDS = new Set(["open", "find", "sort", ...Object.values(WORD)]);
+export const DEAL_WORDS = new Set(["open", "won", "find", "sort", ...Object.values(WORD)]);
 
 export function encodeDeals(deals) {
   const f = deals.filters;
   const state = forTab(deals).filters;
   return [
-    ...(deals.tab === "open" ? ["open"] : []),
+    ...(deals.tab === "closed" ? ["won"] : []),
     ...LISTS.flatMap((field) => (state[field].length ? [WORD[field], ...state[field]] : [])),
     ...(f.q ? ["find", f.q] : []),
     ...(deals.sort ? ["sort", deals.sort.key, deals.sort.dir] : []),
@@ -128,8 +129,9 @@ export function encodeDeals(deals) {
 export function readDealsToken(deals, tokens, i, stop = DEAL_WORDS) {
   const word = tokens[i];
   if (!DEAL_WORDS.has(word)) return -1;
-  if (word === "open") {
-    deals.tab = "open";
+  if (word === "open" || word === "won") {
+    deals.tab = word === "won" ? "closed" : "open";
+    tabNamed.add(deals);
     return 0;
   }
   if (word === "find") {
@@ -153,7 +155,11 @@ export function readDealsToken(deals, tokens, i, stop = DEAL_WORDS) {
   return used;
 }
 
-export const finishDeals = (deals) => forTab(deals);
+/** The states whose hash named a tab outright, while they are being read. */
+const tabNamed = new WeakSet();
+
+/** A close month with no tab named means the closed-won table, the only one with close months. */
+export const finishDeals = (deals) => forTab(!tabNamed.has(deals) && deals.filters.month.length ? { ...deals, tab: "closed" } : deals);
 
 export function decodeDeals(tokens) {
   const deals = emptyDeals();
