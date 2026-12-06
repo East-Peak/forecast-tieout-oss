@@ -200,9 +200,9 @@ function renderToggle(t) {
   return `<div class="toggle${t.on ? " on" : ""}">
     <span class="small">Scenario</span>
     <div class="tgl"><span class="seg" role="group" aria-label="Scenario">${pos}</span>
-      ${ui.active ? `<button type="button" class="btn" data-action="reset">Reset</button>` : ""}
+      <button type="button" class="btn reset${ui.active ? "" : " idle"}" data-action="reset">Reset</button>
       <details class="info"><summary aria-label="Scenario details">i</summary><div class="pop">${words.map((w) => `<p>${esc(w)}</p>`).join("")}</div></details></div>
-    ${t.on ? `<span class="small">${esc(t.addBack.text)} to the forecast.</span>` : ""}
+    <span class="small addback">${t.on ? `${esc(t.addBack.text)} to the forecast.` : ""}</span>
   </div>`;
 }
 

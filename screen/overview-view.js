@@ -47,7 +47,7 @@ function walkColumns(w, height, idOf, cls = "") {
       return mark(idOf(c), c.tip, c.aria, "ov-col", "", body);
     })
     .join("");
-  return `<div class="ov-cols ${cls}">${cols}</div>`;
+  return `<div class="ov-cols ${cls}" style="--n:${w.columns.length}">${cols}</div>`;
 }
 
 function forecastWalkHtml(doc) {
@@ -80,8 +80,7 @@ function walksHtml(doc) {
     .map(
       (w) => `<section class="ov-card"><h2>${esc(w.title)}</h2><div class="ov-sub">${esc(w.sub)}</div>
       <div role="group" aria-label="${esc(w.title)}, from opening to closing balance">${walkColumns(w, 160, (c) => c.drawerId)}</div>
-      ${w.foot.map((f) => `<div class="ov-sub">${esc(f)}</div>`).join("")}
-      ${w.ties ? "" : `<div class="ov-sub warn">The causes do not add up to the closing balance.</div>`}</section>`,
+      <div class="ov-notes">${w.foot.map((f) => `<div class="ov-sub">${esc(f)}</div>`).join("")}${w.ties ? "" : `<div class="ov-sub warn">The causes do not add up to the closing balance.</div>`}</div></section>`,
     )
     .join("")}</div>`;
 }

@@ -2,8 +2,9 @@
 .overview { container: ov / inline-size; display: flex; flex-direction: column; gap: 22px; max-width: 1148px; }
 .ov-why { margin: -12px 0 0; max-width: 760px; color: var(--ink-2); }
 .overview button { cursor: pointer; background: none; border: 0; padding: 0; text-align: inherit; }
-.ov-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-.ov-tile { display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--line) !important; border-radius: var(--radius-panel); padding: 14px 16px !important; }
+/* the tiles share three rows (label, value, note), so their values and notes line up even when a label wraps */
+.ov-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 12px; row-gap: 12px; }
+.overview .ov-tile { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 4px; align-content: start; border: 1px solid var(--line); border-radius: var(--radius-panel); padding: 14px 16px; }
 .ov-tile:hover { background: var(--mist); }
 .ov-tlabel, .ov-tnote, .ov-sub { font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-3); }
 .ov-tlabel { color: var(--ink-2); }
@@ -47,8 +48,9 @@
 .ov-band:hover::after, .ov-band:focus-visible::after { width: 12px; height: 12px; margin: -6px 0 0 -6px; opacity: 1; }
 .ov-plot.line .ov-band:hover::after, .ov-plot.line .ov-band:focus-visible::after { width: 8px; height: 8px; margin: -4px 0 0 -4px; }
 /* column walks */
-.ov-cols { display: flex; padding-top: 4px; }
-.ov-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 4px; text-align: center !important; border-radius: var(--radius-control); }
+/* a walk's columns share three rows (bar, label, sub-label): a label that wraps in one column pushes every sub-label down together */
+.ov-cols { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); row-gap: 0; padding-top: 4px; }
+.ov-col { min-width: 0; display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 4px; text-align: center !important; border-radius: var(--radius-control); }
 .ov-col:hover { background: var(--mist); }
 .ov-col .ov-box { position: relative; display: block; border-bottom: 1px solid var(--line-strong); }
 .ov-col .ov-bar { position: absolute; left: 16%; right: 16%; border-radius: var(--radius-bar) var(--radius-bar) 0 0; }
@@ -58,7 +60,10 @@
 .ov-col .ov-cl { margin-top: 2px; padding: 0 4px; font-size: var(--fs-label); line-height: var(--lh-label); overflow-wrap: anywhere; }
 .ov-col .ov-cs { padding: 0 4px; font-size: var(--fs-caption); line-height: var(--lh-caption); color: var(--ink-3); text-align: center; }
 .ov-col .strong { font-weight: 600; }
-.ov-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+/* the paired quarter walks share rows: title, subtitle, chart, notes */
+.ov-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 12px; row-gap: 12px; }
+.ov-pair > .ov-card { display: grid; grid-row: span 4; grid-template-rows: subgrid; align-content: start; }
+.ov-notes { display: flex; flex-direction: column; gap: 4px; }
 /* weekly columns: one mark per week, created above the axis, won then lost below it */
 .ov-weeks { position: relative; display: flex; gap: 6px; height: 168px; }
 .ov-weeks::after { content: ""; position: absolute; left: 0; right: 0; top: 84px; border-top: 1px solid var(--ink); pointer-events: none; }

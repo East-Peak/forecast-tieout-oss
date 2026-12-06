@@ -9,18 +9,19 @@
 .part .n { font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-2); }
 .part .v { font: 600 var(--text-figure-small) var(--display); text-align: right; }
 .part.sum { border-top-color: var(--ink-3); font-weight: 600; }
-.cols { display: grid; grid-template-columns: minmax(150px, 1.8fr) 60px 128px minmax(84px, 0.6fr) 150px; gap: 12px; align-items: center; }
-.items .thead { padding-bottom: 8px; align-items: baseline; font: 500 var(--text-caption) var(--sans); color: var(--ink-2); }
+.cols { display: grid; grid-template-columns: minmax(150px, 1.8fr) 60px 128px minmax(84px, 0.6fr) 150px; gap: 12px; align-items: baseline; }
+.cols > .ibarcell { align-self: center; }
+.items .thead { padding: 0 8px 8px; align-items: baseline; font: 500 var(--text-caption) var(--sans); color: var(--ink-2); }
 .items .thead h3 { color: var(--ink); }
 .items .thead .r { text-align: right; }
 .items .thead .rng { display: flex; justify-content: space-between; gap: 6px; }
 .items .thead { min-height: 0; }
-.item { min-height: 56px; border-top: 1px solid var(--line); padding: 8px 0; width: 100%; background: transparent; border-left: 0; border-right: 0; border-bottom: 0; text-align: left; }
+.item { min-height: 56px; border-top: 1px solid var(--line); padding: 8px 8px; width: 100%; background: transparent; border-left: 0; border-right: 0; border-bottom: 0; text-align: left; }
 button.item { cursor: pointer; }
 button.item:hover, button.item:focus-visible { background: var(--mist); outline: none; }
-.item.live { background: var(--mist); box-shadow: inset 3px 0 0 var(--peak); padding-left: 8px; }
+.item.live { background: var(--mist); box-shadow: inset 3px 0 0 var(--peak); }
 .item .r { text-align: right; }
-.item .imeta, .imeta { display: block; font-size: var(--fs-caption); line-height: var(--lh-caption); font-weight: 400; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item .imeta, .imeta { display: block; min-height: var(--lh-caption); font-size: var(--fs-caption); line-height: var(--lh-caption); font-weight: 400; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item .nm { font-weight: 500; }
 .item.live .nm { font-weight: 600; }
 .item .plan { color: var(--ink-2); }
@@ -34,9 +35,8 @@ button.item:hover, button.item:focus-visible { background: var(--mist); outline:
 .ibar .rg.good { background: var(--peak); }
 .ibar .rg.neutral { background: var(--ink-3); }
 .rangetext { text-align: right; font-weight: 600; white-space: nowrap; }
-.smaller { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; border-top: 1px solid var(--line); padding: 8px 0; font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-2); width: 100%; background: transparent; border-left: 0; border-right: 0; border-bottom: 0; text-align: left; cursor: pointer; }
+.smaller { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; border-top: 1px solid var(--line); padding: 8px 8px; font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-2); width: 100%; background: transparent; border-left: 0; border-right: 0; border-bottom: 0; text-align: left; cursor: pointer; }
 .smaller:hover { background: var(--mist); }
-.smalllist .item { padding-left: 0; }
 
 /* footer lines */
 .foot { margin: 10px 28px 28px; font-size: var(--fs-caption); line-height: var(--lh-caption); color: var(--ink-3); display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
@@ -57,6 +57,8 @@ button.item:hover, button.item:focus-visible { background: var(--mist); outline:
 .seg button + button { border-left: 1px solid var(--line-strong); }
 .seg button[aria-pressed="true"] { background: var(--peak); color: #fff; font-weight: 600; }
 .btn { background: #fff; border: 1px solid var(--line-strong); border-radius: 4px; padding: 5px 10px; cursor: pointer; min-height: 32px; }
+.btn.idle { visibility: hidden; }
+.toggle .addback { min-height: var(--lh-caption); }
 .btn:disabled { color: var(--ink-3); cursor: default; }
 .chart { display: flex; flex-direction: column; gap: 8px; }
 .chart .key { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; font-size: var(--fs-caption); line-height: var(--lh-caption); color: var(--ink-2); }

@@ -15,7 +15,7 @@ function renderItem(v, it, d, extra = "") {
     live && rg.kind !== "na"
       ? `<span class="rangetext good">${ring}${esc(v.scenario.addBack.text)} to the forecast</span>`
       : `<span class="rangetext ${rg.tone === "neutral" ? "" : rg.tone}">${ring}${rg.kind === "na" ? show(rg) : esc(rg.text)}</span>`;
-  const count = it.count ? `<span class="imeta">${esc(it.count)}</span>` : "";
+  const count = `<span class="imeta">${it.count ? esc(it.count) : ""}</span>`; // always there, so the count line is reserved
   const evNote = it.evidence.note ? ` title="${esc(it.evidence.note)}"` : "";
   const unlike = it.notLikeForLike ? `<span class="pill" title="${esc(it.notLikeForLike.reason)}">${esc(it.notLikeForLike.text)}</span>` : "";
   const body = `<span class="iname"><span><span class="nm${it.hasDrawer ? " opens" : ""}">${esc(it.name)}</span>${unlike}</span><span class="imeta">${esc(it.lane)}</span></span>
