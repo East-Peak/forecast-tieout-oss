@@ -336,6 +336,7 @@ function closeDrawer() {
   if (ui.item) {
     const key = `item:${ui.item}`;
     ui.item = null;
+    ui.month = null;
     ui.table = {};
     render();
     $app.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
@@ -401,6 +402,14 @@ function choosePeriod(id) {
 /** Leave the open Overview drawer for another page: the entry left remembers the drawer, so Back brings it back. */
 function leaveOverviewDrawer() {
   history.replaceState({ item: ui.item, ov: ui.ov, from: null }, "");
+  ui.ov = null;
+  ui.from = null;
+}
+
+/** Leave the open deal drawer for the Funnel: the entry left remembers the deal's drawer and what it was opened from, so Back brings it back. */
+function leaveDeal() {
+  history.replaceState({ item: ui.item, ov: ui.ov, from: ui.from }, "");
+  ui.item = null;
   ui.ov = null;
   ui.from = null;
 }
@@ -482,15 +491,22 @@ const actions = {
   },
   // a lane, source or segment of a rate's grid: the same rate's drawer for that row (its row order and splits open with it)
   openlane(el) {
+    if (state.deal) leaveDeal();
     const { row, hierarchy, stage } = el.dataset;
     ui.table = openingTable(stage, period);
     ui.records = null;
     ui.how = false;
     ui.support = false;
-    go(openTarget(state, funnel, { row, hierarchy }, stage));
+    go({ ...openTarget(state, funnel, { row, hierarchy }, stage), deal: null });
     const panel = $app.querySelector(".drawer");
     if (panel) panel.scrollTop = 0;
     $app.querySelector(".close")?.focus();
+  },
+  /** A deal's segment: the Funnel with that segment's row open. Back returns to the deal. */
+  dealsegment(el) {
+    leaveDeal();
+    ui.table = {};
+    go({ view: "funnel", hierarchy: "segment", dims: [...DEFAULT_DIMS], lanes: toggleLane(funnel, [], el.dataset.row), order: [], filters: {}, deal: null, cell: null });
   },
   close: closeDrawer,
   deal: (el) => openDeal(el.dataset.dealId),
@@ -519,7 +535,20 @@ const actions = {
     ui.table = {};
     go({ view: "assumptions", cell: null, deal: null });
   },
+  /** A month's column in an assumption drawer: marks that month and its table row; again, clears it. */
+  pickmonth(el) {
+    const month = el.dataset.month;
+    ui.month = ui.month === month ? null : month;
+    render();
+    if (ui.month && !$app.querySelector("[data-month-row].sel")) {
+      ui.table = { ...ui.table, all: true };
+      render();
+    }
+    $app.querySelector(`[data-key="pm:${CSS.escape(month)}"]`)?.focus();
+    $app.querySelector("[data-month-row].sel")?.scrollIntoView({ block: "nearest" });
+  },
   item(el) {
+    ui.month = null;
     ui.item = el.dataset.itemId;
     ui.table = {};
     ui.how = false;

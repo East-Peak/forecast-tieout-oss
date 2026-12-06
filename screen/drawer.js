@@ -12,7 +12,7 @@ const CAP = 100; // rows painted before "show all"
  * What the open drawer remembers between renders: its table's sort and filters, the what-if, the open "how".
  * `page` and `chart` mirror the URL hash (screen.js sets them before each render); `menu` is the open filter menu.
  */
-export const ui = { table: {}, how: false, support: false, active: null, small: false, unused: false, item: null, segment: null, page: null, chart: "monthly", records: null, menu: null, ov: null, from: null, dealOpener: null };
+export const ui = { table: {}, how: false, support: false, active: null, small: false, unused: false, item: null, segment: null, page: null, chart: "monthly", records: null, month: null, menu: null, ov: null, from: null, dealOpener: null };
 
 export const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -148,7 +148,7 @@ export function renderTable(table, scope = "drawer") {
   const opens = columns[0]?.deal === true; // a deal's row opens the deal
   const rows = a.rows
     .map(
-      (r) => `<div class="deal"${opens ? ` data-deal-row="${esc(r.id)}"` : ""} ${tpl}>${columns
+      (r) => `<div class="deal${table.pick && ui.month === r.id ? " sel" : ""}"${opens ? ` data-deal-row="${esc(r.id)}"` : ""}${table.pick ? ` data-month-row="${esc(r.id)}"` : ""} ${tpl}>${columns
         .map((c) => {
           const cell = r.cells[c.key];
           if (opens && c.key === "id") return `<div class="id"><button type="button" class="idlink" data-action="deal" data-deal-id="${esc(r.id)}" data-key="deal:${esc(r.id)}">${esc(cell.text)}</button></div>`;
@@ -264,11 +264,13 @@ function renderSeries(chart, title = "") {
   const bar = (b) =>
     b.na ? `<i class="b na" title="${esc(b.reason)}"></i>` : `<i class="b s-${b.cls}${b.overlay ? " ov" : ""}" style="height:${b.pct}%"></i>`;
   const cols = chart.months
-    .map(
-      (m) => `<div class="mc-col${m.faded ? " faded" : ""}" title="${esc(m.title)}">
-        <div class="mc-bars">${m.bars.map(bar).join("")}${m.tick ? `<i class="tk" style="bottom:${m.tick.pct}%"></i>` : ""}</div>
-        <div class="mc-l">${esc(m.label)}${m.tag ? `<b>${esc(m.tag)}</b>` : ""}</div></div>`,
-    )
+    .map((m) => {
+      const inner = `<div class="mc-bars">${m.bars.map(bar).join("")}${m.tick ? `<i class="tk" style="bottom:${m.tick.pct}%"></i>` : ""}</div>
+        <div class="mc-l">${esc(m.label)}${m.tag ? `<b>${esc(m.tag)}</b>` : ""}</div>`;
+      return chart.pick
+        ? `<button type="button" class="mc-col${m.faded ? " faded" : ""}" data-action="pickmonth" data-month="${esc(m.month)}" data-key="pm:${esc(m.month)}" aria-pressed="${ui.month === m.month}" title="${esc(m.title)}">${inner}</button>`
+        : `<div class="mc-col${m.faded ? " faded" : ""}" title="${esc(m.title)}">${inner}</div>`;
+    })
     .join("");
   const lines = chart.lines.length
     ? `<div class="mc-lines">${chart.lines.map((l) => `<i class="ln s-${l.key}${l.dashed ? " dashed" : ""}${l.dotted ? " dotted" : ""}" style="bottom:${l.pct}%"><span>${esc(l.text)}</span></i>`).join("")}</div>`

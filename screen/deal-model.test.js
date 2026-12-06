@@ -184,3 +184,27 @@ test("the method: the forecast's basis, this deal's basis, and the split of its 
   assert.equal(m[2], `Of the ${fmtDollars(o.expected_cents_fiscal_year)} expected this fiscal year, ${fmtDollars(o.expected_cents_current_spell_fiscal_year)} is from winning in its current attempt and ${fmtDollars(o.expected_cents_after_reopen_fiscal_year)} from being lost, reopened and won.`);
   assert.equal(dealView(doc, doc.deals.closed_won[0].id).method.length, 0);
 });
+
+import { laneTarget, segmentTarget } from "./rate-grid-model.js";
+
+test("the segment and source chips carry where they lead; the others are plain", () => {
+  for (const { label, doc } of docs) {
+    const o = doc.deals.open[0];
+    const v = dealView(doc, o.id);
+    assert.equal(v.chipLinks.length, v.chips.length, label);
+    const at = (text) => v.chipLinks[v.chips.indexOf(text)];
+    assert.deepEqual(at("Open"), null);
+    assert.deepEqual(at(o.stage), null);
+    assert.deepEqual(at(o.region), null);
+    assert.deepEqual(at(o.segment), segmentTarget(doc.funnel, o.segment) && { kind: "segment", target: segmentTarget(doc.funnel, o.segment) });
+    const lane = laneTarget(doc.funnel, o.segment, v.chips[3]);
+    assert.deepEqual(v.winLane, lane);
+  }
+  const { doc } = docs[0];
+  const o = doc.deals.open[0];
+  const v = dealView(doc, o.id);
+  assert.equal(v.chipLinks[2]?.kind, "segment");
+  assert.equal(v.chipLinks[3]?.kind, "lane");
+  assert.ok(v.winLane, "the win chance box has a lane to open");
+  assert.equal(dealView(doc, doc.deals.closed_won[0].id).winLane ?? null, null);
+});

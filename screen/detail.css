@@ -325,6 +325,8 @@ button.item, button.inrow { cursor: pointer; }
 button.mc-col { padding: 0; border: 0; background: transparent; font: inherit; color: inherit; cursor: pointer; text-align: center; }
 button.mc-col:hover { background: var(--mist); }
 .mc-col.out .mc-bars { opacity: 0.35; }
+button.mc-col[aria-pressed="true"] { background: var(--highlighter-wash); box-shadow: inset 0 -3px 0 var(--highlighter); }
+.deal.sel { background: var(--highlighter-wash); box-shadow: -6px 0 0 var(--highlighter-wash), 6px 0 0 var(--highlighter-wash); }
 .mc-col .mc-bars { display: flex; }
 .mc-bars .b.forecast { background: repeating-linear-gradient(160deg, rgba(18, 61, 43, 0.5) 0 2px, rgba(18, 61, 43, 0.12) 2px 4px); }
 .ks-bar.forecast { background: repeating-linear-gradient(160deg, rgba(18, 61, 43, 0.5) 0 2px, rgba(18, 61, 43, 0.12) 2px 4px); }
@@ -371,6 +373,9 @@ details.cfam[open] > summary::before { transform: rotate(45deg); top: 14px; }
 .dhead h2.mono { font: 500 var(--text-heading) var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .dhead .back { cursor: pointer; }
 .dchips { padding: 8px 0 0; }
+.dchips .chip.link { cursor: pointer; font-family: inherit; text-decoration: underline transparent; text-underline-offset: 3px; }
+.dchips .chip.link::after { content: " \203A"; color: var(--ink-2); }
+.dchips .chip.link:hover { background: var(--paper); text-decoration-color: currentColor; }
 .dchart .mchart { padding-top: 22px; }
 .dchart .mc-bars { align-items: flex-end; }
 .dbar { position: relative; display: block; width: 50%; min-height: 1px; }

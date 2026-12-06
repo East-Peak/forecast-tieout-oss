@@ -90,3 +90,20 @@ test("a click on a deal row is not a click off the drawer; a drag that selects t
   assert.equal(opensDealRow({ selecting: true, onControl: false }), false);
   assert.equal(opensDealRow({ selecting: false, onControl: true }), false);
 });
+
+test("the segment chip leads to the Funnel on its row; the source chip and the win chance to the lane's win rate; the rest stay plain", () => {
+  const o = doc.deals.open[0];
+  const v = dealView(doc, o.id);
+  const h = dealDrawerHtml(v);
+  const seg = v.chipLinks[2].target;
+  assert.ok(h.includes(`<button type="button" class="chip fixed link" data-action="dealsegment" data-row="${seg.row}" data-key="dchip:segment">${o.segment}</button>`));
+  const lane = v.winLane;
+  const to = `data-action="openlane" data-row="${lane.row}" data-hierarchy="${lane.hierarchy}" data-stage="win_rate"`;
+  assert.ok(h.includes(`${to} data-key="dchip:source">${v.chips[3]}</button>`));
+  assert.ok(h.includes(`<button type="button" class="lanefig" ${to} data-key="dchip:win">`));
+  assert.equal([...h.matchAll(/<span class="chip fixed">/g)].length, 3);
+  const won = dealDrawerHtml(dealView(doc, doc.deals.closed_won[0].id));
+  assert.ok(!won.includes("dchip:win"));
+  const plain = dealDrawerHtml({ ...v, chipLinks: v.chips.map(() => null), boxes: v.boxes.map((b) => ({ ...b, lane: null })) });
+  assert.ok(!plain.includes("dchip:"));
+});

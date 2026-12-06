@@ -1,6 +1,7 @@
 // One deal, looked up across the document's collections, and what its drawer says about it. Pure: no DOM, no I/O.
 import { fmtDollars, fmtDate, fmtMillions, fmtThousands, sourceName } from "./model.js";
 import { slug } from "./deals-model.js";
+import { laneTarget, segmentTarget } from "./rate-grid-model.js";
 
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const sum = (list) => list.reduce((a, b) => a + b, 0);
@@ -62,7 +63,7 @@ function forecastView(doc, deal) {
   return { months, after: { cents: after }, afterLine: after >= 50 ? `${fmtDollars(after)} more is expected after the fiscal year.` : null, row };
 }
 
-function openBoxes(doc, deal, forecast) {
+function openBoxes(doc, deal, forecast, lane) {
   const o = deal;
   const imputed = o.expected_uses_lane_average_size || forecast?.row.amount_imputed;
   const basis = forecast && doc.deal_forecast.bases[forecast.row.basis];
@@ -72,7 +73,7 @@ function openBoxes(doc, deal, forecast) {
   const win = Math.round(o.win_probability_fiscal_year * 100);
   return [
     { label: "Amount", ...(num(o.amount) === null ? { text: "None", na: true } : { text: fmtDollars(o.amount) }), note: imputed ? "none recorded: expected size of its segment and source used" : "" },
-    { label: "Win chance this fiscal year", text: win === 0 && o.win_probability_fiscal_year > 0 ? "<1%" : `${win}%`, note: basis ? capital(basis.split(",")[0]) : "" },
+    { label: "Win chance this fiscal year", text: win === 0 && o.win_probability_fiscal_year > 0 ? "<1%" : `${win}%`, note: basis ? capital(basis.split(",")[0]) : "", lane },
     { label: "Expected bookings", text: fmtDollars(o.expected_cents_fiscal_year), note: `${shareText} of the ${fmtMillions(total)}` },
   ];
 }
@@ -113,12 +114,18 @@ export function dealView(doc, key) {
   if (!d) return { id: key, missing: MISSING };
   const forecast = d.kind === "open" ? forecastView(doc, d) : null;
   const status = d.kind === "open" ? "Open" : d.kind === "won" ? "Won" : capital(d.status ?? "unknown");
-  const boxes = d.kind === "open" ? openBoxes(doc, d, forecast) : d.kind === "won" ? wonBoxes(d) : [{ label: "Amount", ...(num(d.amount) === null ? { text: "None", na: true } : { text: fmtDollars(d.amount) }), note: "" }];
+  const winLane = laneTarget(doc.funnel, d.segment, d.source);
+  const boxes = d.kind === "open" ? openBoxes(doc, d, forecast, winLane) : d.kind === "won" ? wonBoxes(d) : [{ label: "Amount", ...(num(d.amount) === null ? { text: "None", na: true } : { text: fmtDollars(d.amount) }), note: "" }];
   const passed = d.kind === "open" && d.crmClose < doc.funnel.window.as_of;
+  const chips = [[status], ...(d.kind === "open" ? [[d.stage]] : []), [d.segment, "segment"], [d.source, "lane"], [d.region]].filter(([c]) => c && c !== "Unknown");
+  const segment = segmentTarget(doc.funnel, d.segment);
+  const targets = { segment, lane: winLane };
   return {
     id: d.id,
     kind: d.kind,
-    chips: [status, ...(d.kind === "open" ? [d.stage] : []), d.segment, d.source, d.region].filter((c) => c && c !== "Unknown"),
+    chips: chips.map(([c]) => c),
+    chipLinks: chips.map(([, kind]) => (kind && targets[kind] ? { kind, target: targets[kind] } : null)),
+    winLane: d.kind === "open" ? winLane : null,
     boxes,
     forecast: forecast && { months: forecast.months, after: forecast.after, afterLine: forecast.afterLine },
     fact: passed ? `CRM close date ${fmtDate(d.crmClose, true)} has passed.` : null,

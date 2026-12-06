@@ -1214,8 +1214,8 @@ const figCell = (v, d = 1, show = (x) => num(x, d)) =>
 const textCell = (text, sort = text) => ({ cell: { kind: "value", text }, sort });
 
 /** A sortable table of rows `{ id, cols: { key: { cell, sort } }, tags }`; no filter row, no money. */
-function inputTable({ columns, rows, defaultSort, noun, summary }) {
-  return makeTable({
+function inputTable({ columns, rows, defaultSort, noun, summary, pick = false }) {
+  const table = makeTable({
     columns,
     rows: rows.map(({ id, cols, tags = {} }) => ({
       id,
@@ -1231,6 +1231,7 @@ function inputTable({ columns, rows, defaultSort, noun, summary }) {
     noun,
     summary,
   });
+  return pick ? { ...table, pick } : table;
 }
 const sortSum = (rows, key) => sum(rows.map((r) => r.sort[key] ?? 0));
 
@@ -1423,8 +1424,9 @@ function capacityView(ev) {
   const ramp = ev.carry_ramp;
   const used = (r) => (r.used_for_ceiling ? "used" : r.usable ? "" : "unusable");
   return {
-    chart,
+    chart: { ...chart, pick: true },
     table: inputTable({
+      pick: true,
       columns: [
         { key: "month", label: "Month" },
         { key: "ramped", label: fieldLabel("ramped_heads"), align: "r" },
@@ -1591,8 +1593,9 @@ function headsView(ev) {
     ],
   );
   return {
-    chart,
+    chart: { ...chart, pick: true },
     table: inputTable({
+      pick: true,
       columns: [
         { key: "month", label: "Month" },
         { key: "planned", label: "Planned", align: "r" },
