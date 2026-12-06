@@ -34,7 +34,7 @@ function burnUpHtml(doc) {
   return `<section class="ov-card"><div class="ov-head"><h2>Bookings burn-up</h2><span class="ov-sub">Cumulative, fiscal year, by month</span>
     <span class="ov-key"><span><i class="ov-ln"></i> Actual</span><span><i class="ov-ln dash"></i> Forecast</span><span><i class="ov-ln thin"></i> Plan</span></span></div>
     <div class="ov-plot" style="aspect-ratio:${c.width}/${c.height};--t:${pct((c.top / c.height) * 100)};--b:${pct(((c.height - c.zero) / c.height) * 100)}">${svg}${marks}</div>
-    <div class="ov-sub">No range is drawn around the forecast. How far it has been off before is on <a href="scorecard.html">Forecast accuracy</a>.</div></section>`;
+    <div class="ov-sub">No range is shown around the forecast. How far it has missed before is on <a href="scorecard.html">Forecast accuracy</a>.</div></section>`;
 }
 
 /** A column waterfall: bars floating between running levels, each a button; a column's connector runs to the next. */
@@ -52,7 +52,7 @@ function walkColumns(w, height, idOf, cls = "") {
 
 function forecastWalkHtml(doc) {
   const w = forecastWalk(doc);
-  return `<section class="ov-card"><div class="ov-head"><h2>What the forecast is made of</h2><span class="ov-sub">Full-year bookings, walked from booked to date up to the plan</span></div>
+  return `<section class="ov-card"><div class="ov-head"><h2>What the forecast is made of</h2><span class="ov-sub">Full-year bookings, from booked to plan</span></div>
     <div role="group" aria-label="What the forecast is made of, from booked to plan">${walkColumns(w, 170, (c) => `wf:${c.id}`, "long")}</div>${w.note ? `<div class="ov-sub warn">${esc(w.note)}</div>` : ""}</section>`;
 }
 
