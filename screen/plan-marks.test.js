@@ -2,9 +2,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { gapSteps, segmentDetail } from "./model.js";
+import { gapSteps, segmentDetail, firmnessDots, firmnessTriple, firmness, itemDrawer } from "./model.js";
 import { assumptionsHtml } from "./views.js";
-import { ui } from "./drawer.js";
+import { ui, drawerHtml, drawerModel } from "./drawer.js";
 
 const at = (f) => new URL(`./data/${f}`, import.meta.url);
 const companies = JSON.parse(readFileSync(at("companies.json")));
@@ -67,4 +67,89 @@ test("gap bridge page: one row per step and the net row, no sentences under the 
   assert.doesNotMatch(html, /class="part"/);
   assert.doesNotMatch(html, /class="n"/);
   assert.match(html, /Gap to plan/);
+});
+
+// ---- scenario sensitivity as three dots ------------------------------------------------------------
+
+const dotsOf = (best, least, most) => firmnessDots(firmnessTriple({ best, borrow_least: least, borrow_most: most }).rows);
+const byKey = (d) => Object.fromEntries(d.dots.map((x) => [x.key, x]));
+
+test("dots: positions in 0..1, order of the values preserved, the as-modeled dot filled and the others hollow", () => {
+  const d = dotsOf(447_000_00, 1_060_000_00, 541_000_00);
+  const k = byKey(d);
+  for (const x of d.dots) assert.ok(x.pos >= 0 && x.pos <= 1);
+  assert.deepEqual(d.dots.map((x) => x.key), ["best", "borrow_least", "borrow_most"]);
+  assert.ok(k.best.pos < k.borrow_most.pos && k.borrow_most.pos < k.borrow_least.pos);
+  assert.deepEqual(d.dots.map((x) => x.filled), [true, false, false]);
+  assert.equal(d.zero, null, "zero is far from the span, so it is not on the axis");
+  assert.deepEqual(d.dots.map((x) => x.text), ["+$447K", "+$1.06M", "+$541K"]);
+});
+
+test("dots: as modeled can lie outside the other two; nothing joins the dots", () => {
+  const d = dotsOf(900_000_00, 400_000_00, 500_000_00);
+  const k = byKey(d);
+  assert.ok(k.best.pos > k.borrow_least.pos && k.best.pos > k.borrow_most.pos);
+  assert.equal(Math.max(...d.dots.map((x) => x.pos)), k.best.pos);
+  assert.ok(!("from" in d) && !("to" in d) && !("range" in d));
+});
+
+test("dots: zero joins the axis only when it lies within a quarter of the span of the values", () => {
+  const near = dotsOf(50_000_00, 400_000_00, 300_000_00); // span 350K, zero 50K away
+  assert.ok(near.zero !== null && near.zero >= 0 && near.zero < byKey(near).best.pos);
+  const far = dotsOf(400_000_00, 1_000_000_00, 700_000_00); // span 600K, zero 400K away
+  assert.equal(far.zero, null);
+  const inside = dotsOf(-100_000_00, 200_000_00, 50_000_00);
+  assert.ok(inside.zero > 0 && inside.zero < 1);
+});
+
+test("dots: equal values and close labels go on separate lines so labels never overlap", () => {
+  const d = dotsOf(500_000_00, 500_000_00, 900_000_00);
+  const k = byKey(d);
+  assert.equal(k.best.pos, k.borrow_least.pos);
+  assert.notEqual(k.best.line, k.borrow_least.line);
+  const spread = dotsOf(0, 1_000_000_00, 500_000_00);
+  assert.ok(spread.lines >= 1);
+  for (const a of spread.dots) for (const b of spread.dots) if (a !== b && a.line === b.line) assert.ok(a.labelRight <= b.labelLeft || b.labelRight <= a.labelLeft);
+});
+
+test("dots: every item's drawer carries dots for the values it shows", () => {
+  const doc = docs[0].doc;
+  let n = 0;
+  for (const id of Object.keys(doc.sensitivity.items)) {
+    const f = itemDrawer(doc, id).firmness;
+    if (f?.kind !== "varied") continue;
+    n++;
+    assert.equal(f.dots.dots.length + f.dots.missing.length, 3);
+    for (const x of f.dots.dots) assert.ok(x.pos >= 0 && x.pos <= 1);
+  }
+  assert.ok(n > 0);
+});
+
+test("sensitivity drawer: three dots with names and values, no connecting bar, the reading inside the closed disclosure", () => {
+  const doc = docs[0].doc;
+  for (const id of Object.keys(doc.sensitivity.items)) {
+    const drawer = { kind: "item", id };
+    const d = drawerModel(doc, null, drawer, {});
+    if (d?.firmness?.kind !== "varied") continue;
+    for (const how of [false, true]) {
+      ui.how = how;
+      const html = drawerHtml(drawer, d);
+      assert.equal((html.match(/class="dot[ "]/g) ?? []).length, d.firmness.dots.dots.length, id);
+      assert.doesNotMatch(html, /class="frow"/);
+      assert.doesNotMatch(html, /How to read this/);
+      assert.doesNotMatch(html, /dotbar|dotspan/);
+      assert.match(html.replace(/<details[\s\S]*?<\/details>/, ""), /Scenario sensitivity/);
+      assert.match(html.match(/<details class="method"[\s\S]*?<\/details>/)[0], /not confidence intervals/);
+    }
+  }
+  ui.how = false;
+});
+
+test("sensitivity reading: 60 words or fewer for every input of every company", () => {
+  for (const { doc } of docs) {
+    for (const id of Object.keys(doc.sensitivity?.items ?? {})) {
+      const f = itemDrawer(doc, id).firmness;
+      if (f?.kind === "varied") assert.ok(f.how.split(/\s+/).length <= 60, `${id}: ${f.how}`);
+    }
+  }
 });
