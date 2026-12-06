@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { headline, tiles } from "./overview-model.js";
+import { headline, tiles, burnUp } from "./overview-model.js";
 
 const doc = JSON.parse(readFileSync(new URL("./data/demand_limited_1.json", import.meta.url)));
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
@@ -71,4 +71,63 @@ test("the open-pipeline tile says plan met when nothing is left, and drops the p
   assert.match(tiles(slim)[3].note, /Plan met for those months$/);
   for (const m of slim.funnel.rows[0].cells.bookings.monthly) m.plan = null;
   assert.equal(tiles(slim)[3].note, "Unweighted face value");
+});
+
+// ---- burn-up ----------------------------------------------------------------------------------------
+
+test("the burn-up's cumulative series tie to the funnel's figures", () => {
+  const c = burnUp(doc);
+  const b = doc.funnel.rows.find((r) => r.level === "total").cells.bookings;
+  assert.equal(c.months.length, 12);
+  assert.equal(c.months.at(-1).cumPlan, b.plan);
+  assert.equal(c.months.at(-1).cumForecast, b.forecast);
+  assert.equal(c.months.filter((m) => m.closed).at(-1).cumActual, b.actual);
+  assert.equal(c.months.filter((m) => m.closed).at(-1).cumPlan, b.plan_to_date);
+  assert.ok(c.months.filter((m) => !m.closed).every((m) => m.cumActual === null));
+  assert.equal(c.months[0].label, "Feb");
+});
+
+test("the burn-up draws plan from the start, actual to the as-of date and the forecast from it", () => {
+  const c = burnUp(doc);
+  assert.equal(c.lines.plan.length, 13);
+  assert.equal(c.lines.actual.length, 7);
+  assert.equal(c.lines.forecast.length, 7);
+  assert.deepEqual(c.lines.forecast[0], c.lines.actual.at(-1));
+  assert.equal(c.asOf.x, c.lines.actual.at(-1)[0]);
+  assert.equal(c.asOf.label, "As of Jul 31");
+  const ys = [...c.lines.plan, ...c.lines.actual, ...c.lines.forecast].map((p) => p[1]);
+  assert.ok(Math.min(...ys) >= c.top && Math.max(...ys) <= c.zero, "every point is inside the plot");
+  assert.equal(c.ticks[0].label, "$0M");
+  assert.ok(c.ticks.at(-1).value >= doc.funnel.rows[0].cells.bookings.plan);
+});
+
+test("every month has a mark with its figures and a place to click", () => {
+  const c = burnUp(doc);
+  assert.equal(c.marks.length, 12);
+  const jul = c.marks.find((m) => m.month === "2025-07");
+  assert.match(jul.tip, /^Jul 2025, closed\n/);
+  assert.match(jul.tip, /Booked in the month \$0\.61M; plan \$1\.38M/);
+  assert.match(jul.tip, /Cumulative: booked \$5\.82M; plan \$5\.25M, ahead by \$0\.57M/);
+  const aug = c.marks.find((m) => m.month === "2025-08");
+  assert.match(aug.tip, /^Aug 2025, forecast\n/);
+  assert.match(aug.tip, /Forecast for the month \$1\.12M; plan \$1\.16M/);
+  assert.match(aug.tip, /Cumulative: forecast \$6\.94M; plan \$6\.41M, ahead by \$0\.53M/);
+  assert.equal(aug.id, "month:2025-08");
+  assert.ok(jul.label.includes("$5.82M") && jul.label.includes("Jul"));
+});
+
+test("end labels stay inside the drawing and do not sit on each other, in either order", () => {
+  for (const [forecast, plan] of [[1219956147, 1357436600], [1500e6, 1357436600], [1357436600, 1357436600]]) {
+    const slim = { ...doc, funnel: { ...doc.funnel, rows: structuredClone(doc.funnel.rows.filter((r) => r.level === "total")) } };
+    const months = slim.funnel.rows[0].cells.bookings.monthly;
+    const was = sum(months.filter((m) => m.forecast !== null).map((m) => m.forecast));
+    for (const m of months) if (m.forecast !== null) m.forecast = Math.round((m.forecast / was) * (forecast - 582440000));
+    for (const m of months) m.plan = Math.round(m.plan * (plan / 1357436600));
+    const c = burnUp(slim);
+    assert.equal(c.endLabels.length, 3);
+    for (const l of c.endLabels) assert.ok(l.x + l.text.length * 6.6 <= c.width || l.anchor === "end", `${l.text} fits`);
+    const [low, high] = c.endLabels.filter((l) => l.key !== "booked").map((l) => l.y).sort((a, b) => a - b);
+    assert.ok(high - low >= 14.99, "the two year-end labels do not overlap");
+    assert.ok(c.endLabels.every((l) => l.y >= 10 && l.y <= c.height));
+  }
 });

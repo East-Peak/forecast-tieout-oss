@@ -136,3 +136,110 @@ export function tiles(doc) {
   });
   return out;
 }
+
+// ---- burn-up -----------------------------------------------------------------------------------------
+
+const SIZE = { width: 820, height: 270, left: 44, right: 700, top: 18, zero: 240 };
+
+/** A round step for an axis topping out near `max` (cents), in $M: 1, 2 or 5 times a power of ten, about four steps. */
+function axisStep(max) {
+  const raw = Math.max(max / 1e8, 0.1) / 4;
+  const pow = 10 ** Math.floor(Math.log10(raw));
+  return ([1, 2, 5, 10].map((k) => k * pow).find((s) => s >= raw) ?? pow * 10) * 1e8;
+}
+
+const axisLabel = (cents) => `$${Number((cents / 1e8).toFixed(2))}M`;
+
+/** "ahead by $0.53M", "behind by …" or "on plan", for a figure against its plan. */
+function against(value, plan) {
+  const gap = value - plan;
+  return gap === 0 ? "on plan" : `${gap > 0 ? "ahead" : "behind"} by ${fmtMillions(Math.abs(gap))}`;
+}
+
+/** Two labels at the right edge stay 15 apart: the pair is pushed apart from its middle. */
+function spread(a, b, gap = 15) {
+  const [up, down] = a.y <= b.y ? [a, b] : [b, a];
+  const short = gap - (down.y - up.y);
+  if (short > 0) {
+    up.y -= short / 2;
+    down.y += short / 2;
+  }
+}
+
+/**
+ * The cumulative bookings chart: one point per fiscal month end, plan from the start, actual to the as-of date and the
+ * forecast on from it. Coordinates are in the drawing's own units (`width` by `height`).
+ */
+export function burnUp(doc) {
+  const { width, height, left, right, top, zero } = SIZE;
+  const rows = bookings(doc).monthly;
+  const n = rows.length;
+  let plan = 0;
+  let actual = 0;
+  let forecast = 0;
+  const months = rows.map((m) => {
+    const closed = isNumber(m.actual);
+    plan += m.plan ?? 0;
+    forecast += closed ? m.actual : (m.forecast ?? 0);
+    if (closed) actual += m.actual;
+    return {
+      month: m.month,
+      label: monthShort(m.month),
+      closed,
+      planCents: m.plan,
+      actualCents: closed ? m.actual : null,
+      forecastCents: closed ? null : (m.forecast ?? null),
+      cumPlan: plan,
+      cumActual: closed ? actual : null,
+      cumForecast: forecast,
+    };
+  });
+  const shut = months.filter((m) => m.closed).length;
+  const step = axisStep(Math.max(plan, forecast));
+  const axisMax = Math.ceil(Math.max(plan, forecast) / step) * step;
+  const X = (i) => left + (i * (right - left)) / n;
+  const Y = (v) => zero - (v / axisMax) * (zero - top);
+  const line = (from, to, pick) => Array.from({ length: to - from + 1 }, (_, k) => [X(from + k), Y(from + k === 0 ? 0 : pick(months[from + k - 1]))]);
+  const lines = {
+    plan: line(0, n, (m) => m.cumPlan),
+    actual: line(0, shut, (m) => m.cumActual),
+    forecast: shut < n ? line(shut, n, (m) => (m.closed ? m.cumActual : m.cumForecast)) : [],
+  };
+  const marks = months.map((m, i) => {
+    const value = m.closed ? m.cumActual : m.cumForecast;
+    const what = m.closed ? "booked" : "forecast";
+    const own = m.closed ? m.actualCents : m.forecastCents;
+    const tip = [
+      `${monthShort(m.month)} ${m.month.slice(0, 4)}, ${m.closed ? "closed" : "forecast"}`,
+      `${m.closed ? "Booked in the month" : "Forecast for the month"} ${fmtMillions(own)}; plan ${fmtMillions(m.planCents)}`,
+      `Cumulative: ${what} ${fmtMillions(value)}; plan ${fmtMillions(m.cumPlan)}, ${against(value, m.cumPlan)}`,
+      "Plan is the plan's bookings for the months to this one. Click for the month's figures.",
+    ].join("\n");
+    return { id: `month:${m.month}`, month: m.month, x: X(i + 1), y: Y(value), tip, label: `${monthShort(m.month)}: ${what} ${fmtMillions(value)} cumulative, plan ${fmtMillions(m.cumPlan)}` };
+  });
+  const asOfIso = doc.funnel.window.as_of;
+  const here = shut ? months[shut - 1] : null;
+  const endLabels = [];
+  if (here) endLabels.push({ key: "booked", text: `${fmtMillions(here.cumActual)} booked`, x: X(shut) - 8, anchor: "end", y: Y(here.cumActual) + (here.cumActual >= here.cumPlan ? -8 : 18) });
+  const ends = [{ key: "plan", text: `Plan ${fmtMillions(plan)}`, x: right + 8, anchor: "start", y: Y(plan) + 4 }];
+  if (shut < n) ends.push({ key: "forecast", text: fmtMillions(forecast), x: right + 8, anchor: "start", y: Y(forecast) + 4 });
+  if (ends.length === 2) spread(ends[0], ends[1]);
+  endLabels.push(...ends);
+  const aria = `Cumulative bookings: ${here ? `booked ${fmtMillions(here.cumActual)} at ${fmtDate(asOfIso)}, ` : ""}forecast ${fmtMillions(forecast)} and plan ${fmtMillions(plan)} at year end`;
+  return {
+    width,
+    height,
+    left,
+    right,
+    top,
+    zero,
+    months,
+    lines,
+    marks,
+    endLabels,
+    aria,
+    ticks: Array.from({ length: Math.round(axisMax / step) + 1 }, (_, k) => ({ value: k * step, label: axisLabel(k * step), y: Y(k * step) })),
+    monthLabels: months.map((m, i) => ({ x: (X(i) + X(i + 1)) / 2, text: m.label })),
+    asOf: { x: X(shut), label: `As of ${fmtDate(asOfIso)}` },
+  };
+}
