@@ -485,7 +485,12 @@ def test_the_bridge_basis_states_the_precedence_and_what_won_and_lost_are_valued
 
 
 def test_a_deal_that_lost_its_lane_coverage_counts_as_with_a_lane_in_the_weeks_it_was_covered():
-    covered = deal("c", [("2025-03-01", "admission")], [("2025-03-01", 100, "2025-09-01")], lane=None)
+    covered = deal(
+        "c",
+        [("2025-03-01", "admission")],
+        [("2025-03-01", 100, "2025-09-01")],
+        lane=None,
+    )
     covered = od.Deal(covered.id, covered.events, covered.points, ((D("2025-01-01"), D("2025-05-01")),))  # fmt: skip
     deals = world(covered)
     assert od.open_balance(deals, D("2025-04-30"))["without_lane"] == 0

@@ -45,6 +45,7 @@ layer that reads them once from the evidence store. Definitional choices, each s
 import bisect
 import calendar
 import json
+import math
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -97,7 +98,10 @@ CAUSE_LABELS = {
     "close_date_known_or_unknown": "Close date became known or unknown",
 }
 UNEXPLAINED = "unexplained"
-MOVES = ("close_date_out", "close_date_in")  # their deals' amount changes are disclosed beside them
+MOVES = (
+    "close_date_out",
+    "close_date_in",
+)  # their deals' amount changes are disclosed beside them
 BRIDGE_BASIS = (
     "a change in the balance of open face value with a CRM close date in the quarter, between two dates; not gross activity. "
     "Each deal's whole change in open face value goes to one cause, taken from its state at the two ends, in this order "
@@ -299,7 +303,13 @@ def _cause(deal: Deal, opening: date, closing: date, quarter) -> str | None:
     if before and after:
         a, b = deal.amount_on(opening), deal.amount_on(closing)
         if a is None or b is None:
-            return None if a is b else "amount_first_recorded" if a is None else "amount_no_longer_recorded"
+            return (
+                None
+                if a is b
+                else "amount_first_recorded"
+                if a is None
+                else "amount_no_longer_recorded"
+            )
         return "amount_increased" if b > a else "amount_decreased" if b < a else None
     if after:
         if start is None:
@@ -340,7 +350,9 @@ def quarter_bridge(
         "closing": [0, 0, 0],
     }  # deals with an amount, deals without, cents
     unpriced = []
-    differs = {c: [0, 0] for c in MOVES}  # deals whose own amount differed between the ends, and their net change
+    differs = {
+        c: [0, 0] for c in MOVES
+    }  # deals whose own amount differed between the ends, and their net change
     for deal in deals.values():
         cents = {}
         for name, day in (("opening", opening), ("closing", end)):
@@ -358,7 +370,9 @@ def quarter_bridge(
             found[cause][1] += cents["closing"] - cents["opening"]
             if cause in MOVES and deal.amount_on(opening) != deal.amount_on(end):
                 differs[cause][0] += 1
-                differs[cause][1] += (deal.amount_on(end) or 0) - (deal.amount_on(opening) or 0)
+                differs[cause][1] += (deal.amount_on(end) or 0) - (
+                    deal.amount_on(opening) or 0
+                )
     (first, no_first, opening_cents), (last, no_last, closing_cents) = (
         ends["opening"],
         ends["closing"],
@@ -385,7 +399,11 @@ EVIDENCE_OPEN_BASIS = (
 
 
 def _evidence_part(weeks_read) -> dict:
-    return {} if weeks_read is None else {"evidence_weeks": weeks_read, "evidence_basis": EVIDENCE_OPEN_BASIS}
+    return (
+        {}
+        if weeks_read is None
+        else {"evidence_weeks": weeks_read, "evidence_basis": EVIDENCE_OPEN_BASIS}
+    )
 
 
 # ---- the block -----------------------------------------------------------------------------------
@@ -457,9 +475,39 @@ def _chance(values) -> list[float]:
     return [round(float(x), PROBABILITY_PLACES) for x in values]
 
 
-def deal_forecast_block(expectation, months) -> dict:
+OPEN_BOOK_BASIS = (
+    "the forecast's own open-book figure by month: the run's open-deal bookings summed over its lanes, in cents, split into "
+    "the current selling spell and the path where the deal is lost, reopens and wins"
+)
+OPEN_BOOK_TOLERANCE = (
+    "half a cent for each supported deal (each deal's month is rounded to a whole cent) plus one cent for the run's own "
+    "figure, rounded once, in each month"
+)
+
+
+def open_book_months(run) -> dict | None:
+    """The run's open-deal bookings by month in whole cents, summed over its lanes: the current spell (`bookings_open` less
+    the part from deals lost in the run that reopen and win) and that reopening part. None when the run has none or a
+    figure is not a number: there is nothing to tie to."""
+    total, reopen = (
+        getattr(run, "bookings_open", None),
+        getattr(run, "bookings_reopen_of_open", None),
+    )
+    if total is None or reopen is None:
+        return None
+    total, reopen = np.asarray(total, dtype=float), np.asarray(reopen, dtype=float)
+    if not (np.isfinite(total).all() and np.isfinite(reopen).all()):
+        return None
+    return {
+        "current_cents": _cents((total - reopen).sum(axis=0)),
+        "reopen_cents": _cents(reopen.sum(axis=0)),
+    }
+
+
+def deal_forecast_block(expectation, months, open_book: dict | None = None) -> dict:
     """The monthly win chance and expected cents of every open deal in the expectation run, in the book's order. A deal the
-    model has no curve for is listed `unsupported` with a reason and no arrays. `months` labels the run's periods."""
+    model has no curve for is listed `unsupported` with a reason and no arrays. `months` labels the run's periods;
+    `open_book` (`open_book_months`) is the run's own figure for the same cents, published beside them for the tie."""
     if expectation is None:
         return {
             "status": "unavailable",
@@ -491,6 +539,17 @@ def deal_forecast_block(expectation, months) -> dict:
             "unsupported": len(deals) - supported,
             "amount_imputed": sum(d["amount_imputed"] for d in deals),
         },
+        **(
+            {
+                "open_book": {
+                    **open_book,
+                    "basis": OPEN_BOOK_BASIS,
+                    "tolerance": OPEN_BOOK_TOLERANCE,
+                }
+            }
+            if open_book
+            else {}
+        ),
         "deals": deals,
     }
 
@@ -592,7 +651,12 @@ def evidence_open_balances(store, days, known_at: datetime, ids: set) -> list[di
 
 
 def history_sources(
-    root, as_of: date, records: list[dict], deal_observations, lanes, start: date | None = None
+    root,
+    as_of: date,
+    records: list[dict],
+    deal_observations,
+    lanes,
+    start: date | None = None,
 ) -> dict:
     """What `history_block` reads, for the generated company at `root`: one store loaded once, the Funnel's own opportunity
     records for the admission days, and the lane coverage each deal had over time from the deal observations. With the window's `start`, the open deals at each
@@ -632,9 +696,7 @@ def _month_closed(month: str, as_of: date) -> bool:
 
 ARITHMETIC = "arithmetic"  # true by construction: a sum of the same figures, or two reads of one predicate
 TIE = "tie"  # compared with a figure computed by a different path; it names that path in `basis`
-FORECAST_ROWS_BASIS = (
-    "the open deal rows of the document's deals block, assembled apart from the per-deal arrays from the same expectation run"
-)
+FORECAST_ROWS_BASIS = "the open deal rows of the document's deals block, assembled apart from the per-deal arrays from the same expectation run"
 
 
 def _row(
@@ -649,7 +711,9 @@ def _row(
     *,
     kind=ARITHMETIC,
 ) -> dict:
-    assert (kind == TIE) == bool(basis), f"{name}: a tie names its other path, an arithmetic check does not"
+    assert (kind == TIE) == bool(basis), (
+        f"{name}: a tie names its other path, an arithmetic check does not"
+    )
     return {"name": name, "kind": kind, "left": left, "right": right, "tolerance": tolerance, "unit": unit,
             "compared": compared, "basis": basis, "reason": reason}  # fmt: skip
 
@@ -778,6 +842,12 @@ def deal_forecast_comparisons(
         _row("deal_forecast_every_supported_deal_has_a_value_for_every_month", short, 0, len(supported)),
         _row("deal_forecast_chances_are_probabilities", max((max(0.0, -p, p - 1) for p in chances), default=0.0), 0, len(chances), "probability", tolerance=1e-9),
     ]  # fmt: skip
+    book = block.get("open_book")
+    tolerance = math.ceil(len(supported) / 2) + 1
+    for key, label, parts in (("current_cents", "current_spell", ("expected_cents",)), ("reopen_cents", "after_reopen", ("reopen_expected_cents",))):  # fmt: skip
+        gaps = [abs(sum(d.get(parts[0], [0] * n)[i] for d in supported) - book[key][i]) for i in range(n)] if book else []  # fmt: skip
+        rows.append(_row(f"deal_forecast_monthly_cents_equal_the_runs_open_book:{label}", max(gaps, default=0), 0, len(gaps), "cents",
+                         OPEN_BOOK_BASIS, "the run's own open-book figure was not supplied", tolerance=tolerance, kind=TIE))  # fmt: skip
     if open_rows is None:
         return rows
     by_id = {r["id"]: r for r in open_rows}

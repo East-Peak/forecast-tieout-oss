@@ -4093,7 +4093,7 @@ def build(root: Path, variant: str, seed: int, sensitivity: bool = False) -> dic
             date(b.fiscal_year, FISCAL_YEAR_START_MONTH, 1),
         ),
         "deal_forecast": overview_data.deal_forecast_block(
-            fc.open_deal_expectation, fc.months
+            fc.open_deal_expectation, fc.months, overview_data.open_book_months(fc)
         ),
     }
     return assemble(

@@ -95,7 +95,9 @@ def test_the_statuses_agree_with_the_evidence_layers_own_open_ids_on_every_day(
     assert found > 0
 
 
-def test_the_lane_coverage_a_deal_had_is_the_caller_s_and_missing_means_never_known(store):
+def test_the_lane_coverage_a_deal_had_is_the_caller_s_and_missing_means_never_known(
+    store,
+):
     got = od.read_sources(
         store, AS_OF, KNOWN, {"006FX0000000004": ((D("2025-04-10"), None),)}
     )["deals"]
@@ -135,7 +137,9 @@ def test_a_deal_that_lost_its_covered_lane_is_with_one_before_and_without_one_af
     got = od.lane_coverage(deals, ["covered"])
     assert got == {"A": ((D("2025-01-01"), D("2025-03-01")),)}
     deal = od.index_deals([("A", D("2025-01-01"), "admission")], [], got)[0]
-    assert deal.lane_known_on(D("2025-02-28")) and not deal.lane_known_on(D("2025-03-01"))
+    assert deal.lane_known_on(D("2025-02-28")) and not deal.lane_known_on(
+        D("2025-03-01")
+    )
     assert not deal.lane_known_on(D("2024-12-31"))
 
 
@@ -237,7 +241,9 @@ def test_history_sources_load_one_store_from_the_extract_folders_and_take_admiss
         "006FX0000000004": D("2025-04-10"),
         "006FX0000000006": D("2025-05-08"),
     }
-    assert len(got["deals"]) == 8 and got["deals"]["006FX0000000004"].lane_intervals == ()
+    assert (
+        len(got["deals"]) == 8 and got["deals"]["006FX0000000004"].lane_intervals == ()
+    )
     block = od.history_block(got, D("2025-04-01"), AS_OF)
     assert (
         block["open_balance"]["as_of"]["without_lane"]
@@ -249,7 +255,9 @@ def kinds(rows):
     return {r["name"].split(":")[0]: r["kind"] for r in rows}
 
 
-def test_each_history_comparison_says_whether_it_is_arithmetic_or_a_tie_to_a_figure_from_another_path(block):
+def test_each_history_comparison_says_whether_it_is_arithmetic_or_a_tie_to_a_figure_from_another_path(
+    block,
+):
     got = kinds(od.history_comparisons(block, funnel_of(block)))
     assert got == {
         "history_weeks_are_sums_of_days": "arithmetic",
@@ -274,7 +282,9 @@ def week_ends(start, end):
     return [b for _, b in od.weeks(start, end)]
 
 
-def test_the_evidence_open_balances_are_the_evidence_layers_own_open_deals_with_their_amounts_on_that_day(store, sources):
+def test_the_evidence_open_balances_are_the_evidence_layers_own_open_deals_with_their_amounts_on_that_day(
+    store, sources
+):
     day = D("2025-06-13")
     got = od.evidence_open_balances(store, [day], KNOWN, set(sources["deals"]))[0]
     asof = AsOf(store, day, KNOWN)
@@ -284,32 +294,56 @@ def test_the_evidence_open_balances_are_the_evidence_layers_own_open_deals_with_
     assert got["count"] > 0
 
 
-def test_this_modules_weekly_open_balance_ties_to_the_evidence_query_on_the_same_population(store, sources):
+def test_this_modules_weekly_open_balance_ties_to_the_evidence_query_on_the_same_population(
+    store, sources
+):
     start = D("2025-03-01")
-    evidence = od.evidence_open_balances(store, week_ends(start, AS_OF), KNOWN, set(sources["deals"]))
-    block = od.history_block({**sources, "admitted": {}, "evidence_open": evidence}, start, AS_OF)
+    evidence = od.evidence_open_balances(
+        store, week_ends(start, AS_OF), KNOWN, set(sources["deals"])
+    )
+    block = od.history_block(
+        {**sources, "admitted": {}, "evidence_open": evidence}, start, AS_OF
+    )
     rows = od.history_comparisons(block, None)
-    ties = [r for r in rows if r["name"].startswith("history_open_balance_equals_evidence_open_deals_at_week_end")]
+    ties = [
+        r
+        for r in rows
+        if r["name"].startswith(
+            "history_open_balance_equals_evidence_open_deals_at_week_end"
+        )
+    ]
     assert {r["name"].split(":")[1] for r in ties} == {"count", "face_cents"}
     assert all(r["kind"] == "tie" and r["basis"] and r["compared"] == len(block["open_balance"]["weeks"]) for r in ties)  # fmt: skip
     assert failing(rows) == set()
     assert max(w["count"] for w in block["open_balance"]["weeks"]) > 0
 
 
-def test_a_week_whose_open_deals_differ_from_the_evidence_query_fails_the_tie(store, sources):
+def test_a_week_whose_open_deals_differ_from_the_evidence_query_fails_the_tie(
+    store, sources
+):
     start = D("2025-03-01")
-    evidence = od.evidence_open_balances(store, week_ends(start, AS_OF), KNOWN, set(sources["deals"]))
+    evidence = od.evidence_open_balances(
+        store, week_ends(start, AS_OF), KNOWN, set(sources["deals"])
+    )
     evidence[3]["count"] += 1
-    block = od.history_block({**sources, "admitted": {}, "evidence_open": evidence}, start, AS_OF)
+    block = od.history_block(
+        {**sources, "admitted": {}, "evidence_open": evidence}, start, AS_OF
+    )
     assert "history_open_balance_equals_evidence_open_deals_at_week_end:count" in failing(od.history_comparisons(block, None))  # fmt: skip
 
 
 def test_without_the_evidence_query_the_tie_is_not_compared_not_passed(block):
-    rows = [r for r in od.history_comparisons(block, None) if "evidence_open_deals" in r["name"]]
+    rows = [
+        r
+        for r in od.history_comparisons(block, None)
+        if "evidence_open_deals" in r["name"]
+    ]
     assert rows and all(r["compared"] == 0 for r in rows)
 
 
-def test_history_sources_read_the_evidence_open_balances_of_every_week_end_when_given_the_window_start(tmp_path):
+def test_history_sources_read_the_evidence_open_balances_of_every_week_end_when_given_the_window_start(
+    tmp_path,
+):
     shutil.copytree(ROOT, tmp_path / "extracts")
     no_lanes = SimpleNamespace(
         lanes=(), deal_ids=np.array([]), lane_deal=np.array([], dtype=int), lane_index=np.array([], dtype=int),
@@ -317,5 +351,9 @@ def test_history_sources_read_the_evidence_open_balances_of_every_week_end_when_
     )  # fmt: skip
     start = D("2025-04-01")
     got = od.history_sources(tmp_path, AS_OF, [], no_lanes, [], start)
-    assert [w["date"] for w in got["evidence_open"]] == [b.isoformat() for b in week_ends(start, AS_OF)]
-    assert od.history_sources(tmp_path, AS_OF, [], no_lanes, [])["evidence_open"] is None
+    assert [w["date"] for w in got["evidence_open"]] == [
+        b.isoformat() for b in week_ends(start, AS_OF)
+    ]
+    assert (
+        od.history_sources(tmp_path, AS_OF, [], no_lanes, [])["evidence_open"] is None
+    )

@@ -2,6 +2,7 @@
 
 import copy
 from datetime import date
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -31,7 +32,10 @@ def sources():
         ("b", D("2025-05-02"), 5000, D("2025-09-15")),
     ]
     return {
-        "deals": {x.id: x for x in od.index_deals(adm, points, {"a": ((D("2025-01-01"), None),)})},
+        "deals": {
+            x.id: x
+            for x in od.index_deals(adm, points, {"a": ((D("2025-01-01"), None),)})
+        },
         "admitted": {"a": D("2025-03-01"), "b": D("2025-05-02")},
         "latest": [od.Latest("a", "Closed Won", D("2025-06-10"), 10000)],
     }
@@ -104,6 +108,39 @@ def test_without_the_sources_the_new_blocks_are_unavailable_not_empty():
 def test_a_tie_is_an_independent_check_and_an_arithmetic_check_is_document_consistency():
     names = {c["name"]: c for c in doc()["checks"]}
     assert names["history_bridge_closes:FY2025 Q2"]["kind"] == screen_data.CONSISTENCY
-    assert names["history_weeks_are_sums_of_days:won"]["kind"] == screen_data.CONSISTENCY
-    assert names["history_months_equal_funnel_actual:won_deals"]["kind"] == screen_data.INDEPENDENT
-    assert names["deal_forecast_chances_are_probabilities"]["kind"] == screen_data.CONSISTENCY
+    assert (
+        names["history_weeks_are_sums_of_days:won"]["kind"] == screen_data.CONSISTENCY
+    )
+    assert (
+        names["history_months_equal_funnel_actual:won_deals"]["kind"]
+        == screen_data.INDEPENDENT
+    )
+    assert (
+        names["deal_forecast_chances_are_probabilities"]["kind"]
+        == screen_data.CONSISTENCY
+    )
+
+
+def test_the_runs_open_book_tie_runs_in_the_document_and_a_wrong_figure_fails_it_by_name():
+    run = SimpleNamespace(
+        bookings_open=np.array([[100.0, 200.0, 0.0]]),
+        bookings_reopen_of_open=np.zeros((1, 3)),
+    )
+    months = ["2025-08", "2025-09", "2025-10"]
+    forecast = od.deal_forecast_block(expectation(), months, od.open_book_months(run))
+    d = screen_data.assemble(
+        meta(), small_bridge(), BOOK, evidence_input(), SOURCES,
+        explore_input(history=sources(), deal_forecast=forecast),
+    )  # fmt: skip
+    tie = {c["name"]: c for c in d["checks"]}[
+        "deal_forecast_monthly_cents_equal_the_runs_open_book:current_spell"
+    ]
+    assert tie["status"] == "ok" and tie["kind"] == screen_data.INDEPENDENT
+    d["deal_forecast"]["open_book"]["current_cents"][0] += 500
+    failed = [
+        c["name"]
+        for c in screen_data.blocking(screen_data.run_checks(copy.deepcopy(d)))
+    ]
+    assert failed == [
+        "deal_forecast_monthly_cents_equal_the_runs_open_book:current_spell"
+    ]

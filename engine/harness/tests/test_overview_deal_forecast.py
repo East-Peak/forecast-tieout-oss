@@ -1,6 +1,8 @@
 """The per-deal forecast of the screen document: monthly arrays for the open deals the model covers, and a stated status
 for the ones it does not. Hand-built expectations only."""
 
+from types import SimpleNamespace
+
 import numpy as np
 
 from engine.harness.planning.engine import OpenDealExpectation
@@ -128,7 +130,10 @@ def failed(rows):
 def test_the_forecast_agrees_with_the_deal_rows_beside_it():
     block = od.deal_forecast_block(expectation(), MONTHS)
     rows = od.deal_forecast_comparisons(block, rows_for(block), ["2025-08", "2025-09"])
-    assert failed(rows) == set() and all(r["compared"] for r in rows)
+    assert failed(rows) == set()
+    assert all(
+        r["compared"] for r in rows if "open_book" not in r["name"]
+    )  # no run's figure was given here
 
 
 def test_a_month_missing_from_a_deal_or_a_deal_missing_from_the_rows_is_caught():
@@ -174,8 +179,100 @@ def test_each_forecast_comparison_says_whether_it_is_arithmetic_or_a_tie():
         "deal_forecast_counts_add_up": "arithmetic",
         "deal_forecast_every_supported_deal_has_a_value_for_every_month": "arithmetic",
         "deal_forecast_chances_are_probabilities": "arithmetic",
+        "deal_forecast_monthly_cents_equal_the_runs_open_book:current_spell": "tie",
+        "deal_forecast_monthly_cents_equal_the_runs_open_book:after_reopen": "tie",
         "deal_forecast_lists_the_open_deal_rows": "tie",
         "deal_forecast_monthly_cents_sum_to_the_deal_rows_fiscal_year": "tie",
         "deal_forecast_monthly_chances_sum_to_the_deal_rows_fiscal_year": "tie",
     }
     assert all(r["basis"] for r in rows if r["kind"] == "tie")
+
+
+# ---- the tie to the run's own open-book figure ---------------------------------------------------
+
+
+def run_of(current, reopen):
+    """A run's (lane, period) dollars of open-deal bookings, and the part from deals that are lost, reopen and win."""
+    current, reopen = np.array(current, dtype=float), np.array(reopen, dtype=float)
+    return SimpleNamespace(
+        bookings_open=current + reopen, bookings_reopen_of_open=reopen
+    )
+
+
+# deals A and B on lane 0 and C on lane 1 in `expectation()`: current spell 1250, 2000, 0 and after reopening 0, 100, 0
+RUN = run_of(
+    [[1000.0, 1500.0, 0.0], [250.0, 500.0, 0.0]], [[0.0, 100.0, 0.0], [0.0, 0.0, 0.0]]
+)
+
+
+def test_the_runs_open_book_is_its_lane_figures_summed_in_cents_split_into_current_spell_and_reopening():
+    assert od.open_book_months(RUN) == {
+        "current_cents": [125000, 200000, 0],
+        "reopen_cents": [0, 10000, 0],
+    }
+
+
+def test_a_run_with_no_open_book_or_a_figure_that_is_not_a_number_has_none_to_tie_to():
+    assert (
+        od.open_book_months(
+            SimpleNamespace(bookings_open=None, bookings_reopen_of_open=None)
+        )
+        is None
+    )
+    assert od.open_book_months(run_of([[float("nan"), 1.0]], [[0.0, 0.0]])) is None
+
+
+def test_the_monthly_cents_of_the_deals_equal_the_runs_open_book_by_month_current_spell_and_reopening_apart():
+    block = od.deal_forecast_block(expectation(), MONTHS, od.open_book_months(RUN))
+    assert (
+        block["open_book"]["current_cents"] == [125000, 200000, 0]
+        and block["open_book"]["basis"]
+    )
+    rows = od.deal_forecast_comparisons(block, None, [])
+    ties = {r["name"]: r for r in rows if "open_book" in r["name"]}
+    assert set(ties) == {
+        "deal_forecast_monthly_cents_equal_the_runs_open_book:current_spell",
+        "deal_forecast_monthly_cents_equal_the_runs_open_book:after_reopen",
+    }
+    assert all(
+        r["kind"] == "tie" and r["basis"] and r["compared"] == 3 for r in ties.values()
+    )
+    assert failed(rows) == set()
+
+
+def test_a_month_where_the_deals_and_the_open_book_differ_by_more_than_the_rounding_fails_the_tie():
+    run = run_of(
+        [[1000.0, 1500.0, 0.0], [250.0, 500.0, 0.0]],
+        [[0.0, 100.0, 0.0], [0.0, 0.0, 0.0]],
+    )
+    run.bookings_open[0, 1] += 5.0  # five dollars the deals do not account for
+    block = od.deal_forecast_block(expectation(), MONTHS, od.open_book_months(run))
+    assert "deal_forecast_monthly_cents_equal_the_runs_open_book:current_spell" in failed(od.deal_forecast_comparisons(block, None, []))  # fmt: skip
+    block = od.deal_forecast_block(expectation(), MONTHS, od.open_book_months(RUN))
+    block["open_book"]["reopen_cents"][1] += 1
+    assert (
+        failed(od.deal_forecast_comparisons(block, None, [])) == set()
+    )  # within the named rounding tolerance
+
+
+def test_the_tolerance_is_half_a_cent_for_each_supported_deal_plus_one_cent_and_is_named():
+    block = od.deal_forecast_block(expectation(), MONTHS, od.open_book_months(RUN))
+    row = next(
+        r
+        for r in od.deal_forecast_comparisons(block, None, [])
+        if r["name"].endswith("current_spell")
+    )
+    assert (
+        row["tolerance"] == 2
+    )  # two supported deals: one cent for them, one for the run's own rounding
+    assert "half a cent" in block["open_book"]["tolerance"]
+
+
+def test_without_the_runs_open_book_the_tie_is_not_compared_not_passed():
+    block = od.deal_forecast_block(expectation(), MONTHS)
+    ties = [
+        r
+        for r in od.deal_forecast_comparisons(block, None, [])
+        if "open_book" in r["name"]
+    ]
+    assert ties and all(r["compared"] == 0 for r in ties)
