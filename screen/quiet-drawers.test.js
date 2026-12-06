@@ -1,74 +1,17 @@
 // Drawers show figures first: method prose sits in one closed disclosure at the bottom, and hover tips are one line.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { overviewHtml, overviewDrawerHtml } from "./overview-view.js";
+import { overviewHtml } from "./overview-view.js";
 import { drawerFor, tiles, forecastWalk, burnUp, weekly, walks } from "./overview-model.js";
-import { ui, drawerModel, drawerHtml } from "./drawer.js";
-import { drawerFor as funnelDrawerFor } from "./funnel-model.js";
-import { resolvePeriod, hierarchyView } from "./period-model.js";
+import { ui } from "./drawer.js";
+import { docs, unescape, visibleBlocks, overviewDrawers, funnelDrawers, itemDrawers } from "./drawer-sweep.js";
 import { dealLookup, dealView } from "./deal-model.js";
 import { dealDrawerHtml } from "./deal-view.js";
 import { dealsHtml } from "./views.js";
 import { emptyDeals } from "./deals-model.js";
 
-const at = (f) => new URL(`./data/${f}`, import.meta.url);
-const companies = JSON.parse(readFileSync(at("companies.json")));
-const docs = companies.map((c) => ({ label: c.label, doc: JSON.parse(readFileSync(at(c.file))) }));
-
 const MAX_PROSE = 160;
 const MAX_TIP = 95;
-
-const unescape = (s) => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-/** The text blocks a reader sees without opening anything: tags dropped, closed disclosures removed. */
-export const visibleBlocks = (html) =>
-  html
-    .replace(/<details[\s\S]*?<\/details>/g, "")
-    .split(/<[^>]*>/)
-    .map((t) => unescape(t).trim())
-    .filter(Boolean);
-
-function* overviewDrawers(doc) {
-  const page = overviewHtml(doc);
-  for (const m of page.matchAll(/data-ov="([^"]+)"/g)) {
-    const model = drawerFor(doc, unescape(m[1]));
-    if (model) yield { id: unescape(m[1]), model, html: overviewDrawerHtml(model) };
-  }
-}
-
-function* funnelDrawers(doc) {
-  const funnel = doc.funnel;
-  const known = { evidence: new Set([...Object.keys(doc.evidence_by_item ?? {}), ...Object.keys(doc.scenario_by_item ?? {})]), grid: new Set(Object.keys(doc.grid ?? {})) };
-  for (const period of ["full", "todate"].map((p) => resolvePeriod(funnel.window, p))) {
-    const grid = hierarchyView(funnel, "segment");
-    for (const row of grid.rows) {
-      for (const stage of funnel.stages) {
-        const drawer = funnelDrawerFor(row, stage.id, known, grid);
-        const model = drawerModel(doc, grid, drawer, { row, stage, period, filters: {} });
-        if (!model) continue;
-        for (const how of [false, true]) {
-          ui.how = how;
-          yield { id: `${row.id}/${stage.id}/${period.id}/${drawer.kind}/how=${how}`, model, html: drawerHtml(drawer, model) };
-        }
-      }
-    }
-  }
-  ui.how = false;
-}
-
-/** The drawer behind every assumption the document has evidence or a what-if for, closed and open. */
-function* itemDrawers(doc) {
-  for (const id of new Set([...Object.keys(doc.evidence_by_item ?? {}), ...Object.keys(doc.scenario_by_item ?? {})])) {
-    const drawer = { kind: "item", id };
-    const model = drawerModel(doc, null, drawer, {});
-    if (!model) continue;
-    for (const how of [false, true]) {
-      ui.how = how;
-      yield { id: `item ${id} how=${how}`, model, html: drawerHtml(drawer, model) };
-    }
-  }
-  ui.how = false;
-}
 
 test("no drawer shows a block of prose over the limit outside its disclosure", () => {
   const long = new Map();
