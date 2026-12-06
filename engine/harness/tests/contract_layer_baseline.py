@@ -233,12 +233,16 @@ def comparable_manifest(manifest: dict) -> dict:
     return {**manifest, "params": params}
 
 
+# Truth files only the sales-org extension writes: new files, compared by nothing.
+EXTENSION_TRUTH = ("quota_diagnostics.json",)
+
+
 def truth_digests(out: Path) -> dict[str, str]:
     truth = out / "truth"
     result = {
         p.name: hashlib.sha256(p.read_bytes()).hexdigest()
         for p in sorted(truth.iterdir())
-        if p.is_file() and p.name != "manifest.json"
+        if p.is_file() and p.name not in ("manifest.json", *EXTENSION_TRUTH)
     }
     manifest = comparable_manifest(json.loads((truth / "manifest.json").read_text()))
     for key, value in sorted(manifest.items()):

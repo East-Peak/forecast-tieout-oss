@@ -90,3 +90,17 @@ def test_the_quota_objects_are_ignored_by_the_projection_and_the_digests(tmp_pat
     assert any(
         k.endswith("/plan_file/plan_lines") for k in digests
     )  # the plan lines are compared
+
+
+def test_the_truth_digests_skip_the_extension_diagnostic_and_nothing_else(tmp_path):
+    from engine.harness.tests.contract_layer_baseline import truth_digests
+
+    truth = tmp_path / "truth"
+    truth.mkdir()
+    (truth / "manifest.json").write_text('{"seed": 1, "params": {"sales_org": {}}}')
+    (truth / "plan_summary.md").write_text("plan")
+    before = truth_digests(tmp_path)
+    (truth / "quota_diagnostics.json").write_text("{}")
+    assert truth_digests(tmp_path) == before
+    (truth / "other.json").write_text("{}")
+    assert set(truth_digests(tmp_path)) - set(before) == {"other.json"}
