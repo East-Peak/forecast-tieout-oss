@@ -739,7 +739,8 @@ test("the drawer's boxes carry the built scope text, and one short line says it"
   const grid = { rows: [{ id: "total", label: "Total", level: "total", parent: null, cells: {} }, row] };
   const d = figuresDrawer(grid, row, stage("mqls"), "full");
   assert.equal(d.boxes.find((b) => b.label === "Annual forecast").note, "Excludes future MQLs with no source recorded. Their 114 to date are counted.");
-  assert.deepEqual(d.scopeNotes, ["Excludes future MQLs with no source recorded. Their 114 to date are counted."]);
+  assert.deepEqual(d.scopeNotes, ["No source: 114 to date"]);
+  assert.ok(d.method.includes("Excludes future MQLs with no source recorded. Their 114 to date are counted"), "the sentence waits in the disclosure");
 });
 
 test("a column with the same exclusion in every row gets one mark in its header; a row that differs keeps its own", () => {
@@ -959,7 +960,9 @@ test("the rows carry that note for the stage, and the hover and the drawer repea
   assert.match(e.planNotes.bookings, /^Stated segment target/);
   assert.equal(e.planNotes.mqls ?? null, null);
   assert.ok(cellTitle(seg, e, realStage("bookings"), "full").some((l) => l.startsWith("Stated segment target.")));
-  assert.ok(figuresDrawer(seg, e, realStage("bookings"), "full").notes.some((l) => l.startsWith("Stated segment target.")));
+  const drawer = figuresDrawer(seg, e, realStage("bookings"), "full");
+  assert.ok(drawer.notes.includes("Stated target"), "a short label beside the figures");
+  assert.ok(drawer.method.some((l) => l.startsWith("Stated segment target. It is not the sum of the plans beneath")), "the sentence in the disclosure");
 });
 
 

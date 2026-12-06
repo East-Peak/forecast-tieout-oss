@@ -336,7 +336,7 @@ test("every walk column has a tip with its figures and rule, and a place to clic
 
 const box = (d, label) => d.boxes.find((b) => b.label === label)?.text;
 const NO_LIST = "No deal list is available for this figure.";
-const HOLDS = "Only the count and face value are kept for each week end. The deals open on that date are not listed.";
+const HOLDS = "Deals not listed for past week ends.";
 
 test("the Booked drawer lists the closed-won deals, and they add up to the figure", () => {
   for (const id of ["tile:booked", "wf:booked"]) {

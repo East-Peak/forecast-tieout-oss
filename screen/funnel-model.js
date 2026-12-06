@@ -119,6 +119,13 @@ export function scopeText(kind, scope, stage) {
   return scope.covered_lanes === 0 ? `Not forecast: ${what} ${group}.${to}` : `Excludes future ${what} ${group}.${to}`;
 }
 
+/** What a forecast leaves out, as the short line beside the figures: who, and how many of them are counted to date. The sentence is in the disclosure. */
+export function scopeShort(scope) {
+  const group = who(scope.excluded);
+  const name = group === "with no source recorded" ? "No source" : group.replace(/^for /, "");
+  return scope.excluded_actual != null ? `${name}: ${count(scope.excluded_actual)} to date` : `${name}: not forecast`;
+}
+
 /** The exclusion most rows of a column share, as one note for its header; a kind no row has is null. */
 export function columnScope(rows, stage) {
   const pick = (kind, key) => {
@@ -251,6 +258,7 @@ export function evidenceLines(cell) {
 }
 
 const ADDITIVE = new Set(["mqls", "opportunities_created", "won_deals", "bookings"]);
+const ABOVE_SHORT = { stated: "Stated target", derived: "Sum of stated targets", implied: "Implied by the plan's inputs" };
 const ABOVE = { stated: (row) => `Stated ${LEVEL_NAME[row.level] ?? ""} target`.replace("  ", " "), derived: () => "Sum of the stated lines", implied: () => "Implied by the plan's inputs" };
 const BELOW = { stated: "stated lines", derived: "sums of stated lines", implied: "implied by the plan's inputs" };
 
@@ -258,7 +266,7 @@ const BELOW = { stated: "stated lines", derived: "sums of stated lines", implied
  * Where a row's annual plan is not the sum of the plans of the rows beneath it in this order (a stated target above plans
  * implied by the plan's inputs), one sentence saying so; null where they add up, or there is nothing to compare.
  */
-export function planSumNote(funnel, row, stageId) {
+export function planSumNote(funnel, row, stageId, { short = false } = {}) {
   if (!ADDITIVE.has(stageId)) return null;
   const kids = funnel.rows.filter((r) => r.parent === row.id).map((r) => r.cells[stageId]).filter((c) => !(c.plan === null && c.plan_scope));
   const cell = row.cells[stageId];
@@ -267,6 +275,7 @@ export function planSumNote(funnel, row, stageId) {
   if (Math.abs(sum - cell.plan) <= Math.max(kids.length, 1e-6 * Math.abs(cell.plan))) return null;
   const bases = [...new Set(kids.map((c) => c.plan_basis))];
   const below = bases.length === 1 ? BELOW[bases[0]] : "of mixed bases";
+  if (short) return ABOVE_SHORT[cell.plan_basis] ?? "Plan";
   return `${ABOVE[cell.plan_basis]?.(row) ?? "Plan"}. It is not the sum of the plans beneath, which are ${below}.`;
 }
 
@@ -551,14 +560,15 @@ export function figuresDrawer(funnel, row, stage, period) {
     ...(forecast === null ? [] : [{ label: sub ? "Forecast" : "Annual forecast", text: fmt(forecast), ...(cell.forecast_scope?.excluded?.length ? { note: scopeText("forecast", cell.forecast_scope, stage) } : {}) }]),
     { label: planLabel, text: plan === null ? (cell.aggregate ? "No plan at this level of detail" : "Not stated") : fmt(plan), ...(plan === null ? { absent: true } : {}), ...(plan !== null && cell.plan_scope?.excluded?.length ? { note: scopeText("plan", cell.plan_scope, stage) } : {}) },
   ];
-  const scopeNotes = [...new Set(boxes.map((b) => b.note).filter(Boolean))];
+  const scopeNotes = forecast !== null && cell.forecast_scope?.excluded?.length ? [scopeShort(cell.forecast_scope)] : [];
+  const scopeSentences = [...new Set(boxes.map((b) => b.note).filter(Boolean))];
   const first = isModeled(stage) ? cell.modeled_note : cell.actual_note;
   const a = cell.aggregate;
   // what stays beside the figures: the counts, what is left out, what the forecast leans on, and why there is no figure.
   // Everything that explains how a figure is made or defined goes behind the drawer's one disclosure.
   const tidy = (list) => list.filter(Boolean).map(sentence);
-  const notes = tidy([value === null ? first : null, ...(a ? [laneCounts(a), laneLeftOut(a)] : []), ...(a && value !== null && cell.modeled != null ? [HISTORICAL] : []), forecastUses(cell, stage), planSumNote(funnel, row, stage.id), ...evidenceLines(cell)]);
-  const method = tidy([value === null ? null : first, ...(a && value !== null ? laneHow(cell, stage).filter((x) => x !== HISTORICAL) : []), implied || a ? null : sub && plan === null ? (cell.monthly_note ?? cell.plan_note) : cell.plan_note]);
+  const notes = tidy([value === null ? first : null, ...(a ? [laneCounts(a), laneLeftOut(a)] : []), ...(a && value !== null && cell.modeled != null ? [HISTORICAL] : []), forecastUses(cell, stage), planSumNote(funnel, row, stage.id, { short: true }), ...evidenceLines(cell)]);
+  const method = tidy([value === null ? null : first, ...(a && value !== null ? laneHow(cell, stage).filter((x) => x !== HISTORICAL) : []), implied || a ? null : sub && plan === null ? (cell.monthly_note ?? cell.plan_note) : cell.plan_note, ...scopeSentences, planSumNote(funnel, row, stage.id)]);
   const unit = stage.unit;
   const seen = a?.lanes.filter((x) => x.deals > 0) ?? []; // a source with no deals has no weight: it only borrows its segment's value
   const lanes = seen.length ? { title: "Sources in this row", head: ["Source", "Deals", stage.label], rows: seen.map((x) => [x.lane, count(x.deals), show(x.value, unit)]) } : null;

@@ -668,7 +668,7 @@ function openPointDrawer(doc, date) {
       ...(p.without_lane ? [box("Outside forecast coverage", `${p.without_lane}, ${fmtMillions(p.without_lane_face_cents)}`)] : []),
       ...(e ? [box("Independent count", `${plural(e.count, "deal", "deals")}, ${fmtMillions(e.face_cents)}`)] : []),
     ],
-    notes: ["Only the count and face value are kept for each week end. The deals open on that date are not listed."],
+    notes: ["Deals not listed for past week ends"],
     method: [doc.history.open_balance.basis, doc.history.open_balance.evidence_basis],
   });
 }
