@@ -4,6 +4,7 @@ import { seriesDrawer } from "./series-drawer.js";
 import { figuresDrawer } from "./funnel-model.js";
 import { nextSort } from "./deals-model.js";
 import { filterChips } from "./filter-model.js";
+import { rateView } from "./rate-grid-model.js";
 
 const CAP = 100; // rows painted before "show all"
 
@@ -420,8 +421,13 @@ const sentences = (list) => list.map((n) => `<div class="small">${esc(n.charAt(0
 function renderFigures(d) {
   const boxes = boxesHtml(d.boxes);
   return `${head(d.title, `${d.crumb} · ${d.period.name}`)}${pageFilters(d.pageFilters)}<div class="rates${d.boxes.length === 2 ? " two" : ""}">${boxes}</div>${scopeLine(d.scopeNotes)}
-    ${sentences(d.notes)}${d.lanes ? laneList(d.lanes) : ""}${methodBlock(sentences(d.method))}`;
+    ${d.rate?.resolution ? resolutionBar(d.rate.resolution) : ""}${sentences(d.notes)}${d.lanes ? laneList(d.lanes) : ""}${methodBlock(sentences(d.method))}`;
 }
+
+/** How the deals of the scope resolved: one bar of won, lost and unresolved (hatched), the counts under it. No list of those deals exists, so the parts are not controls. */
+const resolutionBar = (r) => `<div class="resolve"><h3>How the deals resolved</h3>
+  <div class="rbar" role="img" aria-label="${esc(r.parts.map((p) => `${p.label} ${p.count}`).join(", "))}">${r.parts.map((p) => `<i class="part ${p.key}" style="width:${p.share}%"></i>`).join("")}</div>
+  <div class="counts">${r.parts.map((p) => `<span><i class="swatch ${p.key}"></i>${esc(p.label)} <b>${p.count.toLocaleString("en-US")}</b></span>`).join("")}</div></div>`;
 
 /** The sources a figure was added up from: each with its deals and its own value. */
 const laneList = (l) => `<div class="lanelist" role="table" aria-label="${esc(l.title)}"><div class="lh" role="row">${l.head.map((h, i) => `<span role="columnheader"${i ? ` class="r"` : ""}>${esc(h)}</span>`).join("")}</div>${l.rows.map((r) => `<div role="row">${r.map((c, i) => `<span role="cell"${i ? ` class="r"` : ""}>${esc(c)}</span>`).join("")}</div>`).join("")}</div>`;
@@ -448,7 +454,8 @@ export function drawerModel(doc, funnel, drawer, { row, stage, period, filters =
     const known = { evidence: new Set([...Object.keys(doc.evidence_by_item ?? {}), ...Object.keys(doc.scenario_by_item ?? {})]) };
     return seriesDrawer(doc, funnel, row, stage, period, { mode: ui.chart, records: ui.records, filters }, known);
   }
-  return { ...figuresDrawer(funnel, row, stage, period), pageFilters: filterChips(filters).map((c) => c.label) };
+  const rate = rateView(doc.funnel, row, stage.id, filters);
+  return { ...figuresDrawer(funnel, row, stage, period, { counts: !rate?.resolution }), rate, pageFilters: filterChips(filters).map((c) => c.label) };
 }
 
 export function drawerHtml(drawer, model) {
