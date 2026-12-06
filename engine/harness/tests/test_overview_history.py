@@ -376,7 +376,9 @@ def test_the_history_block_carries_its_basis_weekly_months_balances_and_both_bri
         {"admitted": {"new": D("2025-06-10")}, "latest": [latest("won", "Closed Won", "2025-06-20", 2000)], "deals": deals},
         FY_START, AS_OF,
     )  # fmt: skip
-    assert block["basis"].startswith("rebuilt from the record as known on the as-of date")
+    assert block["basis"].startswith(
+        "rebuilt from the record as known on the as-of date"
+    )
     assert block["scope"] == "new-business"
     assert block["window"] == {"start": "2025-02-01", "as_of": "2025-07-31"}
     assert [w["end"] for w in block["weeks"]][-1] == "2025-07-31"

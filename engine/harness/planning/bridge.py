@@ -130,7 +130,9 @@ _SAID = {"mql": "MQL", "mqls": "MQLs", "ae": "AE", "bdr": "BDR"}
 
 def _say(token: str) -> str:
     """A field name as the reader says it: 'offers_per_mql' is 'offers per MQL'."""
-    return " ".join(_SAID.get(w, w) for w in token.replace("provisional_", "").split("_"))
+    return " ".join(
+        _SAID.get(w, w) for w in token.replace("provisional_", "").split("_")
+    )
 
 
 def funnel_link(metric: str) -> str:
@@ -626,7 +628,8 @@ def _evidence_value(metric, plan_lane, derivs, evidence, shape):
             continue
         if v is None:
             note = (
-                note or f"no {_say(metric)} estimate to set beside the plan's as of the reporting date"
+                note
+                or f"no {_say(metric)} estimate to set beside the plan's as of the reporting date"
             )
             continue
         add(a, v)

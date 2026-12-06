@@ -717,7 +717,10 @@ def test_a_source_rows_plan_goes_through_the_same_basis_rules_as_any_other_row()
 def test_a_rate_at_a_source_across_segments_is_null_and_says_where_it_is_stated():
     for stage, note in (
         ("win_rate", "Too few deals for an estimate: 0 of the 30 needed"),
-        ("mql_to_opportunity", "the model estimates MQL to opportunity only per source"),
+        (
+            "mql_to_opportunity",
+            "the model estimates MQL to opportunity only per source",
+        ),
         ("sales_cycle_median", "Too few deals for an estimate: 0 of the 30 needed"),
     ):
         c = cell(block(), "source-segment:Paid", stage)
@@ -993,7 +996,8 @@ def test_mql_to_opportunity_keeps_saying_where_it_is_stated():
     c = cell(lane_block(), "source-segment:Paid", "mql_to_opportunity")
     assert (
         c["modeled"] is None
-        and c["modeled_note"] == "the model estimates MQL to opportunity only per source"
+        and c["modeled_note"]
+        == "the model estimates MQL to opportunity only per source"
     )
 
 
