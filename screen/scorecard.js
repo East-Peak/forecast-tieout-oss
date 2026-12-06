@@ -2,7 +2,8 @@
 import { installTips } from "./tip.js";
 import { sidebarHtml } from "./shell.js";
 import { buildScorecard } from "./scorecard-model.js";
-import { checksView } from "./model.js";
+import { checksView, SCHEMA_VERSION } from "./model.js";
+import { loadManifest, resolveCompany, parseCompanyId, companyHref, companyFile } from "./company.js";
 
 installTips();
 
@@ -11,12 +12,18 @@ const ROW_PX = 9; // one company's row in a strip
 
 const $app = document.getElementById("app");
 
+// The chosen company only decides the check count in the sidebar; the page itself is about the held-out companies.
+const manifest = await loadManifest(fetch);
+const company = manifest ? resolveCompany(manifest, parseCompanyId(location.search)) : null;
+const toPage = (page, hash = "") => (manifest ? companyHref(manifest, company, { page, hash }) : `${page}${hash}`);
+
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 const shell = (inner) => `<div class="shell">${sidebarHtml({
   current: "accuracy",
-  href: (view) => (view === "overview" ? "index.html" : `index.html#${view}`),
+  href: (view) => toPage("index.html", view === "overview" ? "" : `#${view}`),
+  accuracyHref: toPage("scorecard.html"),
   checksPending: true,
   note: "Synthetic companies",
 })}<div class="main">${inner}</div></div>`;
@@ -122,9 +129,11 @@ function page(v) {
 /** The check count lives in the main document; fetch it after the page has drawn and fill the reserved place in. */
 async function fillChecks() {
   try {
-    const res = await fetch("data/demand_limited_1.json");
+    const res = await fetch(`data/${companyFile(company)}`);
     if (!res.ok) return;
-    const c = checksView(await res.json());
+    const data = await res.json();
+    if (data.schema_version !== SCHEMA_VERSION) return; // a count from data this page cannot read would mislead
+    const c = checksView(data);
     const slot = document.querySelector("[data-checks]");
     if (slot) slot.textContent = `${c.passing} of ${c.total}`;
     if (slot && c.notCompared) {

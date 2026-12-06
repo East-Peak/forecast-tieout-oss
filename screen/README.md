@@ -2,6 +2,8 @@
 
 A static page: the funnel grid (segments down, the funnel across, every lane drills to source group and source, every cell opens a drawer), with the gap bridge, the deals, the checks and one what-if behind the sidebar. Every figure is read from `data/demand_limited_1.json`; the data is a synthetic company. The grid reads the document's `funnel` block; until the document has one it loads `funnel.fixture.json` (same shape, filled from the demo funnel spike). State lives in the URL hash, for example `#lanes-enterprise-cell-enterprisemarketing-winrate`.
 Open it: `cd screen && python3 -m http.server 8000`, then browse to http://localhost:8000/ (the page fetches its JSON, so `file://` will not work).
+Companies: `data/companies.json` lists them (first is the default); the choice is the `?co=<id>` query parameter, so the hash stays the route. A listed file that is not on disk shows as a load error naming the company, with the picker still usable; `company.test.js` checks every file that is present.
+
 Regenerate the data from the repo root: `PYTHONPATH=. python -m engine.harness.scripts.screen_data --variant demand_limited --seed 1 --workdir /tmp/screen-work --sensitivity --out screen/data/demand_limited_1.json` (about seven minutes).
 Test the view model: `node --test screen/*.test.js` (Node 22 or later; no dependencies, no build step).
 Layout: `model.js`, `funnel-model.js` and `deals-model.js` (document to view model, pure), `screen.js` (grid and events), `shell.js` (the sidebar both pages share), `drawer.js` and `views.js` (drawer content and the tie-out pages), `tokens.css`, `screen.css`, `detail.css`, `index.html`, `ep-icon.svg`.
