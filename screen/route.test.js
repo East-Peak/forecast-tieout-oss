@@ -1,0 +1,36 @@
+// The address of each page: the Overview is the empty address, the Funnel keeps every old link.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { decodeRoute, encodeRoute } from "./route.js";
+import { decodeHash, encodeHash } from "./funnel-model.js";
+
+const funnel = JSON.parse(readFileSync(new URL("./data/demand_limited_1.json", import.meta.url))).funnel;
+
+test("an empty address is the Overview, and so is its own word", () => {
+  for (const hash of ["", "#", "#overview"]) assert.equal(decodeRoute(hash, funnel).view, "overview", hash);
+});
+
+test("the Funnel has a word of its own, and every old funnel link still opens the Funnel", () => {
+  assert.equal(decodeRoute("#funnel", funnel).view, "funnel");
+  for (const hash of ["#lanes-enterprise", "#todate", "#period-q2", "#cell-total-bookings", "#rows-source-segment", "#columns", "#cumulative"]) {
+    assert.equal(decodeRoute(hash, funnel).view, "funnel", hash);
+    assert.deepEqual(decodeRoute(hash, funnel), decodeHash(hash, funnel), hash);
+  }
+});
+
+test("the other pages keep their route words", () => {
+  for (const view of ["deals", "assumptions", "checks"]) assert.equal(decodeRoute(`#${view}`, funnel).view, view);
+  assert.equal(decodeRoute("#deals-lanes-enterprise", funnel).view, "deals");
+});
+
+test("the Overview writes an empty address; the Funnel at rest writes its word, and otherwise as before", () => {
+  const rest = decodeRoute("#funnel", funnel);
+  assert.equal(encodeRoute({ ...rest, view: "overview" }, funnel), "");
+  assert.equal(encodeRoute(rest, funnel), "funnel");
+  const busy = decodeRoute("#lanes-enterprise-todate", funnel);
+  assert.equal(encodeRoute(busy, funnel), encodeHash(busy, funnel));
+  assert.equal(encodeRoute({ ...rest, view: "deals" }, funnel), "deals");
+  assert.deepEqual(decodeRoute(`#${encodeRoute(busy, funnel)}`, funnel), busy);
+  assert.deepEqual(decodeRoute(`#${encodeRoute(rest, funnel)}`, funnel), rest);
+});
