@@ -1,6 +1,7 @@
 // The Overview page and its drawer, laid out. Every figure, label and tip comes from overview-model.js.
 import { headline, tiles, burnUp, forecastWalk, weekly, walks } from "./overview-model.js";
 import { esc, head, renderTable, methodBlock } from "./drawer.js";
+import { monthDrawerHtml } from "./overview-drawers-view.js";
 
 /** A mark: a button that shows its tip on hover and focus, and opens its drawer. `data-key` brings focus back on close. */
 const mark = (id, tip, label, cls, style, inner = "") =>
@@ -97,6 +98,7 @@ const listHtml = (l) =>
 
 /** The drawer behind a mark: its figures, a few short lines, the deals; the document's words are in the disclosure below. */
 export function overviewDrawerHtml(m) {
+  if (m.kind === "month") return monthDrawerHtml(m);
   const list = m.list
     ? `<div><h3>${esc(m.list.title)}</h3><ol class="ov-order">${m.list.items.map((i) => `<li${i.cause === m.list.current ? ' class="ov-here" aria-current="true"' : ""}>${esc(i.label)}</li>`).join("")}</ol></div>`
     : "";

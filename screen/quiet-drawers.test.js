@@ -68,7 +68,7 @@ test("what a tip dropped is still in its drawer's disclosure", () => {
     const ask = (id) => drawerFor(doc, id).method.join(" ");
     for (const t of tiles(doc)) for (const sentence of t.more) assert.ok(ask(`tile:${t.id}`).includes(sentence), `${label} tile ${t.id}: ${sentence}`);
     for (const c of forecastWalk(doc).columns) for (const sentence of c.more ?? []) assert.ok(ask(`wf:${c.id}`).includes(sentence.replace(/\.$/, "")), `${label} ${c.id}`);
-    assert.ok(ask(`month:${burnUp(doc).months[0].month}`).includes("Plan is cumulative through this month."), label);
+    assert.ok(ask(`month:${burnUp(doc).months[0].month}`).includes("Plan is the plan's bookings for the month."), label);
     const week = weekly(doc).weeks[1];
     assert.match(ask(week.id), /ons? and lost follow each deal's latest recorded outcome/i, label);
     const walk = walks(doc)[0];

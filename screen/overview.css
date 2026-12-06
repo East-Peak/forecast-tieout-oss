@@ -92,3 +92,52 @@
 @container ov (max-width: 940px) { .ov-pair { grid-template-columns: minmax(0, 1fr); } }
 @container ov (max-width: 760px) { .ov-cols.long .ov-cs { display: none; } }
 @container ov (max-width: 560px) { .ov-col .ov-val { font-size: var(--fs-caption); line-height: var(--lh-caption); } .ov-col .ov-cl { font-size: var(--fs-caption); line-height: var(--lh-caption); padding: 0 1px; } }
+/* the Month, Open-pipeline-week and Forecast drawers: wider than the cell drawers, marks on a shared scale; hatching means not real yet */
+.drawer.od { width: 760px; gap: 20px; }
+.drawer.od.wide { width: 820px; }
+.od button { cursor: pointer; background: none; border: 0; padding: 0; text-align: inherit; }
+.od-sec { display: flex; flex-direction: column; gap: 10px; }
+.od-h { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 16px; }
+.od-r, .od-cap { font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-3); }
+.od-key { display: flex; gap: 12px; font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-2); }
+.od-key > span { display: inline-flex; align-items: center; gap: 5px; }
+.od-sw { display: inline-block; width: 10px; height: 10px; background: var(--c, var(--peak)); }
+.od-sw.dot { border-radius: 50%; }
+.od-sw.fc, .od-fill.fc, .od-bar.fc, .od-part.fc { background: repeating-linear-gradient(135deg, var(--c, var(--peak)) 0 3px, var(--paper) 3px 6px); }
+.od .peak { --c: var(--peak); }
+.od .behind { --c: var(--behind); }
+.od .ahead { --c: var(--peak); }
+.od .blue { --c: var(--series-2); }
+.od .orange { --c: var(--series-3); }
+.od .grey { --c: var(--ink-3); }
+/* twelve months against plan: a column per month above or below the zero line */
+.od-mchart { position: relative; display: flex; gap: 2px; }
+.od-mcol { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 4px; border-radius: var(--radius-control); }
+.od-mcol:hover, .od-mcol:focus-visible, .od-mcol.here { background: var(--hover); }
+.od-plot { position: relative; display: block; height: 120px; }
+.od-bar { position: absolute; left: 5px; right: 5px; background: var(--c, var(--peak)); border-radius: var(--radius-bar); }
+.od-bar.up { bottom: 50%; }
+.od-bar.dn { top: 50%; }
+.od-mv { position: absolute; left: 0; right: 0; text-align: center; font-size: var(--fs-caption); line-height: var(--lh-caption); color: var(--ink-3); }
+.od-mcol.here .od-mv { color: var(--ink); font-weight: 600; }
+.od-ml { text-align: center; font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-3); }
+.od-mcol.here .od-ml { color: var(--ink); font-weight: 600; }
+.od-zero { position: absolute; left: 0; right: 0; top: 60px; border-top: 1px solid var(--ink); pointer-events: none; }
+.od-asof { position: absolute; top: 0; height: 120px; border-left: 1px dashed var(--ink-3); pointer-events: none; }
+/* a row of one bar against a shared scale, with the plan's tick */
+.od-rows { display: flex; flex-direction: column; gap: 2px; }
+.od-row { display: grid; grid-template-columns: 110px minmax(0, 1fr) 76px 116px; gap: 12px; align-items: center; width: 100%; padding: 7px 8px; border-radius: var(--radius-control); }
+button.od-row:hover, button.od-row:focus-visible { background: var(--hover); }
+.od-name { font-size: var(--fs-body); line-height: var(--lh-body); }
+.od-val { font-weight: 600; text-align: right; }
+.od-diff { font-size: var(--fs-label); line-height: var(--lh-label); text-align: right; color: var(--ink-2); }
+.od-diff.ahead { color: var(--ahead-text); }
+.od-diff.behind { color: var(--behind-text); }
+.od-track { position: relative; display: flex; height: 10px; background: var(--mist); border-radius: var(--radius-bar); }
+.od-fill { display: block; height: 10px; background: var(--c, var(--peak)); border-radius: var(--radius-bar); }
+.od-tick { position: absolute; top: -3px; bottom: -3px; border-left: 2px solid var(--ink); }
+/* deal tables: the deal table's own rows, with a win-chance bar in its cell */
+.od-table { overflow-x: visible; }
+.od-win { display: flex; align-items: center; gap: 8px; }
+.od-wbar { display: block; width: 48px; height: 6px; background: var(--mist); border-radius: var(--radius-bar); flex: none; }
+.od-wbar i { display: block; height: 6px; background: var(--peak); border-radius: var(--radius-bar); }

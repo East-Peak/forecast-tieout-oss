@@ -1,6 +1,7 @@
 // The Overview page's view model: the headline, the tiles, the charts' geometry and the drawers' figures.
 // Pure: no DOM, no I/O. Every number comes from the document; money is integer cents.
 import { fmtMillions, fmtSignedMillions, fmtDate, cellDrawer, listedDealsTable } from "./model.js";
+import { monthView } from "./overview-drawers-model.js";
 
 const MINUS = "−";
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -622,31 +623,23 @@ function openDealsDrawer(doc, title, lead, more = []) {
   });
 }
 
-const CUMULATIVE_PLAN = "Plan is cumulative through this month.";
-
 function monthDrawer(doc, month) {
-  const m = burnUp(doc).months.find((x) => x.month === month);
-  if (!m) return null;
-  const title = `${monthName(month)} ${month.slice(0, 4)}, ${m.closed ? "closed" : "forecast"}`;
-  if (m.closed) {
-    return base({ title, boxes: [box("Booked in the month", fmtMillions(m.actualCents)), box("Plan for the month", planBox(m.planCents)), box("Cumulative booked", fmtMillions(m.cumActual)), box("Cumulative plan", planBox(m.cumPlan))], method: ["Bookings measured for this closed month. Plan is the plan's bookings for the month.", CUMULATIVE_PLAN] });
-  }
-  const f = doc.deal_forecast;
-  const at = f ? f.months.indexOf(month) : -1;
-  const fromOpen = at < 0 ? null : f.open_book.current_cents[at] + f.open_book.reopen_cents[at];
+  const view = monthView(doc, month);
+  if (!view) return null;
+  const title = `${view.name} ${month.slice(0, 4)}, ${view.closed ? "closed" : "forecast"}`;
+  const book = doc.deal_forecast?.open_book;
+  const covered = !view.closed && doc.deal_forecast?.months.includes(month);
   return base({
+    kind: "month",
     title,
-    boxes: [
-      box("Forecast for the month", fmtMillions(m.forecastCents)),
-      box("Plan for the month", planBox(m.planCents)),
-      box("Cumulative forecast", fmtMillions(m.cumForecast)),
-      box("Cumulative plan", planBox(m.cumPlan)),
-      ...(fromOpen === null ? [] : [box("From deals open today", fmtMillions(fromOpen)), box("From deals not yet open", fmtMillions(m.forecastCents - fromOpen))]),
-    ],
-    method: [
-      ...(fromOpen === null ? ["Forecast bookings for a month still ahead."] : [f.open_book.basis, "Not yet open: deals not yet created plus lost deals reopening, the rest of the forecast."]),
-      CUMULATIVE_PLAN,
-    ],
+    subtitle: `Bookings burn-up, month ${view.chart.findIndex((c) => c.selected) + 1} of ${view.chart.length}`,
+    boxes: view.figures,
+    month: view,
+    method: view.closed
+      ? ["Bookings measured for this closed month. Plan is the plan's bookings for the month."]
+      : covered
+        ? [book.basis, "Not yet open: deals not yet created plus lost deals reopening, the rest of the forecast."]
+        : ["Forecast bookings for a month still ahead."],
   });
 }
 

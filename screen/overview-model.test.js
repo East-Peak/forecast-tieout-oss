@@ -380,18 +380,19 @@ test("the open-deals drawer lists every open deal, and its expected bookings tie
   assert.equal(openDealsTie(off).ties, false);
 });
 
-test("a month's drawer: closed gives booked and plan, a forecast month splits what the document splits", () => {
+test("a month's drawer: closed gives booked, the gap to plan and deals won; a forecast month splits what the document splits", () => {
   const jul = drawerFor(doc, "month:2025-07");
   assert.equal(jul.title, "July 2025, closed");
-  assert.deepEqual([box(jul, "Booked in the month"), box(jul, "Plan for the month"), box(jul, "Cumulative booked"), box(jul, "Cumulative plan")], ["$0.61M", "$1.38M", "$5.82M", "$5.25M"]);
+  assert.deepEqual([box(jul, "Booked in the month"), box(jul, "Against plan"), box(jul, "Deals won")], ["$0.61M", "−$0.77M", "31"]);
   const aug = drawerFor(doc, "month:2025-08");
   assert.equal(aug.title, "August 2025, forecast");
   const book = doc.deal_forecast.open_book;
   const open = book.current_cents[0] + book.reopen_cents[0];
   assert.equal(box(aug, "Forecast for the month"), "$1.12M");
   assert.equal(box(aug, "From deals open today"), fmtM(open));
-  assert.equal(box(aug, "From deals not yet open"), fmtM(111770908 - open));
   assert.equal(aug.table, null);
+  assert.equal(aug.kind, "month");
+  assert.equal(aug.month.deals.rows.length, 5);
 });
 
 test("a week's drawer has its dates, counts and dollars, the open balance, the basis and its three deal lists", () => {
@@ -530,7 +531,8 @@ test("a month with no plan stops the cumulative plan line, and nothing is compar
   const oct = c.marks.find((m) => m.month === "2025-10").tip;
   assert.match(oct, /plan no plan|no plan/);
   assert.ok(!/ahead by|behind by/.test(oct));
-  assert.equal(drawerFor(d, "month:2025-10").boxes.find((b) => b.label === "Plan for the month").text, "No plan");
+  d.monthly.Total.find((r) => r.month === "2025-10").target_cents = null;
+  assert.equal(drawerFor(d, "month:2025-10").boxes.find((b) => b.label === "Against plan").text, "No plan");
 });
 
 test("a missing plan to date or won-deal plan says no plan in the drawers, not zero", () => {

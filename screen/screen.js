@@ -17,6 +17,7 @@ import { loadCompany, companyHref, pickerHtml } from "./company.js";
 import { dealsHtml, assumptionsHtml, checksHtml } from "./views.js";
 import { forecastUses, cellFigures, cellTitle, drawerFor as funnelDrawerFor, visibleStages, funnelRows, toggleLane, headline, displayLabel, totalLabel, legendLabels, gridLevel, columnScope, hintFor } from "./funnel-model.js";
 import { resolvePeriod, periodList, hierarchyView } from "./period-model.js";
+import { DEFAULT_DIMS } from "./orders.js";
 import { FILTER_DIMS, filteredView, shownRows, normalizeFilters, toggleFilter, clearFilter, filterChips, selectionText, dimensionValues, filterDimensionName, valueLabel, isFiltered } from "./filter-model.js";
 
 installTips();
@@ -396,6 +397,13 @@ function choosePeriod(id) {
   go({ period: id });
 }
 
+/** Leave the open Overview drawer for another page: the entry left remembers the drawer, so Back brings it back. */
+function leaveOverviewDrawer() {
+  history.replaceState({ item: ui.item, ov: ui.ov, from: null }, "");
+  ui.ov = null;
+  ui.from = null;
+}
+
 const actions = {
   lane: (el) => go({ lanes: toggleLane(grid, state.lanes, el.dataset.id) }),
   expandall: () => go({ lanes: expandAll(grid) }),
@@ -478,6 +486,17 @@ const actions = {
     ui.ov = el.dataset.ov;
     ui.table = { sort: drawerFor(doc, ui.ov)?.table?.sort };
     render();
+    $app.querySelector(".close")?.focus();
+  },
+  /** A segment's row in the month drawer: the Funnel, open on that segment's bookings for the month. Back returns to the drawer. */
+  segmonth(el) {
+    const period = resolvePeriod(funnel.window, el.dataset.period);
+    leaveOverviewDrawer();
+    ui.table = openingTable("bookings", period);
+    ui.records = null;
+    ui.how = false;
+    ui.support = false;
+    go({ view: "funnel", hierarchy: "segment", dims: [...DEFAULT_DIMS], lanes: [], order: [], filters: {}, deal: null, period: period.id, cell: { row: el.dataset.row, stage: "bookings" } });
     $app.querySelector(".close")?.focus();
   },
   item(el) {
