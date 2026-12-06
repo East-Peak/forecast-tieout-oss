@@ -63,6 +63,8 @@ export const segmentTarget = (funnel, segment) => targetsOf(funnel).segments.get
 
 /** A lane with fewer resolved deals than this stands on thin evidence: its bar is hatched. */
 export const THIN = 20;
+/** A lane this close to the overall figure, as a share of it, is level with it: no color. */
+const NEAR = 0.05;
 
 const resolvedOf = (l) => l.won + l.lost;
 
@@ -96,7 +98,7 @@ export function rateGrid(funnel, row, stage, scope) {
       value,
       text: show(value, stage.unit),
       share: top > 0 ? (value / top) * 100 : 0,
-      tone: good(value) ? "good" : "bad",
+      tone: overall !== null && Math.abs(value - overall) <= Math.abs(overall) * NEAR ? "near" : good(value) ? "good" : "bad",
       thin: resolvedOf(l) < THIN,
       deals: l.deals,
       won: l.won,

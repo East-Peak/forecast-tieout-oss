@@ -88,14 +88,14 @@ test("a lane with no deals says so, a lane with no rate is left out, and a thin 
   assert.ok(!g.rows.some((r) => r.source === "Unknown"));
 });
 
-test("the tick is the scope's overall rate on the bar's scale; a lane at or above it is good, below it bad", () => {
+test("the tick is the scope's overall rate on the bar's scale; a lane clear above it is good, clear below it bad", () => {
   const { doc } = docs[0];
   const g = gridOf(doc, "total");
   const overall = rowOf(doc, "total").cells.win_rate.modeled;
   assert.equal(g.overall, overall);
   const best = Math.max(...g.rows.flatMap((r) => r.cells).filter((x) => x?.deals > 0).map((x) => x.value));
   assert.ok(Math.abs(g.tick - (overall / best) * 100) < 1e-9);
-  for (const c of g.rows.flatMap((r) => r.cells).filter((x) => x && !x.none)) assert.equal(c.tone, c.value >= overall ? "good" : "bad");
+  for (const c of g.rows.flatMap((r) => r.cells).filter((x) => x && !x.none)) assert.equal(c.tone, Math.abs(c.value - overall) <= overall * 0.05 ? "near" : c.value >= overall ? "good" : "bad");
 });
 
 test("for the sales cycle, days are the bar and a lane at or under the overall cycle is good", () => {
@@ -233,4 +233,11 @@ test("under two lanes with 20 resolved deals there is neither a strongest nor a 
       if (e) assert.notDeepEqual(e.strongest.target, e.weakest.target);
     }
   }
+});
+
+test("a lane within a twentieth of the overall figure reads as level, neither above nor below", () => {
+  const g = gridOf(docs[0].doc, "total");
+  assert.equal(cellOf(g, "Paid", "Mid-Market").tone, "near"); // 24.5% beside 24.6%
+  assert.equal(cellOf(g, "Inbound", "Mid-Market").tone, "good");
+  assert.equal(cellOf(g, "Events", "Enterprise").tone, "bad");
 });

@@ -412,6 +412,7 @@ details.cfam[open] > summary::before { transform: rotate(45deg); top: 14px; }
 .rategrid .name:hover { text-decoration-color: currentColor; }
 .rategrid .lc { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: center; width: 100%; padding: 4px 6px; border: 0; border-radius: var(--radius-control); background: transparent; text-align: left; cursor: pointer; --c: var(--ahead); }
 .rategrid .lc.bad { --c: var(--behind); }
+.rategrid .lc.near { --c: var(--ink-3); }
 .rategrid .lc:hover { background: var(--hover); }
 .rategrid .lbar { position: relative; display: block; height: 8px; background: var(--hover); border-radius: var(--radius-bar); }
 .rategrid .lbar i { display: block; height: 100%; background: var(--c); border-radius: var(--radius-bar); }
