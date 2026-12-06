@@ -45,7 +45,8 @@ test("a rate that is not a win rate has no resolution bar, and a row with no dea
 
 // ---- the segment by source grid ----------------------------------------------------------------------------------
 
-const buttons = (html, action) => [...html.matchAll(/<button[^>]*data-action="lane"[^>]*>/g)].map((m) => m[0]).filter((b) => b.includes(action));
+const laneButtons = (html, action) => [...html.matchAll(/<button[^>]*data-action="lane"[^>]*>/g)].map((m) => m[0]).filter((b) => b.includes(action));
+const buttons = (html, action) => laneButtons(html, action).filter((b) => !b.includes("lanefig"));
 
 test("the win rate drawer for the total row has the grid: a cell button per lane with deals, a header button per segment and per source", () => {
   const { html, model } = open(docs[0].doc, "total", "win_rate");
@@ -83,4 +84,24 @@ test("a drawer opened on one lane has no grid, and MQL to opportunity keeps its 
   const { doc } = docs[0];
   assert.ok(!/class="rategrid"/.test(open(doc, "Mid-Market/Marketing/Paid", "win_rate").html));
   assert.ok(!/class="rategrid"/.test(open(doc, "total", "mql_to_opportunity").html));
+});
+
+// ---- the strongest and weakest lane ------------------------------------------------------------------------------
+
+test("under the estimate and plan, the strongest and weakest lane are figures that open their lane", () => {
+  const { html } = open(docs[0].doc, "total", "win_rate");
+  assert.ok(html.indexOf("Estimate") < html.indexOf("Strongest lane"));
+  assert.ok(html.indexOf("Strongest lane") < html.indexOf("Weakest lane"));
+  assert.ok(html.indexOf("Weakest lane") < html.indexOf("How the deals resolved"));
+  const strong = laneButtons(html, 'data-row="Mid-Market/Marketing/Inbound"');
+  assert.ok(strong.some((b) => b.includes('class="lanefig"')), "the figure is a button to that lane");
+  assert.ok(visibleBlocks(html).includes("Mid-Market, 30.8%"));
+  const weak = laneButtons(html, 'data-row="Enterprise/Sales/AE Self-Sourced"');
+  assert.ok(weak.some((b) => b.includes('class="lanefig"')));
+});
+
+test("a drawer with fewer than two lanes of 20 resolved deals has neither figure", () => {
+  const { html } = open(docs[0].doc, "Enterprise/Marketing/Events", "win_rate", "segment");
+  assert.ok(!/Strongest lane|Weakest lane/.test(html));
+  assert.ok(!/Strongest lane/.test(open(docs[0].doc, "total", "mql_to_opportunity").html));
 });

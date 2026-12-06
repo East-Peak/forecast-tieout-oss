@@ -197,3 +197,40 @@ test("opening a source across segments switches the rows to the order that state
   assert.deepEqual(lane.cell, { row: "SMB/Marketing/Paid", stage: "win_rate" });
   assert.equal(lane.dims.length, 3);
 });
+
+// ---- the strongest and weakest lane -------------------------------------------------------------------------------
+
+import { extremes } from "./rate-grid-model.js";
+
+test("the strongest and weakest lane are the best and worst rates among lanes with 20 resolved deals or more", () => {
+  const { doc } = docs[0];
+  const row = rowOf(doc, "total");
+  const e = extremes(doc.funnel, stageOf(doc, "win_rate"), rateScope(doc.funnel, row));
+  assert.deepEqual([e.strongest.name, e.strongest.sub, e.strongest.target.row], ["Inbound", "Mid-Market, 30.8%", "Mid-Market/Marketing/Inbound"]);
+  assert.deepEqual([e.weakest.name, e.weakest.sub, e.weakest.target.row], ["AE Self-Sourced", "Enterprise, 6.8%", "Enterprise/Sales/AE Self-Sourced"]);
+});
+
+test("for the sales cycle the shortest is the strongest, and a scope of one segment names the source alone, of one source the segment", () => {
+  const { doc } = docs[0];
+  const total = rowOf(doc, "total");
+  const c = extremes(doc.funnel, stageOf(doc, "sales_cycle_median"), rateScope(doc.funnel, total));
+  assert.equal(c.strongest.sub.split(", ").at(-1), "34 d");
+  assert.equal(c.weakest.sub.split(", ").at(-1), "246 d");
+  const seg = rowOf(doc, "Mid-Market");
+  const e = extremes(doc.funnel, stageOf(doc, "win_rate"), rateScope(doc.funnel, seg));
+  assert.deepEqual([e.strongest.name, e.strongest.sub], ["Inbound", "30.8%"]);
+  const src = rowOf(doc, "source-segment:Paid", "source-segment");
+  const p = extremes(doc.funnel, stageOf(doc, "win_rate"), rateScope(doc.funnel, src));
+  assert.deepEqual([p.strongest.name, p.strongest.sub], ["Mid-Market", "24.5%"]);
+});
+
+test("under two lanes with 20 resolved deals there is neither a strongest nor a weakest, and a lane is never both", () => {
+  const { doc } = docs[0];
+  assert.equal(extremes(doc.funnel, stageOf(doc, "win_rate"), { segments: ["Enterprise"], sources: ["Events"] }), null);
+  for (const { doc: d } of docs) {
+    for (const row of hierarchyView(d.funnel, "segment").rows) {
+      const e = extremes(d.funnel, stageOf(d, "win_rate"), rateScope(d.funnel, row));
+      if (e) assert.notDeepEqual(e.strongest.target, e.weakest.target);
+    }
+  }
+});

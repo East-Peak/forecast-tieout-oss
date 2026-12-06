@@ -420,7 +420,7 @@ const sentences = (list) => list.map((n) => `<div class="small">${esc(n.charAt(0
 
 function renderFigures(d) {
   const boxes = boxesHtml(d.boxes);
-  return `${head(d.title, `${d.crumb} · ${d.period.name}`)}${pageFilters(d.pageFilters)}<div class="rates${d.boxes.length === 2 ? " two" : ""}">${boxes}</div>${scopeLine(d.scopeNotes)}
+  return `${head(d.title, `${d.crumb} · ${d.period.name}`)}${pageFilters(d.pageFilters)}<div class="rates${d.boxes.length === 2 ? " two" : ""}">${boxes}</div>${scopeLine(d.scopeNotes)}${d.rate?.extremes ? extremesHtml(d.rate) : ""}
     ${d.rate?.resolution ? resolutionBar(d.rate.resolution) : ""}${d.rate?.grid ? rateGridHtml(d.rate) : ""}${sentences(d.notes)}${d.lanes ? laneList(d.lanes) : ""}${methodBlock(sentences(d.method))}`;
 }
 
@@ -489,4 +489,10 @@ function rateGridHtml(r) {
   return `<div class="rategrid"><h3>${esc(r.title)} ${name}</h3>
     <div class="legend"><span><i class="sw good"></i>${above}</span><span><i class="sw bad"></i>${below}</span><span><i class="sw thin"></i>fewer than 20 resolved</span><span><i class="sw dash"></i>overall</span></div>
     <table>${head}<tbody>${body}</tbody></table></div>`;
+}
+
+/** The best and the worst lane, as figures in the drawer's own style; each is a button to that lane's drawer. */
+function extremesHtml(r) {
+  const box = (label, e) => figureBox({ label, value: laneButton(e.target, r.stage, "lanefig", esc(e.name)), note: esc(e.sub) });
+  return `<div class="rates two">${box("Strongest lane", r.extremes.strongest)}${box("Weakest lane", r.extremes.weakest)}</div>`;
 }

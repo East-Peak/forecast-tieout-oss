@@ -120,7 +120,7 @@ export function rateView(funnel, row, stage, filters = {}) {
   if (!RATE_LANES[stage.id]) return null;
   const scope = rateScope(funnel, row, filters);
   const r = stage.id === "win_rate" ? resolution(funnel, scope) : null;
-  return { stage: stage.id, title: stage.label, scope, resolution: r && r.deals > 0 ? r : null, grid: rateGrid(funnel, row, stage, scope) };
+  return { stage: stage.id, title: stage.label, scope, resolution: r && r.deals > 0 ? r : null, grid: rateGrid(funnel, row, stage, scope), extremes: extremes(funnel, stage, scope) };
 }
 
 /**
@@ -131,4 +131,26 @@ export function openTarget(state, funnel, target, stageId) {
   const there = (dims, lanes, order) => decodeRoute(`#${encodeRoute({ ...state, hierarchy: target.hierarchy, dims, lanes, order, cell: { row: target.row, stage: stageId }, deal: null, view: "funnel" }, funnel)}`, funnel);
   const kept = target.hierarchy === state.hierarchy ? there(state.dims, state.lanes, state.order) : null;
   return kept?.cell ? kept : there(ORDERS[target.hierarchy], [], []);
+}
+
+/**
+ * The best and the worst lane of the scope by the rate, among lanes with at least THIN resolved deals (a thinner lane
+ * could top or bottom the list by luck). Null under two such lanes. A lane is named by its source, or by its segment
+ * where the scope is one source; the other part, where the scope has several of it, comes before the figure.
+ */
+export function extremes(funnel, stage, scope) {
+  const spec = RATE_LANES[stage.id];
+  if (!spec) return null;
+  const lanes = figured(funnel, scope, spec.key);
+  const solid = lanes.filter((l) => resolvedOf(l) >= THIN);
+  if (solid.length < 2) return null;
+  const several = (key) => new Set(lanes.map((l) => l[key])).size > 1;
+  const named = (l) => {
+    const by = several("source") || !several("segment") ? "source" : "segment";
+    const other = by === "source" ? "segment" : "source";
+    const text = show(l[spec.key], stage.unit);
+    return { name: l[by], sub: several(other) ? `${l[other]}, ${text}` : text, value: l[spec.key], target: laneTarget(funnel, l.segment, l.source) };
+  };
+  const ranked = [...solid].sort((a, b) => (spec.higherIsBetter ? b[spec.key] - a[spec.key] : a[spec.key] - b[spec.key]));
+  return { strongest: named(ranked[0]), weakest: named(ranked.at(-1)) };
 }
