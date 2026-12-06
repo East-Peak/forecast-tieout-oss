@@ -17,7 +17,7 @@ const open = (doc, rowId, stageId, hierarchy = "segment", filters = {}) => {
 
 test("the win rate drawer shows how the deals resolved: one bar, the unresolved part hatched, the counts under it", () => {
   const { html } = open(docs[0].doc, "total", "win_rate");
-  assert.match(html, /How the deals resolved/);
+  assert.match(html, /Deal outcomes/);
   assert.match(html, /class="resolve"/);
   assert.equal([...html.matchAll(/class="part (won|lost|unresolved)"/g)].map((m) => m[1]).join(), "won,lost,unresolved");
   const counts = visibleBlocks(html).join(" | ");
@@ -39,8 +39,8 @@ test("every win rate drawer's bar adds up to the deals its row counts, for all t
 
 test("a rate that is not a win rate has no resolution bar, and a row with no deals has none", () => {
   const { doc } = docs[0];
-  assert.ok(!/How the deals resolved/.test(open(doc, "total", "sales_cycle_median").html));
-  assert.ok(!/How the deals resolved/.test(open(doc, "Enterprise/Marketing/Paid", "win_rate").html));
+  assert.ok(!/Deal outcomes/.test(open(doc, "total", "sales_cycle_median").html));
+  assert.ok(!/Deal outcomes/.test(open(doc, "Enterprise/Marketing/Paid", "win_rate").html));
 });
 
 // ---- the segment by source grid ----------------------------------------------------------------------------------
@@ -92,7 +92,7 @@ test("under the estimate and plan, the strongest and weakest lane are figures th
   const { html } = open(docs[0].doc, "total", "win_rate");
   assert.ok(html.indexOf("Estimate") < html.indexOf("Strongest lane"));
   assert.ok(html.indexOf("Strongest lane") < html.indexOf("Weakest lane"));
-  assert.ok(html.indexOf("Weakest lane") < html.indexOf("How the deals resolved"));
+  assert.ok(html.indexOf("Weakest lane") < html.indexOf("Deal outcomes"));
   const strong = laneButtons(html, 'data-row="Mid-Market/Marketing/Inbound"');
   assert.ok(strong.some((b) => b.includes('class="lanefig"')), "the figure is a button to that lane");
   assert.ok(visibleBlocks(html).includes("Mid-Market, 30.8%"));

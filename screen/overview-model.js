@@ -301,8 +301,8 @@ export function forecastWalk(doc) {
   const open = doc.history?.open_balance?.as_of ?? { count: doc.deals.open.length, face_cents: sum(doc.deals.open.map((d) => d.amount_cents ?? 0)) };
   const steps = [
     { id: "booked", label: "Booked", cents: c.closed_to_date_cents, total: true, color: "#123d2b", sub: `Closed won by ${fmtDate(doc.funnel.window.as_of)}` },
-    { id: "open", label: "Deals open today", cents: c.from_open_deals_cents, color: "#4fa5c6", sub: `${open.count} open deals, ${fmtMillions(open.face_cents)} face value` },
-    { id: "new", label: "Deals not yet created", cents: c.from_future_pipeline_not_yet_created_cents, color: "#f48d2f", sub: "Depends on future pipeline" },
+    { id: "open", label: "Open deals", cents: c.from_open_deals_cents, color: "#4fa5c6", sub: `${open.count} open deals, ${fmtMillions(open.face_cents)} face value` },
+    { id: "new", label: "Future pipeline", cents: c.from_future_pipeline_not_yet_created_cents, color: "#f48d2f", sub: "Not yet created" },
     { id: "reopen", label: "Lost deals reopening", cents: c.from_lost_deals_reopening_cents, color: "#c16bc6", sub: "Lost, then reopened and won", more: ["Deals open today are counted separately."] },
   ];
   const itemized = sum(steps.map((s) => s.cents));
@@ -671,18 +671,18 @@ function weekDrawer(doc, end) {
   const raw = doc.history.weeks.find((x) => x.end === end);
   const lists = raw.deals
     ? [["admissions", "Created"], ["won", "Won"], ["lost", "Lost"]].map(([s, name]) => ({
-        ...dealList(doc, { title: `${name}: ${dealsAnd(raw[s], raw[`${s}_cents`])}`, items: raw.deals[s], key: "cents", label: name === "Created" ? "Amount on the day created" : "Amount counted in the week", figure: raw[`${s}_cents`], count: raw[s], unpriced: raw[`${s}_without_amount`] }),
+        ...dealList(doc, { title: `${name}: ${dealsAnd(raw[s], raw[`${s}_cents`])}`, items: raw.deals[s], key: "cents", label: name === "Created" ? "Amount at creation" : "Amount in week", figure: raw[`${s}_cents`], count: raw[s], unpriced: raw[`${s}_without_amount`] }),
         inline: true,
       }))
     : [];
   return base({
     title: `Week of ${fmtDate(w.start)} to ${fmtDate(w.end, true)}`,
-    subtitle: w.days < 7 ? `${w.days} days: the week is cut off at the edge of the history window` : "",
+    subtitle: w.days < 7 ? `Partial week, ${w.days} days` : "",
     boxes: [
       box("Created", dealsAnd(w.created, w.createdCents)),
       box("Won", dealsAnd(w.won, w.wonCents)),
       box("Lost", dealsAnd(w.lost, w.lostCents)),
-      box("Without an amount", `${raw.admissions_without_amount} created, ${raw.won_without_amount} won, ${raw.lost_without_amount} lost`),
+      box("No amount", `${raw.admissions_without_amount} created, ${raw.won_without_amount} won, ${raw.lost_without_amount} lost`),
       ...(w.openCount === null ? [] : [box("Open at week end", dealsAnd(w.openCount, w.openCents))]),
     ],
     notes: lists.length ? [] : [NO_DEAL_LIST],
@@ -700,7 +700,7 @@ function openPointDrawer(doc, date) {
   return base({
     kind: "openweek",
     title: `Week ending ${fmtDate(date, true)}${peak ? ", the peak" : ""}`,
-    subtitle: "Open pipeline at each week end",
+    subtitle: "Open pipeline by week end",
     boxes: view.figures,
     open: view,
     method: [
@@ -726,7 +726,7 @@ function walkDrawer(doc, index, cause) {
     return base({
       title: cause === "opening" ? `Opening, ${fmtDate(b.window.opening_date, true)}` : `At ${fmtDate(b.window.closing_date, true)}`,
       subtitle: `${q.quarter.label}: ${fmtDate(q.quarter.start)} to ${fmtDate(q.quarter.end, true)}`,
-      boxes: [box("Open deals", String(side.count)), box("Face value", fmtMillions(side.face_cents)), ...(pop?.without_amount ? [box("Without an amount", String(pop.without_amount))] : []), ...(pop?.without_lane ? [box("Outside forecast coverage", String(pop.without_lane))] : [])],
+      boxes: [box("Open deals", String(side.count)), box("Face value", fmtMillions(side.face_cents)), ...(pop?.without_amount ? [box("No amount", String(pop.without_amount))] : []), ...(pop?.without_lane ? [box("Outside forecast coverage", String(pop.without_lane))] : [])],
       notes: list ? [] : [NO_DEAL_LIST],
       method: bridgeSentences(doc, cause),
       lists: list ? [list] : [],
@@ -738,7 +738,7 @@ function walkDrawer(doc, index, cause) {
   return base({
     title: c.label,
     subtitle: `${q.quarter.label}: ${fmtDate(q.quarter.start)} to ${fmtDate(q.quarter.end, true)}`,
-    boxes: [box("Deals", String(c.deals)), box("Change in open face value", fmtSignedMillions(c.cents)), ...(c.amount_differs ? [box("Also changed amount", dealsAnd(c.amount_differs.deals, c.amount_differs.cents))] : [])],
+    boxes: [box("Deals", String(c.deals)), box("Change in open face value", fmtSignedMillions(c.cents)), ...(c.amount_differs ? [box("With amount change", dealsAnd(c.amount_differs.deals, c.amount_differs.cents))] : [])],
     notes: list ? [] : [NO_DEAL_LIST],
     method: [...bridgeSentences(doc, cause), c.cause === "unexplained" ? "Change in the balance that no cause explains." : causeRule(doc, c), differs(c)],
     lists: list ? [list] : [],
@@ -808,7 +808,7 @@ export function drawerFor(doc, id) {
       return key === "pipeline" ? pipelineTileDrawer(doc, tile) : null;
     case "wf":
       if (key === "booked") return closedWonDrawer(doc, "Booked: closed-won deals", [box("Booked", tile("booked").value), box("Plan to date", planBox(bookings(doc).plan_to_date))]);
-      return key === "open" ? openDealsDrawer(doc, "Deals open today", []) : figuresDrawer(doc, key);
+      return key === "open" ? openDealsDrawer(doc, "Open deals", []) : figuresDrawer(doc, key);
     case "month":
       return monthDrawer(doc, key);
     case "week":

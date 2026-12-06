@@ -15,7 +15,7 @@ const attrs = (h, re) => [...h.matchAll(re)].map((m) => unescape(m[1]));
 test("a forecast month's drawer: three figures, twelve month buttons, three segment buttons, five deals that open the deal drawer", () => {
   const h = html("month:2025-08");
   assert.equal([...h.matchAll(/<div class="box/g)].length, 3);
-  assert.ok(h.includes("Each month against plan") && h.includes("August by segment") && h.includes("Deals most likely to book in August"));
+  assert.ok(h.includes("Monthly vs plan") && h.includes("August by segment") && h.includes("Top expected deals, August"));
   assert.deepEqual(attrs(h, /data-ov="(month:[^"]+)"/g), doc.monthly.Total.map((r) => `month:${r.month}`));
   assert.equal([...h.matchAll(/aria-current="true"/g)].length, 1);
   assert.match(h, /data-ov="month:2025-08"[^>]*aria-current="true"|aria-current="true"[^>]*data-ov="month:2025-08"/);
@@ -53,7 +53,7 @@ test("an open-pipeline week's drawer: three figures, two charts of every week, t
   const h = html(`open:${date}`);
   const made = doc.history.weeks.find((w) => w.end === date);
   assert.equal([...h.matchAll(/<div class="box/g)].length, 3);
-  assert.ok(h.includes("What moved that week") && h.includes("Created that week"));
+  assert.ok(h.includes("Pipeline movement") && h.includes("Deals created"));
   assert.deepEqual(attrs(h, /data-ov="(open:[^"]+)"/g), [...weeks, ...weeks].map((w) => `open:${w.date}`), "every week, in both charts");
   assert.equal([...h.matchAll(/data-ov="week:2025-04-27"/g)].length, 3);
   assert.equal([...h.matchAll(/data-deal-row="/g)].length, made.admissions);
@@ -77,9 +77,9 @@ test("every week of every company draws without a stray value", () => {
 test("the forecast drawer: three figures, a four-part bar of buttons, a row per segment, a dot per open deal, the open-deal table", () => {
   const h = html("tile:forecast");
   assert.equal([...h.matchAll(/<div class="box/g)].length, 3);
-  for (const t of ["What it is made of", "By segment", "Open deals: days past close date against expected dollars", ">Open deals<"]) assert.ok(h.includes(t), t);
+  for (const t of ["Composition", "By segment", "Open deals: days past due vs expected value", ">Open deals<"]) assert.ok(h.includes(t), t);
   assert.deepEqual(attrs(h, /class="od-part[^"]*"[^>]*data-ov="(wf:[^"]+)"/g), ["wf:booked", "wf:open", "wf:new", "wf:reopen"]);
-  assert.equal([...h.matchAll(/<button type="button" class="od-part [^"]*fc/g)].length, 2, "the two parts not real yet are hatched");
+  assert.equal([...h.matchAll(/<button type="button" class="od-part [^"]*fc/g)].length, 2, "the two parts not yet booked are hatched");
   assert.deepEqual(attrs(h, /data-action="assump" data-value="([^"]+)"/g), ["Enterprise", "Mid-Market", "SMB"]);
   assert.equal([...h.matchAll(/class="od-dot /g)].length, doc.deals.open.length);
   assert.equal([...h.matchAll(/class="od-dot [^>]*data-action="deal" data-deal-id="/g)].length, doc.deals.open.length);

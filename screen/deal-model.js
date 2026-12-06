@@ -73,7 +73,7 @@ function openBoxes(doc, deal, forecast, lane) {
   const win = Math.round(o.win_probability_fiscal_year * 100);
   return [
     { label: "Amount", ...(num(o.amount) === null ? { text: "None", na: true } : { text: fmtDollars(o.amount) }), note: imputed ? "none recorded: expected size of its segment and source used" : "" },
-    { label: "Win chance this fiscal year", text: win === 0 && o.win_probability_fiscal_year > 0 ? "<1%" : `${win}%`, note: basis ? capital(basis.split(",")[0]) : "", lane },
+    { label: "FY win chance", text: win === 0 && o.win_probability_fiscal_year > 0 ? "<1%" : `${win}%`, note: basis ? capital(basis.split(",")[0]) : "", lane },
     { label: "Expected bookings", text: fmtDollars(o.expected_cents_fiscal_year), note: `${shareText} of the ${fmtMillions(total)}` },
   ];
 }

@@ -53,7 +53,7 @@ test("an open deal: three figures from its own record and its forecast", () => {
   const v = dealView(doc, o.id);
   assert.equal(v.id, o.id);
   assert.equal(v.kind, "open");
-  assert.deepEqual(v.boxes.map((b) => b.label), ["Amount", "Win chance this fiscal year", "Expected bookings"]);
+  assert.deepEqual(v.boxes.map((b) => b.label), ["Amount", "FY win chance", "Expected bookings"]);
   const [amount, win, expected] = v.boxes;
   assert.equal(amount.text, fmtDollars(o.amount_cents));
   assert.equal(amount.note, "");

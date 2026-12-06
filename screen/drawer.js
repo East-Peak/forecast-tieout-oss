@@ -191,7 +191,7 @@ function renderComposition(c) {
       (p, i) => `<div class="cpart"${p.detail ? ` title="${esc(p.detail)}"` : ""}><i class="sw ${fill[i]}"></i><span class="small">${esc(p.label)}</span><b class="num">${esc(p.text)}</b></div>`,
     )
     .join("");
-  const hint = c.parts[1].hint ? `<span class="hint" title="${esc(c.parts[1].hint)}">What open deals include</span>` : "";
+  const hint = c.parts[1].hint ? `<span class="hint" title="${esc(c.parts[1].hint)}">Open deal scope</span>` : "";
   return `<div class="comp"><div class="cbar">${bar}</div><div class="cparts">${legend}</div>${hint}</div>`;
 }
 
@@ -419,7 +419,7 @@ const pageFilters = (labels) => (labels?.length ? `<div class="fchips pagefilter
  * The one disclosure a drawer keeps for its method, closed and last. Its open state is remembered in `ui.how`, so
  * a re-render (a sort, a filter) does not close it. `inner` is markup; none, no disclosure.
  */
-export const methodBlock = (inner) => (inner ? `<details class="method"${ui.how ? " open" : ""}><summary>How this is calculated</summary>${inner}</details>` : "");
+export const methodBlock = (inner) => (inner ? `<details class="method"${ui.how ? " open" : ""}><summary>Method</summary>${inner}</details>` : "");
 
 const sentences = (list) => list.map((n) => `<div class="small">${esc(n.charAt(0).toUpperCase() + n.slice(1))}.</div>`).join("");
 
@@ -430,7 +430,7 @@ function renderFigures(d) {
 }
 
 /** How the deals of the scope resolved: one bar of won, lost and unresolved (hatched), the counts under it. No list of those deals exists, so the parts are not controls. */
-const resolutionBar = (r) => `<div class="resolve"><h3>How the deals resolved</h3>
+const resolutionBar = (r) => `<div class="resolve"><h3>Deal outcomes</h3>
   <div class="rbar" role="img" aria-label="${esc(r.parts.map((p) => `${p.label} ${p.count}`).join(", "))}">${r.parts.map((p) => `<i class="part ${p.key}" style="width:${p.share}%"></i>`).join("")}</div>
   <div class="counts">${r.parts.map((p) => `<span><i class="swatch ${p.key}"></i>${esc(p.label)} <b>${p.count.toLocaleString("en-US")}</b></span>`).join("")}</div></div>`;
 

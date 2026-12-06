@@ -642,10 +642,10 @@ export function segmentDetail(doc, name, { active = null } = {}) {
     Math.max(a.removal_remainder_cents, a.add_back_remainder_cents),
   );
   const state = gap > 0 ? "below plan" : "above plan";
-  const verb = active ? "was" : "is";
+  const verb = active ? "was " : "";
   return {
     name,
-    heading: `${name === "Total" ? "All segments" : name} ${verb} ${fmtMillions(Math.abs(gap))} ${state}`,
+    heading: `${name === "Total" ? "All segments" : name}: ${verb}${fmtMillions(Math.abs(gap))} ${state}`,
     parts,
     total: { cents: gap, text: fmtMillions(gap), tone: gapTone(gap) },
     reconciles: sum(known) === gap,
@@ -1010,10 +1010,10 @@ function inputsView(doc, name) {
 }
 
 const COMPOSITION = [
-  ["closed_to_date_cents", "Booked to date"],
-  ["from_open_deals_cents", "Deals open today"],
+  ["closed_to_date_cents", "Booked"],
+  ["from_open_deals_cents", "Open deals"],
   ["from_lost_deals_reopening_cents", "Lost deals reopening"],
-  ["from_future_pipeline_not_yet_created_cents", "Deals not yet created"],
+  ["from_future_pipeline_not_yet_created_cents", "Future pipeline"],
 ];
 
 /** A forecast part in millions, or in thousands when it is too small for two decimals of millions. */
@@ -1905,7 +1905,7 @@ export function buildView(doc, { active = null } = {}) {
       forecastWhy: on ? `${name} at plan: ${act.sc.conditional}` : "",
       gap: total.gap,
       gapWas: total.gapWas,
-      gapLabel: on ? (shortOf ? "Still short by" : "Ahead by") : shortOf ? "Gap to plan" : "Above plan",
+      gapLabel: on ? (shortOf ? "Remaining gap" : "Ahead of plan") : shortOf ? "Gap to plan" : "Above plan",
     },
     scenario: act && {
       on: true,

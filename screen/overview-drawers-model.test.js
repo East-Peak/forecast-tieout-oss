@@ -41,7 +41,7 @@ test("a forecast month's three figures: its forecast with plan, the signed gap, 
     const f = doc.deal_forecast;
     const open = f.open_book.current_cents[0] + f.open_book.reopen_cents[0];
     assert.equal(r.month, f.months[0]);
-    assert.deepEqual(v.figures.map((x) => x.label), ["Forecast for the month", "Against plan", "From deals open today"], label);
+    assert.deepEqual(v.figures.map((x) => x.label), ["Forecast for the month", "Against plan", "From open deals"], label);
     assert.equal(v.figures[0].text, fmtMillions(r.forecast_cents));
     assert.equal(v.figures[0].note, `Plan ${fmtMillions(r.target_cents)}`);
     assert.equal(v.figures[1].text, fmtSignedMillions(r.forecast_cents - r.target_cents));
@@ -270,7 +270,7 @@ test("the three figures: share booked, share on deals not yet created, and what 
     const v = forecastView(doc);
     const top = [...doc.deals.open].sort((a, b) => b.expected_cents_fiscal_year - a.expected_cents_fiscal_year).slice(0, 10);
     const carried = sum(top.map((d) => d.expected_cents_fiscal_year));
-    assert.deepEqual(v.figures.map((f) => f.label), ["Already booked", "Rests on deals not yet created", "Top 10 open deals carry"], label);
+    assert.deepEqual(v.figures.map((f) => f.label), ["Already booked", "From future pipeline", "Top 10 open deals"], label);
     assert.deepEqual(v.figures.map((f) => f.text), [`${Math.round((c.closed_to_date_cents / full) * 100)}%`, `${Math.round((c.from_future_pipeline_not_yet_created_cents / full) * 100)}%`, fmtMillions(carried)]);
     assert.deepEqual(v.figures.map((f) => f.note), [fmtMillions(c.closed_to_date_cents), fmtMillions(c.from_future_pipeline_not_yet_created_cents), `${Math.round((carried / c.from_open_deals_cents) * 100)}% of the open-deal part`]);
     assert.equal(v.figures[2].cents, carried);
@@ -341,4 +341,10 @@ test("a deal with no close date has no dot, and with no dated deal there is no s
   assert.equal(forecastView(doc).scatter.dots.length, doc.deals.open.length - 1);
   for (const o of doc.deals.open) delete o.close_date;
   assert.equal(forecastView(doc).scatter, null);
+});
+
+test("the forecast's four parts carry one name each: Booked, Open deals, Future pipeline, Lost deals reopening", () => {
+  const { doc } = docs[0];
+  assert.deepEqual(forecastView(doc).composition.parts.map((p) => p.label), ["Booked", "Open deals", "Future pipeline", "Lost deals reopening"]);
+  assert.equal(forecastView(doc).heading, forecastView(doc).heading.replace(" against a plan of ", " vs plan "));
 });

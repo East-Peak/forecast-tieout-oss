@@ -90,7 +90,7 @@ function renderPath() {
     .join("");
   const stages = visibleStages(funnel, state.all);
   const expand = expandLabel(grid);
-  return `<div class="path"><div class="psplit"><span class="label">Split rows by</span><div class="dims" id="dims">${dims}${addSplit()}</div>${chips}
+  return `<div class="path"><div class="psplit"><span class="label">Row splits</span><div class="dims" id="dims">${dims}${addSplit()}</div>${chips}
     <span class="note" id="pivot-note">${esc(ui.note ?? "")}</span><span class="sr" aria-live="polite">${esc(ui.live ?? "")}</span></div>
     ${filterBar()}
     <span class="pathtools">${expand ? `<button type="button" class="textbtn" data-action="expandall" data-key="expandall">${esc(expand)}</button>
@@ -124,7 +124,7 @@ function valuesMenu(dim) {
   const options = shown.map((v) => `<label class="fopt"><input type="checkbox" data-action="fvtoggle" data-dim="${dim}" data-value="${esc(v)}" data-key="fopt:${dim}:${esc(v)}"${picked.includes(v) ? " checked" : ""}><span>${esc(valueLabel(dim, v))}</span></label>`).join("");
   const none = shown.length ? "" : `<div class="fhint">No ${esc(name.toLowerCase())} matches</div>`;
   const clear = picked.length ? `<button type="button" class="fclear" data-action="fvclear" data-dim="${dim}" data-key="fvclear:${dim}">Clear ${esc(name.toLowerCase())}</button>` : "";
-  return `<div class="fmenu fvmenu" role="group" aria-label="${esc(name)} values">${search}<div class="fhint">Shows only what is checked</div>${options}${none}${clear}</div>`;
+  return `<div class="fmenu fvmenu" role="group" aria-label="${esc(name)} values">${search}<div class="fhint">Checked values only</div>${options}${none}${clear}</div>`;
 }
 
 /** The filters: one removable chip for each (its label opens its checklist), the Add filter button that never goes away, and Clear filters. */
@@ -198,7 +198,7 @@ function renderLegend() {
     ${names.period ? `<b class="lper">${esc(names.period)}</b>` : ""}${item("", names.actual)}${item("hatch", names.forecast)}${item("track", names.plan)}
     <span><i class="key-dot" style="background:var(--ahead)"></i>On track</span>
     <span><i class="key-dot" style="background:var(--behind)"></i>Behind ≥5%</span>
-    <details class="info"><summary aria-label="How to read the grid">i</summary><div class="pop">
+    <details class="info"><summary aria-label="Grid key">i</summary><div class="pop">
       <p>Counts and bookings: the percent compares actuals to date plus forecast for months ahead with the plan.</p>
       <p>Rates and days compare the model estimate with the stated plan, and have one figure for the year (FY). Fewer days is better. On track means less than 5% worse than plan, or better.</p>
 </div></details>

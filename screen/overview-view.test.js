@@ -10,7 +10,7 @@ const html = overviewHtml(doc);
 const marks = [...html.matchAll(/<button type="button" class="[^"]*"[^>]*data-ov="([^"]+)"[^>]*>/g)].map((m) => ({ tag: m[0], id: m[1] }));
 
 test("the page has every section, and no figure is missing or malformed", () => {
-  for (const heading of ["Bookings burn-up", "What the forecast is made of", "Pipeline build by week", "Open pipeline at each week end", "This quarter: May 1 to Jul 31", "Next quarter: Aug 1 to Oct 31"]) assert.ok(html.includes(heading), heading);
+  for (const heading of ["Bookings burn-up", "Forecast composition", "Pipeline build by week", "Open pipeline by week end", "This quarter: May 1 to Jul 31", "Next quarter: Aug 1 to Oct 31"]) assert.ok(html.includes(heading), heading);
   assert.ok(html.startsWith('<main class="page overview"><h1>New-business bookings are forecast at $12.20M'));
   assert.ok(!/undefined|NaN|null/.test(html.replace(/aria-modal="false"/g, "")), "no stray values");
   assert.match(html, /role="img" aria-label="Cumulative bookings: booked \$5\.82M at Jul 31/);
@@ -44,7 +44,7 @@ test("a drawer with deal lists lays each list under its title, an empty one sayi
 test("a drawer's method is one closed disclosure after the tables; a list that does not tie is a visible warning", () => {
   const walk = overviewDrawerHtml(drawerFor(doc, "walk:0:close_date_out"));
   assert.equal([...walk.matchAll(/<details/g)].length, 1);
-  assert.match(walk, /<details class="method"><summary>How this is calculated<\/summary>/);
+  assert.match(walk, /<details class="method"><summary>Method<\/summary>/);
   assert.ok(!/<details[^>]*open/.test(walk), "closed");
   assert.ok(walk.indexOf("<details") > walk.lastIndexOf('class="dtable'), "after the table");
   assert.ok(walk.endsWith("</details></aside>"), "last");

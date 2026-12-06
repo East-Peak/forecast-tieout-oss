@@ -60,8 +60,8 @@ function walkColumns(w, height, idOf, cls = "") {
 
 function forecastWalkHtml(doc) {
   const w = forecastWalk(doc);
-  return `<section class="ov-card"><div class="ov-head"><h2>What the forecast is made of</h2><span class="ov-sub">Booked to plan, full year</span></div>
-    <div role="group" aria-label="What the forecast is made of, from booked to plan">${walkColumns(w, 170, (c) => `wf:${c.id}`, "long")}</div>${w.note ? `<div class="ov-sub warn">${esc(w.note)}</div>` : ""}</section>`;
+  return `<section class="ov-card"><div class="ov-head"><h2>Forecast composition</h2><span class="ov-sub">Booked to plan, full year</span></div>
+    <div role="group" aria-label="Forecast composition, booked to plan">${walkColumns(w, 170, (c) => `wf:${c.id}`, "long")}</div>${w.note ? `<div class="ov-sub warn">${esc(w.note)}</div>` : ""}</section>`;
 }
 
 function weeklyHtml(doc) {
@@ -78,7 +78,7 @@ function weeklyHtml(doc) {
     <span class="ov-key"><span><i class="ov-sw" style="background:var(--series-2)"></i>Created</span><span><i class="ov-sw" style="background:var(--peak)"></i>Won</span><span><i class="ov-sw" style="background:var(--line-strong)"></i>Lost</span></span></div>
     <div role="group" aria-label="${esc(w.aria)}"><div class="ov-weeks">${cols}</div></div>
     <div class="ov-months">${w.months.map((m) => `<span style="left:${pct(m.x)}">${esc(m.text)}</span>`).join("")}</div>
-    <div class="ov-head"><h3>Open pipeline at each week end</h3><span class="ov-sub">Unweighted face value</span><span class="ov-now">${esc(l.now)}</span></div>
+    <div class="ov-head"><h3>Open pipeline by week end</h3><span class="ov-sub">Unweighted face value</span><span class="ov-now">${esc(l.now)}</span></div>
     <div class="ov-plot line" role="group" aria-label="${esc(l.aria)}"><svg viewBox="0 0 760 80" preserveAspectRatio="none" aria-hidden="true"><polyline class="ov-act" vector-effect="non-scaling-stroke" points="${pts}"/></svg>${dots}</div>
     <div class="ov-ends">${l.labels.map((x) => `<span style="${align(x.x)}">${esc(x.text)}</span>`).join("")}</div></section>`;
 }

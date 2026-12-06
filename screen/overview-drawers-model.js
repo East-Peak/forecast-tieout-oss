@@ -46,7 +46,7 @@ function topOpenDeals(doc, month, at) {
     });
   return {
     kind: "open",
-    title: `Deals most likely to book in ${monthName(month)}`,
+    title: `Top expected deals, ${monthName(month)}`,
     right: `${doc.deal_forecast.deals.length} open deals`,
     columns: [{ key: "id", label: "Opportunity" }, { key: "segment", label: "Segment" }, { key: "source", label: "Source" }, { key: "stage", label: "Stage" }, { key: "amount", label: "Amount", align: "r" }, { key: "win", label: `Win chance in ${name}` }, { key: "expected", label: `Expected in ${name}`, align: "r" }],
     rows,
@@ -84,7 +84,7 @@ export function monthView(doc, month) {
     ? [{ label: "Deals won", text: String(won.length), note: "", tone: "", cents: null }]
     : open === null
       ? []
-      : [{ label: "From deals open today", text: fmtMillions(open), note: `${value ? Math.round((open / value) * 100) : 0}% of the month`, tone: "", cents: open }];
+      : [{ label: "From open deals", text: fmtMillions(open), note: `${value ? Math.round((open / value) * 100) : 0}% of the month`, tone: "", cents: open }];
   const figures = [
     { label: row.closed ? "Booked in the month" : "Forecast for the month", text: fmtMillions(value), note: isNumber(plan) ? `Plan ${fmtMillions(plan)}` : "No plan", tone: "", cents: value },
     { label: "Against plan", text: diff === null ? "No plan" : fmtSignedMillions(diff), note: diff === null ? "" : againstPlan(value, plan), tone: diff === null ? "" : toneOf(diff), cents: diff },
@@ -186,7 +186,7 @@ export function openWeekView(doc, date) {
   const admissions = h?.deals?.admissions;
   const created = admissions
     ? {
-        title: "Created that week",
+        title: "Deals created",
         right: `${admissions.length} ${admissions.length === 1 ? "deal" : "deals"}`,
         columns: [{ key: "id", label: "Opportunity" }, { key: "event", label: "Event" }, { key: "amount", label: "Amount", align: "r" }],
         rows: [...admissions].sort((a, b) => (b.cents ?? -1) - (a.cents ?? -1)).map((d) => ({ id: d.id, event: "Created", cents: d.cents ?? null, amount: dollars(d.cents) })),
@@ -199,12 +199,12 @@ export function openWeekView(doc, date) {
 // ---- the forecast drawer -----------------------------------------------------------------------------
 
 const STAGES = ["Discovery", "Evaluation", "Proposal", "Negotiation"];
-/** The forecast's four parts, in the order the Overview's forecast walk steps through them. Hatched parts are not real yet. */
+/** The forecast's four parts, in the order the Overview's forecast walk steps through them. Hatched parts are not yet booked. */
 const PARTS = [
   { id: "wf:booked", key: "closed_to_date_cents", label: "Booked", color: "peak", hatched: false },
-  { id: "wf:open", key: "from_open_deals_cents", label: "Deals open today", color: "blue", hatched: false },
-  { id: "wf:new", key: "from_future_pipeline_not_yet_created_cents", label: "Not yet created", color: "orange", hatched: true },
-  { id: "wf:reopen", key: "from_lost_deals_reopening_cents", label: "Lost, reopening", color: "grey", hatched: true },
+  { id: "wf:open", key: "from_open_deals_cents", label: "Open deals", color: "blue", hatched: false },
+  { id: "wf:new", key: "from_future_pipeline_not_yet_created_cents", label: "Future pipeline", color: "orange", hatched: true },
+  { id: "wf:reopen", key: "from_lost_deals_reopening_cents", label: "Lost deals reopening", color: "grey", hatched: true },
 ];
 const wholePct = (part, whole) => (whole ? Math.round((part / whole) * 100) : 0);
 
@@ -256,8 +256,8 @@ export function forecastView(doc) {
   const carried = sum(topTen.map((d) => d.expected_cents_fiscal_year));
   const figures = [
     { label: "Already booked", text: `${wholePct(c.closed_to_date_cents, total)}%`, note: fmtMillions(c.closed_to_date_cents), tone: "", cents: c.closed_to_date_cents },
-    { label: "Rests on deals not yet created", text: `${wholePct(c.from_future_pipeline_not_yet_created_cents, total)}%`, note: fmtMillions(c.from_future_pipeline_not_yet_created_cents), tone: "", cents: c.from_future_pipeline_not_yet_created_cents },
-    { label: "Top 10 open deals carry", text: fmtMillions(carried), note: `${wholePct(carried, c.from_open_deals_cents)}% of the open-deal part`, tone: "", cents: carried },
+    { label: "From future pipeline", text: `${wholePct(c.from_future_pipeline_not_yet_created_cents, total)}%`, note: fmtMillions(c.from_future_pipeline_not_yet_created_cents), tone: "", cents: c.from_future_pipeline_not_yet_created_cents },
+    { label: "Top 10 open deals", text: fmtMillions(carried), note: `${wholePct(carried, c.from_open_deals_cents)}% of the open-deal part`, tone: "", cents: carried },
   ];
   const composition = {
     total,
@@ -282,5 +282,5 @@ export function forecastView(doc) {
     };
   });
   const plan = doc.grid.Total.target_cents;
-  return { figures, composition, segments, scatter: scatterView(doc), heading: isNumber(plan) ? `Forecast ${fmtMillions(doc.grid.Total.forecast_cents)} against a plan of ${fmtMillions(plan)}` : `Forecast ${fmtMillions(doc.grid.Total.forecast_cents)}` };
+  return { figures, composition, segments, scatter: scatterView(doc), heading: isNumber(plan) ? `Forecast ${fmtMillions(doc.grid.Total.forecast_cents)} vs plan ${fmtMillions(plan)}` : `Forecast ${fmtMillions(doc.grid.Total.forecast_cents)}` };
 }

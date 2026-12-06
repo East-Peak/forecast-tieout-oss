@@ -107,8 +107,8 @@ test("an order naming rows of the other hierarchy, or nothing real, is dropped",
 test("a second-level lane can be promoted to the top, in any order; nothing deeper can", () => {
   const f = doc.funnel;
   const row = (g, id) => g.rows.find((r) => r.id === id);
-  assert.deepEqual(promoteOf(row(seg, "Enterprise/Marketing"), seg), { dim: "source_group", label: "Group by source group first" });
-  assert.deepEqual(promoteOf(row(grp, "group:Marketing/Enterprise"), grp), { dim: "segment", label: "Group by segment first" });
+  assert.deepEqual(promoteOf(row(seg, "Enterprise/Marketing"), seg), { dim: "source_group", label: "Split by source group first" });
+  assert.deepEqual(promoteOf(row(grp, "group:Marketing/Enterprise"), grp), { dim: "segment", label: "Split by segment first" });
   assert.equal(promoteOf(row(seg, "Enterprise"), seg), null);
   assert.equal(promoteOf(row(seg, "total"), seg), null);
   assert.equal(promoteOf(row(grp, "group:Marketing"), grp), null);
@@ -116,12 +116,12 @@ test("a second-level lane can be promoted to the top, in any order; nothing deep
   assert.equal(promoteOf(leaf, seg), null);
   assert.equal(promoteOf(row(grp, "group:Marketing/Enterprise/Paid"), grp), null);
   const bySource = hierarchyView(f, "source-segment");
-  assert.deepEqual(promoteOf(row(bySource, "source-segment:Paid/Enterprise"), bySource), { dim: "segment", label: "Group by segment first" });
+  assert.deepEqual(promoteOf(row(bySource, "source-segment:Paid/Enterprise"), bySource), { dim: "segment", label: "Split by segment first" });
   assert.equal(promoteOf(row(bySource, "source-segment:Paid"), bySource), null);
   const segSource = hierarchyView(f, "segment-source");
-  assert.deepEqual(promoteOf(row(segSource, "segment-source:Enterprise/Paid"), segSource), { dim: "source", label: "Group by source first" });
+  assert.deepEqual(promoteOf(row(segSource, "segment-source:Enterprise/Paid"), segSource), { dim: "source", label: "Split by source first" });
   const three = hierarchyView(f, "source_group-source-segment");
-  assert.deepEqual(promoteOf(row(three, "source_group-source-segment:Marketing/Paid"), three), { dim: "source", label: "Group by source first" });
+  assert.deepEqual(promoteOf(row(three, "source_group-source-segment:Marketing/Paid"), three), { dim: "source", label: "Split by source first" });
   assert.equal(promoteOf(row(three, "source_group-source-segment:Marketing/Paid/Enterprise"), three), null);
 });
 

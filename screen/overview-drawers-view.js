@@ -51,7 +51,7 @@ function monthChart(m) {
     })
     .join("");
   const divide = shut > 0 && shut < m.chart.length ? `<i class="od-asof" style="left:${pct((shut / m.chart.length) * 100)}"></i>` : "";
-  return `<div class="od-mchart" role="group" aria-label="Each month against plan">${cols}<i class="od-zero"></i>${divide}</div>`;
+  return `<div class="od-mchart" role="group" aria-label="Monthly vs plan">${cols}<i class="od-zero"></i>${divide}</div>`;
 }
 
 function segmentRows(m) {
@@ -81,7 +81,7 @@ export function monthDrawerHtml(model) {
   const legend = keyHtml([["booked", "peak"], ["forecast", "peak fc"], ["behind", "behind"]]);
   return `<aside class="drawer od" role="dialog" aria-modal="false" aria-labelledby="dtitle">${head(model.title, model.subtitle)}
     ${figuresHtml(model.boxes)}
-    ${sectionHtml("Each month against plan", legend, monthChart(v), "$M against plan. Click a month to switch.")}
+    ${sectionHtml("Monthly vs plan", legend, monthChart(v), "$M against plan. Click a month to switch.")}
     ${sectionHtml(`${v.name} by segment`, "tick = plan", segmentRows(v))}
     ${monthDeals(v)}${methodBlock(model.method.map((n) => `<p class="ov-note">${esc(n)}</p>`).join(""))}</aside>`;
 }
@@ -115,7 +115,7 @@ export function openWeekDrawerHtml(model) {
   return `<aside class="drawer od" role="dialog" aria-modal="false" aria-labelledby="dtitle">${head(model.title, model.subtitle)}
     ${figuresHtml(model.boxes)}
     ${sectionHtml(v.title, "click any week", `${lineChart(v.charts[0], "face")}${lineChart(v.charts[1], "count")}`)}
-    ${v.moved ? sectionHtml("What moved that week", "click a bar for its deals", movedRows(v.moved)) : ""}
+    ${v.moved ? sectionHtml("Pipeline movement", "click a bar for its deals", movedRows(v.moved)) : ""}
     ${created}${methodBlock(model.method.map((n) => `<p class="ov-note">${esc(n)}</p>`).join(""))}</aside>`;
 }
 
@@ -130,7 +130,7 @@ function compositionHtml(c) {
   const legend = c.parts
     .map((p) => `<span class="od-lg"><span class="od-lgn"><i class="od-sw ${p.color}${p.hatched ? " fc" : ""}"></i>${esc(p.label)}</span><b>${esc(p.text)}</b><span class="od-lgs">${esc(p.shareText)}</span></span>`)
     .join("");
-  return `<div class="od-comp" role="group" aria-label="What the forecast is made of">${parts}</div><div class="od-legend">${legend}</div>`;
+  return `<div class="od-comp" role="group" aria-label="Forecast composition">${parts}</div><div class="od-legend">${legend}</div>`;
 }
 
 /** A row per segment: its four parts stacked on a shared scale, a tick at its plan, and a button to its Plan assumptions tab. */
@@ -162,7 +162,7 @@ function scatterHtml(s) {
   const dots = s.dots
     .map((d) => `<button type="button" class="od-dot ${stageClass(d.stage)}" style="left:${pct((d.x / W) * 100)};top:${pct((d.y / H) * 100)}" data-action="deal" data-deal-id="${esc(d.id)}" data-key="dot:${esc(d.id)}" data-tip="${esc(d.tip)}" aria-label="${esc(d.aria)}"></button>`)
     .join("");
-  return `<div class="od-scatter" style="aspect-ratio:${W}/${H}" role="group" aria-label="Open deals by days past close date and expected dollars">${svg}${dots}</div>`;
+  return `<div class="od-scatter" style="aspect-ratio:${W}/${H}" role="group" aria-label="Open deals by days past due and expected value">${svg}${dots}</div>`;
 }
 
 /** The forecast drawer. `tableHtml` is the open-deal table, already laid out. */
@@ -171,8 +171,8 @@ export function forecastDrawerHtml(model, tableHtml) {
   const stages = v.scatter ? keyHtml(v.scatter.stages.map((s) => [s, `dot ${stageClass(s)}`])) : "";
   return `<aside class="drawer od wide" role="dialog" aria-modal="false" aria-labelledby="dtitle">${head(model.title, model.subtitle)}
     ${figuresHtml(model.boxes)}
-    ${sectionHtml("What it is made of", keyHtml([["hatched = not real yet", "orange fc"]]), compositionHtml(v.composition))}
+    ${sectionHtml("Composition", keyHtml([["hatched = not yet booked", "orange fc"]]), compositionHtml(v.composition))}
     ${sectionHtml("By segment", "tick = plan, click to open the segment", forecastSegments(v.segments))}
-    ${v.scatter ? sectionHtml("Open deals: days past close date against expected dollars", stages, scatterHtml(v.scatter), "Click a dot for the deal.") : ""}
+    ${v.scatter ? sectionHtml("Open deals: days past due vs expected value", stages, scatterHtml(v.scatter), "Click a dot for the deal.") : ""}
     ${model.warnings.map((n) => `<p class="ov-note warn">${esc(n)}</p>`).join("")}${sectionHtml("Open deals", "", tableHtml)}${methodBlock(model.method.map((n) => `<p class="ov-note">${esc(n)}</p>`).join(""))}</aside>`;
 }

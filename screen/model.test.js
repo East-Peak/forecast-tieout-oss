@@ -672,7 +672,7 @@ test("forecast composition: four parts sum to the forecast and the bar is propor
   for (const name of SEGMENTS) {
     const c = cellDrawer(doc, name, "forecast").composition;
     assert.deepEqual(c.parts.map((p) => p.key), ["closed_to_date_cents", "from_open_deals_cents", "from_lost_deals_reopening_cents", "from_future_pipeline_not_yet_created_cents"]);
-    assert.deepEqual(c.parts.map((p) => p.label), ["Booked to date", "Deals open today", "Lost deals reopening", "Deals not yet created"]);
+    assert.deepEqual(c.parts.map((p) => p.label), ["Booked", "Open deals", "Lost deals reopening", "Future pipeline"]);
     assert.ok(Math.abs(sum(c.parts.map((p) => p.cents)) - doc.grid[name].forecast_cents) <= 12, name);
     assert.ok(Math.abs(sum(c.parts.map((p) => p.width)) - 100) < 1e-9);
     const total = sum(c.parts.map((p) => p.cents));
@@ -1634,4 +1634,11 @@ test("an evidence drawer's disclosure defines only what the drawer shows, in a s
   const full = doc.evidence_by_item["sales_cycle_median|segment=Enterprise;source.group=Marketing"].definitions;
   assert.ok(!cycle.definitions.modeled_days.startsWith(full.modeled_days.split(". ")[0]), "the estimator line already says what the model measures");
   assert.ok(cycle.definitions.modeled_days.includes("first day from creation by which half of the win incidence"));
+});
+
+test("a segment heading is a label and a figure: Enterprise: $X below plan, with was when a scenario is on", () => {
+  const gap = doc.grid.Enterprise.gap_cents;
+  const state = gap > 0 ? "below plan" : "above plan";
+  assert.equal(segmentDetail(doc, "Enterprise").heading, `Enterprise: ${fmtMillions(Math.abs(gap))} ${state}`);
+  assert.equal(segmentDetail(doc, "Enterprise", { active: "x" }).heading, `Enterprise: was ${fmtMillions(Math.abs(gap))} ${state}`);
 });

@@ -17,14 +17,14 @@ const html = (id, from = null) => dealDrawerHtml(dealView(doc, id), from);
 test("an open deal's drawer, top to bottom: head, figures, chart, fact, facts, method", () => {
   const h = html(passed.id);
   const at = (s) => h.indexOf(s);
-  const order = ['class="drawer"', `<h2 id="dtitle" class="mono">${passed.id}</h2>`, 'class="rates"', "When the forecast expects it", 'dwarn', 'class="dfacts"', '<details class="method"'];
+  const order = ['class="drawer"', `<h2 id="dtitle" class="mono">${passed.id}</h2>`, 'class="rates"', "Expected close timing", 'dwarn', 'class="dfacts"', '<details class="method"'];
   order.reduce((prev, s) => {
     assert.ok(at(s) > prev, `${s} comes after the part before it`);
     return at(s);
   }, -1);
   assert.ok(h.trimEnd().endsWith("</details></aside>"), "the disclosure is last");
   assert.equal([...h.matchAll(/<details/g)].length, 1);
-  assert.match(h, /<summary>How this is calculated<\/summary>/);
+  assert.match(h, /<summary>Method<\/summary>/);
   assert.equal([...h.matchAll(/class="box/g)].length, 3);
   assert.match(h, /data-action="close"/);
 });
@@ -49,7 +49,7 @@ test("the head chips and a back link to the drawer it was opened from", () => {
 
 test("a won deal has no chart and no method; the missing deal is one line", () => {
   const w = html(doc.deals.closed_won[0].id);
-  assert.ok(!w.includes("When the forecast expects it") && !w.includes("<details"));
+  assert.ok(!w.includes("Expected close timing") && !w.includes("<details"));
   const m = dealDrawerHtml(dealView(doc, "zzz"), null);
   assert.match(m, /This deal is not in this company’s data\./);
   assert.ok(!m.includes("<details"));

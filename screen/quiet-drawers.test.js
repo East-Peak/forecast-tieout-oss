@@ -51,7 +51,7 @@ test("every funnel drawer keeps its method in one closed disclosure, last, and n
       if (!n) continue;
       withMethod++;
       assert.ok(!/<details class="method"[^>]*open/.test(d.html), `${d.id} is closed`);
-      assert.match(d.html, /<summary>How this is calculated<\/summary>/);
+      assert.match(d.html, /<summary>Method<\/summary>/);
       assert.ok(d.html.trimEnd().endsWith("</details></aside>"), `${d.id}: the disclosure is last`);
     }
   }

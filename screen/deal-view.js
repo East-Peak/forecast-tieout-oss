@@ -26,7 +26,7 @@ function chart(f) {
         <div class="mc-l">${esc(m.label)}</div></div>`,
     )
     .join("");
-  return `<div class="chart dchart"><div class="key"><h3>When the forecast expects it</h3></div>
+  return `<div class="chart dchart"><div class="key"><h3>Expected close timing</h3></div>
     <div class="mchart" role="group" aria-label="Expected bookings by month, this fiscal year">${cols}</div>
     ${f.afterLine ? `<div class="small">${esc(f.afterLine)}</div>` : ""}</div>`;
 }
