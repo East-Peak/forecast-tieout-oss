@@ -118,3 +118,61 @@ export function openWeekDrawerHtml(model) {
     ${v.moved ? sectionHtml("What moved that week", "click a bar for its deals", movedRows(v.moved)) : ""}
     ${created}${methodBlock(model.method.map((n) => `<p class="ov-note">${esc(n)}</p>`).join(""))}</aside>`;
 }
+
+// ---- the forecast drawer -----------------------------------------------------------------------------
+
+/** What the forecast is made of: one bar in four parts, each part a button for that part's own drawer; the legend gives each its dollars and share. */
+function compositionHtml(c) {
+  const parts = c.parts
+    .filter((p) => p.cents > 0)
+    .map((p) => `<button type="button" class="od-part ${p.color}${p.hatched ? " fc" : ""}" style="width:${pct(p.pct)}" data-action="ov" data-ov="${esc(p.id)}" data-key="odp:${esc(p.id)}" data-tip="${esc(p.tip)}" aria-label="${esc(p.tip)}"></button>`)
+    .join("");
+  const legend = c.parts
+    .map((p) => `<span class="od-lg"><span class="od-lgn"><i class="od-sw ${p.color}${p.hatched ? " fc" : ""}"></i>${esc(p.label)}</span><b>${esc(p.text)}</b><span class="od-lgs">${esc(p.shareText)}</span></span>`)
+    .join("");
+  return `<div class="od-comp" role="group" aria-label="What the forecast is made of">${parts}</div><div class="od-legend">${legend}</div>`;
+}
+
+/** A row per segment: its four parts stacked on a shared scale, a tick at its plan, and a button to its Plan assumptions tab. */
+function forecastSegments(segments) {
+  return `<div class="od-rows">${segments
+    .map((s) => {
+      const stack = s.parts.map((p) => `<i class="od-part ${p.color}${p.hatched ? " fc" : ""}" style="width:${pct(p.pct)}"></i>`).join("");
+      const label = `${s.name}: forecast ${s.text}, ${s.gapText}`;
+      return `<button type="button" class="od-row fs" data-action="assump" data-value="${esc(s.name)}" data-key="odf:${esc(s.name)}" aria-label="${esc(label)}"><span class="od-name">${esc(s.name)}</span><span class="od-track od-stack">${stack}${s.planPct === null ? "" : `<i class="od-tick" style="left:${pct(s.planPct)}"></i>`}</span><b class="od-val">${esc(s.text)}</b><span class="od-diff ${tone(s.tone)}">${esc(s.gapText)}</span></button>`;
+    })
+    .join("")}</div>`;
+}
+
+const STAGE_CLASS = { Discovery: "st-discovery", Evaluation: "st-evaluation", Proposal: "st-proposal", Negotiation: "st-negotiation" };
+const stageClass = (stage) => STAGE_CLASS[stage] ?? "st-other";
+
+/** Each open deal as a dot, a button for that deal: days past its close date across (a dashed red rule at zero, the late side tinted), expected dollars up. */
+function scatterHtml(s) {
+  const W = s.width;
+  const H = s.height;
+  const room = s.right - s.zeroX;
+  const note = room >= 230 ? `<text class="od-late-n" x="${(s.zeroX + 6).toFixed(1)}" y="${s.top + 10}">${esc(s.late.text)}</text>` : `<text class="od-late-n" x="${(s.zeroX - 6).toFixed(1)}" y="${s.top + 10}" text-anchor="end">${esc(s.late.text)}</text>`;
+  const svg = `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true">
+    <rect class="od-late" x="${s.zeroX.toFixed(1)}" y="${s.top}" width="${(s.right - s.zeroX).toFixed(1)}" height="${s.base - s.top}"/>
+    ${s.yTicks.map((t) => `<line class="od-gl" x1="${s.left}" x2="${s.right}" y1="${t.y.toFixed(1)}" y2="${t.y.toFixed(1)}"/><text x="${s.left + 2}" y="${(t.y - 3).toFixed(1)}">${esc(t.text)}</text>`).join("")}
+    <line class="od-axisl" x1="${s.left}" x2="${s.right}" y1="${s.base}" y2="${s.base}"/>
+    <line class="od-rule" x1="${s.zeroX.toFixed(1)}" x2="${s.zeroX.toFixed(1)}" y1="${s.top}" y2="${s.base}"/>${note}
+    ${s.xTicks.map((t) => `<text x="${t.x.toFixed(1)}" y="${H - 6}" text-anchor="middle">${esc(t.text)}</text>`).join("")}</svg>`;
+  const dots = s.dots
+    .map((d) => `<button type="button" class="od-dot ${stageClass(d.stage)}" style="left:${pct((d.x / W) * 100)};top:${pct((d.y / H) * 100)}" data-action="deal" data-deal-id="${esc(d.id)}" data-key="dot:${esc(d.id)}" data-tip="${esc(d.tip)}" aria-label="${esc(d.aria)}"></button>`)
+    .join("");
+  return `<div class="od-scatter" style="aspect-ratio:${W}/${H}" role="group" aria-label="Open deals by days past close date and expected dollars">${svg}${dots}</div>`;
+}
+
+/** The forecast drawer. `tableHtml` is the open-deal table, already laid out. */
+export function forecastDrawerHtml(model, tableHtml) {
+  const v = model.forecast;
+  const stages = v.scatter ? keyHtml(v.scatter.stages.map((s) => [s, `dot ${stageClass(s)}`])) : "";
+  return `<aside class="drawer od wide" role="dialog" aria-modal="false" aria-labelledby="dtitle">${head(model.title, model.subtitle)}
+    ${figuresHtml(model.boxes)}
+    ${sectionHtml("What it is made of", keyHtml([["hatched = not real yet", "orange fc"]]), compositionHtml(v.composition))}
+    ${sectionHtml("By segment", "tick = plan, click to open the segment", forecastSegments(v.segments))}
+    ${v.scatter ? sectionHtml("Open deals: days past close date against expected dollars", stages, scatterHtml(v.scatter), "Click a dot for the deal.") : ""}
+    ${model.warnings.map((n) => `<p class="ov-note warn">${esc(n)}</p>`).join("")}${sectionHtml("Open deals", "", tableHtml)}${methodBlock(model.method.map((n) => `<p class="ov-note">${esc(n)}</p>`).join(""))}</aside>`;
+}

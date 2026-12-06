@@ -499,6 +499,13 @@ const actions = {
     go({ view: "funnel", hierarchy: "segment", dims: [...DEFAULT_DIMS], lanes: [], order: [], filters: {}, deal: null, period: period.id, cell: { row: el.dataset.row, stage: "bookings" } });
     $app.querySelector(".close")?.focus();
   },
+  /** A segment's row in the forecast drawer: Plan assumptions, on that segment's tab. Back returns to the drawer. */
+  assump(el) {
+    leaveOverviewDrawer();
+    ui.segment = el.dataset.value;
+    ui.table = {};
+    go({ view: "assumptions", cell: null, deal: null });
+  },
   item(el) {
     ui.item = el.dataset.itemId;
     ui.table = {};

@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { headline, tiles, burnUp, forecastWalk, weekly, walks, drawerFor, openDealsTie, plain, SHORT_CAUSE, dealResolver } from "./overview-model.js";
 
 const doc = JSON.parse(readFileSync(new URL("./data/demand_limited_1.json", import.meta.url)));
-import { fmtMillions as fmtM } from "./model.js";
+import { fmtMillions as fmtM, fmtDate } from "./model.js";
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 
 /** The real document with the funnel's company-wide bookings and won-deal cells replaced, for the other signs. */
@@ -336,7 +336,6 @@ test("every walk column has a tip with its figures and rule, and a place to clic
 
 const box = (d, label) => d.boxes.find((b) => b.label === label)?.text;
 const NO_LIST = "No deal list is available for this figure.";
-const HOLDS = "Deals not listed for past week ends.";
 
 test("the Booked drawer lists the closed-won deals, and they add up to the figure", () => {
   for (const id of ["tile:booked", "wf:booked"]) {
@@ -366,16 +365,29 @@ test("the open-deals drawer lists every open deal, and its expected bookings tie
   assert.ok(Math.abs(tie.listed - tie.column) <= tie.tolerance, `${tie.listed} vs ${tie.column} within ${tie.tolerance}`);
   assert.ok(tie.tolerance < 1000, "the tolerance is a few cents a deal, not a loose bound");
   assert.equal(tie.ties, true);
-  for (const id of ["wf:open", "tile:forecast"]) {
-    const d = drawerFor(doc, id);
-    assert.equal(d.table.table.rows.length, 151);
-    assert.equal(d.table.sort.key, "expected");
-    assert.equal(d.table.sort.dir, "desc");
-    assert.equal(box(d, "Open deals"), "151");
-    assert.equal(box(d, "Face value"), "$7.50M");
-    assert.equal(box(d, "Expected bookings this fiscal year"), "$2.84M");
-  }
-  assert.equal(box(drawerFor(doc, "tile:forecast"), "Forecast"), "$12.20M");
+  const wf = drawerFor(doc, "wf:open");
+  assert.equal(wf.table.table.rows.length, 151);
+  assert.equal(wf.table.sort.key, "expected");
+  assert.equal(wf.table.sort.dir, "desc");
+  assert.equal(box(wf, "Open deals"), "151");
+  assert.equal(box(wf, "Face value"), "$7.50M");
+  assert.equal(box(wf, "Expected bookings this fiscal year"), "$2.84M");
+  assert.ok(!wf.table.table.columns.some((c) => c.key === "closed"), "the Deals open today table is as it was");
+  const f = drawerFor(doc, "tile:forecast");
+  assert.equal(f.kind, "forecast");
+  assert.equal(f.title, "Forecast $12.20M against a plan of $13.57M");
+  assert.deepEqual(f.boxes.map((b) => b.label), ["Already booked", "Rests on deals not yet created", "Top 10 open deals carry"]);
+  assert.equal(f.table.table.rows.length, 151);
+  assert.deepEqual([f.table.sort.key, f.table.sort.dir], ["expected", "desc"]);
+  const cols = f.table.table.columns.map((c) => c.key);
+  assert.equal(cols[cols.indexOf("stage") + 1], "closed", "Close date follows Stage");
+  assert.equal(f.table.table.columns.find((c) => c.key === "closed").label, "Close date");
+  const late = f.table.table.rows.filter((r) => r.cells.closed.detail);
+  assert.equal(late.length, doc.deals.open.filter((d) => d.close_date < doc.funnel.window.as_of).length);
+  const one = f.table.table.rows[0];
+  const deal = doc.deals.open.find((d) => d.id === one.id);
+  assert.equal(one.cells.closed.text, fmtDate(deal.close_date, true));
+  assert.equal(one.sort.closed, deal.close_date);
   const off = { ...doc, forecast_composition: { ...doc.forecast_composition, Total: { ...doc.forecast_composition.Total, from_open_deals_cents: doc.forecast_composition.Total.from_open_deals_cents + 5000 } } };
   assert.equal(openDealsTie(off).ties, false);
 });

@@ -149,3 +149,33 @@ button.od-row:hover, button.od-row:focus-visible { background: var(--hover); }
 .od-line.count .ov-plot.line .ov-band::after { background: var(--series-2); }
 .od-line .ov-band { overflow: visible; }
 .od-row.mv { grid-template-columns: 110px minmax(0, 1fr) 76px 64px; }
+/* the forecast: one bar in four parts, the segments stacked on a shared scale, the open deals as dots */
+.od-comp { display: flex; gap: 2px; height: 28px; border-radius: var(--radius-bar); overflow: hidden; }
+.od-part { display: block; height: 100%; background: var(--c, var(--peak)); border-radius: 0; }
+.od-comp .od-part:hover, .od-comp .od-part:focus-visible { filter: brightness(0.92); }
+.od-legend { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.od-lg { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; align-items: baseline; }
+.od-lgn { grid-column: 1 / 3; display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-2); }
+.od-lg b { font: 600 var(--text-body) var(--display); font-variant-numeric: tabular-nums; }
+.od-lgs { font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-3); }
+.od-row.fs { grid-template-columns: 110px minmax(0, 1fr) 76px 116px; }
+.od-stack { height: 12px; }
+.od-stack .od-part { height: 12px; flex: none; }
+.od-scatter { position: relative; width: 100%; }
+.od-scatter svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.od-scatter text { font: 400 var(--text-caption) var(--sans); font-variant-numeric: tabular-nums; fill: var(--ink-3); }
+.od-scatter .od-late-n { fill: var(--behind-text); }
+.od-late { fill: var(--behind-wash); }
+.od-gl { stroke: var(--line); }
+.od-axisl { stroke: var(--ink); }
+.od-rule { stroke: var(--behind); stroke-dasharray: 3 3; }
+.od-dot { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; }
+.od-dot::before { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--c, var(--ink-3)); border: 1px solid var(--paper); opacity: 0.9; }
+.od-dot:hover::before, .od-dot:focus-visible::before { inset: 1px; opacity: 1; }
+.od .st-discovery { --c: var(--line-strong); }
+.od .st-evaluation { --c: color-mix(in srgb, var(--series-2) 55%, var(--paper)); }
+.od .st-proposal { --c: var(--series-2); }
+.od .st-negotiation { --c: var(--peak); }
+.od .st-other { --c: var(--ink-3); }
+/* a deal table cell for a date already past */
+.deal > div[title="Past its close date"] { color: var(--behind-text); }

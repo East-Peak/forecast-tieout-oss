@@ -5,7 +5,7 @@ import { fmtMillions, fmtSignedMillions, fmtDollars, fmtThousands } from "./mode
 import { decodeRoute, encodeRoute } from "./route.js";
 import { DEFAULT_DIMS } from "./orders.js";
 import { docs } from "./drawer-sweep.js";
-import { monthView, openWeekView } from "./overview-drawers-model.js";
+import { monthView, openWeekView, forecastView } from "./overview-drawers-model.js";
 
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 const value = (r) => (r.closed ? r.actual_closed_cents : r.forecast_cents);
@@ -240,4 +240,105 @@ test("a week with no history entry or no deal list leaves those parts out, and a
   doc.history.weeks = doc.history.weeks.filter((x) => x.end !== date);
   assert.equal(openWeekView(doc, date).moved, null);
   assert.equal(openWeekView(docs[0].doc, "2031-01-01"), null);
+});
+
+// ---- the forecast drawer -------------------------------------------------------------------------------
+
+const PARTS = ["closed_to_date_cents", "from_open_deals_cents", "from_future_pipeline_not_yet_created_cents", "from_lost_deals_reopening_cents"];
+const asOfDays = (doc, iso) => Math.round((Date.parse(doc.funnel.window.as_of) - Date.parse(iso)) / 864e5);
+
+test("the four parts of the forecast add up to the full-year forecast to the cent, for the company and for every segment", () => {
+  for (const { label, doc } of docs) {
+    for (const name of Object.keys(doc.grid)) {
+      const c = doc.forecast_composition[name];
+      assert.equal(sum(PARTS.map((k) => c[k])), doc.grid[name].forecast_cents, `${label} ${name}`);
+    }
+    const v = forecastView(doc);
+    assert.deepEqual(v.composition.parts.map((p) => p.cents), PARTS.map((k) => doc.forecast_composition.Total[k]));
+    assert.equal(v.composition.total, doc.grid.Total.forecast_cents);
+    assert.equal(sum(v.composition.parts.map((p) => p.cents)), v.composition.total);
+    assert.ok(Math.abs(sum(v.composition.parts.map((p) => p.pct)) - 100) < 1e-9);
+    assert.deepEqual(v.composition.parts.map((p) => p.id), ["wf:booked", "wf:open", "wf:new", "wf:reopen"]);
+    assert.deepEqual(v.composition.parts.map((p) => p.hatched), [false, false, true, true]);
+  }
+});
+
+test("the three figures: share booked, share on deals not yet created, and what the ten largest open deals carry", () => {
+  for (const { label, doc } of docs) {
+    const c = doc.forecast_composition.Total;
+    const full = doc.grid.Total.forecast_cents;
+    const v = forecastView(doc);
+    const top = [...doc.deals.open].sort((a, b) => b.expected_cents_fiscal_year - a.expected_cents_fiscal_year).slice(0, 10);
+    const carried = sum(top.map((d) => d.expected_cents_fiscal_year));
+    assert.deepEqual(v.figures.map((f) => f.label), ["Already booked", "Rests on deals not yet created", "Top 10 open deals carry"], label);
+    assert.deepEqual(v.figures.map((f) => f.text), [`${Math.round((c.closed_to_date_cents / full) * 100)}%`, `${Math.round((c.from_future_pipeline_not_yet_created_cents / full) * 100)}%`, fmtMillions(carried)]);
+    assert.deepEqual(v.figures.map((f) => f.note), [fmtMillions(c.closed_to_date_cents), fmtMillions(c.from_future_pipeline_not_yet_created_cents), `${Math.round((carried / c.from_open_deals_cents) * 100)}% of the open-deal part`]);
+    assert.equal(v.figures[2].cents, carried);
+  }
+});
+
+test("a company where a part is zero draws that part as nothing, without a stray value", () => {
+  const doc = clone(docs[0].doc);
+  const c = doc.forecast_composition.Total;
+  doc.grid.Total.forecast_cents -= c.from_lost_deals_reopening_cents;
+  c.from_lost_deals_reopening_cents = 0;
+  const v = forecastView(doc);
+  assert.equal(v.composition.parts[3].cents, 0);
+  assert.equal(v.composition.parts[3].pct, 0);
+  assert.equal(v.composition.parts[3].text, "$0.00M");
+  assert.ok(!JSON.stringify(v).includes("NaN"));
+});
+
+test("each segment's bar is its four parts on one scale with a tick at its plan, and the gap is the forecast less the plan", () => {
+  let ahead = 0;
+  for (const { label, doc } of docs) {
+    const v = forecastView(doc);
+    const names = Object.keys(doc.grid).filter((n) => n !== "Total");
+    assert.deepEqual(v.segments.map((s) => s.name), names);
+    const scale = Math.max(...names.flatMap((n) => [doc.grid[n].forecast_cents, doc.grid[n].target_cents]));
+    for (const s of v.segments) {
+      const g = doc.grid[s.name];
+      assert.equal(s.cents, g.forecast_cents);
+      assert.equal(sum(s.parts.map((p) => p.cents)), g.forecast_cents, `${label} ${s.name}`);
+      assert.ok(Math.abs(sum(s.parts.map((p) => p.pct)) - (g.forecast_cents / scale) * 100) < 1e-9);
+      assert.ok(Math.abs(s.planPct - (g.target_cents / scale) * 100) < 1e-9);
+      assert.equal(s.gapCents, g.forecast_cents - g.target_cents);
+      assert.equal(s.gapText, `${fmtSignedMillions(g.forecast_cents - g.target_cents)} vs plan`);
+      assert.equal(s.tone, g.forecast_cents < g.target_cents ? "behind" : g.forecast_cents > g.target_cents ? "ahead" : "on");
+      if (s.gapCents > 0) ahead++;
+    }
+  }
+  assert.ok(ahead > 0, "the data has a segment ahead of plan");
+});
+
+test("the scatter has one dot per open deal: days past close date across, expected dollars up, and counts the late ones", () => {
+  for (const { label, doc } of docs) {
+    const v = forecastView(doc);
+    const open = doc.deals.open;
+    assert.equal(v.scatter.dots.length, open.length, label);
+    const byId = new Map(v.scatter.dots.map((d) => [d.id, d]));
+    for (const o of open) {
+      const d = byId.get(o.id);
+      assert.equal(d.days, asOfDays(doc, o.close_date), `${label} ${o.id}`);
+      assert.equal(d.cents, o.expected_cents_fiscal_year);
+      assert.equal(d.stage, o.stage);
+      assert.match(d.aria, new RegExp(`^${o.id}: ${o.stage}, close date [A-Z][a-z]{2} \\d{1,2}, \\d{4}, \\$[\\d,]+ expected$`));
+      assert.ok(d.x >= 0 && d.x <= v.scatter.width && d.y >= 0 && d.y <= v.scatter.height);
+    }
+    const late = open.filter((o) => asOfDays(doc, o.close_date) > 0);
+    assert.equal(v.scatter.late.count, late.length);
+    assert.equal(v.scatter.late.cents, sum(late.map((o) => o.expected_cents_fiscal_year)));
+    assert.equal(v.scatter.late.text, `${late.length} past close date, ${fmtMillions(sum(late.map((o) => o.expected_cents_fiscal_year)))} expected`);
+    const zero = v.scatter.zeroX;
+    assert.ok(v.scatter.dots.filter((d) => d.days > 0).every((d) => d.x > zero) && v.scatter.dots.filter((d) => d.days < 0).every((d) => d.x < zero));
+    assert.ok(v.scatter.stages.length >= 2);
+  }
+});
+
+test("a deal with no close date has no dot, and with no dated deal there is no scatter", () => {
+  const doc = clone(docs[0].doc);
+  delete doc.deals.open[0].close_date;
+  assert.equal(forecastView(doc).scatter.dots.length, doc.deals.open.length - 1);
+  for (const o of doc.deals.open) delete o.close_date;
+  assert.equal(forecastView(doc).scatter, null);
 });

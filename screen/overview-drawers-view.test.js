@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { overviewDrawerHtml } from "./overview-view.js";
 import { drawerFor } from "./overview-model.js";
 import { docs, unescape } from "./drawer-sweep.js";
+import { forecastView } from "./overview-drawers-model.js";
 
 const doc = docs[0].doc;
 const html = (id, d = doc) => overviewDrawerHtml(drawerFor(d, id));
@@ -69,4 +70,46 @@ test("every week of every company draws without a stray value", () => {
       assert.ok(!/undefined|NaN|null/.test(h.replace(/aria-modal="false"/g, "")), `${label} ${w.date}`);
     }
   }
+});
+
+// ---- the forecast drawer -------------------------------------------------------------------------------
+
+test("the forecast drawer: three figures, a four-part bar of buttons, a row per segment, a dot per open deal, the open-deal table", () => {
+  const h = html("tile:forecast");
+  assert.equal([...h.matchAll(/<div class="box/g)].length, 3);
+  for (const t of ["What it is made of", "By segment", "Open deals: days past close date against expected dollars", ">Open deals<"]) assert.ok(h.includes(t), t);
+  assert.deepEqual(attrs(h, /class="od-part[^"]*"[^>]*data-ov="(wf:[^"]+)"/g), ["wf:booked", "wf:open", "wf:new", "wf:reopen"]);
+  assert.equal([...h.matchAll(/<button type="button" class="od-part [^"]*fc/g)].length, 2, "the two parts not real yet are hatched");
+  assert.deepEqual(attrs(h, /data-action="assump" data-value="([^"]+)"/g), ["Enterprise", "Mid-Market", "SMB"]);
+  assert.equal([...h.matchAll(/class="od-dot /g)].length, doc.deals.open.length);
+  assert.equal([...h.matchAll(/class="od-dot [^>]*data-action="deal" data-deal-id="/g)].length, doc.deals.open.length);
+  assert.match(h, /aria-label="006SY\d+: [A-Za-z]+, close date [A-Z][a-z]{2} \d{1,2}, \d{4}, \$[\d,]+ expected"/);
+  assert.match(h, /\d+ past close date, \$\d+\.\d\dM expected/);
+  assert.ok(h.includes('data-key="fh:closed"') || h.includes("Close date"), "the table has its Close date column");
+  assert.ok(h.includes('title="Past its close date"'));
+  assert.ok(h.endsWith("</details></aside>"));
+});
+
+test("every company's forecast drawer draws without a stray value, with a part at zero too", () => {
+  for (const { label, doc: d } of docs) {
+    const h = html("tile:forecast", d);
+    assert.ok(!/undefined|NaN|null/.test(h.replace(/aria-modal="false"/g, "")), label);
+  }
+  const zero = structuredClone(doc);
+  zero.forecast_composition.Total.from_lost_deals_reopening_cents = 0;
+  const h = html("tile:forecast", zero);
+  assert.equal([...h.matchAll(/<button type="button" class="od-part /g)].length, 3, "a part with no dollars has no button");
+  assert.ok(!/NaN/.test(h));
+});
+
+test("each segment row of the forecast drawer names a tab the Plan assumptions page has", async () => {
+  const { assumptionsHtml } = await import("./views.js");
+  const { ui } = await import("./drawer.js");
+  for (const { label, doc: d } of docs) {
+    for (const s of forecastView(d).segments) {
+      ui.segment = s.name;
+      assert.ok(assumptionsHtml(d).includes(`data-key="segment:${s.name}" aria-pressed="true"`), `${label} ${s.name}`);
+    }
+  }
+  ui.segment = null;
 });

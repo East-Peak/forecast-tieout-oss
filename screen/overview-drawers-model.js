@@ -195,3 +195,92 @@ export function openWeekView(doc, date) {
   const months = `${MONTH_NAMES[Number(first.date.slice(5, 7)) - 1].slice(0, 3)} to ${MONTH_NAMES[Number(weeks.at(-1).date.slice(5, 7)) - 1].slice(0, 3)}`;
   return { date, title: `Value and count, ${months}`, figures, charts: [lineChart(weeks, "face_cents", "Face value", date), lineChart(weeks, "count", "Open deals", date)], moved, created };
 }
+
+// ---- the forecast drawer -----------------------------------------------------------------------------
+
+const STAGES = ["Discovery", "Evaluation", "Proposal", "Negotiation"];
+/** The forecast's four parts, in the order the Overview's forecast walk steps through them. Hatched parts are not real yet. */
+const PARTS = [
+  { id: "wf:booked", key: "closed_to_date_cents", label: "Booked", color: "peak", hatched: false },
+  { id: "wf:open", key: "from_open_deals_cents", label: "Deals open today", color: "blue", hatched: false },
+  { id: "wf:new", key: "from_future_pipeline_not_yet_created_cents", label: "Not yet created", color: "orange", hatched: true },
+  { id: "wf:reopen", key: "from_lost_deals_reopening_cents", label: "Lost, reopening", color: "grey", hatched: true },
+];
+const wholePct = (part, whole) => (whole ? Math.round((part / whole) * 100) : 0);
+
+const SCATTER = { width: 692, height: 174, left: 22, right: 688, top: 6, base: 150 };
+const daysLate = (asOf, iso) => Math.round((Date.parse(asOf) - Date.parse(iso)) / 864e5);
+/** A step of 1, 2 or 5 times a power of ten that is at least `raw`. */
+function niceStep(raw) {
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  return [1, 2, 5, 10].map((m) => m * mag).find((s) => s >= raw);
+}
+
+/** Open deals as dots: days past their CRM close date across (zero is the as-of date), expected dollars up. */
+function scatterView(doc) {
+  const asOf = doc.funnel.window.as_of;
+  const dated = doc.deals.open.filter((o) => o.close_date);
+  if (!dated.length) return null;
+  const all = dated.map((o) => daysLate(asOf, o.close_date));
+  const lo = Math.min(0, ...all);
+  const hi = Math.max(0, ...all);
+  const span = hi - lo || 1;
+  const top = Math.max(0, ...dated.map((o) => o.expected_cents_fiscal_year));
+  const S = SCATTER;
+  const X = (days) => S.left + ((days - lo) / span) * (S.right - S.left);
+  const Y = (cents) => S.base - (top ? (cents / top) * (S.base - S.top - 8) : 0);
+  const dots = [...dated]
+    .sort((a, b) => b.expected_cents_fiscal_year - a.expected_cents_fiscal_year)
+    .map((o) => {
+      const days = daysLate(asOf, o.close_date);
+      return { id: o.id, stage: o.stage, days, cents: o.expected_cents_fiscal_year, x: X(days), y: Y(o.expected_cents_fiscal_year), aria: `${o.id}: ${o.stage}, close date ${fmtDate(o.close_date, true)}, ${fmtDollars(o.expected_cents_fiscal_year)} expected`, tip: `${o.id} · ${o.stage} · ${fmtDollars(o.expected_cents_fiscal_year)} expected` };
+    });
+  const late = dated.filter((o) => daysLate(asOf, o.close_date) > 0);
+  const lateCents = sum(late.map((o) => o.expected_cents_fiscal_year));
+  const step = [30, 60, 90, 180, 365].find((s) => span / s <= 6) ?? 365;
+  const xTicks = [];
+  for (let t = Math.ceil(lo / step) * step; t <= hi; t += step) xTicks.push({ x: X(t), text: t === 0 ? "due today" : t > 0 ? `${t} d late` : `${-t} d left` });
+  const yStep = top ? niceStep(top / 100 / 3) : 0;
+  const yTicks = [];
+  for (let k = 1; yStep && k * yStep * 100 <= top; k++) yTicks.push({ y: Y(k * yStep * 100), text: fmtThousands(k * yStep * 100) });
+  const seen = new Set(dated.map((o) => o.stage));
+  const stages = [...STAGES.filter((s) => seen.has(s)), ...[...seen].filter((s) => !STAGES.includes(s))];
+  return { ...S, dots, zeroX: X(0), late: { count: late.length, cents: lateCents, text: `${late.length} past close date, ${fmtMillions(lateCents)} expected` }, xTicks, yTicks, stages };
+}
+
+/** What the forecast drawer shows: three figures, the forecast's four parts, each segment's parts against its plan, the open deals by lateness. */
+export function forecastView(doc) {
+  const c = doc.forecast_composition.Total;
+  const total = sum(PARTS.map((p) => c[p.key]));
+  const topTen = [...doc.deals.open].sort((a, b) => b.expected_cents_fiscal_year - a.expected_cents_fiscal_year).slice(0, 10);
+  const carried = sum(topTen.map((d) => d.expected_cents_fiscal_year));
+  const figures = [
+    { label: "Already booked", text: `${wholePct(c.closed_to_date_cents, total)}%`, note: fmtMillions(c.closed_to_date_cents), tone: "", cents: c.closed_to_date_cents },
+    { label: "Rests on deals not yet created", text: `${wholePct(c.from_future_pipeline_not_yet_created_cents, total)}%`, note: fmtMillions(c.from_future_pipeline_not_yet_created_cents), tone: "", cents: c.from_future_pipeline_not_yet_created_cents },
+    { label: "Top 10 open deals carry", text: fmtMillions(carried), note: `${wholePct(carried, c.from_open_deals_cents)}% of the open-deal part`, tone: "", cents: carried },
+  ];
+  const composition = {
+    total,
+    parts: PARTS.map((p) => ({ id: p.id, label: p.label, color: p.color, hatched: p.hatched, cents: c[p.key], pct: share(c[p.key], total), text: fmtMillions(c[p.key]), shareText: `${wholePct(c[p.key], total)}%`, tip: `${p.label}: ${fmtMillions(c[p.key])}, ${wholePct(c[p.key], total)}% of the forecast` })),
+  };
+  const names = Object.keys(doc.grid).filter((n) => n !== "Total");
+  const scale = Math.max(0, ...names.flatMap((n) => [doc.grid[n].forecast_cents, doc.grid[n].target_cents ?? 0]));
+  const segments = names.map((name) => {
+    const g = doc.grid[name];
+    const k = doc.forecast_composition[name];
+    const gap = isNumber(g.target_cents) ? g.forecast_cents - g.target_cents : null;
+    return {
+      name,
+      cents: g.forecast_cents,
+      text: fmtMillions(g.forecast_cents),
+      planCents: g.target_cents,
+      gapCents: gap,
+      gapText: gap === null ? "No plan" : `${fmtSignedMillions(gap)} vs plan`,
+      tone: gap === null ? "on" : toneOf(gap),
+      planPct: isNumber(g.target_cents) ? share(g.target_cents, scale) : null,
+      parts: PARTS.map((p) => ({ id: p.id, color: p.color, hatched: p.hatched, cents: k[p.key], pct: share(k[p.key], scale) })),
+    };
+  });
+  const plan = doc.grid.Total.target_cents;
+  return { figures, composition, segments, scatter: scatterView(doc), heading: isNumber(plan) ? `Forecast ${fmtMillions(doc.grid.Total.forecast_cents)} against a plan of ${fmtMillions(plan)}` : `Forecast ${fmtMillions(doc.grid.Total.forecast_cents)}` };
+}

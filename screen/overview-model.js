@@ -1,7 +1,7 @@
 // The Overview page's view model: the headline, the tiles, the charts' geometry and the drawers' figures.
 // Pure: no DOM, no I/O. Every number comes from the document; money is integer cents.
 import { fmtMillions, fmtSignedMillions, fmtDate, cellDrawer, listedDealsTable } from "./model.js";
-import { monthView, openWeekView } from "./overview-drawers-model.js";
+import { monthView, openWeekView, forecastView } from "./overview-drawers-model.js";
 
 const MINUS = "−";
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -606,8 +606,23 @@ function closedWonDrawer(doc, title, lead, more = []) {
   });
 }
 
-function openDealsDrawer(doc, title, lead, more = []) {
-  const table = cellDrawer(doc, "Total", "forecast").table;
+const PAST_CLOSE = "Past its close date";
+
+/** The open-deal table with each deal's CRM close date after its stage; a date before the as-of date carries `PAST_CLOSE`. */
+function withCloseDate(doc, table) {
+  const close = new Map(doc.deals.open.map((d) => [d.id, d.close_date ?? null]));
+  const asOf = doc.funnel.window.as_of;
+  table.columns.splice(table.columns.findIndex((c) => c.key === "stage") + 1, 0, { key: "closed", label: "Close date" });
+  for (const r of table.rows) {
+    const iso = close.get(r.id);
+    r.cells.closed = { kind: "value", text: iso ? fmtDate(iso, true) : "–", ...(iso && iso < asOf ? { detail: PAST_CLOSE } : {}) };
+    r.sort.closed = iso;
+  }
+  return table;
+}
+
+function openDealsDrawer(doc, title, lead, more = [], { closeDate = false } = {}) {
+  const table = closeDate ? withCloseDate(doc, cellDrawer(doc, "Total", "forecast").table) : cellDrawer(doc, "Total", "forecast").table;
   const c = doc.forecast_composition.Total;
   const tie = openDealsTie(doc);
   const face = sum(table.rows.map((r) => r.cents ?? 0));
@@ -621,6 +636,13 @@ function openDealsDrawer(doc, title, lead, more = []) {
     table: { table, sort: BY_EXPECTED },
     listed: { cents: tie.listed, ties: tie.ties },
   });
+}
+
+/** The forecast tile's drawer: what the forecast is made of, by segment, the open deals by lateness, then the open-deal table. */
+function forecastDrawer(doc, more) {
+  const view = forecastView(doc);
+  const open = openDealsDrawer(doc, "", [], more, { closeDate: true });
+  return { ...open, kind: "forecast", title: view.heading, subtitle: `Full year, as of ${fmtDate(doc.funnel.window.as_of, true)}`, boxes: view.figures, forecast: view };
 }
 
 function monthDrawer(doc, month) {
@@ -782,7 +804,7 @@ export function drawerFor(doc, id) {
     case "tile":
       if (key === "booked") return closedWonDrawer(doc, "Booked: closed-won deals", [box("Booked", tile("booked").value), box("Plan to date", planBox(bookings(doc).plan_to_date))], tile("booked").more);
       if (key === "won") return closedWonDrawer(doc, "Won deals to date", [box("Won deals", tile("won").value), box("Plan to date", planBox(totalRow(doc).cells.won_deals.plan_to_date, (v) => String(Math.round(v))))], tile("won").more);
-      if (key === "forecast") return openDealsDrawer(doc, "Forecast: the deals open today", [box("Forecast", tile("forecast").value), box("Plan", planBox(bookings(doc).plan))], tile("forecast").more);
+      if (key === "forecast") return forecastDrawer(doc, tile("forecast").more);
       return key === "pipeline" ? pipelineTileDrawer(doc, tile) : null;
     case "wf":
       if (key === "booked") return closedWonDrawer(doc, "Booked: closed-won deals", [box("Booked", tile("booked").value), box("Plan to date", planBox(bookings(doc).plan_to_date))]);
