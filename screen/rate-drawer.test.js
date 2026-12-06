@@ -105,3 +105,16 @@ test("a drawer with fewer than two lanes of 20 resolved deals has neither figure
   assert.ok(!/Strongest lane|Weakest lane/.test(html));
   assert.ok(!/Strongest lane/.test(open(docs[0].doc, "total", "mql_to_opportunity").html));
 });
+
+// ---- the table the grid replaces -------------------------------------------------------------------------------------
+
+test("the Source, Deals and rate table is gone where the grid shows the same rows, and stays where there is none", () => {
+  const { doc } = docs[0];
+  for (const [id, stage] of [["total", "win_rate"], ["Mid-Market", "win_rate"], ["total", "sales_cycle_median"]]) assert.ok(!/class="lanelist"/.test(open(doc, id, stage).html), `${id} ${stage}`);
+  assert.match(open(doc, "Enterprise/Marketing/Events", "win_rate").html, /class="lanelist"/, "a drawer on one lane has no grid, so its table stays");
+});
+
+test("the notes beside the figures stay: the deals left out for having no source", () => {
+  const html = open(docs[0].doc, "total", "win_rate").html;
+  assert.ok(visibleBlocks(html).includes("67 deals with no source are left out."));
+});
