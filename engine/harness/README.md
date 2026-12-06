@@ -105,9 +105,9 @@ date, a backfill of someone who left before it) has no quota in this version and
 unmatched, never placed in a convenient vacancy. A plan-added seat stays vacant: the simulation
 hires nobody under its key. A requisition that is later cancelled stays a vacant seat with its
 planned quota (no cancellation event is recorded). The unmatched hires are listed in
-`quota_diagnostics.json` at the root of a generated company: a generator's diagnostic over the whole
-quota window, so it names hires later than any one extract; it is not evidence and nothing that
-forecasts reads it.
+`truth/quota_diagnostics.json` of a generated company: a generator's diagnostic over the whole
+quota window, so it names hires later than any one extract; it sits with the truth, is not evidence,
+and nothing that forecasts reads it.
 
 **Not built here.** Attainment (bookings credited at the first recorded win against carried quota as
 known at a cutoff) is a definition for the later Pipeline page: no attainment measure, query or

@@ -54,7 +54,7 @@ def generate(
     dates = default_extract_dates(params) if dates is None else dates
     company = run_company(params, seed, intervention, replicate, fork_day)
     write_extracts(company, out, dates)
-    built = None
+    built = quotas = None
     if plan and any(d <= params.plan_date for d in dates):
         built = build_plan(
             plan_extract_folders(out, dates, params.plan_date), params.plan_date, seed
@@ -65,11 +65,12 @@ def generate(
                 company, built.lines, built.manifest["added_requisitions"]
             )
             write_quota_files(out, dates, params.plan_date, quotas)
-            (out / "quota_diagnostics.json").write_text(
-                json.dumps(quota_diagnostics(quotas), indent=1) + "\n"
-            )
     truth = out / "truth"
     truth.mkdir(parents=True, exist_ok=True)
+    if quotas:
+        (truth / "quota_diagnostics.json").write_text(
+            json.dumps(quota_diagnostics(quotas), indent=1) + "\n"
+        )
     save_truth(company.truth, truth / "omniscient_snapshot.json")
     notes = {}
     if dates:  # with no extract there is nothing for a reader to observe

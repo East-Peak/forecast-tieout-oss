@@ -52,8 +52,9 @@ def test_the_plan_row_reports_the_assigned_total_beside_the_target(out):
         assert p["BaseQuotaCents"] is None or p["BaseQuotaCents"] % 500_000 == 0
 
 
-def test_unmatched_hires_are_reported_beside_the_extracts_not_inside_them(out):
-    report = json.loads((out / "quota_diagnostics.json").read_text())
+def test_unmatched_hires_are_reported_with_the_truth_not_in_the_extracts(out):
+    report = json.loads((out / "truth" / "quota_diagnostics.json").read_text())
+    assert sorted(p.name for p in out.iterdir()) == ["extracts", "truth"]
     ids = report["unmatched_hires"]["ids"]
     assert report["unmatched_hires"]["count"] == len(ids)
     assert ids == sorted(ids)
