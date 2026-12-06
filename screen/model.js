@@ -419,16 +419,15 @@ function sensitivityRow(entry, spec) {
 
 /** Where fitted strengths sat on the edge of the search range, one clause per end that had any. */
 function boundNote(entry) {
-  const clause = (b, end, edge) => (b && b.at_bound > 0 ? ` At the ${end}-influence end, ${b.at_bound} of ${b.moved} fitted strengths that moved reached ${edge}.` : "");
+  const clause = (b, end, edge) => (b && b.at_bound > 0 ? ` At the ${end}-influence end, ${b.at_bound} of ${b.moved} fitted strengths that moved ${edge}.` : "");
   return (
-    clause(entry.borrow_least_at_bound, "least", "the search limit and rely wholly on their own history") +
-    clause(entry.borrow_most_at_bound, "most", "the search limit and rely wholly on their parent level")
+    clause(entry.borrow_least_at_bound, "least", "reached the search limit") +
+    clause(entry.borrow_most_at_bound, "most", "reached the search limit")
   );
 }
 
 const GRADE_RANK = { firm: 0, moderate: 1, soft: 2 };
-const SENSITIVITY_HOW =
-  "Three runs set this input to plan. The first run uses company history for segments with limited history. The other two use the least and most company influence the data supports. These values are not confidence intervals or guaranteed bounds.";
+const SENSITIVITY_HOW = "Three runs set this input to plan. These dots are not confidence intervals or guaranteed bounds.";
 const NOT_RUN_LINE = "Assumption sensitivity was not tested.";
 
 const sensitivityRan = (doc) => !!doc.sensitivity?.items && doc.sensitivity.status !== "not_run";
@@ -454,6 +453,47 @@ export function firmnessTriple(figures) {
   };
 }
 
+const DOT_PAD = 0.06; // share of the axis kept clear of each end, so a dot never sits on the edge
+const DOT_LABEL = 0.45; // a label's width as a share of the axis
+const ZERO_NEAR = 0.25; // zero joins the axis when it lies this close, as a share of the span of the values
+
+/**
+ * The three sensitivity values as dots on one dollar axis: positions in 0..1, no interval drawn between them (as modeled
+ * can lie outside the other two). Zero joins the axis only when it is within a quarter of the span of the values.
+ * A label runs right of its dot, or left of it past the middle; dots whose labels would touch go on separate lines.
+ */
+export function firmnessDots(rows) {
+  const shown = rows.filter((r) => r.kind === "value" || r.kind === "unchanged");
+  const best = rows.find((r) => r.key === "best");
+  const cents = (r) => (r.kind === "value" ? r.cents : best.cents);
+  const values = shown.map(cents);
+  const lo = Math.min(...values);
+  const hi = Math.max(...values);
+  const span = hi - lo;
+  const withZero = lo <= 0 && hi >= 0 ? true : Math.min(Math.abs(lo), Math.abs(hi)) <= ZERO_NEAR * span;
+  const a = withZero ? Math.min(lo, 0) : lo;
+  const b = withZero ? Math.max(hi, 0) : hi;
+  const at = (c) => (b === a ? 0.5 : DOT_PAD + ((c - a) / (b - a)) * (1 - 2 * DOT_PAD));
+  const placed = [];
+  const dots = shown.map((r) => {
+    const pos = at(cents(r));
+    const side = pos < 0.5 ? "right" : "left";
+    const labelLeft = side === "right" ? pos : pos - DOT_LABEL;
+    const labelRight = labelLeft + DOT_LABEL;
+    let line = 0;
+    while (placed.some((p) => p.line === line && p.labelLeft < labelRight && labelLeft < p.labelRight)) line++;
+    const dot = { key: r.key, label: r.label, cents: cents(r), text: r.text, pos, side, line, filled: r.key === "best", labelLeft, labelRight };
+    placed.push(dot);
+    return dot;
+  });
+  return {
+    dots,
+    lines: dots.length ? Math.max(...dots.map((d) => d.line)) + 1 : 0,
+    zero: withZero && b !== a ? at(0) : null,
+    missing: rows.filter((r) => r.kind === "na"),
+  };
+}
+
 /**
  * How firm the add-back dollars shown for an item are: as modeled, and with the model leaning least and most on the
  * wider company. Not a confidence interval. When there is no grade, says which case it is: the block was not run, the item
@@ -475,6 +515,7 @@ export function firmness(doc, itemId, shownCents) {
     kind: "varied",
     sentence: "Scenario sensitivity",
     how: SENSITIVITY_HOW + boundNote(entry) + (removalMore ? " The removal figure moves more." : ""),
+    dots: firmnessDots(t.rows),
     ...t,
   };
 }
@@ -533,6 +574,51 @@ function partRows(doc, name) {
       reason: isStatus(part) ? part.reason : null,
     };
   });
+}
+
+const STEP_NOTE_MAX = 60;
+const LABEL_ROOM = 0.22; // share of the axis kept free past a bar end that carries its printed value
+
+/**
+ * The gap bridge as signed steps: each part floats from the running total before it to the running total after it,
+ * zero parts left out, then the net as one bar from zero. Positions are fractions (0..1) of one shared dollar axis that
+ * keeps room past the bar ends for the printed values: a step that widens the gap prints to its right, one that narrows it to its left.
+ */
+export function gapSteps(doc, name) {
+  const gap = doc.grid[name].gap_cents;
+  let run = 0;
+  const steps = partRows(doc, name)
+    .filter((p) => p.cents)
+    .map((p) => {
+      const from = run;
+      run += p.cents;
+      return {
+        id: p.key,
+        label: p.title,
+        color: p.color,
+        cents: p.cents,
+        from,
+        to: run,
+        text: p.text,
+        tone: p.tone,
+        substituted: p.substituted,
+        reason: p.reason,
+        note: p.note.length <= STEP_NOTE_MAX ? p.note : null,
+      };
+    });
+  const total = { cents: gap, from: 0, to: gap, text: fmtSignedMillions(gap), tone: gapTone(gap) };
+  const all = [...steps, total];
+  const ends = [0, ...all.flatMap((s) => [s.from, s.to])];
+  const lo = Math.min(...ends);
+  const hi = Math.max(...ends);
+  const left = lo < 0 || all.some((s) => s.cents < 0) ? LABEL_ROOM : 0;
+  const right = hi > 0 || all.some((s) => s.cents > 0) ? LABEL_ROOM : 0;
+  const at = (c) => left + ((c - lo) / ((hi - lo) || 1)) * (1 - left - right);
+  const place = (s) => {
+    const a = at(Math.min(s.from, s.to));
+    return { ...s, left: a, width: at(Math.max(s.from, s.to)) - a, side: s.cents < 0 ? "left" : "right" };
+  };
+  return { steps: steps.map(place), total: place(total), zero: at(0) };
 }
 
 const MONTH_FULL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];

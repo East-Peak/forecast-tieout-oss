@@ -3,12 +3,14 @@
 .expand { background: var(--paper); padding: 16px 0; display: grid; grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.5fr); gap: 32px; }
 .expand h3, .drawer h3 { margin: 0; font-weight: 600; font-size: var(--fs-body); line-height: var(--lh-body); }
 .xhead { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 8px; }
-.part { display: grid; grid-template-columns: 14px minmax(0, 1fr) 84px; gap: 10px; align-items: start; border-top: 1px solid var(--line); padding: 9px 0; }
-.part .sw { margin-top: 5px; }
-.part .t { font-weight: 500; }
-.part .n { font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-2); }
-.part .v { font: 600 var(--text-figure-small) var(--display); font-variant-numeric: tabular-nums; text-align: right; }
-.part.sum { border-top-color: var(--ink-3); font-weight: 600; }
+.steps { display: flex; flex-direction: column; }
+.step { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.4fr); gap: 10px; align-items: center; border-top: 1px solid var(--line); padding: 7px 0; }
+.step .sl { display: flex; align-items: center; gap: 10px; font-weight: 500; min-width: 0; }
+.step .strack { position: relative; height: 22px; }
+.step .szero { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px solid var(--ink-3); }
+.step .sbar { position: absolute; top: 4px; bottom: 4px; min-width: 2px; border-radius: var(--radius-bar); }
+.step .sval { position: absolute; top: 0; line-height: 22px; white-space: nowrap; font: 600 var(--text-label) var(--display); font-variant-numeric: tabular-nums; }
+.step.sum { border-top-color: var(--ink-3); font-weight: 600; }
 .cols { display: grid; grid-template-columns: minmax(150px, 1.8fr) 60px 128px minmax(84px, 0.6fr) 150px; gap: 12px; align-items: baseline; }
 .cols > .ibarcell { align-self: center; }
 .items .thead { padding: 0 8px 8px; align-items: baseline; font: 500 var(--text-caption) var(--sans); font-variant-numeric: tabular-nums; color: var(--ink-2); }
@@ -218,9 +220,15 @@ button.item, button.inrow { cursor: pointer; }
 .soft { display: inline-block; width: 6px; height: 6px; margin-right: 8px; border: 1.5px solid var(--series-3); border-radius: 50%; vertical-align: middle; cursor: help; }
 .firm { display: flex; flex-direction: column; }
 .firm > .small:first-child { padding-bottom: 4px; }
-.frow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: baseline; border-top: 1px solid var(--line); padding: 7px 0; }
-.frow b { font: 600 var(--text-figure-small) var(--display); font-variant-numeric: tabular-nums; text-align: right; }
-.frow .na { font: italic 400 var(--text-label) var(--sans); font-variant-numeric: tabular-nums; }
+.dots { position: relative; margin: 4px 0 2px; }
+.dots .drule { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--line); }
+.dots .dzero { position: absolute; top: 0; bottom: 18px; width: 0; border-left: 1px solid var(--ink-3); }
+.dots .dzl { position: absolute; transform: translateX(-50%); font-size: var(--fs-caption); line-height: var(--lh-caption); color: var(--ink-3); }
+.dots .dot { position: absolute; width: 10px; height: 10px; margin-left: -5px; box-sizing: border-box; border: 2px solid var(--ink); border-radius: 50%; background: var(--paper); }
+.dots .dot.filled { background: var(--ink); }
+.dots .dl { position: absolute; white-space: nowrap; font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-2); }
+.dots .dl b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.firm .na { font: italic 400 var(--text-label) var(--sans); font-variant-numeric: tabular-nums; }
 .fhead { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .fhead .hint { flex: none; white-space: nowrap; }
 

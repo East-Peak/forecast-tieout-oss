@@ -213,15 +213,24 @@ function renderFirmness(f) {
   if (!f || f.kind === "not_run") return "";
   if (f.kind === "absent" || f.kind === "mismatch") return `<div class="small firm">${esc(f.text)}</div>`;
   if (f.kind === "not_varied") return `<div class="small firm">${esc(f.reason.charAt(0).toUpperCase() + f.reason.slice(1))}.</div>`;
-  const rows = f.rows
-    .map((r) => {
-      const value = r.kind === "value" ? esc(r.text) : `<span class="na"${r.reason ? ` title="${esc(r.reason)}"` : ""}>${esc(r.text)}</span>`;
-      return `<div class="frow"><span>${esc(r.label)}</span><b>${value}</b></div>`;
+  const pc = (n) => `${Number((n * 100).toFixed(2))}%`;
+  const ROW = 26; // px per line of dots; the one place the chart's height is set
+  const d = f.dots;
+  const dots = d.dots
+    .map((x) => {
+      const edge = x.side === "right" ? `left:calc(${pc(x.pos)} + 11px)` : `right:calc(${pc(1 - x.pos)} + 11px);text-align:right`;
+      return `<i class="dot ${x.filled ? "filled" : "hollow"}" style="left:${pc(x.pos)};top:${x.line * ROW + 8}px"></i><span class="dl" style="${edge};top:${x.line * ROW + 4}px">${esc(x.label)} <b>${esc(x.text)}</b></span>`;
     })
     .join("");
+  const zero = d.zero === null ? "" : `<i class="dzero" style="left:${pc(d.zero)}"></i><span class="dzl" style="left:${pc(d.zero)};top:${d.lines * ROW}px">$0</span>`;
+  const rules = Array.from({ length: d.lines }, (_, i) => `<i class="drule" style="top:${i * ROW + 13}px"></i>`).join("");
+  const missing = d.missing.map((r) => `<div class="small"><span class="na"${r.reason ? ` title="${esc(r.reason)}"` : ""}>${esc(r.label)}: ${esc(r.text)}</span></div>`).join("");
   const cover = f.coverage ? `<div class="small">${esc(f.coverage)}</div>` : "";
-  return `<div class="firm"><div class="small fhead"><span>${esc(f.sentence)}</span><span class="hint" title="${esc(f.how)}">How to read this</span></div>${rows}${cover}</div>`;
+  return `<div class="firm"><div class="small fhead"><span>${esc(f.sentence)}</span></div><div class="dots" role="img" aria-label="${esc(d.dots.map((x) => `${x.label} ${x.text}`).join(", "))}" style="height:${d.lines * ROW + (d.zero === null ? 0 : 18)}px">${rules}${zero}${dots}</div>${missing}${cover}</div>`;
 }
+
+/** The reading of the three dots, for the closed disclosure at the bottom of the drawer. */
+const firmnessHow = (f) => (f?.kind === "varied" ? `<p class="small">${esc(f.how)}</p>` : "");
 
 function lanesHtml(lanes) {
   return lanes
@@ -347,7 +356,7 @@ function renderInputDrawer(d) {
   const how = `<dl class="mdl">${d.how.entries.map((e) => `<dt>${esc(e.label)}</dt><dd>${esc(e.text)}</dd>`).join("")}${d.how.lanes.length ? `<dt>Group estimates</dt>${lanesHtml(d.how.lanes)}` : ""}</dl>`;
   return `${head(d.title, d.subtitle)}<div class="rates">${d.boxes.map((b, i) => boxHtml(b, i, d)).join("")}</div>
     <div class="small">${esc(d.window)}</div>
-    ${d.toggle ? renderToggle(d.toggle) : ""}${renderFirmness(d.firmness)}${renderInputBody(d)}${methodBlock(how)}`;
+    ${d.toggle ? renderToggle(d.toggle) : ""}${renderFirmness(d.firmness)}${renderInputBody(d)}${methodBlock(firmnessHow(d.firmness) + how)}`;
 }
 
 function renderItemDrawer(d) {
@@ -385,9 +394,9 @@ function renderItemDrawer(d) {
             <div class="t"><b>${s.won} won</b>${e.hasLost ? ` · ${s.lost} lost · ${s.unresolved} unresolved` : ""}</div></div>`,
         )
         .join("")}</div>
-      ${renderTable(e.table)}${methodBlock(how)}`;
+      ${renderTable(e.table)}${methodBlock(firmnessHow(d.firmness) + how)}`;
   } else {
-    body = `${d.toggle ? renderToggle(d.toggle) : ""}${renderFirmness(d.firmness)}<div class="small">${esc(d.noRows)}.</div>`;
+    body = `${d.toggle ? renderToggle(d.toggle) : ""}${renderFirmness(d.firmness)}<div class="small">${esc(d.noRows)}.</div>${methodBlock(firmnessHow(d.firmness))}`;
   }
   return `${head(d.title, d.subtitle)}<div class="rates${d.hasEvidence ? "" : " two"}">${boxes}</div>${body}`;
 }
