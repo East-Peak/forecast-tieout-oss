@@ -402,6 +402,23 @@ export function weekly(doc) {
 
 // ---- quarter walks -----------------------------------------------------------------------------------
 
+/** Short column names for the causes the engine knows; any other cause keeps the document's own label. */
+export const SHORT_CAUSE = {
+  new: "New",
+  won: "Won",
+  lost: "Lost",
+  close_date_out: "Close date moved out",
+  close_date_in: "Close date moved in",
+  amount_first_recorded: "Amount first recorded",
+  amount_no_longer_recorded: "Amount no longer recorded",
+  amount_increased: "Amount increased",
+  amount_decreased: "Amount decreased",
+  reopened: "Reopened",
+  deleted_or_restored: "Deleted or restored",
+  close_date_known_or_unknown: "Close date known or unknown",
+  unexplained: "Unexplained",
+};
+
 const CAUSE_COLOR = { won: "#42c17e", lost: "#e23b37", new: "#4fa5c6", reopened: "#4fa5c6" };
 const MOVES_COLOR = "#f48d2f"; // close-date moves, amount causes and anything else the document lists
 const LEFT_BY_CLOSING = "Opening pipeline that left by closing, valued at the amount on record at the opening date, not booked dollars.";
@@ -432,7 +449,8 @@ export function walks(doc) {
       const extra = differs(c);
       cols.push({
         id: c.cause,
-        label: c.label,
+        label: SHORT_CAUSE[c.cause] ?? c.label,
+        fullLabel: c.label,
         cents: c.cents,
         signed: c.cents,
         from: run,
@@ -461,7 +479,7 @@ export function walks(doc) {
       title,
       sub: `Open face value with a CRM close date in the quarter, from ${day(b.window.opening_date)} to ${day(b.window.closing_date)}`,
       zero,
-      columns: columns.map((c) => ({ ...c, drawerId: `walk:${i}:${c.id}`, aria: `${c.label} ${c.text}, ${c.sub}` })),
+      columns: columns.map((c) => ({ ...c, drawerId: `walk:${i}:${c.id}`, aria: `${c.fullLabel ?? c.label} ${c.text}, ${c.sub}` })),
       foot,
       ties: cols[0].cents + sum(cols.filter((c) => c.kind === "step").map((c) => c.signed)) === b.closing.face_cents,
     };
@@ -509,7 +527,18 @@ export function openDealsTie(doc) {
 
 const box = (label, text) => ({ label, text });
 const dealsAnd = (n, cents) => `${plural(n, "deal", "deals")}, ${fmtMillions(cents)}`;
-const base = (d) => ({ subtitle: "", boxes: [], notes: [], table: null, list: null, listed: null, ...d });
+/** Document prose as product text: no backticks or field names, sentence case, a full stop. */
+export function plain(text) {
+  const s = String(text)
+    .replace(/\s*\((?:`?[a-z]+(?:_[a-z]+)+`?(?:,\s*|\s+and\s+)?)+\)/g, "")
+    .replace(/`([^`]*)`/g, (_, w) => w.replace(/_/g, " "))
+    .replace(/\b[a-z]+(?:_[a-z]+)+\b/g, (w) => w.replace(/_/g, " "))
+    .trim();
+  const cap = s.charAt(0).toUpperCase() + s.slice(1);
+  return /[.!?]$/.test(cap) ? cap : `${cap}.`;
+}
+
+const base = (d) => ({ subtitle: "", boxes: [], notes: [], table: null, list: null, listed: null, ...d, notes: (d.notes ?? []).map(plain) });
 
 function closedWonDrawer(doc, title, lead) {
   const table = cellDrawer(doc, "Total", "closed").table;
@@ -520,7 +549,7 @@ function closedWonDrawer(doc, title, lead) {
     title,
     subtitle: `New-business bookings, fiscal year to ${fmtDate(doc.funnel.window.as_of, true)}`,
     boxes: [...lead, box("Listed deals", fmtMillions(listed))],
-    notes: [doc.deals.definitions?.closed_won, c.definitions?.closed_to_date_cents, recon && recon.residual_cents === 0 ? `The listed deals add up to the booked figure to the cent (${plural(recon.closed_won_count, "deal", "deals")}).` : ""].filter(Boolean),
+    notes: [c.definitions?.closed_to_date_cents, recon && recon.residual_cents === 0 ? `The listed deals add up to the booked figure to the cent (${plural(recon.closed_won_count, "deal", "deals")}).` : ""].filter(Boolean),
     table: { table, sort: BY_AMOUNT },
     listed: { cents: listed, ties: listed === c.closed_to_date_cents },
   });
@@ -628,7 +657,7 @@ function walkDrawer(doc, index, cause) {
     subtitle: `${q.quarter.label}: ${fmtDate(q.quarter.start)} to ${fmtDate(q.quarter.end, true)}`,
     boxes: [box("Deals", String(c.deals)), box("Change in open face value", fmtSignedMillions(c.cents)), ...(c.amount_differs ? [box("Also changed amount", dealsAnd(c.amount_differs.deals, c.amount_differs.cents))] : [])],
     notes: [doc.history.bridge_basis, NO_DEAL_LIST],
-    list: { title: "Order of precedence", items: doc.history.bridge_precedence ?? [], current: cause },
+    list: { title: "Order of precedence", items: (doc.history.bridge_precedence ?? []).map((code) => ({ cause: code, label: SHORT_CAUSE[code] ?? code.replace(/_/g, " ") })), current: cause },
   });
 }
 

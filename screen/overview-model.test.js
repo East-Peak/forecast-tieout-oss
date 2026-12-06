@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { headline, tiles, burnUp, forecastWalk, weekly, walks, drawerFor, openDealsTie, notes } from "./overview-model.js";
+import { headline, tiles, burnUp, forecastWalk, weekly, walks, drawerFor, openDealsTie, notes, plain, SHORT_CAUSE } from "./overview-model.js";
 
 const doc = JSON.parse(readFileSync(new URL("./data/demand_limited_1.json", import.meta.url)));
 import { fmtMillions as fmtM } from "./model.js";
@@ -275,7 +275,8 @@ test("two walks, this quarter and next, from the document's bridges in its own o
   assert.equal(now.sub, "Open face value with a CRM close date in the quarter, from Apr 30 to Jul 31");
   assert.deepEqual(now.columns.map((c) => c.id), ["opening", "new", "won", "lost", "close_date_out", "reopened", "closing"]);
   assert.deepEqual(now.columns.map((c) => c.text), ["$5.30M", "+$0.26M", "−$1.95M", "−$1.89M", "−$0.19M", "+$0.14M", "$1.67M"]);
-  assert.equal(now.columns[4].label, "Close date moved out of the quarter");
+  assert.equal(now.columns[4].label, "Close date moved out");
+  assert.equal(now.columns[4].fullLabel, "Close date moved out of the quarter");
   assert.equal(now.columns[0].sub, "128 deals");
   assert.equal(now.columns[2].sub, "60 deals");
   assert.deepEqual(next.columns.map((c) => c.id), ["opening", "new", "lost", "close_date_in", "closing"]);
@@ -401,7 +402,7 @@ test("a week's drawer has its dates, counts and dollars, the open balance, the b
   assert.equal(d.title, "Week of Feb 3 to Feb 9, 2025");
   assert.deepEqual([box(d, "Created"), box(d, "Won"), box(d, "Lost"), box(d, "Open at week end")], ["28 deals, $0.79M", "6 deals, $0.17M", "23 deals, $0.70M", "141 deals, $6.65M"]);
   assert.equal(box(d, "Without an amount"), "0 created, 0 won, 0 lost");
-  assert.ok(d.notes.includes(doc.history.activity_basis));
+  assert.ok(d.notes.includes(plain(doc.history.activity_basis)));
   assert.ok(d.notes.includes(NO_LIST));
   assert.equal(d.table, null);
 });
@@ -411,17 +412,19 @@ test("an open-pipeline point's drawer gives the balance, what is left out, and t
   assert.equal(box(d, "Open deals"), "141");
   assert.equal(box(d, "Face value"), "$6.65M");
   assert.match(box(d, "Read by the evidence layer"), /^\d+ deals, \$/);
-  assert.ok(d.notes.includes(doc.history.open_balance.basis) && d.notes.includes(NO_LIST));
+  assert.ok(d.notes.includes(plain(doc.history.open_balance.basis)) && d.notes.includes(NO_LIST));
 });
 
 test("a walk column's drawer has its cause, deals, dollars, the basis, the precedence and the missing deal list", () => {
   const d = drawerFor(doc, "walk:0:close_date_out");
   assert.equal(d.title, "Close date moved out of the quarter");
+  assert.equal(d.notes.some((n) => /`|bridge_precedence|amount_differs/.test(n)), false);
   assert.equal(box(d, "Deals"), "2");
   assert.equal(box(d, "Change in open face value"), "−$0.19M");
   assert.equal(box(d, "Also changed amount"), "0 deals, $0.00M");
-  assert.ok(d.notes.includes(doc.history.bridge_basis) && d.notes.includes(NO_LIST));
-  assert.deepEqual(d.list.items, doc.history.bridge_precedence);
+  assert.ok(d.notes.includes(plain(doc.history.bridge_basis)) && d.notes.includes(NO_LIST));
+  assert.deepEqual(d.list.items.map((i) => i.cause), doc.history.bridge_precedence);
+  assert.equal(d.list.items[3].label, "Close date moved out");
   assert.equal(d.list.current, "close_date_out");
   const open = drawerFor(doc, "walk:1:opening");
   assert.equal(box(open, "Open deals"), "9");
@@ -433,13 +436,13 @@ test("the other columns give their figures and the document's definition; a colu
   const c = doc.forecast_composition.Total;
   const created = drawerFor(doc, "wf:new");
   assert.equal(box(created, "Expected bookings"), "$3.50M");
-  assert.ok(created.notes.includes(c.definitions.from_future_pipeline_not_yet_created_cents));
+  assert.ok(created.notes.includes(plain(c.definitions.from_future_pipeline_not_yet_created_cents)));
   assert.ok(!created.notes.includes(NO_LIST));
-  assert.ok(drawerFor(doc, "wf:reopen").notes.includes(c.definitions.from_lost_deals_reopening_cents));
+  assert.ok(drawerFor(doc, "wf:reopen").notes.includes(plain(c.definitions.from_lost_deals_reopening_cents)));
   const gap = drawerFor(doc, "wf:gap");
   assert.deepEqual([box(gap, "Plan"), box(gap, "Forecast"), box(gap, "Short of plan")], ["$13.57M", "$12.20M", "$1.37M"]);
   const plan = drawerFor(doc, "wf:plan");
-  assert.ok(plan.notes.some((n) => n.includes("sum of the stated bookings lines")));
+  assert.ok(plan.notes.some((n) => n.includes("Sum of the stated bookings lines")));
   assert.equal(drawerFor(doc, "wf:nonsense"), null);
   assert.equal(drawerFor(doc, "week:1999-01-01"), null);
 });
@@ -450,4 +453,45 @@ test("the footnote uses the document's own basis strings", () => {
   assert.ok(n.footnote.includes("a change in the balance of open face value with a CRM close date in the quarter, between two dates; not gross activity"));
   assert.ok(n.footnote.includes("Won and lost are opening pipeline that left by closing"));
   assert.ok(n.weekly.includes("Monday to Sunday"));
+});
+
+// ---- readable words ----------------------------------------------------------------------------------------------
+
+test("every cause in the precedence has a short label; an unknown cause keeps the document's own", () => {
+  for (const code of doc.history.bridge_precedence) assert.ok(SHORT_CAUSE[code] && SHORT_CAUSE[code].length < 30, code);
+  assert.equal(SHORT_CAUSE.amount_first_recorded, "Amount first recorded");
+  const d = { ...doc, history: { ...doc.history, bridges: structuredClone(doc.history.bridges) } };
+  d.history.bridges[1].bridge.causes.push({ cause: "brand_new_cause", label: "A cause from a later engine", deals: 1, cents: 0 });
+  d.history.bridges[1].bridge.closing.face_cents += 0;
+  const col = walks(d)[1].columns.find((c) => c.id === "brand_new_cause");
+  assert.equal(col.label, "A cause from a later engine");
+  assert.ok(col.tip.startsWith("A cause from a later engine:"));
+  assert.ok(walks(doc)[0].columns[4].tip.startsWith("Close date moved out of the quarter:"));
+});
+
+test("plain prose: sentence case, no backticks, no field names", () => {
+  assert.equal(plain("a change in balance (`bridge_precedence`): new, won"), "A change in balance: new, won.");
+  assert.equal(plain("counted beside it (`amount_differs`), outside"), "Counted beside it, outside.");
+  assert.equal(plain("the sum of `won_without_amount` rows."), "The sum of won without amount rows.");
+  assert.equal(plain("each row carries a chance (win_probability_fiscal_year) of winning."), "Each row carries a chance of winning.");
+});
+
+test("no drawer prints a backtick or a field name", () => {
+  const ids = [
+    ...tiles(doc).map((t) => `tile:${t.id}`),
+    ...burnUp(doc).marks.map((m) => m.id),
+    ...forecastWalk(doc).columns.map((c) => `wf:${c.id}`),
+    ...weekly(doc).weeks.map((w) => w.id),
+    ...weekly(doc).line.points.map((p) => p.id),
+    ...walks(doc).flatMap((w) => w.columns.map((c) => c.drawerId)),
+  ];
+  assert.ok(ids.length > 80);
+  for (const id of ids) {
+    const d = drawerFor(doc, id);
+    for (const text of [...d.notes, ...d.boxes.map((b) => b.text), d.title, d.subtitle]) {
+      assert.ok(!/`/.test(text) && !/\b[a-z]+_[a-z_]+\b/.test(text), `${id}: ${text}`);
+    }
+    for (const n of d.notes) assert.ok(/^[A-Z0-9$]/.test(n), `${id}: ${n}`);
+  }
+  assert.ok(!/`/.test(notes(doc).footnote));
 });
