@@ -50,3 +50,8 @@ test("each burn-up month and each open-pipeline week is a full-height band, so h
   assert.match(html, /class="ov-plot" style="aspect-ratio:[^"]*;--t:[\d.]+%;--b:[\d.]+%"/);
   assert.ok(!html.includes('class="ov-pt'), "no small point targets remain");
 });
+
+test("the link to Forecast accuracy carries the address it is given", () => {
+  assert.ok(html.includes('href="scorecard.html"'));
+  assert.ok(overviewHtml(doc, { accuracyHref: "scorecard.html?co=b" }).includes('href="scorecard.html?co=b"'));
+});

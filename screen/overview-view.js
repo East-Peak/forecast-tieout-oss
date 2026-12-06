@@ -19,7 +19,7 @@ function tilesHtml(doc) {
     .join("")}</div>`;
 }
 
-function burnUpHtml(doc) {
+function burnUpHtml(doc, accuracyHref) {
   const c = burnUp(doc);
   const poly = (cls, pts) => (pts.length > 1 ? `<polyline class="${cls}" points="${pts.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ")}"/>` : "");
   const svg = `<svg viewBox="0 0 ${c.width} ${c.height}" role="img" aria-label="${esc(c.aria)}">
@@ -34,7 +34,7 @@ function burnUpHtml(doc) {
   return `<section class="ov-card"><div class="ov-head"><h2>Bookings burn-up</h2><span class="ov-sub">Cumulative, fiscal year, by month</span>
     <span class="ov-key"><span><i class="ov-ln"></i> Actual</span><span><i class="ov-ln dash"></i> Forecast</span><span><i class="ov-ln thin"></i> Plan</span></span></div>
     <div class="ov-plot" style="aspect-ratio:${c.width}/${c.height};--t:${pct((c.top / c.height) * 100)};--b:${pct(((c.height - c.zero) / c.height) * 100)}">${svg}${marks}</div>
-    <div class="ov-sub">No range is shown around the forecast. How far it has missed before is on <a href="scorecard.html">Forecast accuracy</a>.</div></section>`;
+    <div class="ov-sub">No range is shown around the forecast. How far it has missed before is on <a href="${esc(accuracyHref)}">Forecast accuracy</a>.</div></section>`;
 }
 
 /** A column waterfall: bars floating between running levels, each a button; a column's connector runs to the next. */
@@ -85,10 +85,10 @@ function walksHtml(doc) {
     .join("")}</div>`;
 }
 
-export function overviewHtml(doc) {
+export function overviewHtml(doc, { accuracyHref = "scorecard.html" } = {}) {
   const h = headline(doc);
   return `<main class="page overview"><h1>${esc(h.text)}</h1>${h.explanation ? `<p class="ov-why">${esc(h.explanation)}</p>` : ""}
-    ${tilesHtml(doc)}${burnUpHtml(doc)}${forecastWalkHtml(doc)}${weeklyHtml(doc)}${walksHtml(doc)}
+    ${tilesHtml(doc)}${burnUpHtml(doc, accuracyHref)}${forecastWalkHtml(doc)}${weeklyHtml(doc)}${walksHtml(doc)}
     <p class="ov-foot">${esc(notes(doc).footnote)}</p></main>`;
 }
 

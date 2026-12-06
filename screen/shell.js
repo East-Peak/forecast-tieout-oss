@@ -11,14 +11,14 @@ const ICONS = {
 export const icon = (name) => `<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">${ICONS[name]}</svg>`;
 
 /** `href(view)` gives the address of a view on the funnel page; `checks` is the count text, when the page has it. */
-export function sidebarHtml({ current, href, checks = "", checksNote = "", checksPending = false, note = "" }) {
+export function sidebarHtml({ current, href, accuracyHref = "scorecard.html", checks = "", checksNote = "", checksPending = false, note = "" }) {
   const link = (view, label, extra = "") =>
     `<a class="nav${extra.includes('class="nc"') ? " has-nc" : ""}" href="${href(view)}"${current === view ? ' aria-current="page"' : ""} data-key="nav:${view}">${icon(view)}${label}${extra}</a>`;
   return `<nav class="side" aria-label="Views">
     <div class="wordmark"><img src="ep-icon.svg" alt="">Forecast Tieout</div>
     ${link("overview", "Overview")}${link("funnel", "Funnel")}${link("deals", "Pipeline")}${link("assumptions", "Plan assumptions")}
     <div class="group">Validation</div>
-    <a class="nav" href="scorecard.html"${current === "accuracy" ? ' aria-current="page"' : ""} data-key="nav:accuracy">${icon("accuracy")}Forecast accuracy</a>
+    <a class="nav" href="${accuracyHref}"${current === "accuracy" ? ' aria-current="page"' : ""} data-key="nav:accuracy">${icon("accuracy")}Forecast accuracy</a>
     ${link("checks", "Checks", checks ? `<span class="count">${checks}</span>${checksNote ? `<span class="nc">${checksNote}</span>` : ""}` : checksPending ? `<span class="count pending" data-checks>&nbsp;</span>` : "")}
     <span class="grow"></span>
     <div class="note">${note}</div>

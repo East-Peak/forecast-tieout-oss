@@ -31,3 +31,9 @@ test("checks that compared nothing are named under the count, quietly", () => {
   assert.match(html, /<span class="count">753 of 753<\/span><span class="nc">15 not compared<\/span>/);
   assert.ok(!sidebarHtml({ current: "funnel", href: hrefs, checks: "753 of 753" }).includes('class="nc"'));
 });
+
+test("the accuracy link goes where the page says, so the chosen company travels with it", () => {
+  const html = sidebarHtml({ current: "funnel", href: hrefs, accuracyHref: "scorecard.html?co=b" });
+  assert.match(html, /href="scorecard.html\?co=b"[^>]*data-key="nav:accuracy"/);
+  assert.match(sidebarHtml({ current: "funnel", href: hrefs }), /href="scorecard.html"[^>]*data-key="nav:accuracy"/);
+});
