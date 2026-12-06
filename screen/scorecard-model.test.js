@@ -95,12 +95,12 @@ test("the headline states the pooled mid-year average miss in plain words", () =
 test("the line under the headline says which companies, how many and how many draws", () => {
   const v = buildScorecard(doc());
   assert.equal(v.subline.text, "4 development synthetic companies");
-  assert.equal(v.subline.title, "Development companies, seeds 1 to 2: 2 of each kind, 20 simulation draws per forecast.");
+  assert.equal(v.subline.title, "Development companies, seeds 1 to 2, with 2 of each kind and 20 simulation draws per forecast.");
   const held = buildScorecard(doc({ meta: { ...meta, held_out: true, seeds: [101, 102] } }));
   assert.equal(held.subline.text, "4 held-out synthetic companies");
   assert.equal(
     held.subline.title,
-    "Test companies excluded from development, seeds 101 to 102. Tested once with this version: 2 of each kind, 20 simulation draws per forecast.",
+    "Test companies held out of development, seeds 101 to 102. Tested once with this version, with 2 of each kind and 20 simulation draws per forecast.",
   );
 });
 
@@ -111,7 +111,7 @@ test("a held-out run takes its company count and draws from the data", () => {
     cell(v, "mid", { n: 3 }),
   ]);
   const v = buildScorecard(doc({ cells, meta: { ...meta, held_out: true, seeds, draws: 5 } }));
-  assert.match(v.subline.title, /seeds 101 to 103\. .*: 3 of each kind, 5 simulation draws per forecast\.$/);
+  assert.match(v.subline.title, /seeds 101 to 103\. .*, with 3 of each kind and 5 simulation draws per forecast\.$/);
   assert.equal(v.subline.text, "6 held-out synthetic companies");
   assert.match(v.headline, /across 6 synthetic companies\.$/);
 });

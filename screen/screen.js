@@ -84,7 +84,7 @@ function renderPath() {
     <button type="button" class="tool" data-action="columns" data-key="columns" aria-pressed="${state.all}">Columns: ${stages.length} of ${funnel.stages.length}</button></span></div>`;
 }
 
-const NO_SPLIT_LEFT = "Segment, source group and source are all splits already. Remove one to add it back in another place.";
+const NO_SPLIT_LEFT = "All three splits are in use. Remove one to add it back in another position.";
 
 /** The dimensions not in use come back through this menu, at the end of the chip row; with none left it stays, and says why. */
 function addSplit() {
@@ -185,8 +185,8 @@ function renderLegend() {
     <span><i class="key-dot" style="background:var(--ahead)"></i>On track</span>
     <span><i class="key-dot" style="background:var(--behind)"></i>Behind ≥5%</span>
     <details class="info"><summary aria-label="How to read the grid">i</summary><div class="pop">
-      <p>Counts and bookings: the percent compares the period's actual, plus forecast for months ahead, with its plan.</p>
-      <p>Rates and days compare the model estimate with the stated plan; they have one figure for the year (FY). Fewer days is better. On track means less than 5% worse than plan, or better.</p>
+      <p>Counts and bookings: the percent compares actuals to date plus forecast for months ahead with the plan.</p>
+      <p>Rates and days compare the model estimate with the stated plan, and have one figure for the year (FY). Fewer days is better. On track means less than 5% worse than plan, or better.</p>
 </div></details>
   </div>`;
 }
@@ -749,7 +749,7 @@ try {
   if (!res.ok) throw new Error(`${res.status}`);
   doc = await res.json();
   funnel = doc.funnel;
-  if (!funnel) throw new Error("the document has no funnel block");
+  if (!funnel) throw new Error("The data has no funnel block");
   state = decodeRoute(location.hash, funnel);
   startTable();
   render();
