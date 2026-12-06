@@ -353,3 +353,25 @@ details.cfam[open] > summary::before { transform: rotate(45deg); top: 14px; }
 .lanelist > div { display: grid; grid-template-columns: minmax(0, 1fr) 64px 80px; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); }
 .lanelist > .lh { color: var(--ink-2); font-size: var(--fs-caption); line-height: var(--lh-caption); border-top: 0; }
 .lanelist .r { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* the deal drawer, and the deal rows that open it */
+.deal[data-deal-row] { cursor: pointer; }
+.deal[data-deal-row]:hover { background: var(--mist); box-shadow: -6px 0 0 var(--mist), 6px 0 0 var(--mist); }
+.deal .id .idlink { display: block; max-width: 100%; padding: 0; border: 0; background: transparent; font: inherit; color: var(--link); text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; }
+.deal .id .idlink:hover { text-decoration: underline; text-underline-offset: 3px; }
+.dhead h2.mono { font: 500 var(--text-heading) var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.dhead .back { cursor: pointer; }
+.dchips { padding: 8px 0 0; }
+.dchart .mchart { padding-top: 22px; }
+.dchart .mc-bars { align-items: flex-end; }
+.dbar { position: relative; display: block; width: 50%; min-height: 1px; }
+.dbar i { display: block; width: 100%; height: 100%; background: rgba(18, 61, 43, 0.3); }
+.dbar.top i { background: var(--peak); }
+.dbar em { position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%); padding-bottom: 2px; font: 500 var(--text-caption) var(--sans); font-variant-numeric: tabular-nums; font-style: normal; color: var(--ink-2); white-space: nowrap; }
+.dbar.top em { font-weight: 600; color: var(--ink); }
+.dwarn { color: var(--behind-text); }
+.dfacts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; margin: 0; }
+.dfacts > div { min-width: 0; }
+.dfacts dt { font: 500 var(--text-caption) var(--sans); font-variant-numeric: tabular-nums; color: var(--ink-3); }
+.dfacts dd { margin: 0; font: 400 var(--text-label) var(--sans); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.dfacts dd.muted { color: var(--ink-3); }

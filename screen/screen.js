@@ -1,6 +1,8 @@
 // Rendering and events. Every figure comes from the view models; this file only lays them out.
 import { buildView, checksView, fmtDate, toggleScenario } from "./model.js";
-import { toggleValue, clearField, setQuery, emptyFilters, switchTab } from "./deals-model.js";
+import { toggleValue, clearField, setQuery, emptyFilters, switchTab, slug } from "./deals-model.js";
+import { dealView } from "./deal-model.js";
+import { dealDrawerHtml } from "./deal-view.js";
 import { ui, esc, drawerModel, drawerHtml } from "./drawer.js";
 import { openingTable } from "./series-drawer.js";
 import { dimensionName, moveDimension, nudge, orderText, removeDim, addDim, addChoices, expandAll, expandLabel, expandedChips } from "./pivot-model.js";
@@ -9,7 +11,7 @@ import { installTips } from "./tip.js";
 import { decodeRoute, encodeRoute } from "./route.js";
 import { overviewHtml, overviewDrawerHtml } from "./overview-view.js";
 import { drawerFor } from "./overview-model.js";
-import { closesDrawer, INTERACTIVE } from "./dismiss.js";
+import { closesDrawer, opensDealRow, INTERACTIVE } from "./dismiss.js";
 import { sidebarHtml } from "./shell.js";
 import { loadCompany, companyHref, pickerHtml } from "./company.js";
 import { dealsHtml, assumptionsHtml, checksHtml } from "./views.js";
@@ -38,7 +40,7 @@ function renderSidebar() {
   const checks = checksView(doc);
   return sidebarHtml({
     current: state.view,
-    href: (view) => `#${encodeRoute({ ...state, view, cell: null }, funnel)}`,
+    href: (view) => `#${encodeRoute({ ...state, view, cell: null, deal: null }, funnel)}`,
     checks: `${checks.passing} of ${checks.total}`,
     checksNote: checks.notCompared ? `${checks.notCompared} not compared` : "",
     accuracyHref: accuracyHref(),
@@ -218,6 +220,7 @@ function renderPage() {
 
 /** The open drawer and what it needs: from the open cell in the hash, or an assumption opened in the bridge view. */
 function currentDrawer() {
+  if (state.deal) return { drawer: { kind: "deal" }, model: dealView(doc, state.deal), ctx: {} };
   if (ui.item) {
     const drawer = { kind: "item", id: ui.item };
     return { drawer, model: drawerModel(doc, grid, drawer, {}), ctx: {} };
@@ -266,6 +269,9 @@ function renderFailure() {
   if (ui.menu) $app.querySelector('[aria-checked="true"][data-key^="coitem:"]')?.focus();
 }
 
+/** The open drawer as markup: the deal and overview drawers have their own layouts. */
+const drawerMarkup = ({ drawer, model }) => (drawer.kind === "deal" ? dealDrawerHtml(model, ui.from) : drawer.kind === "overview" ? overviewDrawerHtml(model) : drawerHtml(drawer, model));
+
 function render() {
   if (failed) return renderFailure();
   base = filteredView(funnel, state.hierarchy, state.dims.length, state.filters);
@@ -279,7 +285,7 @@ function render() {
   const open = currentDrawer();
   $app.innerHTML = `<div class="shell">${renderSidebar()}<div class="main">${renderTopbar()}${renderAlert()}
     ${renderPage()}</div>
-    ${open ? (open.drawer.kind === "overview" ? overviewDrawerHtml(open.model) : drawerHtml(open.drawer, open.model)) : ""}</div>`;
+    ${open ? drawerMarkup(open) : ""}</div>`;
   const box = document.getElementById("gridbox");
   if (box) {
     if (keep.room && $app.querySelector(".drawer")) box.style.setProperty("--room", keep.room);
@@ -298,15 +304,25 @@ function render() {
 // ---- events -------------------------------------------------------------------------------------
 
 /** Change the state, write it to the hash (a new history entry unless `replace`), and draw. An open filter menu closes unless `keepMenu`. */
-function go(change, { replace = false, keepMenu = false } = {}) {
+function go(change, { replace = false, keepMenu = false, entry = null } = {}) {
   state = { ...state, ...change };
   if (!keepMenu) ui.menu = null;
   const hash = encodeRoute(state, funnel);
-  history[replace ? "replaceState" : "pushState"](null, "", hash ? `#${hash}` : location.pathname + location.search);
+  history[replace ? "replaceState" : "pushState"](entry, "", hash ? `#${hash}` : location.pathname + location.search);
   render();
 }
 
 function closeDrawer() {
+  if (state.deal) {
+    const key = ui.dealOpener ? `deal:${ui.dealOpener}` : null;
+    ui.item = null;
+    ui.ov = null;
+    ui.from = null;
+    ui.table = {};
+    go({ deal: null, cell: null });
+    if (key) $app.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
+    return;
+  }
   if (ui.ov) {
     const key = `ov:${ui.ov}`;
     ui.ov = null;
@@ -331,6 +347,24 @@ function closeDrawer() {
 }
 
 const redraw = () => render();
+
+/**
+ * Open a deal in the drawer. It is a new history entry, so Back returns to what was open (the entry it leaves remembers
+ * the open assumption or overview drawer, which are not in the address); a deal opened over a deal replaces it.
+ */
+function openDeal(id) {
+  const switching = !!state.deal;
+  if (!switching) {
+    const title = $app.querySelector(".drawer #dtitle")?.textContent;
+    ui.from = title ? { title } : null;
+    history.replaceState({ item: ui.item, ov: ui.ov, from: null }, "");
+  }
+  ui.dealOpener = id;
+  go({ deal: slug(id) }, { replace: switching, entry: { item: ui.item, ov: ui.ov, from: ui.from } });
+  const drawer = $app.querySelector(".drawer");
+  if (drawer) drawer.scrollTop = 0;
+  $app.querySelector(".close")?.focus();
+}
 
 const tableFilters = (scope) => (scope === "page" ? state.deals.filters : (ui.table.filters ?? emptyFilters()));
 
@@ -438,6 +472,8 @@ const actions = {
     if (!same) $app.querySelector(".close")?.focus();
   },
   close: closeDrawer,
+  deal: (el) => openDeal(el.dataset.dealId),
+  dealback: () => history.back(),
   ov(el) {
     ui.ov = el.dataset.ov;
     ui.table = { sort: drawerFor(doc, ui.ov)?.table?.sort };
@@ -517,6 +553,18 @@ document.addEventListener("click", (event) => {
   const selecting = !!selection && !selection.isCollapsed && drawer.contains(selection.anchorNode);
   if (closesDrawer({ inDrawer: !!event.target.closest(".drawer"), interactive: !!event.target.closest(INTERACTIVE), selecting })) closeDrawer();
 }, true);
+
+/** What inside a deal row does its own job. */
+const CONTROLS = "a[href], button, input, select, textarea, label, summary, [data-action]";
+
+// a click on a deal's row opens the deal (its id button does the same); a drag that selects text in the row does not
+document.addEventListener("click", (event) => {
+  const row = event.target.closest?.("[data-deal-row]");
+  if (!row) return;
+  const selection = getSelection();
+  const selecting = !!selection && !selection.isCollapsed && row.contains(selection.anchorNode);
+  if (opensDealRow({ selecting, onControl: !!event.target.closest(CONTROLS) })) openDeal(row.dataset.dealRow);
+});
 
 document.addEventListener("click", (event) => {
   // the drawer's method disclosure opens by itself; this only remembers it for the next render
@@ -765,12 +813,15 @@ function startTable() {
   ui.table = state.cell ? openingTable(state.cell.stage, resolvePeriod(funnel.window, state.period)) : {};
 }
 
-window.addEventListener("popstate", () => {
+window.addEventListener("popstate", (event) => {
   if (failed) return;
+  const was = JSON.stringify(state.cell);
   state = decodeRoute(location.hash, funnel);
-  startTable();
-  ui.item = null;
-  ui.ov = null;
+  if (JSON.stringify(state.cell) !== was) startTable(); // the same drawer keeps its sort and filters
+  // the drawers that are not in the address come back from the entry that was left
+  ui.item = event.state?.item ?? null;
+  ui.ov = event.state?.ov ?? null;
+  ui.from = event.state?.from ?? null;
   ui.menu = null;
   ui.fsearch = "";
   render();
