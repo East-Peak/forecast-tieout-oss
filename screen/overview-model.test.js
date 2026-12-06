@@ -583,3 +583,10 @@ test("this and next quarter are the ones that fit the as-of date; any other brid
   const mid = { ...doc, funnel: { ...doc.funnel, window: { ...doc.funnel.window, as_of: "2025-06-30" } } };
   assert.deepEqual(walks(mid).map((w) => w.title.split(":")[0]), ["This quarter", "Next quarter"]);
 });
+
+test("every forecast walk tooltip reads as product text: sentence case, no field names", () => {
+  for (const col of forecastWalk(doc).columns) {
+    assert.match(col.tip, /^[A-Z]/, `${col.id}: ${col.tip}`);
+    assert.doesNotMatch(col.tip, /_|`| cents\b/, `${col.id}: ${col.tip}`);
+  }
+});

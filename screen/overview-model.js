@@ -305,10 +305,10 @@ export function forecastWalk(doc) {
   const b = bookings(doc);
   const open = doc.history?.open_balance?.as_of ?? { count: doc.deals.open.length, face_cents: sum(doc.deals.open.map((d) => d.amount_cents ?? 0)) };
   const steps = [
-    { id: "booked", label: "Booked", cents: c.closed_to_date_cents, total: true, color: "#123d2b", sub: `Closed won by ${fmtDate(doc.funnel.window.as_of)}`, tip: `${defs.closed_to_date_cents ?? "Bookings of the fiscal year's months closed by the as-of date."} Click for the deals.` },
-    { id: "open", label: "Deals open today", cents: c.from_open_deals_cents, color: "#4fa5c6", sub: `Expected from ${open.count} open deals, ${fmtMillions(open.face_cents)} face value`, tip: `${defs.from_open_deals_cents ?? "Expected bookings this fiscal year from the deals open at the as-of date."} Click for the open deals.` },
-    { id: "new", label: "Deals not yet created", cents: c.from_future_pipeline_not_yet_created_cents, color: "#f48d2f", sub: "Depends on pipeline that does not exist yet", tip: defs.from_future_pipeline_not_yet_created_cents ?? "Expected bookings from deals not yet created at the as-of date." },
-    { id: "reopen", label: "Reopening", cents: c.from_lost_deals_reopening_cents, color: "#c16bc6", sub: "Deals already lost at the as-of date, expected to reopen and win", tip: defs.from_lost_deals_reopening_cents ?? "Expected bookings from deals lost before the as-of date that reopen and win." },
+    { id: "booked", label: "Booked", cents: c.closed_to_date_cents, total: true, color: "#123d2b", sub: `Closed won by ${fmtDate(doc.funnel.window.as_of)}`, tip: `${plain(defs.closed_to_date_cents ?? "Bookings of the fiscal year's months closed by the as-of date.")} Click for the deals.` },
+    { id: "open", label: "Deals open today", cents: c.from_open_deals_cents, color: "#4fa5c6", sub: `Expected from ${open.count} open deals, ${fmtMillions(open.face_cents)} face value`, tip: `${plain(defs.from_open_deals_cents ?? "Expected bookings this fiscal year from the deals open at the as-of date.")} Click for the open deals.` },
+    { id: "new", label: "Deals not yet created", cents: c.from_future_pipeline_not_yet_created_cents, color: "#f48d2f", sub: "Depends on pipeline that does not exist yet", tip: "Expected bookings this fiscal year from deals not yet created at the as-of date. Click for the figures." },
+    { id: "reopen", label: "Reopening", cents: c.from_lost_deals_reopening_cents, color: "#c16bc6", sub: "Deals already lost at the as-of date, expected to reopen and win", tip: "Expected bookings this fiscal year from deals already lost at the as-of date that reopen and win. Deals open today are not in it. Click for the figures." },
   ];
   const itemized = sum(steps.map((s) => s.cents));
   const rest = b.forecast - itemized;
@@ -338,7 +338,7 @@ export function forecastWalk(doc) {
       sub: short ? "Plan less forecast" : "Forecast less plan",
       tip: `${short ? "The plan exceeds the forecast" : signed === 0 ? "The forecast equals the plan" : "The forecast exceeds the plan"} by ${fmtMillions(Math.abs(signed))}. Plan ${fmtMillions(b.plan)}, forecast ${fmtMillions(b.forecast)}. Click for the figures.`,
     });
-    cols.push({ id: "plan", label: "Plan", cents: b.plan, from: 0, to: b.plan, total: true, kind: "total", color: GRAY, text: fmtMillions(b.plan), sub: "Full year", tone: "neutral", tip: `${b.plan_note ?? "The year's bookings plan."} Click for the figures.` });
+    cols.push({ id: "plan", label: "Plan", cents: b.plan, from: 0, to: b.plan, total: true, kind: "total", color: GRAY, text: fmtMillions(b.plan), sub: "Full year", tone: "neutral", tip: `Plan: ${plain(b.plan_note ?? "the year's bookings plan.").replace(/^./, (ch) => ch.toLowerCase())} Click for the figures.` });
   }
   const { columns, zero } = walkGeometry(cols);
   return {
