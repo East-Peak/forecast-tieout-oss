@@ -31,6 +31,11 @@ layer that reads them once from the evidence store. Definitional choices, each s
   reopened (it was closed at the start); deleted or restored; close date became known or unknown. A deal that arrives and leaves
   inside the window changes nothing and appears nowhere, as an endpoint bridge must. A change no rule explains is
   reported as `unexplained`, never folded into another cause; the document check requires it to be zero.
+- The per-deal forecast (`deal_forecast_block`) exports, for every deal open at the as-of date in the forecast's open book, the
+  expectation run's monthly win chance and expected cents on its current selling spell and on the path where it is lost,
+  reopens and wins, with the basis of the curve it follows (`cell` or `creation`) and whether the lane's size stood in for
+  a missing amount. A deal with no curve is listed `unsupported` and carries no arrays: that is not a forecast of a loss.
+  Deals the book leaves out for lack of a known lane are not in it (the document counts them as open_deals_without_known_lane).
 - Balances in the block are of every commercially open deal, not of the forecast's open book: the book drops deals that
   have no known lane, and these are counted apart here.
 """
@@ -40,6 +45,8 @@ import calendar
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import NamedTuple
+
+import numpy as np
 
 BASIS = "reconstructed from the record at the as-of date: one knowledge date, the document's, by business date"
 SCOPE = "new-business"
@@ -376,3 +383,64 @@ def history_block(sources: dict, start: date, as_of: date) -> dict:
         "bridges": bridges,
         "bridge_basis": "a change in the balance of open face value with a CRM close date in the quarter, between two dates; not gross activity",
     }  # fmt: skip
+
+
+# ---- the per-deal forecast -----------------------------------------------------------------------
+
+CURVE_BASES = {
+    "cell": "the deal's own stage and age cell: the win incidence of deals like it, continued past the evidence on the lane's creation curve",
+    "creation": "the lane's creation curve conditioned on the deal's age: no stage and age cell had enough evidence for this deal",
+}
+NO_CURVE = "no incidence curve reaches this deal's age or lane: it is carried as unresolved, books nothing, and is not a predicted loss"
+FORECAST_BASIS = (
+    "the expectation run's chance that each open deal wins in each month, and the cents that books (the chance times the amount "
+    "the engine books: the recorded amount at the lane's booked-to-recorded ratio, or the lane's expected deal size where none is recorded); "
+    "`reopen_*` is the chance that the deal is lost in the run, reopens and then wins; the two add to the run's open-deal bookings"
+)
+PROBABILITY_PLACES = 6
+
+
+def _cents(dollars) -> list[int]:
+    return [int(x) for x in np.rint(np.asarray(dollars) * 100)]
+
+
+def _chance(values) -> list[float]:
+    return [round(float(x), PROBABILITY_PLACES) for x in values]
+
+
+def deal_forecast_block(expectation, months) -> dict:
+    """The monthly win chance and expected cents of every open deal in the expectation run, in the book's order. A deal the
+    model has no curve for is listed `unsupported` with a reason and no arrays. `months` labels the run's periods."""
+    if expectation is None:
+        return {
+            "status": "unavailable",
+            "reason": "the run kept no per-deal expectation",
+        }
+    deals = []
+    for j, deal_id in enumerate(expectation.deal_id):
+        source = expectation.curve_source[j]
+        row = {"id": deal_id, "amount_imputed": bool(expectation.amount_imputed[j])}
+        if source not in CURVE_BASES:
+            deals.append(
+                {**row, "status": "unsupported", "basis": None, "reason": NO_CURVE}
+            )
+            continue
+        row |= {"status": "supported", "basis": source, "win_probability": _chance(expectation.win_prob[j]),
+                "expected_cents": _cents(expectation.expected_bookings[j])}  # fmt: skip
+        if expectation.win_prob_after_reopen[j].any():
+            row |= {"reopen_win_probability": _chance(expectation.win_prob_after_reopen[j]),
+                    "reopen_expected_cents": _cents(expectation.expected_bookings_after_reopen[j])}  # fmt: skip
+        deals.append(row)
+    supported = sum(d["status"] == "supported" for d in deals)
+    return {
+        "basis": FORECAST_BASIS,
+        "bases": CURVE_BASES,
+        "months": list(months),
+        "counts": {
+            "deals": len(deals),
+            "supported": supported,
+            "unsupported": len(deals) - supported,
+            "amount_imputed": sum(d["amount_imputed"] for d in deals),
+        },
+        "deals": deals,
+    }

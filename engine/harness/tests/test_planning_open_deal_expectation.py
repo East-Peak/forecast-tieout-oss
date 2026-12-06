@@ -225,3 +225,12 @@ def test_seed_one_identity_and_defaults_unchanged():
         got = float(np.nansum(getattr(fc, name)))
         assert abs(got - want) <= PIN_REL * abs(want), name
     assert fc.manifest.options_fingerprint == OPTIONS_FINGERPRINT
+
+
+def test_each_open_deal_says_where_its_curve_came_from():
+    x = point().open_deal_expectation
+    assert len(x.curve_source) == len(x.deal_id) == 12
+    assert set(x.curve_source) <= {"cell", "creation", "none"}
+    assert not x.win_prob[
+        np.array(x.curve_source) == "none"
+    ].any()  # a deal with no curve books nothing

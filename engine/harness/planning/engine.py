@@ -83,7 +83,8 @@ class OpenDealExpectation:
     `*_after_reopen` are the deal being lost in the run, reopening and then winning. The two parts
     add to `bookings_open` by lane and period. A deal with no recorded amount books the lane's
     expected deal size (`amount_imputed`); a deal with no incidence curve is carried unresolved and
-    books nothing."""
+    books nothing. `curve_source` says where each deal's curve came from: `cell` (its stage and age
+    cell), `creation` (the lane's creation curve conditioned on its age) or `none`."""
 
     deal_id: tuple[str, ...]
     lane: np.ndarray  # index into the snapshot's lanes
@@ -92,6 +93,7 @@ class OpenDealExpectation:
     amount_imputed: np.ndarray  # (deal,) bool
     win_prob_after_reopen: np.ndarray  # (deal, period): lost, reopened, won
     expected_bookings_after_reopen: np.ndarray  # (deal, period), dollars
+    curve_source: tuple[str, ...] = ()  # (deal,): cell, creation or none
 
 
 @dataclass
@@ -802,7 +804,7 @@ def run(prep: Prepared, assumptions, rng: np.random.Generator | None = None) -> 
         )  # share of an entry cohort that wins, by period
         out.open_deals = OpenDealExpectation(
             book.deal_id, book.lane, deal_win, deal_dollars, imputed,
-            np.zeros((len(book), P)), np.zeros((len(book), P)),
+            np.zeros((len(book), P)), np.zeros((len(book), P)), tuple(source.tolist()),
         )  # fmt: skip
         out.bookings_reopen_of_open = np.zeros((L, P))
         out.bookings_reopen_of_lost = np.zeros((L, P))
