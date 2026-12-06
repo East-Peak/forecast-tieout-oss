@@ -35,9 +35,10 @@ Object.assign(COL_WIDTH, {
 const PAGE_WIDTH = { segment: "104px", prob: "80px" };
 const FIT_WIDTH = { id: "110px", source: "minmax(0,1.2fr)", stage: "minmax(0,1fr)", closed: "82px", created: "82px", status: "62px", cycle: "40px", amount: "62px", expected: "72px" };
 
+export const closeButton = `<button type="button" class="close" data-action="close" aria-label="Close"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 2l10 10M12 2L2 12"/></svg></button>`;
+
 export function head(title, subtitle) {
-  return `<div class="dhead"><div class="grow"><div class="small">${esc(subtitle)}</div><h2 id="dtitle">${esc(title)}</h2></div>
-    <button type="button" class="close" data-action="close" aria-label="Close"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 2l10 10M12 2L2 12"/></svg></button></div>`;
+  return `<div class="dhead"><div class="grow"><div class="small">${esc(subtitle)}</div><h2 id="dtitle">${esc(title)}</h2></div>${closeButton}</div>`;
 }
 
 /** The "Monthly | Cumulative" switch, styled like the page's period control. */
@@ -143,11 +144,13 @@ export function renderTable(table, scope = "drawer") {
       return `<button type="button" class="th${c.align ? " r" : ""}" data-action="sort" data-scope="${scope}" data-key="${c.key}" data-dir="${next.dir}" aria-sort="${on ? (a.dir === "asc" ? "ascending" : "descending") : "none"}"${c.hint ? ` title="${esc(c.hint)}"` : ""}>${esc(c.label)}${on ? (a.dir === "asc" ? " ↑" : " ↓") : ""}</button>`;
     })
     .join("");
+  const opens = columns[0]?.deal === true; // a deal's row opens the deal
   const rows = a.rows
     .map(
-      (r) => `<div class="deal" ${tpl}>${columns
+      (r) => `<div class="deal"${opens ? ` data-deal-row="${esc(r.id)}"` : ""} ${tpl}>${columns
         .map((c) => {
           const cell = r.cells[c.key];
+          if (opens && c.key === "id") return `<div class="id"><button type="button" class="idlink" data-action="deal" data-deal-id="${esc(r.id)}" data-key="deal:${esc(r.id)}">${esc(cell.text)}</button></div>`;
           const cls = `${c.align ? "r " : ""}${c.key === "id" ? "id" : c.key === "amount" || c.key === "expected" ? "amt" : "small"}`;
           if (c.key === "expected") {
             const mark = cell.imputed ? `<span title="${esc(cell.reason)}">*</span>` : "";
@@ -230,7 +233,7 @@ function lanesHtml(lanes) {
  * One figure of a comparison row, always in four rows: label, basis, value, note. A box with no basis or no
  * note still holds the row, so values sit on one line across the boxes and across the metrics.
  */
-const figureBox = ({ tone = "", label, labelCls = "", labelAttrs = "", basis = "", basisAttrs = "", value, valueCls = "", valueAttrs = "", note = "" }) =>
+export const figureBox = ({ tone = "", label, labelCls = "", labelAttrs = "", basis = "", basisAttrs = "", value, valueCls = "", valueAttrs = "", note = "" }) =>
   `<div class="box${tone && tone !== "neutral" ? ` ${tone}` : ""}"><span class="label${labelCls}"${labelAttrs}>${label}</span><span class="nl"${basisAttrs}>${basis}</span><span class="big${valueCls}"${valueAttrs}>${value}</span><span class="small note">${note}</span></div>`;
 
 function boxHtml(b, i, d) {

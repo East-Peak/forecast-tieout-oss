@@ -107,7 +107,7 @@ function methodOf(doc, d, forecast) {
 /** What the deal drawer shows for one deal, or `{ missing }` where the document has no such deal. */
 export function dealView(doc, key) {
   const d = dealLookup(doc)(key);
-  if (!d) return { missing: MISSING };
+  if (!d) return { id: key, missing: MISSING };
   const forecast = d.kind === "open" ? forecastView(doc, d) : null;
   const status = d.kind === "open" ? "Open" : d.kind === "won" ? "Won" : capital(d.status ?? "unknown");
   const boxes = d.kind === "open" ? openBoxes(doc, d, forecast) : d.kind === "won" ? wonBoxes(d) : [{ label: "Amount", ...(num(d.amount) === null ? { text: "None", na: true } : { text: fmtDollars(d.amount) }), note: "" }];

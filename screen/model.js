@@ -684,7 +684,7 @@ export function arrangeTable(table, { sortKey, dir, filter, filters, limit } = {
 
 // `wide` columns are the ones a narrow drawer can do without
 const COL = {
-  id: { key: "id", label: "Opportunity" },
+  id: { key: "id", label: "Opportunity", deal: true },
   segment: { key: "segment", label: "Segment" },
   source: { key: "source", label: "Source" },
   stage: { key: "stage", label: "Stage" },
