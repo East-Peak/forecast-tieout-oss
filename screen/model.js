@@ -164,7 +164,7 @@ export function laneLabel(planLane) {
     .join(", ");
 }
 
-const sourceName = (lane) => lane.split(";").pop().split("=")[1];
+export const sourceName = (lane) => lane.split(";").pop().split("=")[1];
 
 // ---- unavailable cells -----------------------------------------------------------------------
 
