@@ -598,6 +598,13 @@ def _month_closed(month: str, as_of: date) -> bool:
     return date(year + number // 12, number % 12 + 1, 1) <= as_of + timedelta(days=1)
 
 
+ARITHMETIC = "arithmetic"  # true by construction: a sum of the same figures, or two reads of one predicate
+TIE = "tie"  # compared with a figure computed by a different path; it names that path in `basis`
+FORECAST_ROWS_BASIS = (
+    "the open deal rows of the document's deals block, assembled apart from the per-deal arrays from the same expectation run"
+)
+
+
 def _row(
     name,
     left,
@@ -607,9 +614,12 @@ def _row(
     basis=None,
     reason="nothing was compared",
     tolerance=0,
+    *,
+    kind=ARITHMETIC,
 ) -> dict:
-    return {"name": name, "left": left, "right": right, "tolerance": tolerance, "unit": unit, "compared": compared,
-            "basis": basis, "reason": reason}  # fmt: skip
+    assert (kind == TIE) == bool(basis), f"{name}: a tie names its other path, an arithmetic check does not"
+    return {"name": name, "kind": kind, "left": left, "right": right, "tolerance": tolerance, "unit": unit,
+            "compared": compared, "basis": basis, "reason": reason}  # fmt: skip
 
 
 def history_comparisons(history: dict, funnel: dict | None) -> list[dict]:
@@ -652,8 +662,8 @@ def history_comparisons(history: dict, funnel: dict | None) -> list[dict]:
                 else []
             )
         why = "the Funnel states no actual to compare"
-        rows.append(_row(f"history_months_equal_funnel_actual:{stage}", max(month_gaps, default=0), 0, len(month_gaps), unit(field), FUNNEL_BASIS, why))  # fmt: skip
-        rows.append(_row(f"history_year_to_date_equals_funnel_actual:{stage}", max(year_gap, default=0), 0, len(year_gap), unit(field), FUNNEL_BASIS, why))  # fmt: skip
+        rows.append(_row(f"history_months_equal_funnel_actual:{stage}", max(month_gaps, default=0), 0, len(month_gaps), unit(field), FUNNEL_BASIS, why, kind=TIE))  # fmt: skip
+        rows.append(_row(f"history_year_to_date_equals_funnel_actual:{stage}", max(year_gap, default=0), 0, len(year_gap), unit(field), FUNNEL_BASIS, why, kind=TIE))  # fmt: skip
     for item in history["bridges"]:
         label, bridge, population = (
             item["quarter"]["label"],
@@ -739,6 +749,8 @@ def deal_forecast_comparisons(
             len({d["id"] for d in deals} ^ set(by_id)),
             0,
             1,
+            basis=FORECAST_ROWS_BASIS,
+            kind=TIE,
         )
     )
     wanted = set(fiscal_months)
@@ -764,6 +776,6 @@ def deal_forecast_comparisons(
             )
         )
     slack = max(len(ahead), 1)
-    rows.append(_row("deal_forecast_monthly_cents_sum_to_the_deal_rows_fiscal_year", max(cents, default=0), 0, len(cents), "cents", tolerance=slack))  # fmt: skip
-    rows.append(_row("deal_forecast_monthly_chances_sum_to_the_deal_rows_fiscal_year", max(odds, default=0.0), 0, len(odds), "probability", tolerance=slack * 10**-PROBABILITY_PLACES))  # fmt: skip
+    rows.append(_row("deal_forecast_monthly_cents_sum_to_the_deal_rows_fiscal_year", max(cents, default=0), 0, len(cents), "cents", FORECAST_ROWS_BASIS, tolerance=slack, kind=TIE))  # fmt: skip
+    rows.append(_row("deal_forecast_monthly_chances_sum_to_the_deal_rows_fiscal_year", max(odds, default=0.0), 0, len(odds), "probability", FORECAST_ROWS_BASIS, tolerance=slack * 10**-PROBABILITY_PLACES, kind=TIE))  # fmt: skip
     return rows

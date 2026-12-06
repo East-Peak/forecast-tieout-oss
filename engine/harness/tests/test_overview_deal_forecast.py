@@ -165,3 +165,17 @@ def test_an_unavailable_block_has_nothing_to_compare():
         od.deal_forecast_comparisons(od.deal_forecast_block(None, MONTHS), [], MONTHS)
         == []
     )
+
+
+def test_each_forecast_comparison_says_whether_it_is_arithmetic_or_a_tie():
+    block = od.deal_forecast_block(expectation(), MONTHS)
+    rows = od.deal_forecast_comparisons(block, rows_for(block), ["2025-08", "2025-09"])
+    assert {r["name"]: r["kind"] for r in rows} == {
+        "deal_forecast_counts_add_up": "arithmetic",
+        "deal_forecast_every_supported_deal_has_a_value_for_every_month": "arithmetic",
+        "deal_forecast_chances_are_probabilities": "arithmetic",
+        "deal_forecast_lists_the_open_deal_rows": "tie",
+        "deal_forecast_monthly_cents_sum_to_the_deal_rows_fiscal_year": "tie",
+        "deal_forecast_monthly_chances_sum_to_the_deal_rows_fiscal_year": "tie",
+    }
+    assert all(r["basis"] for r in rows if r["kind"] == "tie")

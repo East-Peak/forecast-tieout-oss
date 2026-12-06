@@ -99,3 +99,11 @@ def test_without_the_sources_the_new_blocks_are_unavailable_not_empty():
     assert not [
         c for c in d["checks"] if c["name"].startswith(("history_", "deal_forecast_"))
     ]
+
+
+def test_a_tie_is_an_independent_check_and_an_arithmetic_check_is_document_consistency():
+    names = {c["name"]: c for c in doc()["checks"]}
+    assert names["history_bridge_closes:FY2025 Q2"]["kind"] == screen_data.CONSISTENCY
+    assert names["history_weeks_are_sums_of_days:won"]["kind"] == screen_data.CONSISTENCY
+    assert names["history_months_equal_funnel_actual:won_deals"]["kind"] == screen_data.INDEPENDENT
+    assert names["deal_forecast_chances_are_probabilities"]["kind"] == screen_data.CONSISTENCY

@@ -243,3 +243,24 @@ def test_history_sources_load_one_store_from_the_extract_folders_and_take_admiss
         block["open_balance"]["as_of"]["without_lane"]
         == block["open_balance"]["as_of"]["count"]
     )  # no lanes were given
+
+
+def kinds(rows):
+    return {r["name"].split(":")[0]: r["kind"] for r in rows}
+
+
+def test_each_history_comparison_says_whether_it_is_arithmetic_or_a_tie_to_a_figure_from_another_path(block):
+    got = kinds(od.history_comparisons(block, funnel_of(block)))
+    assert got == {
+        "history_weeks_are_sums_of_days": "arithmetic",
+        "history_months_are_sums_of_days": "arithmetic",
+        "history_months_equal_funnel_actual": "tie",
+        "history_year_to_date_equals_funnel_actual": "tie",
+        "history_bridge_closes": "arithmetic",
+        "history_bridge_has_no_unexplained_change": "arithmetic",
+        "history_bridge_endpoints_equal_open_balances": "arithmetic",
+        "history_open_balance_at_as_of_equals_last_week_end": "arithmetic",
+    }
+    rows = od.history_comparisons(block, funnel_of(block))
+    assert all(r["basis"] for r in rows if r["kind"] == "tie")
+    assert not any(r["basis"] for r in rows if r["kind"] == "arithmetic")

@@ -2822,6 +2822,8 @@ def _funnel_checks(doc: dict) -> list[dict]:
 
 
 def _comparison(row: dict) -> dict:
+    """A check from an overview comparison row. A `tie` (compared with a figure from a different path) is an independent
+    check; `arithmetic` (true by construction) is document consistency, and says so in the page's count of checks."""
     return _check(row["name"], row["left"], row["right"], row["tolerance"], unit=row["unit"], basis=row["basis"],
                   compared=row["compared"], reason=row["reason"])  # fmt: skip
 
