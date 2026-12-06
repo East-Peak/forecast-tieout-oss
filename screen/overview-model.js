@@ -242,7 +242,7 @@ export function burnUp(doc) {
   const asOfIso = doc.funnel.window.as_of;
   const here = shut ? months[shut - 1] : null;
   const endLabels = [];
-  if (here) endLabels.push({ key: "booked", text: `${fmtMillions(here.cumActual)} booked`, x: X(shut) - 8, anchor: "end", y: Y(here.cumActual) + (here.cumPlan === null || here.cumActual >= here.cumPlan ? -8 : 18) });
+  if (here) endLabels.push({ key: "booked", text: `${fmtMillions(here.cumActual)} booked`, x: X(shut) - 8, anchor: "end", y: Y(Math.max(here.cumActual, here.cumPlan ?? here.cumActual)) - 8 }); // above the higher line: both lines only fall away to the left
   const ends = plannedCount === n ? [{ key: "plan", text: `Plan ${fmtMillions(plan)}`, x: right + 8, anchor: "start", y: Y(plan) + 4 }] : [];
   if (shut < n) ends.push({ key: "forecast", text: fmtMillions(forecast), x: right + 8, anchor: "start", y: Y(forecast) + 4 });
   if (ends.length === 2) spread(ends[0], ends[1]);
