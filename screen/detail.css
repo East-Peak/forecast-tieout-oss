@@ -384,3 +384,43 @@ details.cfam[open] > summary::before { transform: rotate(45deg); top: 14px; }
 .dfacts dt { font: 500 var(--text-caption) var(--sans); font-variant-numeric: tabular-nums; color: var(--ink-3); }
 .dfacts dd { margin: 0; font: 400 var(--text-label) var(--sans); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .dfacts dd.muted { color: var(--ink-3); }
+
+/* how the deals of a rate's scope resolved: one bar, the unresolved part hatched */
+.resolve { display: flex; flex-direction: column; gap: 8px; }
+.resolve .rbar { display: flex; gap: 2px; height: 16px; margin: 0; overflow: hidden; border-radius: var(--radius-bar); }
+.resolve .part { display: block; height: 100%; }
+.resolve .unresolved, .resolve .swatch.unresolved { background: repeating-linear-gradient(135deg, var(--ink-3) 0 2px, var(--paper) 2px 5px); }
+.resolve .counts { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-2); }
+.resolve .counts b { color: var(--ink); }
+.resolve .swatch { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: var(--radius-bar); }
+
+/* the segment by source grid of a rate: a bar in each cell, a dashed tick at the overall figure */
+.rategrid { display: flex; flex-direction: column; gap: 8px; }
+.rategrid .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--fs-caption); line-height: var(--lh-caption); color: var(--ink-2); }
+.rategrid .legend span { display: inline-flex; align-items: center; gap: 5px; }
+.rategrid .sw { display: inline-block; width: 10px; height: 10px; border-radius: var(--radius-bar); }
+.rategrid .sw.good { background: var(--ahead); }
+.rategrid .sw.bad { background: var(--behind); }
+.rategrid .sw.thin { background: repeating-linear-gradient(135deg, var(--ink-3) 0 2px, var(--paper) 2px 5px); }
+.rategrid .sw.dash { width: 0; height: 12px; border-radius: 0; border-left: 1px dashed var(--ink); }
+.rategrid table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.rategrid th { padding: 4px 0; text-align: left; font: 500 var(--text-label) var(--sans); font-variant-numeric: tabular-nums; color: var(--ink-2); border-bottom: 1px solid var(--line); }
+.rategrid tbody th { width: 112px; border-bottom: 0; font: 400 var(--text-label) var(--sans); font-variant-numeric: tabular-nums; color: var(--ink); }
+.rategrid td { padding: 2px 2px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.rategrid td.none { padding-left: 8px; color: var(--ink-3); font-size: var(--fs-caption); line-height: var(--lh-caption); }
+.rategrid .name { padding: 0; border: 0; background: transparent; font: inherit; color: inherit; text-align: left; cursor: pointer; text-decoration: underline transparent; text-underline-offset: 3px; }
+.rategrid .name:hover { text-decoration-color: currentColor; }
+.rategrid .lc { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: center; width: 100%; padding: 4px 6px; border: 0; border-radius: var(--radius-control); background: transparent; text-align: left; cursor: pointer; --c: var(--ahead); }
+.rategrid .lc.bad { --c: var(--behind); }
+.rategrid .lc.near { --c: var(--ink-3); }
+.rategrid .lc:hover { background: var(--hover); }
+.rategrid .lbar { position: relative; display: block; height: 8px; background: var(--hover); border-radius: var(--radius-bar); }
+.rategrid .lbar i { display: block; height: 100%; background: var(--c); border-radius: var(--radius-bar); }
+.rategrid .lc.thin .lbar i { background: repeating-linear-gradient(135deg, var(--c) 0 2px, var(--paper) 2px 5px); }
+.rategrid .tick { position: absolute; top: -3px; bottom: -3px; border-left: 1px dashed var(--ink); }
+.rategrid .lv { font: 600 var(--text-label) var(--sans); font-variant-numeric: tabular-nums; text-align: right; }
+.rategrid .ls { grid-column: 1 / 3; font-size: var(--fs-caption); line-height: var(--lh-caption); color: var(--ink-2); }
+
+/* the strongest and weakest lane: a figure that is a button to its lane */
+.rates .lanefig { padding: 0; border: 0; background: transparent; font: inherit; color: inherit; text-align: left; cursor: pointer; text-decoration: underline transparent; text-underline-offset: 4px; text-decoration-thickness: 1px; }
+.rates .lanefig:hover { text-decoration-color: currentColor; }

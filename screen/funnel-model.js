@@ -539,7 +539,7 @@ const sentence = (note) => {
 // ---- the drawer for a cell with nothing further behind it ----------------------------------------
 
 /** The figures of one cell, for the drawer that has no deals or evidence to open. */
-export function figuresDrawer(funnel, row, stage, period) {
+export function figuresDrawer(funnel, row, stage, period, { counts = true } = {}) {
   const p = asPeriod(period);
   const cell = row.cells[stage.id];
   const fmt = (n) => show(n, stage.unit);
@@ -567,7 +567,7 @@ export function figuresDrawer(funnel, row, stage, period) {
   // what stays beside the figures: the counts, what is left out, what the forecast leans on, and why there is no figure.
   // Everything that explains how a figure is made or defined goes behind the drawer's one disclosure.
   const tidy = (list) => list.filter(Boolean).map(sentence);
-  const notes = tidy([value === null ? first : null, ...(a ? [laneCounts(a), laneLeftOut(a)] : []), ...(a && value !== null && cell.modeled != null ? [HISTORICAL] : []), forecastUses(cell, stage), planSumNote(funnel, row, stage.id, { short: true }), ...evidenceLines(cell)]);
+  const notes = tidy([value === null ? first : null, ...(a ? [counts ? laneCounts(a) : null, laneLeftOut(a)] : []), ...(a && value !== null && cell.modeled != null ? [HISTORICAL] : []), forecastUses(cell, stage), planSumNote(funnel, row, stage.id, { short: true }), ...evidenceLines(cell)]);
   const method = tidy([value === null ? null : first, ...(a && value !== null ? laneHow(cell, stage).filter((x) => x !== HISTORICAL) : []), implied || a ? null : sub && plan === null ? (cell.monthly_note ?? cell.plan_note) : cell.plan_note, ...scopeSentences, planSumNote(funnel, row, stage.id)]);
   const unit = stage.unit;
   const seen = a?.lanes.filter((x) => x.deals > 0) ?? []; // a source with no deals has no weight: it only borrows its segment's value
