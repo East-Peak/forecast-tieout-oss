@@ -19,7 +19,7 @@ def deal(oid, events, points, lane=KNOWN_LANE):
         oid,
         tuple((D(d), k) for d, k in events),
         tuple((D(d), None if a is None else a * 100, c and D(c)) for d, a, c in points),
-        lane,
+        () if lane is None else ((lane, None),),
     )
 
 
@@ -344,7 +344,7 @@ def test_a_deal_no_rule_can_explain_is_counted_as_unexplained_and_the_bridge_say
         "odd",
         ((D("2025-03-01"), "admission"),),
         ((D("2025-03-01"), 100, D("2025-07-01")),),
-        D("2025-01-01"),
+        ((D("2025-01-01"), None),),
     )
     b = od.quarter_bridge({"odd": odd}, QUARTER, D("2025-05-01"), AS_OF)
     assert b["unexplained"] == {"deals": 1, "cents": -100}
@@ -482,3 +482,12 @@ def test_the_bridge_basis_states_the_precedence_and_what_won_and_lost_are_valued
     ):
         assert phrase in basis
     assert block["bridge_precedence"] == [c for c in od.CAUSES]
+
+
+def test_a_deal_that_lost_its_lane_coverage_counts_as_with_a_lane_in_the_weeks_it_was_covered():
+    covered = deal("c", [("2025-03-01", "admission")], [("2025-03-01", 100, "2025-09-01")], lane=None)
+    covered = od.Deal(covered.id, covered.events, covered.points, ((D("2025-01-01"), D("2025-05-01")),))  # fmt: skip
+    deals = world(covered)
+    assert od.open_balance(deals, D("2025-04-30"))["without_lane"] == 0
+    after = od.open_balance(deals, D("2025-05-01"))
+    assert after["without_lane"] == 1 and after["without_lane_face_cents"] == 10000

@@ -124,12 +124,13 @@ class Latest(NamedTuple):
 class Deal:
     """One opportunity's history by business day. `events` are the facts that change the commercial open stock, in order
     (admission, reopened, win, loss, deleted); `points` the changes of amount and close date (day, cents, close date),
-    each holding until the next; `lane_since` the day from which the deal had a known model lane (None: never)."""
+    each holding until the next; `lane_intervals` the (first day, day after the last or None) runs in which the deal's lane
+    was one the model covers (empty: never)."""
 
     id: str
     events: tuple
     points: tuple
-    lane_since: date | None
+    lane_intervals: tuple
 
     def status_on(self, day: date) -> str | None:
         """open, won, lost or deleted at the end of `day`; None before the deal existed."""
@@ -153,7 +154,7 @@ class Deal:
         return p[2] if p else None
 
     def lane_known_on(self, day: date) -> bool:
-        return self.lane_since is not None and self.lane_since <= day
+        return any(a <= day and (b is None or day < b) for a, b in self.lane_intervals)
 
 
 @dataclass
@@ -272,7 +273,7 @@ def open_balance(
     deals: dict, day: date, quarter: tuple[date, date] | None = None
 ) -> dict:
     """The commercially open deals at the end of `day`: their count and the face value of the known amounts, with the
-    deals that have no amount and the deals with no known lane counted apart (they stay in the count)."""
+    deals that have no amount and the deals with no known lane on that day counted apart (they stay in the count)."""
     count = cents = no_amount = no_lane = no_lane_cents = 0
     for deal in deals.values():
         if not _selected(deal, day, quarter):
@@ -499,21 +500,21 @@ def extract_folders(root, when: date) -> list[Path]:
     return found
 
 
-def index_deals(events, points, lane_since: dict) -> list[Deal]:
+def index_deals(events, points, lane_coverage: dict) -> list[Deal]:
     """`Deal`s from the flat rows: `events` are (opportunity, day, kind) in the order they happened, `points` are
-    (opportunity, day, amount cents, close date) in order, `lane_since` maps an opportunity to the day its lane is known from."""
+    (opportunity, day, amount cents, close date) in order, `lane_coverage` maps an opportunity to its covered-lane intervals."""
     by_events, by_points = defaultdict(list), defaultdict(list)
     for opp, day, kind in events:
         by_events[opp].append((day, kind))
     for opp, day, cents, close in points:
         by_points[opp].append((day, cents, close))
     return [
-        Deal(opp, tuple(sorted(by_events[opp], key=lambda e: e[0])), tuple(sorted(by_points[opp], key=lambda p: p[0])), lane_since.get(opp))
+        Deal(opp, tuple(sorted(by_events[opp], key=lambda e: e[0])), tuple(sorted(by_points[opp], key=lambda p: p[0])), lane_coverage.get(opp, ()))
         for opp in by_events
     ]  # fmt: skip
 
 
-def read_sources(store, as_of: date, known_at: datetime, lane_since: dict) -> dict:
+def read_sources(store, as_of: date, known_at: datetime, lane_coverage: dict) -> dict:
     """The deals and the latest rows of the new-business opportunities, read once from the evidence store as of `as_of`
     and the knowledge instant `known_at` (the one knowledge date of the document)."""
     asof = make_asof(store, as_of, known_at)
@@ -531,39 +532,48 @@ def read_sources(store, as_of: date, known_at: datetime, lane_since: dict) -> di
     )  # fmt: skip
     return {
         "latest": [Latest(opp, stage, close, None if cents is None else int(cents)) for opp, stage, close, cents in rows],
-        "deals": {d.id: d for d in index_deals(events, points, lane_since)},
+        "deals": {d.id: d for d in index_deals(events, points, lane_coverage)},
     }  # fmt: skip
 
 
-def lane_known_since(deals, lanes) -> dict[str, date]:
-    """The day from which each deal's lane has been one the model covers, through to the as-of date; a deal whose lane at the
-    end is not one the model covers is left out (no lane at any date: a deal that had one earlier is counted without a lane then too)."""
-    covered, since, last = set(lanes), {}, {}
+def lane_coverage(deals, lanes) -> dict[str, tuple]:
+    """Each deal's intervals in which its lane was one the model covers: (first day, day after the last or None for still
+    covered), from the deal observations' lane history, each lane holding until the next row of the same deal. Adjacent
+    covered lanes are one interval; a deal never covered is left out."""
+    covered, found = set(lanes), defaultdict(list)
     order = sorted(
         range(len(deals.lane_deal)),
         key=lambda r: (deals.lane_deal[r], deals.lane_valid_from[r]),
     )
-    for r in order:
-        opp = str(deals.deal_ids[deals.lane_deal[r]])
-        known = deals.lanes[deals.lane_index[r]] in covered
-        day = deals.lane_valid_from[r].astype("datetime64[D]").item()
-        if known and not last.get(opp):
-            since[opp] = day
-        last[opp] = known
-        if not known:
-            since.pop(opp, None)
-    return since
+    rows = [
+        (
+            str(deals.deal_ids[deals.lane_deal[r]]),
+            deals.lane_valid_from[r].astype("datetime64[D]").item(),
+            deals.lanes[deals.lane_index[r]] in covered,
+        )
+        for r in order
+    ]
+    for i, (opp, day, known) in enumerate(rows):
+        stop = rows[i + 1][1] if i + 1 < len(rows) and rows[i + 1][0] == opp else None
+        if not known or stop == day:
+            continue
+        runs = found[opp]
+        if runs and runs[-1][1] == day:
+            runs[-1] = (runs[-1][0], stop)
+        else:
+            runs.append((day, stop))
+    return {opp: tuple(runs) for opp, runs in found.items()}
 
 
 def history_sources(
     root, as_of: date, records: list[dict], deal_observations, lanes
 ) -> dict:
     """What `history_block` reads, for the generated company at `root`: one store loaded once, the Funnel's own opportunity
-    records for the admission days, and the lane each deal had from the deal observations."""
+    records for the admission days, and the lane coverage each deal had over time from the deal observations."""
     store = load(extract_folders(root, as_of))
     known_at = datetime(as_of.year, as_of.month, as_of.day, 23, 59, 59)
     found = read_sources(
-        store, as_of, known_at, lane_known_since(deal_observations, lanes)
+        store, as_of, known_at, lane_coverage(deal_observations, lanes)
     )
     admitted = {
         r["id"]: date.fromisoformat(r["counted"] or r["created"]) for r in records

@@ -95,45 +95,48 @@ def test_the_statuses_agree_with_the_evidence_layers_own_open_ids_on_every_day(
     assert found > 0
 
 
-def test_the_lane_a_deal_had_is_the_caller_s_and_missing_means_never_known(store):
-    got = od.read_sources(store, AS_OF, KNOWN, {"006FX0000000004": D("2025-04-10")})[
-        "deals"
-    ]
-    assert got["006FX0000000004"].lane_since == D("2025-04-10")
-    assert got["006FX0000000001"].lane_since is None
+def test_the_lane_coverage_a_deal_had_is_the_caller_s_and_missing_means_never_known(store):
+    got = od.read_sources(
+        store, AS_OF, KNOWN, {"006FX0000000004": ((D("2025-04-10"), None),)}
+    )["deals"]
+    assert got["006FX0000000004"].lane_intervals == ((D("2025-04-10"), None),)
+    assert got["006FX0000000001"].lane_intervals == ()
+    assert not got["006FX0000000001"].lane_known_on(AS_OF)
 
 
-def test_a_deals_lane_is_known_from_the_start_of_its_final_unbroken_run_of_covered_lanes():
-    days = lambda *xs: np.array(xs, dtype="datetime64[D]")
+def days(*xs):
+    return np.array(xs, dtype="datetime64[D]")
+
+
+def test_a_deals_lane_coverage_is_every_interval_in_which_its_lane_was_one_the_model_covers():
     deals = SimpleNamespace(
-        lanes=("covered", "other"),
-        deal_ids=np.array(["A", "B", "C", "D"]),
-        lane_deal=np.array([0, 0, 1, 1, 2, 3]),
-        lane_index=np.array([1, 0, 0, 0, 1, 0]),
+        lanes=("covered", "also", "other"),
+        deal_ids=np.array(["A", "B", "C"]),
+        lane_deal=np.array([0, 0, 0, 0, 1, 1, 2]),
+        lane_index=np.array([0, 1, 2, 0, 2, 0, 2]),
         lane_valid_from=days(
-            "2025-01-01",
-            "2025-02-01",
-            "2025-01-05",
-            "2025-03-01",
-            "2025-01-01",
-            "2025-01-09",
+            "2025-01-01", "2025-02-01", "2025-03-01", "2025-04-01",
+            "2025-01-05", "2025-03-01", "2025-01-01",
         ),
-    )
-    got = od.lane_known_since(deals, ["covered"])
+    )  # fmt: skip
+    got = od.lane_coverage(deals, ["covered", "also"])
     assert got == {
-        "A": D("2025-02-01"),
-        "B": D("2025-01-05"),
-        "D": D("2025-01-09"),
+        # covered, then another covered lane (one run), then uncovered, then covered again to the end
+        "A": ((D("2025-01-01"), D("2025-03-01")), (D("2025-04-01"), None)),
+        "B": ((D("2025-03-01"), None),),
     }  # C never had one
 
 
-def test_a_deal_that_loses_its_covered_lane_is_without_one_at_every_date():
-    days = lambda *xs: np.array(xs, dtype="datetime64[D]")
+def test_a_deal_that_lost_its_covered_lane_is_with_one_before_and_without_one_after():
     deals = SimpleNamespace(
         lanes=("covered", "other"), deal_ids=np.array(["A"]), lane_deal=np.array([0, 0]),
         lane_index=np.array([0, 1]), lane_valid_from=days("2025-01-01", "2025-03-01"),
     )  # fmt: skip
-    assert od.lane_known_since(deals, ["covered"]) == {}
+    got = od.lane_coverage(deals, ["covered"])
+    assert got == {"A": ((D("2025-01-01"), D("2025-03-01")),)}
+    deal = od.index_deals([("A", D("2025-01-01"), "admission")], [], got)[0]
+    assert deal.lane_known_on(D("2025-02-28")) and not deal.lane_known_on(D("2025-03-01"))
+    assert not deal.lane_known_on(D("2024-12-31"))
 
 
 # ---- the document's checks -----------------------------------------------------------------------
@@ -162,7 +165,7 @@ def block():
     deals = {x.id: x for x in od.index_deals(
         [("a", D("2025-03-01"), "admission"), ("a", D("2025-06-10"), "win"), ("b", D("2025-05-02"), "admission")],
         [("a", D("2025-03-01"), 10000, D("2025-06-10")), ("b", D("2025-05-02"), None, D("2025-07-15"))],
-        {"a": D("2025-01-01")},
+        {"a": ((D("2025-01-01"), None),)},
     )}  # fmt: skip
     return od.history_block(
         {"deals": deals, "admitted": {"a": D("2025-03-01"), "b": D("2025-05-02")},
@@ -234,7 +237,7 @@ def test_history_sources_load_one_store_from_the_extract_folders_and_take_admiss
         "006FX0000000004": D("2025-04-10"),
         "006FX0000000006": D("2025-05-08"),
     }
-    assert len(got["deals"]) == 8 and got["deals"]["006FX0000000004"].lane_since is None
+    assert len(got["deals"]) == 8 and got["deals"]["006FX0000000004"].lane_intervals == ()
     block = od.history_block(got, D("2025-04-01"), AS_OF)
     assert (
         block["open_balance"]["as_of"]["without_lane"]

@@ -31,7 +31,7 @@ def sources():
         ("b", D("2025-05-02"), 5000, D("2025-09-15")),
     ]
     return {
-        "deals": {x.id: x for x in od.index_deals(adm, points, {"a": D("2025-01-01")})},
+        "deals": {x.id: x for x in od.index_deals(adm, points, {"a": ((D("2025-01-01"), None),)})},
         "admitted": {"a": D("2025-03-01"), "b": D("2025-05-02")},
         "latest": [od.Latest("a", "Closed Won", D("2025-06-10"), 10000)],
     }
