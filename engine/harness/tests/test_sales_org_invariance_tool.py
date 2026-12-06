@@ -104,3 +104,19 @@ def test_the_truth_digests_skip_the_extension_diagnostic_and_nothing_else(tmp_pa
     assert truth_digests(tmp_path) == before
     (truth / "other.json").write_text("{}")
     assert set(truth_digests(tmp_path)) - set(before) == {"other.json"}
+
+
+def test_a_field_added_after_the_baseline_is_new_not_moved_and_nothing_else_is_excused():
+    from engine.harness.tests.contract_layer_baseline import differences
+
+    same = {"bookings": {"e": "a"}}
+    added = {
+        "open_deal_expectation/curve_source#len": {"e": "b"},
+        "open_deal_expectation/curve_source/*": {"e": "c"},
+    }
+    assert differences(same, {**same, **added}) == []
+    assert differences(same, {**same, "open_deal_expectation/other": {"e": "d"}}) == [
+        "open_deal_expectation/other"
+    ]
+    moved = {k: {"e": "z"} for k in added}
+    assert differences({**same, **added}, {**same, **moved}) == sorted(added)

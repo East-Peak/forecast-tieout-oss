@@ -162,10 +162,25 @@ def _differs(a: dict | None, b: dict | None) -> bool:
 DERIVED = ("manifest/assumption_fingerprint",)
 
 
+# Fields added to a result after the baseline was frozen: absent from the baseline they are new,
+# not moved (once a baseline holds them they are compared like any other).
+ADDED_FIELDS = ("open_deal_expectation/curve_source",)
+
+
+def _added(key: str, before: dict) -> bool:
+    return key not in before and any(
+        key == f or key.startswith((f + "#", f + "/")) for f in ADDED_FIELDS
+    )
+
+
 def differences(before: dict, after: dict) -> list[str]:
     """Paths whose leaves differ beyond the tolerance (or exist on one side only)."""
     keys = sorted((set(before) | set(after)) - set(DERIVED))
-    return [k for k in keys if _differs(before.get(k), after.get(k))]
+    return [
+        k
+        for k in keys
+        if not _added(k, before) and _differs(before.get(k), after.get(k))
+    ]
 
 
 def _rows(path: Path) -> list[dict]:
