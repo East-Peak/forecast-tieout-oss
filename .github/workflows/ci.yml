@@ -164,7 +164,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/work" "$RUNNER_TEMP/out"
           python -m engine.harness.scripts.screen_data --variant demand_limited --seed 1 \
-            --workdir "$RUNNER_TEMP/work" --sensitivity --out "$RUNNER_TEMP/out/demand_limited_1.json"
+            --workdir "$RUNNER_TEMP/work" --sensitivity --jobs "$(nproc)" --out "$RUNNER_TEMP/out/demand_limited_1.json"
 
       - uses: actions/upload-artifact@v4
         with:
