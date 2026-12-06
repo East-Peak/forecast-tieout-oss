@@ -1720,7 +1720,7 @@ function rowView(doc, name, { sc, on, unit, shareOf }) {
   };
 }
 
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 function requireSchema(doc) {
   if (doc.schema_version !== SCHEMA_VERSION) {
