@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { parseCompanyId, resolveCompany, companySearch, companyHref, pickerHtml, loadCompany, FALLBACK_FILE } from "./company.js";
+import { parseCompanyId, resolveCompany, companySearch, companyHref, pickerHtml, loadCompany, loadManifest, companyFile, FALLBACK_FILE } from "./company.js";
 import { SCHEMA_VERSION, checksView } from "./model.js";
 
 const dir = new URL("./data/", import.meta.url);
@@ -57,22 +57,29 @@ for (const m of manifest) {
   });
 }
 
-const picker = pickerHtml(manifest, b, { page: "index.html", hash: "#deals" });
-test("the picker is a labeled select with one option per company, the current one selected", () => {
-  assert.match(picker, /<select[^>]*aria-label="Company"/);
-  assert.equal(picker.match(/<option /g).length, 3);
-  assert.equal(picker.match(/selected/g).length, 1);
-  assert.match(picker, /<option value="index\.html\?co=b#deals" selected>Company B, Capacity-constrained<\/option>/);
+const picker = pickerHtml(manifest, b, { page: "index.html", hash: "#deals", open: true });
+const closed = pickerHtml(manifest, b, { page: "index.html", hash: "#deals" });
+
+test("the button says the current company and its kind, and tells whether the list is open", () => {
+  assert.match(closed, /<button type="button" class="pbtn"[^>]*data-action="comenu"[^>]*aria-haspopup="menu" aria-expanded="false" aria-label="Company"[^>]*><b>Company B<\/b><span>Capacity-constrained<\/span>/);
+  assert.ok(!closed.includes("<a "), "a closed list shows no options");
+  assert.match(picker, /aria-expanded="true"/);
 });
 
-test("each option goes to the same page and hash with its own company", () => {
-  assert.match(picker, /<option value="index\.html#deals">Company A, Demand-limited<\/option>/);
-  assert.match(picker, /<option value="index\.html\?co=c#deals">Company C, Demand-limited<\/option>/);
+test("the open list has one link per company, the current one marked", () => {
+  assert.equal(picker.match(/<a /g).length, 3);
+  assert.equal(picker.match(/aria-checked="true"/g).length, 1);
+  assert.match(picker, /<a class="pitem" role="menuitemradio" aria-checked="true" href="index\.html\?co=b#deals"[^>]*><b>Company B<\/b><span>Capacity-constrained<\/span><\/a>/);
+});
+
+test("each link goes to the same page and hash with its own company", () => {
+  assert.match(picker, /href="index\.html#deals"[^>]*><b>Company A<\/b><span>Demand-limited/);
+  assert.match(picker, /href="index\.html\?co=c#deals"[^>]*><b>Company C<\/b><span>Demand-limited/);
 });
 
 test("the picker escapes what the manifest says", () => {
-  const html = pickerHtml([{ id: "a", label: "A <b>", kind: "K", file: "x_1.json" }], null, { page: "index.html" });
-  assert.ok(!html.includes("<b>") && html.includes("A &lt;b&gt;"));
+  const html = pickerHtml([{ id: "a", label: "A <b>", kind: "K", file: "x_1.json" }], null, { page: "index.html", open: true });
+  assert.ok(!html.includes("A <b>") && html.includes("A &lt;b&gt;"));
 });
 
 // ---- loading ------------------------------------------------------------------------------------
@@ -125,4 +132,22 @@ test("with no manifest and no document the page says so plainly", async () => {
   const r = await loadCompany(serve({}), "");
   assert.equal(r.doc, null);
   assert.equal(r.error, "Data unavailable. Reload to try again.");
+});
+
+test("the picker reuses the period button and menu styles, so size, radius and type are the same tokens", () => {
+  const css = readFileSync(new URL("./screen.css", import.meta.url), "utf8");
+  const rule = (sel) => css.split("\n").find((l) => l.startsWith(`${sel} {`)) ?? "";
+  assert.match(rule(".pbtn"), /height: 32px[^}]*border-radius: var\(--radius-control\)/);
+  assert.match(rule("a.pitem"), /color: inherit/, "a link item reads as the buttons do");
+});
+
+test("loadManifest gives the list, or null when it is missing or not a list", async () => {
+  assert.equal(await loadManifest(serve({ "data/companies.json": manifest })), manifest);
+  assert.equal(await loadManifest(serve({})), null);
+  assert.equal(await loadManifest(serve({ "data/companies.json": [] })), null);
+});
+
+test("companyFile is the company's file, or the old default without a company", () => {
+  assert.equal(companyFile(b), "capacity_constrained_9.json");
+  assert.equal(companyFile(null), FALLBACK_FILE);
 });

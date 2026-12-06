@@ -10,6 +10,7 @@ import { decodeRoute, encodeRoute } from "./route.js";
 import { overviewHtml, overviewDrawerHtml } from "./overview-view.js";
 import { drawerFor } from "./overview-model.js";
 import { sidebarHtml } from "./shell.js";
+import { loadCompany, companyHref, pickerHtml } from "./company.js";
 import { dealsHtml, assumptionsHtml, checksHtml } from "./views.js";
 import { forecastUses, cellFigures, cellTitle, drawerFor as funnelDrawerFor, visibleStages, funnelRows, toggleLane, headline, displayLabel, totalLabel, legendLabels, gridLevel, columnScope, hintFor } from "./funnel-model.js";
 import { resolvePeriod, periodList, hierarchyView } from "./period-model.js";
@@ -17,10 +18,10 @@ import { FILTER_DIMS, filteredView, shownRows, normalizeFilters, toggleFilter, c
 
 installTips();
 
-const DATA = "data/demand_limited_1.json";
-
 const $app = document.getElementById("app");
 let doc = null;
+let manifest = null; // the companies, or null when the manifest did not load (then there is one company and no picker)
+let company = null; // the manifest entry on show
 let funnel = null;
 let base = null; // the funnel in the hierarchy the hash asks for, rows as the data has them
 let grid = null; // the same with the siblings in the order the hash asks for
@@ -29,6 +30,9 @@ let state = null; // what the hash says: { lanes, cell, period, all, view, deals
 
 // ---- the page -----------------------------------------------------------------------------------
 
+/** Forecast accuracy keeps the company, so its sidebar count reads the same document. */
+const accuracyHref = () => (manifest ? companyHref(manifest, company, { page: "scorecard.html" }) : "scorecard.html");
+
 function renderSidebar() {
   const checks = checksView(doc);
   return sidebarHtml({
@@ -36,7 +40,8 @@ function renderSidebar() {
     href: (view) => `#${encodeRoute({ ...state, view, cell: null }, funnel)}`,
     checks: `${checks.passing} of ${checks.total}`,
     checksNote: checks.notCompared ? `${checks.notCompared} not compared` : "",
-    note: doc.meta.synthetic ? "Demo company" : "",
+    accuracyHref: accuracyHref(),
+    note: company ? [company.label, doc.meta.synthetic ? "Synthetic company" : ""].filter(Boolean).join(". ") : doc.meta.synthetic ? "Demo company" : "",
   });
 }
 
@@ -52,9 +57,13 @@ function periodControl() {
   return `<div class="fwrap pwrap"><button type="button" class="pbtn" data-action="pmenu" data-key="fbtn:period" aria-haspopup="menu" aria-expanded="${open}" aria-label="Period"><b>${esc(period.name)}</b><span>${esc(period.kind === "month" ? (period.hasAhead ? "forecast" : "") : [period.dates, period.flag].filter(Boolean).join(", "))}</span>${CARET}</button>${menu}</div>`;
 }
 
+/** The company chooser, left of the plan chip; without a manifest there is nothing to choose. */
+const companyPicker = () => (manifest ? pickerHtml(manifest, company, { page: "index.html", hash: location.hash, open: ui.menu === "company", caret: CARET }) : "");
+
 function renderTopbar() {
   const m = doc.meta;
   return `<header class="topbar">
+    ${companyPicker()}
     <div class="planpill">${esc(`FY${String(m.fiscal_year).slice(-2)} plan ${m.plan_version.split("-").pop()}`)} <span>frozen ${esc(fmtDate(m.freeze_date, false))}</span></div>
     <span class="asof">As of ${esc(fmtDate(funnel.window.as_of, true))}</span>
     <span class="grow"></span>
@@ -199,7 +208,7 @@ function renderAlert() {
 }
 
 function renderPage() {
-  if (state.view === "overview") return overviewHtml(doc);
+  if (state.view === "overview") return overviewHtml(doc, { accuracyHref: accuracyHref() });
   if (state.view === "deals") return dealsHtml(doc);
   if (state.view === "assumptions") return assumptionsHtml(doc);
   if (state.view === "checks") return checksHtml(doc);
@@ -247,7 +256,17 @@ function revealCell() {
   box.scrollLeft = target;
 }
 
+let failed = null; // the sentence shown in place of the page when the company did not load
+
+/** The page that could not be drawn: the picker stays, so the reader can switch to a company that loads. */
+function renderFailure() {
+  const bar = manifest ? `<header class="topbar">${companyPicker()}</header>` : "";
+  $app.innerHTML = `${bar}<p class="failure">${esc(failed)}</p>`;
+  if (ui.menu) $app.querySelector('[aria-checked="true"][data-key^="coitem:"]')?.focus();
+}
+
 function render() {
+  if (failed) return renderFailure();
   base = filteredView(funnel, state.hierarchy, state.dims.length, state.filters);
   grid = applyOrder(base, state.order);
   period = resolvePeriod(funnel.window, state.period);
@@ -397,6 +416,11 @@ const actions = {
     ui.records = el.dataset.value;
     ui.table = {};
     render();
+  },
+  comenu() {
+    ui.menu = ui.menu === "company" ? null : "company";
+    render();
+    if (ui.menu) $app.querySelector('[aria-checked="true"][data-key^="coitem:"]')?.focus();
   },
   pmenu() {
     ui.menu = ui.menu === "period" ? null : "period";
@@ -714,7 +738,7 @@ document.addEventListener("keydown", (event) => {
 });
 
 document.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape") return;
+  if (event.key !== "Escape" || (failed && !ui.menu)) return;
   // Escape closes an open filter menu first, and puts focus back on its button
   if (ui.menu) {
     const key = ui.menu === "addsplit" ? "fbtn:addsplit" : (ui.opener ?? `fbtn:${ui.menu}`);
@@ -733,6 +757,7 @@ function startTable() {
 }
 
 window.addEventListener("popstate", () => {
+  if (failed) return;
   state = decodeRoute(location.hash, funnel);
   startTable();
   ui.item = null;
@@ -744,15 +769,18 @@ window.addEventListener("popstate", () => {
 
 // ---- start --------------------------------------------------------------------------------------
 
+const loaded = await loadCompany(fetch, location.search);
+manifest = loaded.manifest;
+company = loaded.company;
 try {
-  const res = await fetch(DATA);
-  if (!res.ok) throw new Error(`${res.status}`);
-  doc = await res.json();
+  if (loaded.error) throw new Error(loaded.error);
+  doc = loaded.doc;
   funnel = doc.funnel;
   if (!funnel) throw new Error("The data has no funnel block");
   state = decodeRoute(location.hash, funnel);
   startTable();
   render();
 } catch (err) {
-  $app.innerHTML = `<p class="failure">Data unavailable. Reload to try again.</p>`;
+  failed = loaded.error ?? "Data unavailable. Reload to try again.";
+  renderFailure();
 }

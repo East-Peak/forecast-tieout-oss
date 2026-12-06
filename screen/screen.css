@@ -125,6 +125,7 @@ button.lane[aria-expanded="true"] .chev { transform: rotate(90deg); color: var(-
 .ptitle { padding: 4px 8px; font-size: var(--fs-label); line-height: var(--lh-label); font-weight: 500; color: var(--ink-3); }
 .pitem { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--radius-control); background: transparent; font-size: var(--fs-body); line-height: var(--lh-body); text-align: left; cursor: pointer; }
 .pitem:hover { background: var(--hover); }
+a.pitem { color: inherit; }
 .pitem span { color: var(--ink-3); font-size: var(--fs-label); line-height: var(--lh-label); text-align: right; }
 .pitem[aria-checked="true"] { background: var(--hover); }
 .pitem[aria-checked="true"] b { font-weight: 600; }
