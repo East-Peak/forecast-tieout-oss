@@ -84,10 +84,13 @@ button.item:hover, button.item:focus-visible { background: var(--mist); outline:
 .deal .id { font-family: ui-monospace, Menlo, monospace; font-size: var(--fs-caption); line-height: var(--lh-caption); }
 .deal .r { text-align: right; }
 .deal .amt { font-weight: 600; }
-.how { font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-2); border-left: 2px solid var(--line-strong); padding-left: 10px; }
-.how dl { margin: 6px 0 0; }
-.how dt { font-weight: 500; color: var(--ink); margin-top: 6px; }
-.how dd { margin: 0; }
+.mdl { margin: 6px 0 0; font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-2); }
+.mdl dt { font-weight: 500; color: var(--ink); margin-top: 6px; }
+.mdl dd { margin: 0; }
+/* the one closed disclosure at the foot of a drawer: the method, out of the way */
+details.method { margin-top: 16px; padding-top: 8px; border-top: 1px solid var(--line); }
+details.method > summary { font-size: var(--fs-caption); line-height: var(--lh-caption); color: var(--ink-3); cursor: pointer; }
+details.method[open] > summary { margin-bottom: 4px; }
 .pill { display: inline-block; margin-left: 6px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: 999px; font-size: var(--fs-caption); line-height: var(--lh-caption); font-weight: 400; color: var(--ink-3); white-space: nowrap; cursor: help; }
 
 /* the cell and item drawers */

@@ -495,10 +495,6 @@ const actions = {
     ui.table = { ...ui.table, all: true };
     redraw();
   },
-  how() {
-    ui.how = !ui.how;
-    redraw();
-  },
   support() {
     ui.support = !ui.support;
     redraw();
@@ -523,6 +519,9 @@ document.addEventListener("click", (event) => {
 }, true);
 
 document.addEventListener("click", (event) => {
+  // the drawer's method disclosure opens by itself; this only remembers it for the next render
+  const method = event.target.closest("details.method > summary");
+  if (method) ui.how = !method.parentElement.open;
   const el = event.target.closest("[data-action]");
   // a click outside the open filter menu closes it, whatever else the click does
   const outside = ui.menu && !event.target.closest(".fwrap");

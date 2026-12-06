@@ -341,12 +341,10 @@ function renderInputBody(d) {
 }
 
 function renderInputDrawer(d) {
-  const how = ui.how
-    ? `<div class="how"><dl>${d.how.entries.map((e) => `<dt>${esc(e.label)}</dt><dd>${esc(e.text)}</dd>`).join("")}${d.how.lanes.length ? `<dt>Group estimates</dt>${lanesHtml(d.how.lanes)}` : ""}</dl></div>`
-    : "";
+  const how = `<dl class="mdl">${d.how.entries.map((e) => `<dt>${esc(e.label)}</dt><dd>${esc(e.text)}</dd>`).join("")}${d.how.lanes.length ? `<dt>Group estimates</dt>${lanesHtml(d.how.lanes)}` : ""}</dl>`;
   return `${head(d.title, d.subtitle)}<div class="rates">${d.boxes.map((b, i) => boxHtml(b, i, d)).join("")}</div>
-    <div class="small">${esc(d.window)} <button type="button" class="link" data-action="how" aria-expanded="${ui.how}">Calculation</button></div>${how}
-    ${d.toggle ? renderToggle(d.toggle) : ""}${renderFirmness(d.firmness)}${renderInputBody(d)}`;
+    <div class="small">${esc(d.window)}</div>
+    ${d.toggle ? renderToggle(d.toggle) : ""}${renderFirmness(d.firmness)}${renderInputBody(d)}${methodBlock(how)}`;
 }
 
 function renderItemDrawer(d) {
@@ -359,18 +357,16 @@ function renderItemDrawer(d) {
   if (d.hasEvidence) {
     const e = d;
     const lanes = lanesHtml(e.estimatorLanes);
-    const how = ui.how
-      ? `<div class="how">${esc(e.estimator ?? "")}<dl>${Object.entries(e.definitions)
-          .map(([k, t]) => `<dt>${esc(k.replace(/_/g, " "))}</dt><dd>${esc(t)}</dd>`)
-          .join("")}${lanes ? `<dt>Source estimates</dt>${lanes}` : ""}</dl></div>`
-      : "";
+    const how = `${e.estimator ? `<p class="small">${esc(e.estimator)}</p>` : ""}<dl class="mdl">${Object.entries(e.definitions)
+      .map(([k, t]) => `<dt>${esc(k.replace(/_/g, " "))}</dt><dd>${esc(t)}</dd>`)
+      .join("")}${lanes ? `<dt>Source estimates</dt>${lanes}` : ""}</dl>`;
     const n = e.quarters.length;
     const cols = `style="grid-template-columns:repeat(${n}, minmax(0, 1fr))"`;
     const h = (x) => `${x}%`;
     const key = e.hasLost
       ? `<span><i class="sw won"></i>won</span><span><i class="sw lost"></i>lost</span><span><i class="sw open"></i>unresolved</span>`
       : `<span><i class="sw won"></i>won</span>`;
-    body = `<div class="small">${esc(e.window)} <button type="button" class="link" data-action="how" aria-expanded="${ui.how}">Calculation</button></div>${how}
+    body = `<div class="small">${esc(e.window)}</div>
       ${d.toggle ? renderToggle(d.toggle) : ""}${renderFirmness(d.firmness)}
       <div class="chart">
         <div class="key"><h3>By quarter created</h3>${key}</div>
@@ -386,7 +382,7 @@ function renderItemDrawer(d) {
             <div class="t"><b>${s.won} won</b>${e.hasLost ? ` · ${s.lost} lost · ${s.unresolved} unresolved` : ""}</div></div>`,
         )
         .join("")}</div>
-      ${renderTable(e.table)}`;
+      ${renderTable(e.table)}${methodBlock(how)}`;
   } else {
     body = `${d.toggle ? renderToggle(d.toggle) : ""}${renderFirmness(d.firmness)}<div class="small">${esc(d.noRows)}.</div>`;
   }
@@ -404,10 +400,18 @@ const scopeLine = (notes) => (notes?.length ? `<div class="small scopeline">${no
 /** The filters the page is under, as fixed chips: the drawer's own filters are separate, and Clear there leaves these alone. */
 const pageFilters = (labels) => (labels?.length ? `<div class="fchips pagefilters"><span class="label">Page filters</span>${labels.map((l) => `<span class="chip fixed" title="Set on the page. Change it there.">${esc(l)}</span>`).join("")}</div>` : "");
 
+/**
+ * The one disclosure a drawer keeps for its method, closed and last. Its open state is remembered in `ui.how`, so
+ * a re-render (a sort, a filter) does not close it. `inner` is markup; none, no disclosure.
+ */
+export const methodBlock = (inner) => (inner ? `<details class="method"${ui.how ? " open" : ""}><summary>How this is calculated</summary>${inner}</details>` : "");
+
+const sentences = (list) => list.map((n) => `<div class="small">${esc(n.charAt(0).toUpperCase() + n.slice(1))}.</div>`).join("");
+
 function renderFigures(d) {
   const boxes = boxesHtml(d.boxes);
   return `${head(d.title, `${d.crumb} · ${d.period.name}`)}${pageFilters(d.pageFilters)}<div class="rates${d.boxes.length === 2 ? " two" : ""}">${boxes}</div>${scopeLine(d.scopeNotes)}
-    ${d.notes.map((n) => `<div class="small">${esc(n)}.</div>`).join("")}${d.lanes ? laneList(d.lanes) : ""}`;
+    ${sentences(d.notes)}${d.lanes ? laneList(d.lanes) : ""}${methodBlock(sentences(d.method))}`;
 }
 
 /** The sources a figure was added up from: each with its deals and its own value. */
@@ -424,8 +428,8 @@ function renderSeriesDrawer(d) {
     <div class="rates${d.boxes.length === 2 ? " two" : ""}">${boxes}</div>${scopeLine(d.scopeNotes)}
     ${d.composition ? renderComposition(d.composition) : ""}
     ${d.chart ? renderMonths(d.chart) : ""}
-    ${d.notes.map((n) => `<div class="small">${esc(n.charAt(0).toUpperCase() + n.slice(1))}.</div>`).join("")}${link}
-    ${tabs}${d.records ? renderTable(d.records.table, "drawer") : ""}`;
+    ${sentences(d.notes)}${link}
+    ${tabs}${d.records ? renderTable(d.records.table, "drawer") : ""}${methodBlock(sentences(d.method))}`;
 }
 
 /** The view model behind the open drawer, or null when the document has nothing for it. */

@@ -29,16 +29,35 @@ test("every mark has a tip and a name, and every mark opens a drawer with someth
 
 test("a drawer lays out its figures, its words, the precedence list and its deals", () => {
   const walk = overviewDrawerHtml(drawerFor(doc, "walk:0:close_date_out"));
-  assert.ok(walk.includes("Close date moved out of the quarter") && walk.includes('class="ov-here"') && walk.includes("<li>Won</li>") && !walk.includes("close_date") && walk.includes("add up to the figure") && !walk.includes("not in this document yet"));
+  assert.ok(walk.includes("Close date moved out of the quarter") && walk.includes('class="ov-here"') && walk.includes("<li>Won</li>") && !walk.includes("close_date") && !walk.includes("add up to the figure") && !walk.includes("not in this document yet"));
   const booked = overviewDrawerHtml(drawerFor(doc, "wf:booked"));
   assert.ok(booked.includes("Booked: closed-won deals") && booked.includes('class="dtable'));
 });
 
 test("a drawer with deal lists lays each list under its title, an empty one saying None", () => {
   const d = drawerFor(doc, "week:2025-02-09");
-  d.lists = [{ title: "Won: 1 deal, $0.01M", inline: true, line: "The listed deals add up to the figure.", table: { rows: [] } }];
+  d.lists = [{ title: "Won: 1 deal, $0.01M", line: "1 with no amount, counted as deals and left out of dollars.", table: { rows: [] } }];
   const html = overviewDrawerHtml(d);
-  assert.ok(html.includes("Won: 1 deal, $0.01M") && html.includes("add up to the figure") && html.includes("None."));
+  assert.ok(html.includes("Won: 1 deal, $0.01M") && html.includes("1 with no amount") && html.includes("None."));
+});
+
+test("a drawer's method is one closed disclosure after the tables; a list that does not tie is a visible warning", () => {
+  const walk = overviewDrawerHtml(drawerFor(doc, "walk:0:close_date_out"));
+  assert.equal([...walk.matchAll(/<details/g)].length, 1);
+  assert.match(walk, /<details class="method"><summary>How this is calculated<\/summary>/);
+  assert.ok(!/<details[^>]*open/.test(walk), "closed");
+  assert.ok(walk.indexOf("<details") > walk.lastIndexOf('class="dtable'), "after the table");
+  assert.ok(walk.endsWith("</details></aside>"), "last");
+  const inside = walk.slice(walk.indexOf("<details"));
+  assert.ok(inside.includes("Order of precedence") && inside.includes("whole change in open face value goes to one cause"));
+  assert.ok(!walk.slice(0, walk.indexOf("<details")).includes("Order of precedence"));
+  const off = structuredClone(doc);
+  off.history.bridges[0].bridge.causes.find((c) => c.cause === "won").cents += 1000000;
+  const warned = overviewDrawerHtml(drawerFor(off, "walk:0:won"));
+  assert.match(warned, /<p class="ov-note warn">The listed deals add up to /);
+  assert.ok(!warned.slice(warned.indexOf("<details")).includes("The listed deals add up to"));
+  const none = overviewDrawerHtml(drawerFor(doc, "wf:nonsense") ?? { title: "t", subtitle: "", boxes: [], notes: [], warnings: [], method: [], lists: [], table: null, list: null });
+  assert.ok(!none.includes("<details"), "no prose, no disclosure");
 });
 
 test("each burn-up month and each open-pipeline week is a full-height band, so hovering anywhere over it shows the crosshair", () => {

@@ -1,6 +1,6 @@
 // The Overview page and its drawer, laid out. Every figure, label and tip comes from overview-model.js.
 import { headline, tiles, burnUp, forecastWalk, weekly, walks, notes } from "./overview-model.js";
-import { esc, head, renderTable } from "./drawer.js";
+import { esc, head, renderTable, methodBlock } from "./drawer.js";
 
 /** A mark: a button that shows its tip on hover and focus, and opens its drawer. `data-key` brings focus back on close. */
 const mark = (id, tip, label, cls, style, inner = "") =>
@@ -92,17 +92,17 @@ export function overviewHtml(doc, { accuracyHref = "scorecard.html" } = {}) {
     <p class="ov-foot">${esc(notes(doc).footnote)}</p></main>`;
 }
 
-/** One list of deals: its title, its tie line when the drawer has several, then the table (or None). */
+/** One list of deals: its title, a line only where the table needs one (a mismatch, deals with no amount), then the table (or None). */
 const listHtml = (l) =>
-  `<h3 class="ov-lh">${esc(l.title)}</h3>${l.inline ? `<p class="ov-note">${esc(l.line)}</p>` : ""}${l.table.rows.length ? renderTable(l.table, "drawer") : `<p class="ov-note">None.</p>`}`;
+  `<h3 class="ov-lh">${esc(l.title)}</h3>${l.line ? `<p class="ov-note${l.warn ? " warn" : ""}">${esc(l.line)}</p>` : ""}${l.table.rows.length ? renderTable(l.table, "drawer") : `<p class="ov-note">None.</p>`}`;
 
-/** The drawer behind a mark: its figures, the document's words, a list of deals when the document has one. */
+/** The drawer behind a mark: its figures, a few short lines, the deals; the document's words are in the disclosure below. */
 export function overviewDrawerHtml(m) {
   const list = m.list
     ? `<div><h3>${esc(m.list.title)}</h3><ol class="ov-order">${m.list.items.map((i) => `<li${i.cause === m.list.current ? ' class="ov-here" aria-current="true"' : ""}>${esc(i.label)}</li>`).join("")}</ol></div>`
     : "";
   return `<aside class="drawer" role="dialog" aria-modal="false" aria-labelledby="dtitle">${head(m.title, m.subtitle)}
     <dl class="ov-facts">${m.boxes.map((b) => `<div><dt>${esc(b.label)}</dt><dd>${esc(b.text)}</dd></div>`).join("")}</dl>
-    ${m.notes.map((n) => `<p class="ov-note">${esc(n)}</p>`).join("")}${list}
-    ${m.table ? renderTable(m.table.table, "drawer") : ""}${m.lists.map(listHtml).join("")}</aside>`;
+    ${m.notes.map((n) => `<p class="ov-note">${esc(n)}</p>`).join("")}${m.warnings.map((n) => `<p class="ov-note warn">${esc(n)}</p>`).join("")}
+    ${m.table ? renderTable(m.table.table, "drawer") : ""}${m.lists.map(listHtml).join("")}${methodBlock(m.method.map((n) => `<p class="ov-note">${esc(n)}</p>`).join("") + list)}</aside>`;
 }
