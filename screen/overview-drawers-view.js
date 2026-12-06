@@ -43,7 +43,7 @@ function monthChart(m) {
   const shut = m.chart.filter((c) => c.closed).length;
   const cols = m.chart
     .map((c) => {
-      const h = pct(c.pct * 0.45);
+      const h = pct(c.pct * 0.34); // the tallest bar leaves room for its own label inside the plot
       const side = c.tone === "behind" ? "dn" : "up";
       const label = c.cents === null ? "" : `<span class="od-mv ${side}" style="${side === "up" ? "bottom" : "top"}:calc(50% + ${h} + 2px)">${esc(c.text)}</span>`;
       return `<button type="button" class="od-mcol${c.selected ? " here" : ""}" data-action="ov" data-ov="${esc(c.id)}" data-key="odm:${esc(c.id)}" data-tip="${esc(c.tip)}" aria-label="${esc(c.aria)}"${c.selected ? ' aria-current="true"' : ""}>

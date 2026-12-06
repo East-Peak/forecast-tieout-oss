@@ -151,7 +151,8 @@ button.od-row:hover, button.od-row:focus-visible { background: var(--hover); }
 .od-row.mv { grid-template-columns: 110px minmax(0, 1fr) 76px 64px; }
 /* the forecast: one bar in four parts, the segments stacked on a shared scale, the open deals as dots */
 .od-comp { display: flex; gap: 2px; height: 28px; border-radius: var(--radius-bar); overflow: hidden; }
-.od-part { display: block; height: 100%; background: var(--c, var(--peak)); border-radius: 0; }
+.od-part { display: block; height: 100%; border-radius: 0; }
+.od .od-part:not(.fc) { background: var(--c, var(--peak)); }
 .od-comp .od-part:hover, .od-comp .od-part:focus-visible { filter: brightness(0.92); }
 .od-legend { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .od-lg { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; align-items: baseline; }
