@@ -70,6 +70,11 @@ SERIES = {
     "lost": "Deals closed lost, by effective close date; dollars are the lost deals' last recorded amounts",
     "bookings": "New-business bookings: the won deals' amounts; a won deal with no amount is counted in `won` and apart in `won_without_amount`",
 }
+ACTIVITY_BASIS = (
+    "won and lost are counted by each deal's latest recorded outcome and its effective close date: a deal that is "
+    "reopened afterwards is not counted as lost in the earlier week, although the open balances do carry that transition; this is "
+    "the Funnel's rule, which is why the weeks tie to the Funnel"
+)
 COUNTED = ("admissions", "won", "lost")
 CAUSES = (
     "new", "won", "lost", "close_date_out", "close_date_in", "amount_increased", "amount_decreased",
@@ -378,6 +383,7 @@ def history_block(sources: dict, start: date, as_of: date) -> dict:
         "window": {"start": start.isoformat(), "as_of": as_of.isoformat()},
         "week_rule": "Monday to Sunday, clipped to the window; a week is named by its last day",
         "series": SERIES,
+        "activity_basis": ACTIVITY_BASIS,
         "daily": {"start": start.isoformat(), **{f: list(getattr(daily, f)) for f in FIELDS}},
         "weeks": rollup(daily, spans),
         "monthly": [{"month": label, **row} for (label, a, b), row in zip(months(start, as_of), rollup(daily, [(a, b) for _, a, b in months(start, as_of)]), strict=True)],

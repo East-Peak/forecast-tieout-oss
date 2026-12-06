@@ -408,3 +408,17 @@ def test_the_open_balance_at_a_week_end_is_the_balance_of_the_last_day_of_the_we
     )
     week = next(w for w in block["open_balance"]["weeks"] if w["date"] == "2025-06-22")
     assert week == od.open_balance(deals, D("2025-06-22"))
+
+
+def test_the_block_says_weekly_won_and_lost_are_by_each_deals_latest_outcome_the_funnels_rule():
+    block = od.history_block(
+        {"admitted": {}, "latest": [], "deals": bridge_world()}, FY_START, AS_OF
+    )
+    basis = block["activity_basis"]
+    for phrase in (
+        "latest recorded outcome",
+        "effective close date",
+        "reopened afterwards is not counted as lost in the earlier week",
+        "the Funnel's rule",
+    ):
+        assert phrase in basis
