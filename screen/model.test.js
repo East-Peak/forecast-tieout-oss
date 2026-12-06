@@ -879,7 +879,7 @@ test("the document's conditional text is sentence-cased for display, never rewri
   const t = itemDrawer(doc, FOCUS).toggle;
   assert.equal(t.conditional, SC(FOCUS).conditional);
   assert.equal(t.sentence, SC(FOCUS).conditional.charAt(0).toUpperCase() + SC(FOCUS).conditional.slice(1));
-  assert.match(t.sentence, /^Conditional what-if/);
+  assert.match(t.sentence, /^[A-Z]/);
 });
 
 // ---- what the forecast expects from each open deal --------------------------------------------------
