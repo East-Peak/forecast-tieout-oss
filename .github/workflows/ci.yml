@@ -20,6 +20,9 @@ jobs:
   # the screen does not wait on the engine's suite. A manual run on main itself runs everything.
   changes:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
       screen: ${{ steps.diff.outputs.screen }}
       harness: ${{ steps.diff.outputs.harness }}
@@ -33,6 +36,9 @@ jobs:
       - id: diff
         env:
           EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
           BEFORE: ${{ github.event.before }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -45,6 +51,13 @@ jobs:
             files=ALL
           else
             files="$(git diff --name-only "$base" HEAD)"
+          fi
+          # A branch is checked by a manual run and then fast-forwarded onto main: the push is the same commit and
+          # the same comparison (a manual run compares with its merge base on main, which is where main was). A
+          # commit that already has a successful run is not checked twice.
+          if [ "$EVENT" = push ] && [ "$(gh run list -R "$REPO" --workflow CI --commit "$SHA" --status success --json databaseId -q length)" != 0 ]; then
+            echo "already checked: a successful run exists for $SHA"
+            files=""
           fi
           printf 'base %s\n%s\n' "$base" "$files"
           touched() { [ "$files" = ALL ] || printf '%s\n' "$files" | grep -Eq "$1"; }
