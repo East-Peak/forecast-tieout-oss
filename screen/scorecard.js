@@ -127,7 +127,10 @@ async function fillChecks() {
     const c = checksView(await res.json());
     const slot = document.querySelector("[data-checks]");
     if (slot) slot.textContent = `${c.passing} of ${c.total}`;
-    if (slot && c.notCompared) slot.insertAdjacentHTML("afterend", `<span class="nc">${c.notCompared} not compared</span>`);
+    if (slot && c.notCompared) {
+      slot.insertAdjacentHTML("afterend", `<span class="nc">${c.notCompared} not compared</span>`);
+      slot.closest(".nav")?.classList.add("has-nc"); // the same wrapping the funnel page's sidebar gets
+    }
   } catch {
     /* the count is a convenience; the link works without it */
   }
