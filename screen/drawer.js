@@ -33,7 +33,7 @@ Object.assign(COL_WIDTH, {
 // the deal table in the drawer has 420px, not a page: these widths leave the amount in view
 // on the Deals page the segment is a short label, not the column that takes the slack
 const PAGE_WIDTH = { segment: "104px", prob: "80px" };
-const FIT_WIDTH = { id: "110px", source: "minmax(0,1.2fr)", stage: "minmax(0,1fr)", closed: "82px", created: "82px", status: "52px", cycle: "40px", amount: "62px", expected: "72px" };
+const FIT_WIDTH = { id: "110px", source: "minmax(0,1.2fr)", stage: "minmax(0,1fr)", closed: "82px", created: "82px", status: "62px", cycle: "40px", amount: "62px", expected: "72px" };
 
 export function head(title, subtitle) {
   return `<div class="dhead"><div class="grow"><div class="small">${esc(subtitle)}</div><h2 id="dtitle">${esc(title)}</h2></div>

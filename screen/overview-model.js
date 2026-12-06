@@ -662,7 +662,7 @@ function weekDrawer(doc, end) {
   const raw = doc.history.weeks.find((x) => x.end === end);
   const lists = raw.deals
     ? [["admissions", "Created"], ["won", "Won"], ["lost", "Lost"]].map(([s, name]) => ({
-        ...dealList(doc, { title: `${name}: ${dealsAnd(raw[s], raw[`${s}_cents`])}`, items: raw.deals[s], key: "cents", label: name === "Created" ? "Amount on creation" : "Amount counted", figure: raw[`${s}_cents`], count: raw[s], unpriced: raw[`${s}_without_amount`] }),
+        ...dealList(doc, { title: `${name}: ${dealsAnd(raw[s], raw[`${s}_cents`])}`, items: raw.deals[s], key: "cents", label: name === "Created" ? "Amount on the day created" : "Amount counted in the week", figure: raw[`${s}_cents`], count: raw[s], unpriced: raw[`${s}_without_amount`] }),
         inline: true,
       }))
     : [];
@@ -717,7 +717,7 @@ function walkDrawer(doc, index, cause) {
   }
   const c = b.causes.find((x) => x.cause === cause) ?? (cause === "unexplained" && b.unexplained?.cents ? { cause, label: "Unexplained", ...b.unexplained } : null);
   if (!c) return null;
-  const list = c.items && dealList(doc, { items: c.items, key: "cents", label: "Change", figure: c.cents, count: c.deals, fmt: fmtSignedMillions });
+  const list = c.items && dealList(doc, { items: c.items, key: "cents", label: "Change in open face value", figure: c.cents, count: c.deals, fmt: fmtSignedMillions });
   return base({
     title: c.label,
     subtitle: `${q.quarter.label}: ${fmtDate(q.quarter.start)} to ${fmtDate(q.quarter.end, true)}`,

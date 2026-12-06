@@ -655,7 +655,7 @@ test("a deal found nowhere is listed under its id and says it is not described",
   const d = drawerFor(withDealLists(), "walk:0:lost");
   const row = d.lists[0].table.rows[0];
   assert.equal(row.id, "GHOST");
-  assert.equal(row.cells.status.text, "Not described in this document");
+  assert.deepEqual([row.cells.status.text, row.cells.status.detail], ["Unknown", "Not described in this document"]);
   assert.equal(row.cents, -188720000);
 });
 
@@ -771,4 +771,19 @@ test("real document: the pipeline tile lists open deals whose close date is in t
   assert.equal(d.lists.length, 1);
   const closing = doc.history.bridges[1].bridge.closing.face_cents;
   assert.equal(d.lists[0].listed.ties, d.lists[0].listed.cents === closing);
+});
+
+test("every list of deals is one line a deal: five columns, the amount last, segment a filter, the full amount wording on hover", () => {
+  const d = withDealLists();
+  const tables = ["walk:0:won", "walk:0:opening", "week:2025-02-09", "tile:pipeline"].flatMap((id) => drawerFor(d, id).lists.map((l) => [id, l.table]));
+  assert.ok(tables.length >= 6);
+  for (const [id, t] of tables) {
+    assert.deepEqual(t.columns.map((c) => c.key), ["id", "source", "status", "closed", "amount"], id);
+    assert.equal(t.columns.at(-1).label, "Amount", id);
+    assert.equal(t.columns.at(-1).align, "r", id);
+    assert.ok(t.columns.at(-1).hint.length > 6, id);
+    assert.ok(t.fields.some((f) => f.id === "segment"), id);
+    assert.ok(t.rows.every((r) => !r.cells.segment), id);
+  }
+  assert.equal(drawerFor(d, "walk:0:won").lists[0].table.columns.at(-1).hint, "Change in open face value");
 });

@@ -760,27 +760,29 @@ function closedTable(doc, name, { segmentColumn = false, sources = null, segment
 
 const STATUS_WORD = { open: "Open", won: "Won", lost: "Lost", deleted: "Deleted" };
 
-/** The deals a drawer lists beside one figure: id, segment, source, status, close date and that figure (`figure` names it). */
+/** The deals a drawer lists beside one figure, one line a deal like the other drawer tables; `figure` names the amount column on hover. */
 export function listedDealsTable(deals, figure) {
   const rows = deals.map((d) => {
     const priced = typeof d.cents === "number";
     const amount = priced ? amountCell(d.cents) : { cell: { kind: "na", text: "–", reason: "No amount counted in this figure" }, cents: null };
-    const status = d.described === false ? "Not described in this document" : (STATUS_WORD[d.status] ?? "–");
+    const undescribed = d.described === false;
+    const status = undescribed ? "Unknown" : (STATUS_WORD[d.status] ?? "–");
     const source = d.source_lane ? sourceName(d.source_lane) : "–";
     const segment = d.segment ?? "–";
     return {
       id: d.id,
       cents: amount.cents,
-      cells: { id: { kind: "value", text: d.id }, segment: { kind: "value", text: segment }, source: { kind: "value", text: source }, status: { kind: "value", text: status }, closed: { kind: "value", text: d.close ? fmtDate(d.close, true) : "–" }, amount: amount.cell },
+      cells: { id: { kind: "value", text: d.id }, source: { kind: "value", text: source }, status: undescribed ? { kind: "value", text: status, detail: "Not described in this document" } : { kind: "value", text: status }, closed: { kind: "value", text: d.close ? fmtDate(d.close, true) : "–" }, amount: amount.cell },
       sort: { id: d.id, segment, source, status, closed: d.close ?? "", amount: priced ? Math.abs(d.cents) : null },
-      tags: { status },
+      tags: { segment, source, status },
     };
   });
   return makeTable({
-    columns: [COL.id, COL.segment, COL.source, { key: "status", label: "Status" }, COL.closed, { ...COL.amount, label: figure }],
+    columns: [COL.id, COL.source, { key: "status", label: "Status" }, COL.closed, { ...COL.amount, label: "Amount", hint: figure }],
     rows,
     defaultSort: { key: "amount", dir: "desc" },
     filterField: "status",
+    fields: [{ id: "segment", label: "Segment" }, { id: "source", label: "Source" }, { id: "status", label: "Status" }],
   });
 }
 
