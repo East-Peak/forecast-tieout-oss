@@ -422,3 +422,63 @@ def test_the_block_says_weekly_won_and_lost_are_by_each_deals_latest_outcome_the
         "the Funnel's rule",
     ):
         assert phrase in basis
+
+
+# ---- the bridge says what it counts --------------------------------------------------------------
+
+
+def test_an_amount_that_becomes_known_or_stops_being_known_is_its_own_cause_not_an_increase():
+    adm = [("2025-03-01", "admission")]
+    deals = world(
+        deal("first", adm, [("2025-03-01", None, "2025-07-10"), ("2025-06-05", 500, "2025-07-10")]),
+        deal("lapsed", adm, [("2025-03-01", 300, "2025-07-10"), ("2025-06-05", None, "2025-07-10")]),
+        deal("up", adm, [("2025-03-01", 100, "2025-07-10"), ("2025-06-05", 150, "2025-07-10")]),
+        deal("down", adm, [("2025-03-01", 200, "2025-07-10"), ("2025-06-05", 120, "2025-07-10")]),
+    )  # fmt: skip
+    b = od.quarter_bridge(deals, QUARTER, D("2025-05-01"), AS_OF)
+    assert causes(b) == {
+        "amount_first_recorded": (1, 50000),
+        "amount_no_longer_recorded": (1, -30000),
+        "amount_increased": (1, 5000),
+        "amount_decreased": (1, -8000),
+    }
+    labels = {c["cause"]: c["label"] for c in b["causes"]}
+    assert labels["amount_first_recorded"] == "Amount first recorded"
+    assert labels["amount_no_longer_recorded"] == "Amount no longer recorded"
+    assert b["closes"] is True
+
+
+def test_a_close_date_move_discloses_how_many_of_its_deals_also_changed_amount_outside_the_arithmetic():
+    adm = [("2025-03-01", "admission")]
+    deals = world(
+        deal("out", adm, [("2025-03-01", 300, "2025-07-01"), ("2025-06-01", 300, "2025-09-01")]),
+        deal("out_and_up", adm, [("2025-03-01", 300, "2025-07-01"), ("2025-06-01", 350, "2025-09-01")]),
+        deal("in_and_down", adm, [("2025-03-01", 400, "2025-09-01"), ("2025-06-02", 100, "2025-07-02")]),
+        deal("up", adm, [("2025-03-01", 100, "2025-07-10"), ("2025-06-05", 150, "2025-07-10")]),
+    )  # fmt: skip
+    b = od.quarter_bridge(deals, QUARTER, D("2025-05-01"), AS_OF)
+    by = {c["cause"]: c for c in b["causes"]}
+    # the whole change of a moved deal is under the move: the amount change is not split out of it
+    assert (by["close_date_out"]["deals"], by["close_date_out"]["cents"]) == (2, -60000)
+    assert by["close_date_out"]["amount_differs"] == {"deals": 1, "cents": 5000}
+    assert (by["close_date_in"]["deals"], by["close_date_in"]["cents"]) == (1, 10000)
+    assert by["close_date_in"]["amount_differs"] == {"deals": 1, "cents": -30000}
+    assert "amount_differs" not in by["amount_increased"]
+    assert b["closes"] is True  # the disclosure is outside the bridge arithmetic
+
+
+def test_the_bridge_basis_states_the_precedence_and_what_won_and_lost_are_valued_at():
+    block = od.history_block(
+        {"admitted": {}, "latest": [], "deals": bridge_world()}, FY_START, AS_OF
+    )
+    basis = block["bridge_basis"]
+    for phrase in (
+        "one cause",
+        "in this order",
+        "opening pipeline that left by closing",
+        "amount on record at the opening date",
+        "not booked dollars",
+        "whole change under the move",
+    ):
+        assert phrase in basis
+    assert block["bridge_precedence"] == [c for c in od.CAUSES]

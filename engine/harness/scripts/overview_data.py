@@ -27,10 +27,12 @@ layer that reads them once from the evidence store. Definitional choices, each s
   state at the two ends, in this order of precedence: new (it did not exist at the start); won, lost (it left the
   population by closing; a deletion still in force takes precedence as deleted); close date moved out (still open, with a
   known date outside the quarter); close date moved in (it was open with a known date outside the quarter at the start);
-  amount increased or decreased (in the population at both ends; an amount that first becomes known is an increase);
-  reopened (it was closed at the start); deleted or restored; close date became known or unknown. A deal that arrives and leaves
+  amount first recorded or no longer recorded (in the population at both ends, the amount unknown at one end and known at
+  the other); amount increased or decreased (in the population at both ends, known at both); reopened (it was closed at the start); deleted or restored; close date became known or unknown. A deal that arrives and leaves
   inside the window changes nothing and appears nowhere, as an endpoint bridge must. A change no rule explains is
-  reported as `unexplained`, never folded into another cause; the document check requires it to be zero.
+  reported as `unexplained`, never folded into another cause; the document check requires it to be zero. Won and lost are
+  valued at the amount on record at the opening date, not at booked dollars. The deals of a close date move whose amount
+  also differed between the two ends are counted beside the move (`amount_differs`, outside the bridge arithmetic).
 - The per-deal forecast (`deal_forecast_block`) exports, for every deal open at the as-of date in the forecast's open book, the
   expectation run's monthly win chance and expected cents on its current selling spell and on the path where it is lost,
   reopens and wins, with the basis of the curve it follows (`cell` or `creation`) and whether the lane's size stood in for
@@ -77,8 +79,8 @@ ACTIVITY_BASIS = (
 )
 COUNTED = ("admissions", "won", "lost")
 CAUSES = (
-    "new", "won", "lost", "close_date_out", "close_date_in", "amount_increased", "amount_decreased",
-    "reopened", "deleted_or_restored", "close_date_known_or_unknown",
+    "new", "won", "lost", "close_date_out", "close_date_in", "amount_first_recorded", "amount_no_longer_recorded",
+    "amount_increased", "amount_decreased", "reopened", "deleted_or_restored", "close_date_known_or_unknown",
 )  # fmt: skip
 CAUSE_LABELS = {
     "new": "New deals",
@@ -86,6 +88,8 @@ CAUSE_LABELS = {
     "lost": "Lost",
     "close_date_out": "Close date moved out of the quarter",
     "close_date_in": "Close date moved into the quarter",
+    "amount_first_recorded": "Amount first recorded",
+    "amount_no_longer_recorded": "Amount no longer recorded",
     "amount_increased": "Amount increased",
     "amount_decreased": "Amount decreased",
     "reopened": "Reopened",
@@ -93,6 +97,18 @@ CAUSE_LABELS = {
     "close_date_known_or_unknown": "Close date became known or unknown",
 }
 UNEXPLAINED = "unexplained"
+MOVES = ("close_date_out", "close_date_in")  # their deals' amount changes are disclosed beside them
+BRIDGE_BASIS = (
+    "a change in the balance of open face value with a CRM close date in the quarter, between two dates; not gross activity. "
+    "Each deal's whole change in open face value goes to one cause, taken from its state at the two ends, in this order "
+    "(`bridge_precedence`): new, won, lost, close date moved out, close date moved in, amount first recorded, amount no "
+    "longer recorded, amount increased, amount decreased, reopened, deleted or restored, close date became known or unknown "
+    "(a deletion still in force takes precedence over won and lost). Won and lost are opening pipeline that left by closing, "
+    "valued at the amount on record at the opening date, not booked dollars: the weekly bookings are the won deals' amounts "
+    "at their close. A deal that both moved quarter and changed amount shows its whole change under the move; the deals of a "
+    "move whose amount differed between the two ends are counted beside it (`amount_differs`), outside the bridge arithmetic. "
+    "Increases and decreases are changes between two known amounts"
+)
 
 
 class Latest(NamedTuple):
@@ -280,7 +296,9 @@ def _cause(deal: Deal, opening: date, closing: date, quarter) -> str | None:
     before, after = _selected(deal, opening, quarter), _selected(deal, closing, quarter)
     start, end = deal.status_on(opening), deal.status_on(closing)
     if before and after:
-        a, b = deal.amount_on(opening) or 0, deal.amount_on(closing) or 0
+        a, b = deal.amount_on(opening), deal.amount_on(closing)
+        if a is None or b is None:
+            return None if a is b else "amount_first_recorded" if a is None else "amount_no_longer_recorded"
         return "amount_increased" if b > a else "amount_decreased" if b < a else None
     if after:
         if start is None:
@@ -321,6 +339,7 @@ def quarter_bridge(
         "closing": [0, 0, 0],
     }  # deals with an amount, deals without, cents
     unpriced = []
+    differs = {c: [0, 0] for c in MOVES}  # deals whose own amount differed between the ends, and their net change
     for deal in deals.values():
         cents = {}
         for name, day in (("opening", opening), ("closing", end)):
@@ -336,6 +355,9 @@ def quarter_bridge(
             cause = _cause(deal, opening, end, quarter) or UNEXPLAINED
             found[cause][0] += 1
             found[cause][1] += cents["closing"] - cents["opening"]
+            if cause in MOVES and deal.amount_on(opening) != deal.amount_on(end):
+                differs[cause][0] += 1
+                differs[cause][1] += (deal.amount_on(end) or 0) - (deal.amount_on(opening) or 0)
     (first, no_first, opening_cents), (last, no_last, closing_cents) = (
         ends["opening"],
         ends["closing"],
@@ -345,7 +367,9 @@ def quarter_bridge(
         "window": {"opening_date": opening.isoformat(), "closing_date": end.isoformat()},
         "opening": {"count": first, "face_cents": opening_cents},
         "closing": {"count": last, "face_cents": closing_cents},
-        "causes": [{"cause": c, "label": CAUSE_LABELS[c], "deals": found[c][0], "cents": found[c][1]} for c in CAUSES if found[c][0]],
+        "causes": [{"cause": c, "label": CAUSE_LABELS[c], "deals": found[c][0], "cents": found[c][1],
+                    **({"amount_differs": {"deals": differs[c][0], "cents": differs[c][1]}} if c in MOVES else {})}
+                   for c in CAUSES if found[c][0]],
         "unexplained": {"deals": found[UNEXPLAINED][0], "cents": found[UNEXPLAINED][1]},
         "residual_cents": opening_cents + moved - closing_cents,
         "closes": opening_cents + moved == closing_cents,
@@ -393,7 +417,8 @@ def history_block(sources: dict, start: date, as_of: date) -> dict:
             "basis": "every commercially open new-business deal at the end of the day; the forecast's open book leaves out the deals counted here as without a lane",
         },
         "bridges": bridges,
-        "bridge_basis": "a change in the balance of open face value with a CRM close date in the quarter, between two dates; not gross activity",
+        "bridge_basis": BRIDGE_BASIS,
+        "bridge_precedence": list(CAUSES),
     }  # fmt: skip
 
 
