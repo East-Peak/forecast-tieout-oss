@@ -2822,7 +2822,7 @@ def test_the_ceiling_is_never_rebuilt_over_unavailable_load_cells():
     gone = screen_data.unavailable("no ramped head, or the stock is masked")
     s["rows"][0] = {**s["rows"][0], "load_end": gone, "load_after_admissions": gone}
     ev = nd(nd2_doc(**{CAP_ID: s}), CAP_ID)
-    assert ev["raw"]["value"] is None and "unavailable" in ev["raw"]["reason"]
+    assert ev["raw"]["value"] is None and "no load figure" in ev["raw"]["reason"]
 
 
 def pm_row(person, month, segment, started, bin_days, tenured, sourced):
