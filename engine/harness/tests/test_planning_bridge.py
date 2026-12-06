@@ -559,7 +559,7 @@ def test_a_lane_the_freeze_evidence_never_estimated_takes_todays_evidence_and_th
         assumptions=tuple(a for a in full.assumptions if a.lane != bs.MID),
     )
     b = bridge_between(thin, full)
-    assert any(bs.MID in n and "today's evidence" in n for n in b.notes)
+    assert any(bs.MID in n and "today's estimates" in n for n in b.notes)
     assert all(i.holds for i in b.reconciles())
 
 

@@ -125,6 +125,14 @@ FUNNEL_LINK = {
 }
 
 
+_SAID = {"mql": "MQL", "mqls": "MQLs", "ae": "AE", "bdr": "BDR"}
+
+
+def _say(token: str) -> str:
+    """A field name as the reader says it: 'offers_per_mql' is 'offers per MQL'."""
+    return " ".join(_SAID.get(w, w) for w in token.replace("provisional_", "").split("_"))
+
+
 def funnel_link(metric: str) -> str:
     return FUNNEL_LINK.get(metric, "other")
 
@@ -550,7 +558,7 @@ def _evidence_value(metric, plan_lane, derivs, evidence, shape):
     for d in derivs:
         a = ev(d.kind, d.lane)
         if a is None:
-            note = f"the evidence at T has no estimate of {d.kind} for {d.lane}"
+            note = f"no {_say(d.kind)} estimate for {' / '.join(parse_lane_key(d.lane).values())} as of the reporting date"
             continue
         p = a.payload
         v = None
@@ -613,12 +621,12 @@ def _evidence_value(metric, plan_lane, derivs, evidence, shape):
                 continue
         elif metric == "provisional_planned_heads" and isinstance(p, Heads):
             n = sum(r.role == dims.get("role") for r in p.requisitions)
-            note = f"the evidence has {n} requisitions of the role: heads planned by month are not one value to compare"
+            note = f"the estimate has {n} requisitions of the role, so planned headcount by month is not one value to compare"
             count += n
             continue
         if v is None:
             note = (
-                note or f"the evidence at T states no {metric} to set beside the plan's"
+                note or f"no {_say(metric)} estimate to set beside the plan's as of the reporting date"
             )
             continue
         add(a, v)
@@ -953,8 +961,8 @@ def _freeze_evidence(freeze: AssumptionSet, today: AssumptionSet):
         return merged, ""
     lanes = ", ".join(sorted({a.lane for a in added}))
     return merged, (
-        f"the evidence at the freeze date has no estimate of {len(added)} input(s) for {lanes}: "
-        "the freeze-evidence run takes today's evidence for them"
+        f"no estimate at the freeze date for {len(added)} input(s) for {lanes}, "
+        "so the freeze run uses today's estimates for them"
     )
 
 

@@ -305,8 +305,8 @@ export function forecastWalk(doc) {
   const b = bookings(doc);
   const open = doc.history?.open_balance?.as_of ?? { count: doc.deals.open.length, face_cents: sum(doc.deals.open.map((d) => d.amount_cents ?? 0)) };
   const steps = [
-    { id: "booked", label: "Booked", cents: c.closed_to_date_cents, total: true, color: "#123d2b", sub: `Closed won by ${fmtDate(doc.funnel.window.as_of)}`, tip: `${plain(defs.closed_to_date_cents ?? "Bookings of the fiscal year's months closed by the as-of date.")} Click for the deals.` },
-    { id: "open", label: "Deals open today", cents: c.from_open_deals_cents, color: "#4fa5c6", sub: `Expected from ${open.count} open deals, ${fmtMillions(open.face_cents)} face value`, tip: `${plain(defs.from_open_deals_cents ?? "Expected bookings this fiscal year from the deals open at the as-of date.")} Click for the open deals.` },
+    { id: "booked", label: "Booked", cents: c.closed_to_date_cents, total: true, color: "#123d2b", sub: `Closed won by ${fmtDate(doc.funnel.window.as_of)}`, tip: `${lead(defs.closed_to_date_cents ?? "Bookings of the fiscal year's months closed by the as-of date.")} Click for the deals.` },
+    { id: "open", label: "Deals open today", cents: c.from_open_deals_cents, color: "#4fa5c6", sub: `Expected from ${open.count} open deals, ${fmtMillions(open.face_cents)} face value`, tip: `${lead(defs.from_open_deals_cents ?? "Expected bookings this fiscal year from the deals open at the as-of date.")} Click for the open deals.` },
     { id: "new", label: "Deals not yet created", cents: c.from_future_pipeline_not_yet_created_cents, color: "#f48d2f", sub: "Depends on future pipeline", tip: "Expected bookings this fiscal year from deals not yet created at the as-of date. Click for the figures." },
     { id: "reopen", label: "Lost deals reopening", cents: c.from_lost_deals_reopening_cents, color: "#c16bc6", sub: "Lost deals expected to reopen and win", tip: "Expected bookings this fiscal year from deals lost before the as-of date that reopen and win. Deals open today are counted separately. Click for the figures." },
   ];
@@ -569,6 +569,9 @@ export function plain(text) {
   const cap = s.charAt(0).toUpperCase() + s.slice(1);
   return /[.!?]$/.test(cap) ? cap : `${cap}.`;
 }
+
+/** The first sentence of a document definition as tip text: the tip leads, the drawer keeps the rest. */
+const lead = (text) => plain(String(text).split(/\.\s/)[0]);
 
 const base = (d) => ({ subtitle: "", boxes: [], notes: [], table: null, lists: [], list: null, listed: null, ...d, notes: (d.notes ?? []).map(plain) });
 

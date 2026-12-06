@@ -105,13 +105,13 @@ PARTS = (
 OUTCOMES = ("won", "lost", "censored")
 STATUSES = ("unavailable", "substituted")
 SUBSTITUTED_MARK = "the freeze-evidence run could not run from today's state"
-ROW_BASIS = "each row is one deal's first spell, from the creation date, in a model lane beneath the plan lane"
+ROW_BASIS = "each row is one deal's first sales attempt, counted from its creation date, in a modeled segment and source beneath the one the plan states"
 DEFINITIONS = {
-    "won": "closed Won, with the closing recorded by the as-of knowledge time and on or before the censor date",
+    "won": "closed Won, with the close recorded as of the as-of date and on or before the censor date",
     "lost": "closed Lost, on the same terms as won",
-    "censored": "not resolved within the observation window (still open, deleted, or closed after the censor date); not necessarily open at the as-of date",
-    "raw_resolved_rate": "won over won plus lost among the rows; a count, not the model's estimate",
-    "modeled_rate": "the exposure-weighted average over the model lanes of each lane's pooled cumulative-incidence win rate; compare with the raw rate only through the estimator block",
+    "censored": "unresolved within the observation window because the deal is still open, deleted, or closed after the censor date. It is not necessarily open at the as-of date",
+    "raw_resolved_rate": "won deals divided by won plus lost deals among the rows. This is observed history, not the model's estimate",
+    "modeled_rate": "the model's estimated win rate: an exposure-weighted average, across the segments and sources the model covers, of each one's pooled cumulative-incidence win rate. Compare it with the observed rate only through the estimator details",
 }
 EVIDENCE_METRICS = {
     "win_rate": ("modeled_rate", "rate"),
@@ -126,48 +126,48 @@ WEIGHT_TOLERANCE = {
 MONTHLY_REASONS = {
     "target": "the plan states no bookings target for the month",
     "plan_implied": "the plan run covers neither measured nor forecast bookings for the month",
-    "forecast": "the run covers neither measured nor forecast bookings for the month",
+    "forecast": "the forecast covers neither measured nor forecast bookings for the month",
     "total": "a segment has no figure for the month",
 }
 COMPOSITION_DEFINITIONS = {
-    "closed_to_date_cents": "bookings of the fiscal year's months closed by the as-of date, as measured",
-    "from_open_deals_cents": "expected bookings this fiscal year from the deals open at the as-of date, in their current selling spell or after a later loss in the run, a reopening and a win (the engine books both in the open pipeline); deals already lost before the as-of date are not in it",
-    "from_open_deals_current_spell_cents": "the part of from_open_deals_cents expected from the deals open at the as-of date winning in their current selling spell: the sum of the open deal rows' expected_cents_current_spell_fiscal_year",
-    "from_open_deals_after_reopen_cents": "the part of from_open_deals_cents expected from the deals open at the as-of date that the run loses, reopens and wins: the sum of the open deal rows' expected_cents_after_reopen_fiscal_year",
-    "from_future_pipeline_cents": "expected bookings this fiscal year the engine books as new production: deals not yet created at the as-of date plus deals already lost before the as-of date and not back by it that reopen and win",
-    "from_future_pipeline_not_yet_created_cents": "the part of from_future_pipeline_cents from deals not yet created at the as-of date",
-    "from_lost_deals_reopening_cents": "the part of from_future_pipeline_cents from deals lost before the as-of date and not back by it that reopen and win; the open deal rows do not include them",
-    "from_open_deals_currently_open_cents": "deprecated alias of from_open_deals_current_spell_cents, kept for one release",
-    "from_reopen_expectation_cents": "deprecated alias of from_open_deals_after_reopen_cents, kept for one release; it does not cover deals lost before the as-of date (see from_lost_deals_reopening_cents)",
+    "closed_to_date_cents": "bookings measured for the fiscal year's months closed by the as-of date",
+    "from_open_deals_cents": "expected bookings this fiscal year from deals open at the as-of date. This covers deals that win in their current sales attempt and deals that are lost, reopen and win later in the forecast, both of which the forecast books in the open pipeline. Deals already lost before the as-of date are not included",
+    "from_open_deals_current_spell_cents": "the part of the open-deal expectation from deals open at the as-of date that win in their current sales attempt. It is the sum of the open deal rows' expected bookings on the current attempt",
+    "from_open_deals_after_reopen_cents": "the part of the open-deal expectation from deals open at the as-of date that the forecast loses, reopens and wins. It is the sum of the open deal rows' expected bookings after reopening",
+    "from_future_pipeline_cents": "expected bookings this fiscal year that the forecast books as new production: deals not yet created at the as-of date, plus deals lost before the as-of date and not back by it that reopen and win",
+    "from_future_pipeline_not_yet_created_cents": "the part of the new-production expectation from deals not yet created at the as-of date",
+    "from_lost_deals_reopening_cents": "the part of the new-production expectation from deals lost before the as-of date and not back by it that reopen and win. The open deal rows do not include them",
+    "from_open_deals_currently_open_cents": "older name for the open-deal part expected in the current sales attempt, kept for one release",
+    "from_reopen_expectation_cents": "older name for the open-deal part expected after reopening, kept for one release. It does not cover deals lost before the as-of date, which are in the lost-deals-reopening part",
     "part_month_actual_cents": "measured bookings of a month still open at the as-of date, zero when the as-of date is a month end",
 }
 CYCLE_DEFINITIONS = {
-    "modeled_days": "the exposure-weighted average over the model lanes of each lane's median day of the supported win mass: the first day, from creation, by which half of the win incidence at the lane's support limit has accrued (the forecast's tail beyond the limit is not in it)",
-    "raw_won_cycle_days": "median and mean days from creation to close of the won deals in the cohort; resolved wins only; a count of days, not the model's estimate",
+    "modeled_days": "the model's estimated median time to win: an exposure-weighted average, across the segments and sources the model covers, of each one's median day of supported win incidence. That is the first day from creation by which half of the win incidence at the support limit has accrued. The forecast's tail beyond the limit is not included",
+    "raw_won_cycle_days": "median and mean days from creation to close of the won deals in the cohort. Resolved wins only, so this is observed history, not the model's estimate",
 }
-PLAN_CYCLE_BASIS = "the synthetic plan's value is the median days from creation to close of the deals closed-won in the prior fiscal year, at segment and source group (at segment alone where the group has fewer than 4 wins)"
-MODELED_CYCLE_BASIS = "median day of supported win mass: each model lane's median of its pooled win incidence up to its support limit, exposure-weighted across the lanes"
-CYCLE_NOT_COMPARABLE = "the plan's figure is a median over closed-won deals' days and the modeled figure a median over supported win incidence by lane, so they are not the same statistic"
+PLAN_CYCLE_BASIS = "synthetic plan: the prior fiscal year's median days from creation to close of closed-won deals, by segment and source group. Groups with fewer than 4 wins use the segment median"
+MODELED_CYCLE_BASIS = "estimated median time to win: each modeled segment and source takes the median of its pooled win incidence up to its support limit, and the results are exposure-weighted"
+CYCLE_NOT_COMPARABLE = "the plan's figure is the median days of closed-won deals. The modeled figure is a median over supported win incidence by segment and source, so the two are different statistics"
 ADDITIVE_REASON = (
-    "each what-if is computed alone on the evidence forecast; two cannot be summed"
+    "each what-if is computed alone on the model-estimate forecast, so two cannot be summed"
 )
 COMPOUND_LABELS = {
     "provisional_ramp_days": "the plan's {role} ramp schedule",
     "provisional_planned_heads": "the plan's monthly headcount",
 }
-SCALAR_LABEL = "conditional what-if: this assumption set to the plan's value, everything else held at the evidence"
+SCALAR_LABEL = "what-if: this assumption set to the plan's value, with everything else at the model's estimate"
 SIZE_DEFINITIONS = {
-    "modeled_cents": "the exposure-weighted average over the model lanes of each lane's expected booked dollars per win (ordinary mean and large-deal share, pooled along the lane hierarchy)",
-    "raw_won_amount_cents": "mean and median amount booked at the close, over the won deals in the estimator's trailing window; a count of dollars, not the model's estimate",
+    "modeled_cents": "the model's estimated average deal size: an exposure-weighted average, across the segments and sources the model covers, of each one's expected booked dollars per win (ordinary mean and large-deal share, pooled along the hierarchy)",
+    "raw_won_amount_cents": "mean and median amount booked at the close, over the won deals in the estimator's trailing window. This is observed history, not the model's estimate",
 }
-SIZE_ROW_BASIS = "each row is one deal won in the window, in the lane it was in at the close, at the amount effective at the close, as known at the as-of knowledge cutoff"
-EXPECTED_BY_DEAL_BASIS = "each open deal row carries the expectation run's chance that the deal books a win in a month of the fiscal year still ahead (win_probability_fiscal_year) and the cents that books (expected_cents_fiscal_year: the chance in each month times the amount the engine books, the recorded amount at the lane's booked-to-recorded ratio), split into the current selling spell and after a later loss, reopening and win; win_probability_ever is omitted because the forecast's horizon ends before every deal has resolved, so a chance of ever winning would rest on the assumed tail"
+SIZE_ROW_BASIS = "each row is one deal won in the window, in the segment and source it was in at the close, at the amount in effect at the close, as known at the as-of date"
+EXPECTED_BY_DEAL_BASIS = "each open deal's chance of winning in the months of the fiscal year still ahead, and the expected bookings from it. Expected bookings are that chance in each month times the amount the forecast books, which is the recorded amount at the booked-to-recorded ratio of the deal's segment and source. Both are split into the current sales attempt and the path where the deal is lost, reopens and wins. A chance of ever winning is left out because the forecast's horizon ends before every deal has resolved, so it would rest on the assumed tail"
 DEAL_DEFINITIONS = {
     "closed_won": "every deal won in the fiscal year to the as-of date, in the lane it held at the close; amount_cents is the latest amount recorded by the knowledge time, which the snapshot counts; amount_at_close_cents is the amount in effect at the close, which the deal size estimate books; recorded_amount_cents is the amount on record at the last monthly landmark before the close, null when the deal was not open at one",
     "open": "every deal open at the as-of date; amount_cents is the amount on record by the knowledge time, null (with amount: unavailable) when none is recorded; win_probability_fiscal_year and expected_cents_fiscal_year are the expectation run's chance that the deal books a win in the months of the fiscal year still ahead and the cents that books, either in its current selling spell (the *_current_spell_* keys) or after the run loses it, it reopens and wins (the *_after_reopen_* keys; the total is their sum); expected_uses_lane_average_size is true where the engine books the lane's expected deal size because no amount is recorded",
     "reconciliation": "closed_won_rows_cents counts wins in months closed by the as-of date and reconciles to the grid's closed to date; wins in the open month are reported apart",
 }
-FORECAST_RANGE_REASON = "the forecast is an expectation run; the engine's simulation quantiles are not part of the bridge"
+FORECAST_RANGE_REASON = "the forecast is an expected value, so the engine's simulation quantiles are not part of the bridge"
 
 
 def unavailable(reason: str) -> dict:
@@ -342,19 +342,20 @@ def bridge_blocks(b: GapBridge) -> dict:
 
 
 SENSITIVITY_NOTE = (
-    "each figure from complete bridge runs in which one pooling family at a time has every fitted prior strength "
-    "moved to an end of its own 95% profile interval (borrow_least: the low end, a thin lane leans less on its "
-    "parent; borrow_most: the high end) and everything else stays at its best. Within a family the choice is "
-    "applied top down, so a lane beneath an already-moved parent is refitted around that parent's moved value and "
+    "sensitivity tests vary one pooling family at a time. Each figure comes from complete bridge runs in which every "
+    "fitted prior strength of that family is moved to an end of its own 95% profile interval (the least-influence "
+    "run uses the low end, so a thin segment and source leans less on its parent; the most-influence run uses the "
+    "high end), with everything else at its best. Within a family the choice is "
+    "applied top down, so a segment and source beneath an already-moved parent is refitted around that parent's moved value, and "
     "its endpoint is that of the interval fitted given the moved parent, not the endpoint its best run recorded. "
-    "An item's three values come from the family that feeds its own estimate; an item whose own estimate has no "
-    "fitted strength to move is not_varied. These are three values, not a confidence interval and not a bound: an "
+    "An item's three values come from the family that feeds its own estimate. An item whose own estimate has no "
+    "fitted strength to move is marked not varied. The three values are not a confidence interval or a bound, because an "
     "item's dollars need not move in one direction with the strength. An end where no strength of the family "
-    "moved is unchanged (equal to best, not a second estimate). An end that is the open end of the interval is "
-    "the search bound, not an estimate (0.5 or 100,000): such a strength leans wholly on its parent (the high "
-    "end) or on its own history alone (the low end), and borrow_most_at_bound and borrow_least_at_bound count, "
+    "moved is unchanged: it equals the best run and is not a second estimate. An end that is the open end of the interval is "
+    "the search bound, not an estimate (0.5 or 100,000). Such a strength leans wholly on its parent (the high "
+    "end) or on its own history alone (the low end), and the at-bound counts give, "
     "over the family's strengths that moved, how many sat on that bound. A triple whose runs could forecast "
-    "different lanes says what differs in coverage_differs"
+    "different segments and sources says what differs in its coverage note"
 )
 
 
@@ -367,7 +368,7 @@ def _triple(t) -> dict:
         if name in t.unchanged:
             return {
                 "status": "unchanged",
-                "reason": "no strength of the family moved at this end: the run is the best run",
+                "reason": "no strength of the family moved at this end, so the run is the best run",
             }
         return _triple_cell(getattr(t, name))
 
@@ -751,18 +752,18 @@ def evidence_by_item(b: GapBridge, supplied: dict) -> dict:
 
 MQL_BASIS = {
     "plan": "opportunities created per MQL, as the plan states it for the source, over no stated window",
-    "modeled": "per model lane, offers (demand episodes offered to sales) per MQL of the same months, pooled toward the segment and over the sources by gamma-Poisson, over the 12 months ending two months before the newest closed month (a same-month flow ratio, not lagged or cohorted: an MQL is not followed to its opportunity), divided by that lane's offers per admission over the newest 12 closed months; exposure-weighted over the lanes",
-    "not_comparable": "the plan states opportunities per MQL; the model's figure is a same-month offers-per-MQL flow ratio brought down to opportunities by a second ratio over a different window, and pooled, so it is not an opportunity cohort followed from its MQLs",
+    "modeled": "estimated opportunities per MQL, built from flow ratios that do not follow MQL cohorts. Per segment and source, it takes offers (demand episodes offered to sales) per MQL of the same months, pooled toward the segment and across sources by gamma-Poisson, over the 12 months ending two months before the newest closed month. It divides that by the segment and source's offers per admission over the newest 12 closed months, then weights the result by exposure. The ratio is same-month, not lagged or cohorted, so an MQL is not followed to its opportunity",
+    "not_comparable": "the plan and the model measure this differently. The plan states opportunities per MQL. The model's figure is a same-month offers-per-MQL flow ratio, brought down to opportunities by a second ratio over a different window and pooled, so it does not follow an opportunity cohort from its MQLs",
 }
 SOURCING_BASIS = {
     "plan": "opportunities sourced per ramped {role} person-month in the segment, as the plan states it, ramped under the plan's own ramp",
-    "modeled": "opportunities sourced by {role}s of the segment in person-months lying wholly past tenure month 12 (tenure month 13 on), over those person-months, in the newest 12 closed months, then pooled toward the other segments by gamma-Poisson (the aggregate rate)",
-    "not_comparable": "the plan's rate is per ramped person-month under its own ramp curve; the model's counts only months wholly past tenure month 12 and pools the segment toward the others",
+    "modeled": "estimated opportunities sourced per ramped {role} person-month, from the newest 12 closed months. It counts only {role} person-months lying wholly past tenure month 12 (tenure month 13 on), divides the opportunities sourced by those person-months, then pools the segment toward the other segments by gamma-Poisson (the aggregate rate)",
+    "not_comparable": "the plan's rate is per ramped person-month under its own ramp curve. The model's counts only months wholly past tenure month 12 and pools the segment toward the others",
 }
 HEADS_BASIS = {
-    "plan": "the plan's stated heads for the role and segment by month: the value of the latest plan line on or before the month's end (the item's plan value is the last month's)",
-    "modeled": "heads employed at each month's last day: from the roster for months closed by the as-of date, and for later months the evidence forecast's expected heads at period end (AE teams only)",
-    "not_comparable": "the evidence has no single heads value to set beside the plan's: the monthly rows set planned heads beside employed heads",
+    "plan": "the plan's stated headcount for the role and segment by month: the value of the latest plan line on or before the month's end. The item's plan value is the last month's",
+    "modeled": "headcount at each month's last day: from the roster for months closed by the as-of date, and for later months the forecast's expected headcount at period end (AE teams only)",
+    "not_comparable": "the estimate has no single headcount to set beside the plan's. The monthly rows set planned headcount beside employed headcount",
 }
 
 
@@ -826,17 +827,17 @@ def _no_opportunities(x: dict):
 def _offer_ratio_sentence(support: list[dict]) -> str:
     if not support:
         return ""
-    per_lane = "; ".join(
+    per_lane = ". ".join(
         f"{x['lane']}: "
         + (
             "the team fallback applied"
             if x["group"] == "its team"
-            else "the lane's own ratio"
+            else "its own ratio"
         )
-        + ("; the ratio was floored at 1" if x["floored_at_one"] else "; not floored")
+        + (", floored at 1" if x["floored_at_one"] else ", not floored")
         for x in support
     )
-    return f". Offers per admission is the lane's own arrivals over admissions when it has at least {THIN_ADMISSIONS:g} admissions in the window, else its team's, and is never below 1. Per lane, {per_lane}"
+    return f". Offers per admission is the segment and source's own arrivals over admissions when it has at least {THIN_ADMISSIONS:g} admissions in the window, else its team's, and is never below 1. By segment and source, {per_lane}"
 
 
 def _mql_block(item: Item, s: dict) -> dict:
@@ -879,7 +880,7 @@ def _mql_block(item: Item, s: dict) -> dict:
         },
         "offers_per_admission": {
             **_ratio(
-                "offers over admissions in the offers-per-admission window, neither capped at 1 nor the team fallback",
+                "offers divided by admissions in the offers-per-admission window, before any cap at 1 or team fallback",
                 _sum(recent, "offers"),
                 _sum(recent, "admissions"),
             ),
@@ -890,15 +891,15 @@ def _mql_block(item: Item, s: dict) -> dict:
         lanes,
         method="gamma_poisson_flow_ratio",
         rate="offers per MQL over offers per admission",
-        aggregation="exposure-weighted average over the model lanes with an estimate (exposure: MQLs in the window)",
+        aggregation="exposure-weighted average over the segments and sources with an estimate (exposure: MQLs in the window)",
     )
     dropped = [x["lane"] for x in estimate["lanes_excluded"]]
     estimator |= {
         "weights_renormalized": bool(dropped),
         "lanes_without_weight": dropped,
-        "weights_note": "the weights are renormalized over the lanes that have an estimate; the lanes without one carry no weight"
+        "weights_note": "the weights are renormalized over the segments and sources that have an estimate, and those without one carry no weight"
         if dropped
-        else "every model lane has an estimate: the weights are each lane's share of the MQLs in the window",
+        else "every segment and source has an estimate, so the weights are each one's share of the MQLs in the window",
     }
     support = [
         {"lane": x["lane"], **x["offer_ratio_support"]}
@@ -919,7 +920,7 @@ def _mql_block(item: Item, s: dict) -> dict:
 def _sourcing_block(item: Item, s: dict) -> dict:
     rows, role = s["rows"], "BDR" if "bdr" in item.metric else "AE"
     raw = _ratio(
-        "opportunities sourced in whole-tenured person-months over those person-months, the segment's newest 12 closed months",
+        "opportunities sourced in whole-tenured person-months divided by those person-months, over the segment's newest 12 closed months",
         _sum(rows, "opportunities_sourced_by_tenured"),
         _sum(rows, "tenured_person_months"),
     )
@@ -949,16 +950,16 @@ def _heads_block(item: Item, s: dict) -> dict:
 
 CAPACITY_BASIS = {
     "plan": "open deals one ramped AE carries, as the plan states it for the segment's team, with ramped AEs counted under the plan's own carry ramp",
-    "modeled": "open deals per ramped AE a team carries when capacity binds: an upper-middle quantile of the month-end open deals per ramped AE over the team's admission-constrained months (demand waiting or expired for capacity, admissions positive, no departure overhang), kept within the median month-end load and the median load after admissions; ramped AEs are counted under the engine's carry ramp (options.ceiling.carry_ramp)",
+    "modeled": "estimated open deals per ramped AE when capacity limits admissions. It takes an upper-middle quantile of the month-end open deals per ramped AE over the team's admission-constrained months (demand waiting or expired for capacity, admissions positive, no departure overhang), kept within the median month-end load and the median load after admissions. Ramped AEs are counted under the model's carry ramp setting",
 }
 RAMP_BASIS = {
-    "plan": "days from a start until the plan's AE is ramped: output is zero before and full from the first tenure month whose midpoint is past the stated days",
-    "modeled": "the midpoint of the first tenure month whose fitted sourcing weight reaches 0.5; the weights are ratios of each tenure bin's per-day sourcing rate to the tenured rate (Poisson on person-months with a segment effect and a ridge), repeated over the bin's months",
-    "not_comparable": "the plan's days is where a step ramp turns on; the model's is the midpoint of the first month a graded fitted curve reaches half its tenured rate, so the two are different readings of a curve",
+    "plan": "days from a start until the plan's AE is ramped. Output is zero before and full from the first tenure month whose midpoint is past the stated days",
+    "modeled": "estimated ramp time: the midpoint of the first tenure month whose fitted sourcing weight reaches 0.5. The weights are ratios of each tenure bin's per-day sourcing rate to the tenured rate (Poisson on person-months with a segment effect and a ridge), repeated over the bin's months",
+    "not_comparable": "the plan's days is where a step ramp turns on. The model's is the midpoint of the first month a graded fitted curve reaches half its tenured rate, so the two are different readings of a curve",
 }
 SLIP_BASIS = {
     "plan": "days a hire starts after its requisition's planned start, as the plan states it for the role: a point value applied to every requisition of the role",
-    "modeled": "the median start delay of the role's requisitions (all roles' where the role has fewer than 5 completed hires): Kaplan-Meier time from planned start to start, requisitions still open censored at their wait so far; the median is the first day by which survival is 0.5 or less",
+    "modeled": "estimated median hiring delay, counting requisitions still open. Roles with fewer than 5 completed hires use all roles' requisitions. It is the Kaplan-Meier time from planned start to start, with open requisitions censored at their wait so far, and the median is the first day by which survival is 0.5 or less",
 }
 
 
@@ -973,7 +974,7 @@ def _carry_ramp(plan: tuple | None, modeled: tuple | None, modeled_source: str) 
     )
     return {"plan": list(plan_weights),
             "plan_source": "the plan's stated AE ramp, a step curve (0 before, 1 from the first tenure month past the stated days)" if stated
-            else "the option default carry ramp: the plan states no AE ramp",
+            else "the default carry ramp setting, because the plan states no AE ramp",
             "modeled": None if modeled is None else list(modeled), "modeled_source": modeled_source, "identical": identical}  # fmt: skip
 
 
@@ -1014,11 +1015,11 @@ def _capacity_block(item: Item, s: dict) -> dict:
     else:
         raw |= {
             "value": None,
-            "reason": "a constrained month has an unavailable load cell: the ceiling cannot be rebuilt from the rows"
+            "reason": "a constrained month has no load figure, so the ceiling cannot be rebuilt from the rows"
             if est["status"] == "estimated" and used
             else est["reason"] or f"the ceiling is {est['status']}",
         }
-    how = f"the {est['quantile']} quantile of the constrained months' month-end open deals per ramped AE, kept within [median month-end load, median load after admissions]; the highest month-end load seen outside a departure overhang is {est['observed_upper_tail']}"
+    how = f"the {est['quantile']} quantile of the constrained months' month-end open deals per ramped AE, kept within the median month-end load and the median load after admissions. The highest month-end load seen outside a departure overhang is {est['observed_upper_tail']}"
     basis = {
         **CAPACITY_BASIS,
         "not_comparable": (
@@ -1041,7 +1042,7 @@ def _ramp_block(item: Item, s: dict) -> dict:
     observed, est = s["person_months"], s["estimator"]
     n_bins = len(s["bins"])
     raw = {
-        "formula": "person-month observations' days by tenure bin, in months; each bin's opportunities per person-month, in months lying wholly in the bin, over the tenured rate, is its raw ratio",
+        "formula": "person-month observations' days by tenure bin, in months. Each bin's raw ratio is its opportunities per person-month, over months lying wholly in the bin, divided by the tenured rate",
         "person_months_by_bin": [
             sum(r["tenure_bin_days"][b] for r in observed) / DAYS_PER_MONTH
             for b in range(n_bins)
@@ -1072,7 +1073,7 @@ def _slip_block(item: Item, s: dict) -> dict:
     found = raw["km_median_days"] is not None
     unidentified = (
         item.evidence_note
-        or "the Kaplan-Meier survival never reaches one half in the follow-up: the median is not identified"
+        or "the Kaplan-Meier survival never reaches one half in the follow-up, so the median is not identified"
     )
     return _nondeal(
         item, "requisitions", rows, raw, s["window"], {**SLIP_BASIS, "not_comparable": unidentified},
@@ -1115,8 +1116,8 @@ def _compound(item: Item) -> tuple[str, list[dict], str, bool] | None:
     if item.curves:
         role = parse_lane_key(item.plan_lane).get("role", "")
         defaulted = [c for c in item.curves if "option default" in c.source]
-        baseline = "the evidence forecast (run D)" + "".join(
-            f"; its {c.curve} baseline is the {c.source}" for c in defaulted
+        baseline = "the forecast on the model's estimates" + "".join(
+            f". Its {c.curve} baseline is the {c.source}" for c in defaulted
         )
         changed = [
             {
@@ -1137,13 +1138,13 @@ def _compound(item: Item) -> tuple[str, list[dict], str, bool] | None:
         changed = [
             {
                 "series": "planned heads by month and requisition",
-                "note": "the plan's monthly series is applied; the item's plan value is its last month only and the evidence has no single value to set beside it",
+                "note": "the plan's monthly series is applied. The item's plan value is its last month only, so the estimate has no single value to set beside it",
             }
         ]
         return (
             COMPOUND_LABELS[item.metric],
             changed,
-            "the evidence forecast (run D)",
+            "the forecast on the model's estimates",
             True,
         )
     return None
@@ -1171,10 +1172,10 @@ def scenario_block(b: GapBridge, item: Item | None, legacy: bool = False) -> dic
         label, changed, baseline, holds = compound
         shown |= {"plan_value": None, "evidence_value": None}
         shown.pop("modeled_rate", None)
-        conditional = f"conditional what-if: {label} laid over {baseline}, everything else held at the evidence"
+        conditional = f"what-if: {label} laid over {baseline}, with everything else at the model's estimate"
     else:
         label = conditional = SCALAR_LABEL
-        changed, baseline, holds = None, "the evidence forecast (run D)", True
+        changed, baseline, holds = None, "the forecast on the model's estimates", True
     return {
         "kind": "compound" if compound else "scalar",
         "label": label,
@@ -3643,7 +3644,7 @@ def _mql_pool(s, options, mature: list[int], wanted: set[str], found) -> dict:
             mine.append({**x, "parent": a.provenance.parent, "weight_on_parent": w, "pooled_value": a.payload.per_mql,
                          "implied_parent_rate": (a.payload.per_mql - (1 - w) * own) / w if w else None})  # fmt: skip
     other = [x for x in pool if x["lane"] not in wanted]
-    return {"method": "gamma-Poisson on offers over MQLs, shrunk from each lane toward its parent; the parent's rate comes from every MQL-driven lane beneath it",
+    return {"method": "gamma-Poisson on offers over MQLs, shrunk from each segment and source toward its parent. The parent's rate comes from every MQL-driven segment and source beneath it",
             "lanes": mine, "other_lanes": other,
             "other_lanes_total": {"offers": sum(x["offers"] for x in other), "mqls": sum(x["mqls"] for x in other)}}  # fmt: skip
 
@@ -3670,7 +3671,7 @@ def _mql_input(mid, item: Item, options) -> dict:
                 {
                     "lane": lane,
                     "unavailable": why
-                    or "the evidence has no offers-per-MQL estimate for the lane",
+                    or "the model has no offers-per-MQL estimate for this segment and source",
                 }
             )
             continue
@@ -3820,7 +3821,7 @@ def _heads_input(b: GapBridge, mid, plan, fc, item: Item) -> dict:
             "snapshot_heads": int(sum(s.heads.values[s.teams.index(team_of[sg]), s.months.index(label)] for sg in reached)) if seen and last <= T else None,
         })  # fmt: skip
     window = {"as_of": str(T), "known_at": K, "plan_lines": len(lines), "roster_through": str(T),
-              "projection": "the evidence forecast (run D): expected heads at each period's last day, AE teams only"}  # fmt: skip
+              "projection": "the forecast on the model's estimates: expected headcount at each period's last day, AE teams only"}  # fmt: skip
     return {"rows": rows, "window": window}
 
 
@@ -3893,7 +3894,7 @@ def _capacity_rows(
                      "admitted": bool(admitted), "demand_pressed": pressed, "departure_overhang": bool(fell[m]),
                      "usable": bool(usable), "used_for_ceiling": m in used})  # fmt: skip
     selection = {"queue_known": queue_known, "exits_known": exits_known, "overhang_months": opts.overhang_months,
-                 "rule": "constrained = usable and demand pressed (queue_end positive when no queue cell is masked in the team's history, or a capacity exit when none is masked) and admissions or reopenings positive and no fall in heads this month or the months before"}  # fmt: skip
+                 "rule": "a month counts as constrained when it is usable, demand is pressed (the month-end queue is positive when no queue cell is masked in the team's history, or there is a capacity exit when none is masked), admissions or reopenings are positive, and headcount has not fallen in this month or the months before"}  # fmt: skip
     return rows, selection
 
 
