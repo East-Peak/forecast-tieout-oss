@@ -378,6 +378,16 @@ def quarter_bridge(
     }  # fmt: skip
 
 
+EVIDENCE_OPEN_BASIS = (
+    "the same week ends read by the evidence layer's own open-deal query (not this module's predicate, nor its amount reading), kept to the same "
+    "population: the new-business opportunities of this block; count and the face value of the known amounts on record"
+)
+
+
+def _evidence_part(weeks_read) -> dict:
+    return {} if weeks_read is None else {"evidence_weeks": weeks_read, "evidence_basis": EVIDENCE_OPEN_BASIS}
+
+
 # ---- the block -----------------------------------------------------------------------------------
 
 
@@ -416,6 +426,7 @@ def history_block(sources: dict, start: date, as_of: date) -> dict:
             "weeks": [open_balance(deals, b) for _, b in spans],
             "as_of": open_balance(deals, as_of),
             "basis": "every commercially open new-business deal at the end of the day; the forecast's open book leaves out the deals counted here as without a lane",
+            **_evidence_part(sources.get("evidence_open")),
         },
         "bridges": bridges,
         "bridge_basis": BRIDGE_BASIS,
@@ -565,11 +576,27 @@ def lane_coverage(deals, lanes) -> dict[str, tuple]:
     return {opp: tuple(runs) for opp, runs in found.items()}
 
 
+def evidence_open_balances(store, days, known_at: datetime, ids: set) -> list[dict]:
+    """The open deals at the end of each of `days`, from the evidence layer's own queries (`AsOf.open_ids`, and each open
+    deal's `AsOf.field_at` for its Amount on that day), kept to `ids`, the new-business opportunities of the history block:
+    the count and the face value of the known amounts. Nothing of this module's own open predicate or amount reading is
+    used. (`asof_opportunity`'s amount is the latest one, not the one on that day, so it cannot stand in for `field_at`.)"""
+    out = []
+    for day in days:
+        asof = make_asof(store, day, known_at)
+        open_ids = sorted(set(asof.open_ids()) & ids)
+        amounts = [asof.field_at("Opportunity", i, "Amount").value for i in open_ids]
+        out.append({"date": day.isoformat(), "count": len(open_ids),
+                    "face_cents": sum(round(float(v) * 100) for v in amounts if v is not None)})  # fmt: skip
+    return out
+
+
 def history_sources(
-    root, as_of: date, records: list[dict], deal_observations, lanes
+    root, as_of: date, records: list[dict], deal_observations, lanes, start: date | None = None
 ) -> dict:
     """What `history_block` reads, for the generated company at `root`: one store loaded once, the Funnel's own opportunity
-    records for the admission days, and the lane coverage each deal had over time from the deal observations."""
+    records for the admission days, and the lane coverage each deal had over time from the deal observations. With the window's `start`, the open deals at each
+    week end are also read by a direct evidence query, for the block's tie."""
     store = load(extract_folders(root, as_of))
     known_at = datetime(as_of.year, as_of.month, as_of.day, 23, 59, 59)
     found = read_sources(
@@ -578,7 +605,12 @@ def history_sources(
     admitted = {
         r["id"]: date.fromisoformat(r["counted"] or r["created"]) for r in records
     }
-    return {**found, "admitted": admitted}
+    evidence = (
+        None
+        if start is None
+        else evidence_open_balances(store, [b for _, b in weeks(start, as_of)], known_at, set(found["deals"]))
+    )  # fmt: skip
+    return {**found, "admitted": admitted, "evidence_open": evidence}
 
 
 # ---- the document's checks -----------------------------------------------------------------------
@@ -701,6 +733,12 @@ def history_comparisons(history: dict, funnel: dict | None) -> list[dict]:
             )
         )
     balances = history["open_balance"]
+    mine = {w["date"]: w for w in balances["weeks"]}
+    read = {w["date"]: w for w in balances.get("evidence_weeks", ())}
+    for field in ("count", "face_cents"):
+        gaps = [abs(mine[d][field] - w[field]) for d, w in read.items() if d in mine]
+        rows.append(_row(f"history_open_balance_equals_evidence_open_deals_at_week_end:{field}", max(gaps, default=0), 0, len(gaps),
+                         "cents" if field == "face_cents" else "count", EVIDENCE_OPEN_BASIS, "no direct evidence query of the open deals was read", kind=TIE))  # fmt: skip
     gap = [abs(balances["as_of"][k] - balances["weeks"][-1][k]) for k in balances["as_of"] if k != "date"] if balances["weeks"] else []  # fmt: skip
     rows.append(
         _row(
