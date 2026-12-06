@@ -1004,6 +1004,23 @@ function laneDealsDrawer(doc, name, cell, sources, crumb, segments = null) {
 // The line under a won-deal figure. With nothing won there is no second statistic to print.
 const wonDetail = (name, text, won) => (text === null ? `${won} won` : `${name} ${text}, ${won} won`);
 
+/**
+ * The definitions the disclosure keeps: only of the figures this drawer shows, a sentence each. The model's own
+ * definition drops its first sentence, which the estimator line above it already says.
+ */
+const OF_OTHER_METRIC = { win_rate: ["modeled_days", "raw_won_cycle_days", "raw_won_amount_cents"], sales_cycle_median: ["modeled_rate", "raw_resolved_rate", "raw_won_amount_cents"], average_deal: ["modeled_rate", "raw_resolved_rate", "modeled_days", "raw_won_cycle_days"] };
+function shownDefinitions(metric, definitions) {
+  const drop = OF_OTHER_METRIC[metric] ?? [];
+  return Object.fromEntries(
+    Object.entries(definitions ?? {})
+      .filter(([key]) => !drop.includes(key))
+      .map(([key, text]) => {
+        const sentences = String(text).split(/\.\s+/);
+        return [key, key.startsWith("modeled_") && sentences.length > 1 ? sentences.slice(1).join(". ") : sentences[0]];
+      }),
+  );
+}
+
 export function evidenceView(doc, evidenceId) {
   const item = allItems(doc).find((i) => i.evidence_id === evidenceId);
   const ev = item ? evidenceOf(doc, item) : null;
@@ -1072,7 +1089,7 @@ export function evidenceView(doc, evidenceId) {
           return { name: sourceName(l.lane), text: fmtValue(v, unit), weight: `${Math.round(l.exposure_weight * 100)}%` };
         })
       : [],
-    definitions: ev.definitions,
+    definitions: shownDefinitions(metric, ev.definitions),
     table: evidenceTable(item, ev),
     quarters: ev.by_fiscal_quarter_of_creation.map((q) => ({
       label: q.quarter.replace(/^FY20(\d\d)/, "FY$1"),

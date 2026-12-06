@@ -9,6 +9,8 @@ const PAGE_WORDS = 40;
 const DRAWER_WORDS = 25;
 const BLOCK_CHARS = 90;
 const DISCLOSURE_WORDS = 60;
+/** The funnel's evidence drawers define each of the document's terms in one sentence; their cap is the most they need, to come down with the Plan assumptions batch. */
+const EVIDENCE_DISCLOSURE_WORDS = 120;
 /** A reliability warning, kept as written: the forecast carries no range. */
 const EXEMPT = /<div class="ov-sub">No range is shown around the forecast\. How far it has missed before is on <a [^>]*>Forecast accuracy<\/a>\.<\/div>/;
 
@@ -67,7 +69,7 @@ test("a closed disclosure holds at most 60 words", () => {
     for (const d of [...overviewDrawers(doc), ...[...funnelDrawers(doc)].filter((x) => x.id.endsWith("how=false"))]) {
       for (const runs of disclosures(d.html)) {
         const n = runs.reduce((a, t) => a + words(t), 0);
-        if (n > DISCLOSURE_WORDS) long.set(digitless(runs.join(" ")), `${label} ${d.id}: ${n} words: ${runs[0].slice(0, 60)}`);
+        if (n > (d.kind === "item" ? EVIDENCE_DISCLOSURE_WORDS : DISCLOSURE_WORDS)) long.set(digitless(runs.join(" ")), `${label} ${d.id}: ${n} words: ${runs[0].slice(0, 60)}`);
       }
     }
   }

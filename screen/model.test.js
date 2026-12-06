@@ -1622,3 +1622,16 @@ test("an evidence item with no won deals says so without printing a missing mean
   const ids = Object.keys(b.evidence_by_item);
   for (const id of ids) assert.doesNotMatch(evidenceView(b, id)?.raw?.detail ?? "", /\bnull\b|undefined/, id);
 });
+
+test("an evidence drawer's disclosure defines only what the drawer shows, in a sentence each", () => {
+  const keys = (id) => Object.keys(itemDrawer(doc, id).definitions);
+  const cycle = itemDrawer(doc, "sales_cycle_median|segment=Enterprise;source.group=Marketing");
+  assert.ok(cycle.definitions.modeled_days && cycle.definitions.raw_won_cycle_days);
+  assert.deepEqual(keys("sales_cycle_median|segment=Enterprise;source.group=Marketing").filter((k) => /rate/.test(k)), []);
+  const rate = Object.keys(doc.evidence_by_item).find((id) => id.startsWith("win_rate|"));
+  assert.deepEqual(keys(rate).filter((k) => /days/.test(k)), []);
+  for (const [k, text] of Object.entries(cycle.definitions)) if (!k.startsWith("modeled_")) assert.ok(!text.includes(". "), `${k} is one sentence`);
+  const full = doc.evidence_by_item["sales_cycle_median|segment=Enterprise;source.group=Marketing"].definitions;
+  assert.ok(!cycle.definitions.modeled_days.startsWith(full.modeled_days.split(". ")[0]), "the estimator line already says what the model measures");
+  assert.ok(cycle.definitions.modeled_days.includes("first day from creation by which half of the win incidence"));
+});
