@@ -1614,3 +1614,11 @@ test("the evidence boxes carry a verdict tone for the running-at figures: behind
 
 // ---- the cumulative view of the monthly chart (the burn-up) -------------------------------------
 
+
+test("an evidence item with no won deals says so without printing a missing mean or median", () => {
+  const b = JSON.parse(readFileSync(new URL("./data/capacity_constrained_9.json", import.meta.url), "utf8"));
+  const cycle = evidenceView(b, "sales_cycle_median|segment=Enterprise;source.group=Partner");
+  assert.equal(cycle.raw.detail, "0 won");
+  const ids = Object.keys(b.evidence_by_item);
+  for (const id of ids) assert.doesNotMatch(evidenceView(b, id)?.raw?.detail ?? "", /\bnull\b|undefined/, id);
+});

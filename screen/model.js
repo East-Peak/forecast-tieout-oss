@@ -1001,6 +1001,9 @@ function laneDealsDrawer(doc, name, cell, sources, crumb, segments = null) {
 
 // ---- the item drawers --------------------------------------------------------------------------
 
+// The line under a won-deal figure. With nothing won there is no second statistic to print.
+const wonDetail = (name, text, won) => (text === null ? `${won} won` : `${name} ${text}, ${won} won`);
+
 export function evidenceView(doc, evidenceId) {
   const item = allItems(doc).find((i) => i.evidence_id === evidenceId);
   const ev = item ? evidenceOf(doc, item) : null;
@@ -1017,10 +1020,10 @@ export function evidenceView(doc, evidenceId) {
   let raw;
   if (metric === "sales_cycle_median") {
     const r = ev.raw_won_cycle_days;
-    raw = { text: fmtValue(r.median, unit), label: "median, won deals", detail: `mean ${fmtValue(r.mean, unit)}, ${r.won} won`, hint: ev.definitions.raw_won_cycle_days };
+    raw = { text: fmtValue(r.median, unit), label: "median, won deals", detail: wonDetail("mean", fmtValue(r.mean, unit), r.won), hint: ev.definitions.raw_won_cycle_days };
   } else if (metric === "average_deal") {
     const r = ev.raw_won_amount_cents;
-    raw = { text: fmtValue(r.mean, unit), label: "mean, won deals", detail: `median ${fmtValue(r.median, unit)}, ${r.won} won`, hint: ev.definitions.raw_won_amount_cents };
+    raw = { text: fmtValue(r.mean, unit), label: "mean, won deals", detail: wonDetail("median", fmtValue(r.median, unit), r.won), hint: ev.definitions.raw_won_amount_cents };
   } else {
     const r = ev.raw_resolved_rate;
     raw = { text: fmtValue(r.value, unit), label: "of resolved deals", detail: `${r.won} of ${r.won + r.lost}`, hint: ev.definitions.raw_resolved_rate };
