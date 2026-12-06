@@ -65,3 +65,13 @@ def test_the_ledger_text_says_who_is_absent_and_the_departure_policy_is_explicit
     for text in docs[:2]:
         assert "end of the plan year" in text or "plan year" in text
         assert "unstaffed" in text
+
+
+def test_the_docs_do_not_overstate_unstaffed_quota_or_the_zero_before_a_planned_start():
+    from engine.harness.contract.schemas import SCHEMAS
+
+    docs = section() + SCHEMAS["QuotaAssignment"].doc
+    assert "cost of attrition" not in docs
+    assert "whatever the reason" in docs and "planned vacancy" in section()
+    assert "zero *planned* quota before a planned start" in section()
+    assert "carries zero" not in docs and "planned quota of a seat is zero" in docs

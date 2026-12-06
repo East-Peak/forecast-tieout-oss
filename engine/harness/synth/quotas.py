@@ -289,18 +289,19 @@ def schedule(
             runs[-1][2] = i
         else:
             runs.append([key, i, i])
+    # full: one holder holds every day at 100 percent, whatever the planned percent does
+    whole_quarter = labels[0][0] is not None and set(labels) == {(labels[0][0], 100)}
     out = []
     for (who, pct, ppct), a, b in runs:
         plan = sum(planned[a : b + 1])
         mine = sum(holder[a : b + 1])
-        whole = a == 0 and b == n - 1
         basis = (
             "vacant"
             if who is None
             else "ramping"
             if pct < 100
             else "full"
-            if whole
+            if whole_quarter
             else "prorated"
         )
         out.append(

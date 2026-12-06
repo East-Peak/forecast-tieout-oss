@@ -854,7 +854,7 @@ _OBJECTS = [
             F(
                 "Basis",
                 "string",
-                "full: one holder at 100 percent for the whole quarter; ramping: below 100 percent; prorated: 100 percent for part of the quarter; vacant: no holder",
+                "full: one holder holds every day of the quarter at 100 percent (whatever the planned percent does); ramping: the holder is below 100 percent in this interval; prorated: the holder is at 100 percent in this interval but does not hold every day of the quarter at 100 percent; vacant: no holder",
                 choices=("full", "ramping", "prorated", "vacant"),
             ),
         ),
@@ -863,8 +863,8 @@ _OBJECTS = [
         "An extract holds only revisions recorded by its date: a departure is invisible in every row recorded before its last day. "
         "Exact identity on every row, in cents: PlannedQuotaCents = HolderQuotaCents + UnstaffedQuotaCents + RampGapCents - ExcessAssignedCents. "
         "Quota stays on the seat: a seat's plan-date allocation (its planned start, planned ramp and base rate) is frozen for the plan year, so the planned cents of a seat-quarter are the same in every revision and the team obligation (the sum of planned) is constant in the year. Later revisions only repartition the days by who holds the seat; "
-        "unstaffed quota and ramp gap are the cost of attrition and of hiring later or slower than planned, and the individual obligation is the sum of holder quota. "
-        "Synthetic policies: a seat before its planned start carries zero; a departure is recorded on the last employed day and the seat is unstaffed from the next day through the end of the plan year until a backfill is matched to its predecessor's seat on the backfill's start day, when the holder's ramp restarts; before that the incumbent runs through. "
+        "unstaffed quota is planned allocation with no holder as known at the recording moment, whatever the reason, ramp gap is the cost of hiring later or slower than planned, and the individual obligation is the sum of holder quota. "
+        "Synthetic policies: the planned quota of a seat is zero before its planned start (an early holder carries positive holder quota then); a departure is recorded on the last employed day and the seat is unstaffed from the next day through the end of the plan year until a backfill is matched to its predecessor's seat on the backfill's start day, when the holder's ramp restarts; before that the incumbent runs through. "
         "The quota ramp and the simulation's productivity ramps are different stated policies, with no calibration claimed. Promotion is not modeled. "
         "A hire that matches no seat has no quota. Absent from an estate means quotas are unavailable.",
     ),

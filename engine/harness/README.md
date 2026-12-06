@@ -109,8 +109,9 @@ than planned), and the planned and holder ramp percentages (`PlannedRampPct`, `H
 every row, exactly in cents: planned = holder + unstaffed + ramp gap - excess assigned. There is no
 single "quota" column; each reading names its field. Two readings: the **team obligation** is the
 sum of planned (constant in the plan year; `quotas.planned_quota_cents`), the
-**individual obligation** is the sum of holder (`quotas.holder_quota_cents`). Unstaffed and ramp gap are the
-cost of attrition and of hiring later or slower than planned.
+**individual obligation** is the sum of holder (`quotas.holder_quota_cents`). Unstaffed quota is planned allocation with no holder as known at the cutoff, whatever the
+reason (a departure not yet backfilled, or a planned vacancy awaiting a planned hire). Ramp gap is the
+cost of hiring later or slower than planned.
 
 Knowledge is unchanged: a departure is recorded at 17:00 on the last employed day, the seat is
 vacant from the next day and projected so to the end of the plan year until a backfill is known; a
@@ -128,7 +129,7 @@ different stated policies. Attainment during ramp reflects both; no calibration 
 **Synthetic assumptions (ours, not measurements).** Every number in this list is a synthetic assumption of ours. The over-assignment (one whole percent per
 company, drawn between 10 and 30); the quota ramp (tenure days 1 to 30 at 0 percent, 31 to 90 at 50,
 after that 100; the seat-holder's own start, restarting for a backfill); the $5,000 rounding;
-the staffing rules below; and zero quota before a planned start.
+the staffing rules below; and zero *planned* quota before a planned start (a holder who starts early carries positive holder quota then).
 A hire that matches no seat (a requisition opened after the plan
 date, a backfill of someone who left before it) has no quota in this version and is counted as
 unmatched, never placed in a convenient vacancy. A plan-added seat stays vacant: the simulation
