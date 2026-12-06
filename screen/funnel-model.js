@@ -334,13 +334,13 @@ export function drillChips(funnel, lanes) {
 // ---- state in the URL hash ----------------------------------------------------------------------
 // A plain name, letters, digits and hyphens: "lanes-enterprise-cell-enterprise-bookings-todate".
 
-const WORDS = new Set(["lanes", "order", "cell", "filter", "todate", "period", "rows", "columns", "cumulative", "deals", "assumptions", "checks", ...DEAL_WORDS]);
+const WORDS = new Set(["lanes", "order", "cell", "filter", "todate", "period", "rows", "columns", "cumulative", "deals", "assumptions", "checks", "deal", ...DEAL_WORDS]);
 const VIEWS = ["deals", "assumptions", "checks"];
 
 /** A lane's word in the hash: its id's letters and digits, less the order's own prefix (the first two orders' ids keep theirs). */
 const laneSlug = (row) => slug(row.id.startsWith(`${row.hierarchy}:`) ? row.id.slice(row.hierarchy.length + 1) : row.id);
 
-export function encodeHash({ lanes, cell, period, all, view, deals = emptyDeals(), chart = "monthly", hierarchy = "segment", dims = ORDERS[hierarchy], order = [], filters = {} }, funnel) {
+export function encodeHash({ lanes, cell, period, all, view, deals = emptyDeals(), chart = "monthly", hierarchy = "segment", dims = ORDERS[hierarchy], order = [], filters = {}, deal = null }, funnel) {
   const shown = hierarchyView(funnel, hierarchy, dims.length);
   const slugOf = (id) => laneSlug(shown.rows.find((r) => r.id === id) ?? { id, hierarchy });
   const laneOrder = normalizeOrder(shown, order);
@@ -358,6 +358,7 @@ export function encodeHash({ lanes, cell, period, all, view, deals = emptyDeals(
     ...(chart === "cumulative" ? ["cumulative"] : []),
     ...filterWords(normalizeFilters(funnel, filters)),
     ...(early ? [] : words),
+    ...(deal ? ["deal", deal] : []),
   ];
   return parts.join("-");
 }
@@ -392,6 +393,9 @@ export function decodeHash(hash, funnel) {
       }
     }
     else if (word === "cumulative") state.chart = "cumulative";
+    else if (word === "deal") {
+      if (tokens[i + 1] && !WORDS.has(tokens[i + 1])) state.deal = tokens[++i];
+    }
     else if (word === "lanes") {
       while (i + 1 < tokens.length && !WORDS.has(tokens[i + 1])) {
         const row = rows.get(tokens[++i]);

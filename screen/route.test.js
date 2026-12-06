@@ -34,3 +34,24 @@ test("the Overview writes an empty address; the Funnel at rest writes its word, 
   assert.deepEqual(decodeRoute(`#${encodeRoute(busy, funnel)}`, funnel), busy);
   assert.deepEqual(decodeRoute(`#${encodeRoute(rest, funnel)}`, funnel), rest);
 });
+
+test("an open deal is a word of the address, on any page", () => {
+  const id = "006sy0000003244";
+  for (const hash of [`#deals-deal-${id}`, `#deals-open-sort-age-desc-deal-${id}`, `#lanes-enterprise-cell-enterprise-bookings-deal-${id}`, `#overview-deal-${id}`, `#deal-${id}`]) {
+    const state = decodeRoute(hash, funnel);
+    assert.equal(state.deal, id, hash);
+    assert.equal(encodeRoute(state, funnel), hash.slice(1), hash);
+  }
+  assert.equal(decodeRoute("#overview-deal-x", funnel).view, "overview");
+  assert.equal(decodeRoute("#deals-deal-x", funnel).view, "deals");
+  assert.ok(!decodeRoute("#deals", funnel).deal);
+  assert.equal(encodeRoute({ ...decodeRoute("#overview", funnel) }, funnel), "");
+});
+
+test("a deal word does not swallow, or get swallowed by, the words around it", () => {
+  const state = decodeRoute("#deals-open-find-0062-stage-proposal-deal-006sy0000003244", funnel);
+  assert.equal(state.deals.filters.q, "0062");
+  assert.deepEqual(state.deals.filters.stage, ["proposal"]);
+  assert.equal(state.deal, "006sy0000003244");
+  assert.ok(!decodeRoute("#deals-deal", funnel).deal);
+});

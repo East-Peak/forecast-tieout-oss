@@ -10,7 +10,7 @@ export function decodeRoute(hash, funnel) {
 }
 
 export function encodeRoute(state, funnel) {
-  if (state.view === "overview") return "";
+  if (state.view === "overview") return state.deal ? `overview-deal-${state.deal}` : "";
   const hash = encodeHash(state, funnel);
   return state.view === "funnel" && !hash ? "funnel" : hash;
 }
