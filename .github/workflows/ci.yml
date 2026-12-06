@@ -19,7 +19,7 @@ jobs:
   # Which parts of the repo this change touches. Each job below runs only when its own part changed, so a change to
   # the screen does not wait on the engine's suite. A manual run on main itself runs everything.
   changes:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     permissions:
       contents: read
       actions: read
@@ -74,7 +74,7 @@ jobs:
   screen:
     needs: changes
     if: needs.changes.outputs.screen == 'true'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     steps:
       - uses: actions/checkout@v4
 
@@ -89,7 +89,7 @@ jobs:
   python:
     needs: changes
     if: needs.changes.outputs.app == 'true'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     steps:
       - uses: actions/checkout@v4
 
@@ -146,7 +146,7 @@ jobs:
   document:
     needs: changes
     if: needs.changes.outputs.document == 'true'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -183,7 +183,7 @@ jobs:
   harness:
     needs: changes
     if: needs.changes.outputs.harness == 'true'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -217,7 +217,7 @@ jobs:
   harness-checks:
     needs: changes
     if: needs.changes.outputs.harness == 'true'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -248,7 +248,7 @@ jobs:
   frontend:
     needs: changes
     if: needs.changes.outputs.app == 'true'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     steps:
       - uses: actions/checkout@v4
 
@@ -274,7 +274,7 @@ jobs:
   browser:
     needs: changes
     if: needs.changes.outputs.app == 'true'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     steps:
       - uses: actions/checkout@v4
 
