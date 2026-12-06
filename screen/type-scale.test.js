@@ -40,3 +40,19 @@ test("generated markup carries no inline font size", () => {
     assert.ok(!/style="[^"]*font-(size|weight)/.test(readFileSync(new URL(`./${f}`, import.meta.url), "utf8")), `${f} has an inline font size or weight`);
   }
 });
+
+test("a font shorthand resets numeral style, so every one that is not inherit sets tabular numerals again", () => {
+  for (const name of ["tokens", ...COMPONENTS]) {
+    for (const [, sel, body] of css(name).matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (!/(^|[;\s])font:\s+(?!inherit)/.test(body)) continue;
+      assert.match(body, /font-variant-numeric:\s*tabular-nums/, `${name}.css ${sel.trim()}`);
+    }
+  }
+});
+
+test("main values are neutral ink: ahead and behind color deltas and status, never a figure", () => {
+  const detail = css("detail");
+  const score = css("scorecard");
+  assert.doesNotMatch(detail, /\.rates [^{]*\.big[^{]*\{[^}]*color: var\(--(behind|ahead)-text\)/);
+  assert.match(score, /\.sfig \.value\.bad \{ color: var\(--ink\); \}/);
+});

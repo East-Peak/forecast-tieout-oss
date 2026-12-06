@@ -12,9 +12,12 @@
 
 .scell { min-width: 0; padding: 12px 16px 6px; border-left: 1px solid var(--line); }
 .sfigs { display: grid; grid-template-columns: 1.05fr 0.85fr 1.35fr; gap: 0 12px; }
-.sfig .value { font: 600 var(--text-heading) var(--display); white-space: nowrap; }
+.sfig .value { font: 600 var(--text-heading) var(--display); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sfig .sub { min-height: 16px; font-size: var(--fs-caption); line-height: var(--lh-caption); color: var(--ink-3); }
 .bad { color: var(--behind-text); }
+/* the figure stays in neutral ink; a figure that missed is marked by a dot beside it */
+.sfig .value.bad { color: var(--ink); }
+.sfig .value.bad::after { content: ""; display: inline-block; width: 8px; height: 8px; margin-left: 8px; border-radius: 50%; background: var(--behind); vertical-align: middle; }
 
 .cmp { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; }
 .cmprow { display: grid; grid-template-columns: 112px minmax(0, 1fr) 44px; gap: 8px; align-items: center; font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-2); }
@@ -43,13 +46,13 @@
 .legend .key-bar.other { background: var(--line-strong); }
 
 .sect { margin-top: 28px; }
-.sect h2 { margin: 0 0 8px; font: 600 var(--text-body) var(--sans); }
+.sect h2 { margin: 0 0 8px; font: 600 var(--text-body) var(--sans); font-variant-numeric: tabular-nums; }
 .stable { max-width: 560px; border: 1px solid var(--line); border-radius: var(--radius-panel); overflow: hidden; }
 .trow { display: grid; grid-template-columns: 168px repeat(2, minmax(0, 1fr)); gap: 0 12px; padding: 7px 12px; border-top: 1px solid var(--line); align-items: baseline; }
 .trow.thead { border-top: 0; background: var(--mist); font-size: var(--fs-label); line-height: var(--lh-label); font-weight: 500; color: var(--ink-2); }
 .trow.group { font-size: var(--fs-label); line-height: var(--lh-label); font-weight: 500; color: var(--ink-3); padding-bottom: 3px; }
 .trow.group > div { grid-column: 1 / -1; }
-.trow b { font: 600 var(--text-body) var(--display); }
+.trow b { font: 600 var(--text-body) var(--display); font-variant-numeric: tabular-nums; }
 .trow .share { font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-3); }
 .trow .r { text-align: right; }
 .plainlist { margin: 0; padding-left: 18px; max-width: 760px; color: var(--ink-2); }

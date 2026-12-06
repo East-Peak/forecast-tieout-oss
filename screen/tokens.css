@@ -54,5 +54,5 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px soli
 .loading, .failure { padding: 28px; color: var(--ink-2); }
 
 /* hover values: shown at once, in place of the browser's slow title tooltip */
-.tip { position: fixed; z-index: 100; max-width: 320px; padding: 7px 10px; border-radius: var(--radius-control); background: var(--ink); color: var(--paper); font: 400 var(--text-label) var(--sans); white-space: pre-line; pointer-events: none; }
+.tip { position: fixed; z-index: 100; max-width: 320px; padding: 7px 10px; border-radius: var(--radius-control); background: var(--ink); color: var(--paper); font: 400 var(--text-label) var(--sans); font-variant-numeric: tabular-nums; white-space: pre-line; pointer-events: none; }
 .tip[hidden] { display: none; }
