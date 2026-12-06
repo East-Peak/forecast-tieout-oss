@@ -94,3 +94,74 @@ def test_cents_are_whole_numbers_rounded_from_dollars():
 def test_a_run_with_no_per_deal_expectation_has_none_to_export():
     block = od.deal_forecast_block(None, MONTHS)
     assert block["status"] == "unavailable" and "reason" in block
+
+
+# ---- the document's checks -----------------------------------------------------------------------
+
+
+def rows_for(block, fiscal=("2025-08", "2025-09")):
+    """Deal rows as the deals block states them: the run's fiscal-year sums over the months in `fiscal`."""
+    ahead = [i for i, m in enumerate(block["months"]) if m in fiscal]
+    out = []
+    for d in block["deals"]:
+        row = {"id": d["id"]}
+        if d["status"] == "supported":
+            row["expected_cents_fiscal_year"] = sum(d["expected_cents"][i] + d.get("reopen_expected_cents", [0] * 3)[i] for i in ahead)  # fmt: skip
+            row["win_probability_fiscal_year"] = sum(d["win_probability"][i] + d.get("reopen_win_probability", [0] * 3)[i] for i in ahead)  # fmt: skip
+        else:
+            row["expected_cents_fiscal_year"], row["win_probability_fiscal_year"] = (
+                0,
+                0.0,
+            )
+        out.append(row)
+    return out
+
+
+def failed(rows):
+    return {
+        r["name"]
+        for r in rows
+        if r["compared"] and abs(r["left"] - r["right"]) > r["tolerance"]
+    }
+
+
+def test_the_forecast_agrees_with_the_deal_rows_beside_it():
+    block = od.deal_forecast_block(expectation(), MONTHS)
+    rows = od.deal_forecast_comparisons(block, rows_for(block), ["2025-08", "2025-09"])
+    assert failed(rows) == set() and all(r["compared"] for r in rows)
+
+
+def test_a_month_missing_from_a_deal_or_a_deal_missing_from_the_rows_is_caught():
+    block = od.deal_forecast_block(expectation(), MONTHS)
+    block["deals"][0]["win_probability"].pop()
+    assert "deal_forecast_every_supported_deal_has_a_value_for_every_month" in failed(od.deal_forecast_comparisons(block, rows_for(block), ["2025-08"]))  # fmt: skip
+    block = od.deal_forecast_block(expectation(), MONTHS)
+    assert "deal_forecast_lists_the_open_deal_rows" in failed(od.deal_forecast_comparisons(block, rows_for(block)[:2], ["2025-08"]))  # fmt: skip
+
+
+def test_cents_that_do_not_sum_to_the_deal_row_and_a_chance_above_one_are_caught():
+    block = od.deal_forecast_block(expectation(), MONTHS)
+    rows = rows_for(block)
+    rows[0]["expected_cents_fiscal_year"] += 50
+    assert "deal_forecast_monthly_cents_sum_to_the_deal_rows_fiscal_year" in failed(od.deal_forecast_comparisons(block, rows, ["2025-08", "2025-09"]))  # fmt: skip
+    block["deals"][0]["win_probability"][0] = 1.5
+    assert "deal_forecast_chances_are_probabilities" in failed(
+        od.deal_forecast_comparisons(block, None, [])
+    )
+
+
+def test_rounding_to_a_cent_a_month_is_within_tolerance():
+    block = od.deal_forecast_block(expectation(), MONTHS)
+    rows = rows_for(block)
+    rows[0]["expected_cents_fiscal_year"] += 2  # two months, a cent each
+    assert (
+        failed(od.deal_forecast_comparisons(block, rows, ["2025-08", "2025-09"]))
+        == set()
+    )
+
+
+def test_an_unavailable_block_has_nothing_to_compare():
+    assert (
+        od.deal_forecast_comparisons(od.deal_forecast_block(None, MONTHS), [], MONTHS)
+        == []
+    )
