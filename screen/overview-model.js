@@ -397,7 +397,7 @@ export function weekly(doc) {
     return { text: monthShort(month), x: (at / h.weeks.length) * 100 };
   });
   const aria = `Open pipeline face value by week, from ${labels[0].text} to ${labels.at(-1).text}`;
-  return { half: HALF, scale, weeks, months, line: { points, labels, aria }, aria: `Deals created, won and lost per week, ${weeks.length} weeks` };
+  return { half: HALF, scale, weeks, months, line: { points, labels, aria, now: `${fmtMillions(points[last].cents)}, ${plural(points[last].count, "deal", "deals")} at ${fmtDate(points[last].date)}` }, aria: `Deals created, won and lost per week, ${weeks.length} weeks` };
 }
 
 // ---- quarter walks -----------------------------------------------------------------------------------

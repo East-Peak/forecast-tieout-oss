@@ -245,6 +245,7 @@ test("the open-pipeline line has a point per week end, with its start, peak and 
   const texts = w.line.labels.map((l) => l.text);
   assert.equal(texts[0], "$6.76M, Feb 2");
   assert.equal(texts.at(-1), "$7.50M, Jul 31");
+  assert.equal(w.line.now, "$7.50M, 151 deals at Jul 31");
   assert.ok(texts.some((t) => t.startsWith("Peak ") && t.includes(fmtM(peak))));
   for (const p of w.line.points) assert.ok(p.x >= 0 && p.x <= 100 && p.y >= 0 && p.y <= 100);
   assert.match(w.line.points[3].tip, /^Feb 23, 2025\n\d+ deals, \$[\d.]+M face value, unweighted/);

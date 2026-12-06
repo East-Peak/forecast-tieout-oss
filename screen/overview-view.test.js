@@ -1,0 +1,35 @@
+// The Overview page as markup: every mark can be inspected, and every mark opens something.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { overviewHtml, overviewDrawerHtml } from "./overview-view.js";
+import { drawerFor } from "./overview-model.js";
+
+const doc = JSON.parse(readFileSync(new URL("./data/demand_limited_1.json", import.meta.url)));
+const html = overviewHtml(doc);
+const marks = [...html.matchAll(/<button type="button" class="[^"]*"[^>]*data-ov="([^"]+)"[^>]*>/g)].map((m) => ({ tag: m[0], id: m[1] }));
+
+test("the page has every section, and no figure is missing or malformed", () => {
+  for (const heading of ["Bookings burn-up", "What the forecast is made of", "Pipeline build by week", "Open pipeline at each week end", "This quarter: May 1 to Jul 31", "Next quarter: Aug 1 to Oct 31"]) assert.ok(html.includes(heading), heading);
+  assert.ok(html.startsWith('<main class="page overview"><h1>New-business bookings are forecast at $12.20M'));
+  assert.ok(!/undefined|NaN|null/.test(html.replace(/aria-modal="false"/g, "")), "no stray values");
+  assert.match(html, /role="img" aria-label="Cumulative bookings: booked \$5\.82M at Jul 31/);
+});
+
+test("every mark has a tip and a name, and every mark opens a drawer with something in it", () => {
+  // 4 tiles, 12 months, 7 + 7 + 5 walk columns, 27 weeks twice, 27 open-pipeline points
+  assert.equal(marks.length, 4 + 12 + 7 + 7 + 5 + 27 * 2 + 27);
+  for (const m of marks) {
+    assert.match(m.tag, /data-tip="[^"]{10,}"/, m.id);
+    assert.match(m.tag, /aria-label="[^"]+"/, m.id);
+    const d = drawerFor(doc, m.id);
+    assert.ok(d && d.title && (d.boxes.length || d.table), `${m.id} opens a drawer`);
+  }
+});
+
+test("a drawer lays out its figures, its words, the precedence list and its deals", () => {
+  const walk = overviewDrawerHtml(drawerFor(doc, "walk:0:close_date_out"));
+  assert.ok(walk.includes("Close date moved out of the quarter") && walk.includes('class="here"') && walk.includes("not in this document yet"));
+  const booked = overviewDrawerHtml(drawerFor(doc, "wf:booked"));
+  assert.ok(booked.includes("Booked: closed-won deals") && booked.includes('class="dtable'));
+});
