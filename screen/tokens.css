@@ -22,9 +22,9 @@
   --series-2: #4fa5c6;
   --series-3: #f48d2f;
   --series-4: #c16bc6;
-  --display: Onest, Inter, system-ui, sans-serif;
-  --sans: Inter, system-ui, sans-serif;
-  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --display: "IBM Plex Sans", system-ui, sans-serif;
+  --sans: "IBM Plex Sans", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
   /* the type scale: six steps, each a size and a line height. Families stay behind --sans, --display (loaded at 600 only), --mono. Weights: 400 prose, 500 labels, 600 headings and figures. */
   --fs-caption: 11px;       --lh-caption: 16px;       --text-caption: var(--fs-caption) / var(--lh-caption);
   --fs-label: 12px;         --lh-label: 16px;         --text-label: var(--fs-label) / var(--lh-label);

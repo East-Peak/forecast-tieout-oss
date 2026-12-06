@@ -31,7 +31,7 @@ test("only the loaded weights are requested: 400, 500, 600", () => {
   for (const name of COMPONENTS) for (const [, w] of css(name).matchAll(/font-weight:\s*(\w+)/g)) assert.ok(["400", "500", "600"].includes(w), `${name}.css weight ${w}`);
 });
 
-test("Onest is only ever asked for at 600", () => {
+test("the display face is only ever asked for at 600", () => {
   for (const name of COMPONENTS) for (const [, decl] of css(name).matchAll(/font:\s*([^;}]*var\(--display\))/g)) assert.match(decl, /(^|\s)600\s/, `${name}.css: ${decl}`);
 });
 
@@ -67,5 +67,17 @@ test("surfaces: one card padding, radii from the tokens only", () => {
   for (const [, v] of all.matchAll(/border-radius:\s*([^;}]+)/g)) {
     const raw = v.replace(/var\(--radius-(bar|control|panel)\)/g, "").trim();
     assert.ok(/^(0|50%|999px)?(\s*(0|50%))*$/.test(raw), `raw radius: ${v}`);
+  }
+});
+
+test("one family, IBM Plex: the tokens name it and both pages load the weights the scale uses", () => {
+  const tokens = css("tokens");
+  assert.match(tokens, /--sans:\s*"IBM Plex Sans"/);
+  assert.match(tokens, /--display:\s*"IBM Plex Sans"/);
+  assert.match(tokens, /--mono:\s*"IBM Plex Mono"/);
+  for (const page of ["index.html", "scorecard.html"]) {
+    const html = readFileSync(new URL(`./${page}`, import.meta.url), "utf8");
+    assert.ok(html.includes("family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500"), page);
+    assert.ok(!/Inter|Onest/.test(html), `${page} still loads the old faces`);
   }
 });
