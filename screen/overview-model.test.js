@@ -812,3 +812,11 @@ test("the booked label sits above both lines at the as-of month, in every compan
     else assert.equal(label.y, mark.y - 8, file);
   }
 });
+
+test("a peak close to either end of the open-pipeline line takes that end's label, so the two never overprint", () => {
+  for (const file of ["demand_limited_1.json", "capacity_constrained_9.json", "demand_limited_4.json"]) {
+    const d = JSON.parse(readFileSync(new URL(`./data/${file}`, import.meta.url), "utf8"));
+    const xs = weekly(d).line.labels.map((l) => l.x);
+    for (let i = 1; i < xs.length; i++) assert.ok(xs[i] - xs[i - 1] >= 25, `${file}: labels at ${xs[i - 1]} and ${xs[i]}`);
+  }
+});

@@ -403,12 +403,16 @@ export function weekly(doc) {
   }));
   const at = (i, lead = "") => ({ text: `${lead}${fmtMillions(points[i].cents)}, ${fmtDate(points[i].date)}`, x: points[i].x });
   const last = points.length - 1;
-  const labels = [at(0, peak === 0 ? "Peak " : ""), ...(peak > 0 && peak < last ? [at(peak, "Peak ")] : []), at(last, peak === last ? "Peak " : "")];
+  const ends = [at(0, peak === 0 ? "Peak " : ""), at(last, peak === last ? "Peak " : "")];
+  const mid = peak > 0 && peak < last ? at(peak, "Peak ") : null;
+  // An end label within a quarter of the width of the peak's would print over it: the peak wins.
+  const clear = (end) => !mid || Math.abs(end.x - mid.x) >= 25;
+  const labels = [...(clear(ends[0]) ? [ends[0]] : []), ...(mid ? [mid] : []), ...(clear(ends[1]) ? [ends[1]] : [])];
   const months = [...new Set(h.weeks.flatMap((w) => [w.start.slice(0, 7), w.end.slice(0, 7)]))].map((month) => {
     const at = h.weeks.findIndex((w) => w.start.slice(0, 7) === month || (w.start <= `${month}-01` && w.end >= `${month}-01`));
     return { text: monthShort(month), x: (at / h.weeks.length) * 100 };
   });
-  const aria = `Open pipeline face value by week, from ${labels[0].text} to ${labels.at(-1).text}`;
+  const aria = `Open pipeline face value by week, from ${ends[0].text} to ${ends[1].text}`;
   return { half: HALF, scale, weeks, months, line: { points, labels, aria, now: `${fmtMillions(points[last].cents)}, ${plural(points[last].count, "deal", "deals")} at ${fmtDate(points[last].date)}` }, aria: `Deals created, won and lost per week, ${weeks.length} weeks` };
 }
 
