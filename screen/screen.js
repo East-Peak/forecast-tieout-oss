@@ -481,7 +481,7 @@ const actions = {
     if (!same) $app.querySelector(".close")?.focus();
   },
   // a lane, source or segment of a rate's grid: the same rate's drawer for that row (its row order and splits open with it)
-  lane(el) {
+  openlane(el) {
     const { row, hierarchy, stage } = el.dataset;
     ui.table = openingTable(stage, period);
     ui.records = null;

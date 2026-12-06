@@ -469,7 +469,7 @@ const GOOD_WORDS = { win_rate: ["above the overall rate", "below"], sales_cycle_
 
 /** A button that opens the drawer of a lane, a source or a segment: the same rate, one row of the funnel. */
 const laneButton = (target, stage, cls, inner, title = "") =>
-  `<button type="button" class="${cls}" data-action="lane" data-row="${esc(target.row)}" data-hierarchy="${esc(target.hierarchy)}" data-stage="${esc(stage)}" data-key="lane:${esc(target.hierarchy)}:${esc(target.row)}:${esc(stage)}"${title ? ` title="${esc(title)}"` : ""}>${inner}</button>`;
+  `<button type="button" class="${cls}" data-action="openlane" data-row="${esc(target.row)}" data-hierarchy="${esc(target.hierarchy)}" data-stage="${esc(stage)}" data-key="lane:${esc(target.hierarchy)}:${esc(target.row)}:${esc(stage)}"${title ? ` title="${esc(title)}"` : ""}>${inner}</button>`;
 
 function rateCell(c, tick, r) {
   if (!c) return `<td class="none">no deals</td>`;

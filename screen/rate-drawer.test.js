@@ -45,7 +45,7 @@ test("a rate that is not a win rate has no resolution bar, and a row with no dea
 
 // ---- the segment by source grid ----------------------------------------------------------------------------------
 
-const laneButtons = (html, action) => [...html.matchAll(/<button[^>]*data-action="lane"[^>]*>/g)].map((m) => m[0]).filter((b) => b.includes(action));
+const laneButtons = (html, action) => [...html.matchAll(/<button[^>]*data-action="openlane"[^>]*>/g)].map((m) => m[0]).filter((b) => b.includes(action));
 const buttons = (html, action) => laneButtons(html, action).filter((b) => !b.includes("lanefig"));
 
 test("the win rate drawer for the total row has the grid: a cell button per lane with deals, a header button per segment and per source", () => {
