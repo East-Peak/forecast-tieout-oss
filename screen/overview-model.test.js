@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { headline, tiles, burnUp, forecastWalk } from "./overview-model.js";
+import { headline, tiles, burnUp, forecastWalk, weekly } from "./overview-model.js";
 
 const doc = JSON.parse(readFileSync(new URL("./data/demand_limited_1.json", import.meta.url)));
 import { fmtMillions as fmtM } from "./model.js";
@@ -192,4 +192,75 @@ test("the walk's geometry stays inside its box and its connectors sit at each ru
   assert.ok(Math.abs(forecast.height / booked.height - forecastOf(doc) / 582440000) < 0.02);
   assert.equal(w.columns.at(-1).connOn, 0);
   assert.equal(w.columns[0].connOn, 1);
+});
+
+// ---- pipeline build by week ---------------------------------------------------------------------------------
+
+test("weekly sums tie to the monthly sums, and the weeks' wins to the funnel's bookings", () => {
+  const w = weekly(doc);
+  const h = doc.history;
+  assert.equal(w.weeks.length, h.weeks.length);
+  for (const key of ["admissions", "admissions_cents", "won", "won_cents", "lost", "lost_cents"]) {
+    assert.equal(sum(h.weeks.map((x) => x[key])), sum(h.monthly.map((x) => x[key])), key);
+  }
+  assert.equal(sum(w.weeks.map((x) => x.wonCents)), doc.funnel.rows.find((r) => r.level === "total").cells.bookings.actual);
+  assert.equal(sum(w.weeks.map((x) => x.created)), sum(h.monthly.map((x) => x.admissions)));
+});
+
+test("each week carries its counts, a height on one shared scale, and the open balance at its end", () => {
+  const w = weekly(doc);
+  const first = w.weeks[0];
+  assert.deepEqual([first.start, first.end, first.created, first.won, first.lost], ["2025-02-01", "2025-02-02", 5, 1, 9]);
+  assert.equal(first.openCount, 143);
+  assert.equal(first.openCents, 676460000);
+  const mostCreated = Math.max(...w.weeks.map((x) => x.created));
+  const mostClosed = Math.max(...w.weeks.map((x) => x.won + x.lost));
+  assert.equal(w.scale, w.half / Math.max(mostCreated, mostClosed));
+  for (const x of w.weeks) {
+    assert.equal(x.createdPx, x.created * w.scale);
+    assert.equal(x.wonPx, x.won * w.scale);
+    assert.equal(x.lostPx, x.lost * w.scale);
+    assert.ok(x.createdPx <= w.half && x.wonPx + x.lostPx <= w.half + 1e-9);
+  }
+  assert.equal(w.weeks.at(-1).openCents, doc.history.open_balance.as_of.face_cents);
+});
+
+test("a week's tip gives its dates, counts, dollars, open balance and rule; a short week says its days", () => {
+  const w = weekly(doc);
+  assert.match(w.weeks[1].tip, /^Feb 3 to Feb 9, 2025\nCreated 28 deals, \$0\.79M\nWon 6, \$0\.17M; lost 23, \$0\.70M\nOpen at week end 141 deals, \$6\.65M/);
+  assert.match(w.weeks[0].tip, /^Feb 1 to Feb 2, 2025 \(2 days\)\n/);
+  assert.match(w.weeks[1].tip, /latest recorded outcome/);
+  assert.ok(!/without an amount/.test(w.weeks[1].tip));
+  const d = { ...doc, history: { ...doc.history, weeks: doc.history.weeks.map((x, i) => (i === 1 ? { ...x, won_without_amount: 2 } : x)) } };
+  assert.match(weekly(d).weeks[1].tip, /2 won without an amount/);
+  assert.equal(w.weeks[1].id, "week:2025-02-09");
+});
+
+test("the open-pipeline line has a point per week end, with its start, peak and end named", () => {
+  const w = weekly(doc);
+  const open = doc.history.open_balance.weeks;
+  assert.equal(w.line.points.length, open.length);
+  const peak = Math.max(...open.map((x) => x.face_cents));
+  assert.equal(w.line.points.find((p) => p.peak).cents, peak);
+  const texts = w.line.labels.map((l) => l.text);
+  assert.equal(texts[0], "$6.76M, Feb 2");
+  assert.equal(texts.at(-1), "$7.50M, Jul 31");
+  assert.ok(texts.some((t) => t.startsWith("Peak ") && t.includes(fmtM(peak))));
+  for (const p of w.line.points) assert.ok(p.x >= 0 && p.x <= 100 && p.y >= 0 && p.y <= 100);
+  assert.match(w.line.points[3].tip, /^Feb 23, 2025\n\d+ deals, \$[\d.]+M face value, unweighted/);
+  assert.equal(w.line.points[3].id, `open:${open[3].date}`);
+});
+
+test("a peak at the start or the end is one label, not two", () => {
+  const d = { ...doc, history: { ...doc.history, open_balance: { ...doc.history.open_balance, weeks: doc.history.open_balance.weeks.map((x, i, all) => ({ ...x, face_cents: 1e9 - i * 1e6 })) } } };
+  const labels = weekly(d).line.labels;
+  assert.equal(labels.length, 2);
+  assert.ok(labels[0].text.startsWith("Peak "));
+});
+
+test("the week axis names each month where it begins", () => {
+  const w = weekly(doc);
+  assert.deepEqual(w.months.map((m) => m.text), ["Feb", "Mar", "Apr", "May", "Jun", "Jul"]);
+  assert.equal(w.months[0].x, 0);
+  assert.ok(w.months.every((m, i) => i === 0 || m.x > w.months[i - 1].x));
 });
