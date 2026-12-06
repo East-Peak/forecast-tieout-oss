@@ -550,9 +550,13 @@ export function figuresDrawer(funnel, row, stage, period) {
   const scopeNotes = [...new Set(boxes.map((b) => b.note).filter(Boolean))];
   const first = isModeled(stage) ? cell.modeled_note : cell.actual_note;
   const a = cell.aggregate;
-  const notes = [first, ...(a ? [laneCounts(a), ...(value === null ? [] : laneHow(cell, stage)), laneLeftOut(a)] : []), forecastUses(cell, stage), implied || a ? null : sub && plan === null ? (cell.monthly_note ?? cell.plan_note) : cell.plan_note, planSumNote(funnel, row, stage.id), ...evidenceLines(cell)].filter(Boolean).map(sentence);
+  // what stays beside the figures: the counts, what is left out, what the forecast leans on, and why there is no figure.
+  // Everything that explains how a figure is made or defined goes behind the drawer's one disclosure.
+  const tidy = (list) => list.filter(Boolean).map(sentence);
+  const notes = tidy([value === null ? first : null, ...(a ? [laneCounts(a), laneLeftOut(a)] : []), ...(a && value !== null && cell.modeled != null ? [HISTORICAL] : []), forecastUses(cell, stage), planSumNote(funnel, row, stage.id), ...evidenceLines(cell)]);
+  const method = tidy([value === null ? null : first, ...(a && value !== null ? laneHow(cell, stage).filter((x) => x !== HISTORICAL) : []), implied || a ? null : sub && plan === null ? (cell.monthly_note ?? cell.plan_note) : cell.plan_note]);
   const unit = stage.unit;
   const seen = a?.lanes.filter((x) => x.deals > 0) ?? []; // a source with no deals has no weight: it only borrows its segment's value
   const lanes = seen.length ? { title: "Sources in this row", head: ["Source", "Deals", stage.label], rows: seen.map((x) => [x.lane, count(x.deals), show(x.value, unit)]) } : null;
-  return { crumb: path.join(" › ") || totalLabel(row), title: stage.label, period: p, boxes, scopeNotes, notes, lanes };
+  return { crumb: path.join(" › ") || totalLabel(row), title: stage.label, period: p, boxes, scopeNotes, notes, method, lanes };
 }

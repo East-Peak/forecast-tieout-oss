@@ -106,13 +106,9 @@ test("every month has a mark with its figures and a place to click", () => {
   const c = burnUp(doc);
   assert.equal(c.marks.length, 12);
   const jul = c.marks.find((m) => m.month === "2025-07");
-  assert.match(jul.tip, /^Jul 2025, closed\n/);
-  assert.match(jul.tip, /Booked in the month \$0\.61M, plan \$1\.38M/);
-  assert.match(jul.tip, /Cumulative: booked \$5\.82M, plan \$5\.25M, ahead by \$0\.57M/);
+  assert.equal(jul.tip, "Jul 2025, closed · Booked in the month $0.61M, plan $1.38M");
   const aug = c.marks.find((m) => m.month === "2025-08");
-  assert.match(aug.tip, /^Aug 2025, forecast\n/);
-  assert.match(aug.tip, /Forecast for the month \$1\.12M, plan \$1\.16M/);
-  assert.match(aug.tip, /Cumulative: forecast \$6\.94M, plan \$6\.41M, ahead by \$0\.53M/);
+  assert.equal(aug.tip, "Aug 2025, forecast · Forecast for the month $1.12M, plan $1.16M");
   assert.equal(aug.id, "month:2025-08");
   assert.ok(jul.label.includes("$5.82M") && jul.label.includes("Jul"));
 });
@@ -227,12 +223,9 @@ test("each week carries its counts, a height on one shared scale, and the open b
 
 test("a week's tip gives its dates, counts, dollars, open balance and rule; a short week says its days", () => {
   const w = weekly(doc);
-  assert.match(w.weeks[1].tip, /^Feb 3 to Feb 9, 2025\nCreated 28 deals, \$0\.79M\nWon 6 \(\$0\.17M\), lost 23 \(\$0\.70M\)\nOpen at week end 141 deals, \$6\.65M/);
-  assert.match(w.weeks[0].tip, /^Feb 1 to Feb 2, 2025 \(2 days\)\n/);
-  assert.match(w.weeks[1].tip, /latest recorded outcome/);
-  assert.ok(!/without an amount/.test(w.weeks[1].tip));
-  const d = { ...doc, history: { ...doc.history, weeks: doc.history.weeks.map((x, i) => (i === 1 ? { ...x, won_without_amount: 2 } : x)) } };
-  assert.match(weekly(d).weeks[1].tip, /No amount for 2 won/);
+  assert.equal(w.weeks[1].tip, "Feb 3 to Feb 9, 2025 · Created 28 deals, $0.79M · Won 6 ($0.17M), lost 23 ($0.70M)");
+  assert.match(w.weeks[0].tip, /^Feb 1 to Feb 2, 2025 \(2 days\) · /);
+  assert.ok(!/\n|Click for|latest recorded outcome/.test(w.weeks[1].tip), "one line, no method");
   assert.equal(w.weeks[1].id, "week:2025-02-09");
 });
 
@@ -248,7 +241,7 @@ test("the open-pipeline line has a point per week end, with its start, peak and 
   assert.equal(w.line.now, "$7.50M, 151 deals at Jul 31");
   assert.ok(texts.some((t) => t.startsWith("Peak ") && t.includes(fmtM(peak))));
   for (const p of w.line.points) assert.ok(p.x >= 0 && p.x <= 100 && p.y >= 0 && p.y <= 100);
-  assert.match(w.line.points[3].tip, /^Feb 23, 2025\n\d+ deals, \$[\d.]+M face value, unweighted/);
+  assert.match(w.line.points[3].tip, /^Feb 23, 2025 · \d+ deals, \$[\d.]+M face value, unweighted$/);
   assert.equal(w.line.points[3].id, `open:${open[3].date}`);
 });
 
@@ -329,10 +322,9 @@ test("a walk says what it adds: late deals in a closed quarter, and the plan bes
 test("every walk column has a tip with its figures and rule, and a place to click", () => {
   const [now] = walks(doc);
   const won = now.columns.find((c) => c.id === "won");
-  assert.match(won.tip, /^Won: 60 deals, −\$1\.95M\n/);
-  assert.match(won.tip, /rather than booked dollars/);
+  assert.equal(won.tip, "Won: 60 deals, −$1.95M");
   assert.equal(won.drawerId, "walk:0:won");
-  assert.match(now.columns[0].tip, /^Opening: 128 deals, \$5\.30M at Apr 30/);
+  assert.match(now.columns[0].tip, /^Opening: 128 deals, \$5\.30M at Apr 30[^\n]*$/);
   assert.ok(now.columns.every((c) => c.aria.includes(c.label)));
 });
 
@@ -403,7 +395,7 @@ test("a week's drawer has its dates, counts and dollars, the open balance, the b
   assert.equal(d.title, "Week of Feb 3 to Feb 9, 2025");
   assert.deepEqual([box(d, "Created"), box(d, "Won"), box(d, "Lost"), box(d, "Open at week end")], ["28 deals, $0.79M", "6 deals, $0.17M", "23 deals, $0.70M", "141 deals, $6.65M"]);
   assert.equal(box(d, "Without an amount"), "0 created, 0 won, 0 lost");
-  assert.ok(d.notes.includes(plain(doc.history.activity_basis)));
+  assert.ok(d.method.includes(plain(doc.history.activity_basis)) && !d.notes.includes(plain(doc.history.activity_basis)));
   assert.ok(!d.notes.includes(NO_LIST));
   assert.equal(d.lists.length, 3);
   assert.equal(d.table, null);
@@ -414,17 +406,19 @@ test("an open-pipeline point's drawer gives the balance, what is left out, and t
   assert.equal(box(d, "Open deals"), "141");
   assert.equal(box(d, "Face value"), "$6.65M");
   assert.match(box(d, "Independent count"), /^\d+ deals, \$/);
-  assert.ok(d.notes.includes(plain(doc.history.open_balance.basis)) && d.notes.includes(HOLDS) && !d.notes.includes(NO_LIST));
+  assert.ok(d.method.includes(plain(doc.history.open_balance.basis)) && d.notes.includes(HOLDS) && !d.notes.includes(NO_LIST));
 });
 
 test("a walk column's drawer has its cause, deals, dollars, the basis, the precedence and its deal list", () => {
   const d = drawerFor(doc, "walk:0:close_date_out");
   assert.equal(d.title, "Close date moved out of the quarter");
-  assert.equal(d.notes.some((n) => /`|bridge_precedence|amount_differs/.test(n)), false);
+  assert.equal([...d.notes, ...d.method].some((n) => /`|bridge_precedence|amount_differs/.test(n)), false);
   assert.equal(box(d, "Deals"), "2");
   assert.equal(box(d, "Change in open face value"), "−$0.19M");
   assert.equal(box(d, "Also changed amount"), "0 deals, $0.00M");
-  assert.ok(d.notes.includes(plain(doc.history.bridge_basis)) && !d.notes.includes(NO_LIST));
+  assert.ok(d.method.includes(plain(doc.history.bridge_basis)) && !d.notes.includes(NO_LIST));
+  assert.ok(d.method.some((n) => n.startsWith("Each deal's whole change in open face value is assigned to one cause")), "the tip's rule moved here");
+  assert.deepEqual(d.notes, [], "no prose beside the figures");
   assert.equal(d.lists[0].listed.ties, true);
   assert.deepEqual(d.list.items.map((i) => i.cause), doc.history.bridge_precedence);
   assert.equal(d.list.items[3].label, "Close date moved out");
@@ -439,13 +433,14 @@ test("the other columns give their figures and the document's definition; a colu
   const c = doc.forecast_composition.Total;
   const created = drawerFor(doc, "wf:new");
   assert.equal(box(created, "Expected bookings"), "$3.50M");
-  assert.ok(created.notes.includes(plain(c.definitions.from_future_pipeline_not_yet_created_cents)));
+  assert.ok(created.method.includes(plain(c.definitions.from_future_pipeline_not_yet_created_cents)));
   assert.ok(!created.notes.includes(NO_LIST));
-  assert.ok(drawerFor(doc, "wf:reopen").notes.includes(plain(c.definitions.from_lost_deals_reopening_cents)));
+  assert.ok(drawerFor(doc, "wf:reopen").method.includes(plain(c.definitions.from_lost_deals_reopening_cents)));
+  assert.ok(drawerFor(doc, "wf:reopen").method.includes("Deals open today are counted separately."), "the tip's second sentence moved here");
   const gap = drawerFor(doc, "wf:gap");
   assert.deepEqual([box(gap, "Plan"), box(gap, "Forecast"), box(gap, "Short of plan")], ["$13.57M", "$12.20M", "$1.37M"]);
   const plan = drawerFor(doc, "wf:plan");
-  assert.ok(plan.notes.some((n) => n.includes("Sum of the stated bookings lines")));
+  assert.ok(plan.method.some((n) => n.includes("Sum of the stated bookings lines")));
   assert.equal(drawerFor(doc, "wf:nonsense"), null);
   assert.equal(drawerFor(doc, "week:1999-01-01"), null);
 });
@@ -647,7 +642,8 @@ test("a cause's drawer lists its deals with their signed figures, and says when 
   assert.equal(d.lists.length, 1);
   assert.deepEqual(d.lists[0].table.rows.map((r) => [r.id, r.cents]), [[A.id, -150000000], ["X1", -45330000]]);
   assert.equal(d.lists[0].listed.cents, -195330000);
-  assert.ok(d.notes.includes("The listed deals add up to the figure.") && !d.notes.includes(NO_LIST));
+  assert.ok(!d.notes.includes(NO_LIST));
+  assert.equal(d.lists[0].line, "", "a list that ties says nothing");
   assert.equal(d.lists[0].table.rows[1].cells.status.text, "Won");
 });
 
@@ -662,10 +658,10 @@ test("a deal found nowhere is listed under its id and says it is not described",
 test("the two ends list their deals by face value; a list that does not add up shows the difference", () => {
   const open = drawerFor(withDealLists(), "walk:0:opening");
   assert.equal(open.lists[0].table.rows[0].id, B.id);
-  assert.ok(open.notes.includes("The listed deals add up to the figure."));
+  assert.equal(open.lists[0].line, "");
   const close = drawerFor(withDealLists(), "walk:0:closing");
   assert.equal(close.lists[0].listed.ties, false);
-  assert.ok(close.notes.some((n) => n.includes("$1.50M") && n.includes("a difference of $0.01.")), close.notes.join(" | "));
+  assert.ok(close.lists[0].warn && close.lists[0].line.includes("$1.50M") && close.lists[0].line.includes("a difference of $0.01."), close.lists[0].line);
   assert.ok(!close.notes.includes(NO_LIST));
 });
 
@@ -681,7 +677,8 @@ test("a week lists its created, won and lost deals, each tied to the week's figu
   assert.ok(d.lists.every((l) => l.listed.ties));
   const won = d.lists[1];
   assert.equal(won.table.rows[1].cells.amount.text, "–");
-  assert.match(won.line, /The listed deals add up to the figure\. 1 with no amount, counted as deals and left out of dollars\./);
+  assert.equal(won.line, "1 with no amount, counted as deals and left out of dollars.");
+  assert.equal(won.warn, false);
   assert.ok(!d.notes.includes(NO_LIST));
   assert.deepEqual(rowsOf(d).filter((r) => r[0].startsWith("Lost")), []);
   const off = withDealLists();
@@ -704,13 +701,14 @@ test("the pipeline tile lists the open deals whose close date is in the quarter,
   assert.deepEqual(out.lists[0].table.rows.map((r) => r.id).sort(), listed.map((x) => x.id).sort());
   assert.equal(out.lists[0].listed.cents, cents);
   assert.equal(out.lists[0].listed.ties, false);
-  const line = out.notes.find((n) => n.includes("closing figure"));
+  const line = out.lists[0].line;
+  assert.equal(out.lists[0].warn, true);
   assert.ok(line.includes(fmtM(cents)) && line.includes("$4.73M") && /a difference of/.test(line), line);
   d.history.bridges[1].bridge.closing.face_cents = cents;
   d.history.bridges[1].bridge.closing.count = 3;
   const same = drawerFor(d, "tile:pipeline");
   assert.equal(same.lists[0].listed.ties, true);
-  assert.ok(same.notes.includes("The listed deals add up to the figure."));
+  assert.equal(same.lists[0].line, "");
   assert.ok(!same.notes.includes(NO_LIST));
 });
 
@@ -726,10 +724,10 @@ test("the pipeline tile names the deals with outside the segments and sources th
   const closing = d.history.bridges[1].bridge.closing;
   Object.assign(closing, { count: 4, face_cents: cents + 777, items: [{ id: "L1", face_cents: 777 }] });
   d.history.bridges[1].population.closing.without_lane_ids = ["L1"];
-  const note = drawerFor(d, "tile:pipeline").notes.find((n) => n.includes("outside the segments and sources the forecast covers"));
+  const note = drawerFor(d, "tile:pipeline").lists[0].line;
   assert.ok(note && note.includes("L1") && note.includes("leaves them out"), note);
   closing.face_cents += 1;
-  assert.ok(!drawerFor(d, "tile:pipeline").notes.some((n) => n.includes("outside the segments and sources the forecast covers")));
+  assert.ok(!drawerFor(d, "tile:pipeline").lists[0].line.includes("outside the segments and sources the forecast covers"));
 });
 
 // The same ties against the committed document, which carries the lists: they fail, not skip, if the lists go missing.

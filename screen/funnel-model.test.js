@@ -240,12 +240,15 @@ test("the drawer follows the period, the total reads as all segments, and the no
   assert.equal(d.crumb, "All segments");
   assert.deepEqual(d.boxes.map((b) => b.label), ["Actual to date", "Annual forecast", "Plan to date"]);
   assert.equal(d.boxes[2].text, "1,980");
-  assert.deepEqual(d.notes, ["Sum of the stated mqls lines of 9 lanes that name no segment or source (no stated total line)"]);
+  assert.deepEqual(d.notes, []);
+  assert.deepEqual(d.method, ["Sum of the stated mqls lines of 9 lanes that name no segment or source (no stated total line)"]);
   const avg = figuresDrawer(fixture, total, stage("average_deal"), "full");
-  assert.deepEqual(avg.notes, ["Bookings over deals won", "Plan bookings / plan won deals of this row"]);
+  assert.deepEqual(avg.notes, []);
+  assert.deepEqual(avg.method, ["Bookings over deals won", "Plan bookings / plan won deals of this row"]);
   const blank = figuresDrawer(fixture, total, stage("win_rate"), "full");
   assert.deepEqual(blank.boxes, [{ label: "Annual plan", text: "Not stated", absent: true }]);
-  assert.deepEqual(blank.notes, ["The engine states no evidence value for win_rate at this level", "The plan states win_rate only at segment x source.group"]);
+  assert.deepEqual(blank.notes, ["The engine states no evidence value for win_rate at this level"], "with no figure, the reason stays beside it");
+  assert.deepEqual(blank.method, ["The plan states win_rate only at segment x source.group"]);
   const rate = figuresDrawer(fixture, fixture.rows.find((r) => r.id === "Enterprise/Marketing"), stage("win_rate"), "full");
   assert.deepEqual(rate.boxes.map((b) => b.label), ["Estimate", "Annual plan"]);
 });
@@ -995,8 +998,8 @@ test("a row that includes deals with no source says how many are left out", () =
 test("the drawer says how the figure is made and lists the sources with their deals and values", () => {
   const row = { ...fixture.rows[1], cells: { ...fixture.rows[1].cells, win_rate: lanesCell({ aggregate: agg({ lanes: [{ lane: "Mid-Market / Paid", deals: 200, value: 0.2 }, { lane: "Mid-Market / ABM", deals: 96, value: 0.3 }, { lane: "Mid-Market / Partner", deals: 0, value: 0.25 }] }) }) } };  // a source with no deals borrows its segment and is not listed
   const d = figuresDrawer(fixture, row, stage("win_rate"), "full");
-  assert.ok(d.notes.some((n) => n.startsWith("Built from deals created after 2023-07-31 and through 2025-07-21, with deals still open counted as undecided")));
-  assert.ok(d.notes.includes("Estimates for sources with few deals also use segment and company history"));
+  assert.ok(d.method.some((n) => n.startsWith("Built from deals created after 2023-07-31 and through 2025-07-21, with deals still open counted as undecided")));
+  assert.ok(d.method.includes("Estimates for sources with few deals also use segment and company history"));
   assert.deepEqual(d.lanes, { title: "Sources in this row", head: ["Source", "Deals", "Win rate"], rows: [["Mid-Market / Paid", "200", "20%"], ["Mid-Market / ABM", "96", "30%"]] });
   assert.deepEqual(d.boxes.at(-1), { label: "Annual plan", text: "No plan at this level of detail", absent: true });
   assert.equal(figuresDrawer(fixture, fixture.rows[1], stage("win_rate"), "full").lanes, null);
@@ -1069,8 +1072,8 @@ test("an estimate built from lanes carries no full-year badge in any period, and
     assert.ok(lines.includes("Deals created after 2023-07-31 and through 2025-07-21"), id);
     const d = figuresDrawer(fixture, row, stage("win_rate"), period);
     assert.ok(d.notes.includes("Historical model estimate that does not change with the period"), id);
-    assert.ok(d.notes.some((n) => n.startsWith("Built from deals created after 2023-07-31 and through 2025-07-21")), id);
-    assert.ok(!d.notes.some((n) => /24 months to/.test(n)), id);
+    assert.ok(d.method.some((n) => n.startsWith("Built from deals created after 2023-07-31 and through 2025-07-21")), id);
+    assert.ok(!d.notes.concat(d.method).some((n) => /24 months to/.test(n)), id);
   }
 });
 

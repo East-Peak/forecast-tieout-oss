@@ -43,6 +43,7 @@ export function seriesDrawer(doc, grid, row, stage, period, opts = {}, known = n
     boxes: base.boxes,
     scopeNotes: base.scopeNotes,
     notes: base.notes,
+    method: base.method,
     chart: seriesView(row.cells, stage, period, opts.mode ?? "monthly"),
     composition,
     records: kinds ? { options: kinds.length > 1 ? kinds.map((k) => RECORD_OPTIONS[k]) : [], current, table: tableFor(current) } : null,
