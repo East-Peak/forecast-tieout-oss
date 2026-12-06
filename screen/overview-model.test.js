@@ -398,13 +398,14 @@ test("a month's drawer: closed gives booked and plan, a forecast month splits wh
   assert.equal(aug.table, null);
 });
 
-test("a week's drawer has its dates, counts and dollars, the open balance, the basis and the missing deal list", () => {
+test("a week's drawer has its dates, counts and dollars, the open balance, the basis and its three deal lists", () => {
   const d = drawerFor(doc, "week:2025-02-09");
   assert.equal(d.title, "Week of Feb 3 to Feb 9, 2025");
   assert.deepEqual([box(d, "Created"), box(d, "Won"), box(d, "Lost"), box(d, "Open at week end")], ["28 deals, $0.79M", "6 deals, $0.17M", "23 deals, $0.70M", "141 deals, $6.65M"]);
   assert.equal(box(d, "Without an amount"), "0 created, 0 won, 0 lost");
   assert.ok(d.notes.includes(plain(doc.history.activity_basis)));
-  assert.ok(d.notes.includes(NO_LIST));
+  assert.ok(!d.notes.includes(NO_LIST));
+  assert.equal(d.lists.length, 3);
   assert.equal(d.table, null);
 });
 
@@ -416,14 +417,15 @@ test("an open-pipeline point's drawer gives the balance, what is left out, and t
   assert.ok(d.notes.includes(plain(doc.history.open_balance.basis)) && d.notes.includes(HOLDS) && !d.notes.includes(NO_LIST));
 });
 
-test("a walk column's drawer has its cause, deals, dollars, the basis, the precedence and the missing deal list", () => {
+test("a walk column's drawer has its cause, deals, dollars, the basis, the precedence and its deal list", () => {
   const d = drawerFor(doc, "walk:0:close_date_out");
   assert.equal(d.title, "Close date moved out of the quarter");
   assert.equal(d.notes.some((n) => /`|bridge_precedence|amount_differs/.test(n)), false);
   assert.equal(box(d, "Deals"), "2");
   assert.equal(box(d, "Change in open face value"), "−$0.19M");
   assert.equal(box(d, "Also changed amount"), "0 deals, $0.00M");
-  assert.ok(d.notes.includes(plain(doc.history.bridge_basis)) && d.notes.includes(NO_LIST));
+  assert.ok(d.notes.includes(plain(doc.history.bridge_basis)) && !d.notes.includes(NO_LIST));
+  assert.equal(d.lists[0].listed.ties, true);
   assert.deepEqual(d.list.items.map((i) => i.cause), doc.history.bridge_precedence);
   assert.equal(d.list.items[3].label, "Close date moved out");
   assert.equal(d.list.current, "close_date_out");
@@ -597,12 +599,21 @@ test("every forecast walk tooltip reads as product text: sentence case, no field
 const A = doc.deals.closed_won[0];
 const B = doc.deals.open[0];
 const INDEXED = { id: "X1", segment: "SMB", source_lane: "segment=SMB;source=Events", status: "won", created: "2025-01-05", close_date: "2025-06-30", amount_cents: 45330000 };
+/** The document as schema 9 had it: no lists, no index, no close dates on open deals. */
+function withoutLists() {
+  const d = { ...doc, history: structuredClone(doc.history), deals: { ...doc.deals, open: doc.deals.open.map(({ close_date, ...rest }) => rest) } };
+  delete d.history.deal_index;
+  for (const w of d.history.weeks) delete w.deals;
+  for (const { bridge } of d.history.bridges) for (const c of [...bridge.causes, bridge.unexplained, bridge.opening, bridge.closing]) delete c.items;
+  return d;
+}
 const rowsOf = (d) => d.lists.flatMap((l) => l.table.rows.map((r) => [l.title, r.id, r.cents]));
 
 /** A small document shaped like the engine's schema 10 output: lists on some causes, ends and weeks, absent on others. */
 function withDealLists() {
   const d = { ...doc, history: structuredClone(doc.history), deals: { ...doc.deals, open: doc.deals.open.map((x, i) => ({ ...x, close_date: i < 3 ? "2025-09-15" : "2025-12-01" })) } };
   const [now, next] = d.history.bridges;
+  delete now.bridge.causes.find((c) => c.cause === "new").items;
   const won = now.bridge.causes.find((c) => c.cause === "won");
   Object.assign(won, { deals: 2, items: [{ id: A.id, cents: -150000000 }, { id: "X1", cents: -45330000 }] });
   const lost = now.bridge.causes.find((c) => c.cause === "lost");
@@ -628,7 +639,7 @@ test("one resolver describes a deal from the closed-won rows, the open rows or t
   assert.deepEqual([find(B.id).status, find(B.id).close], ["open", "2025-09-15"]);
   assert.deepEqual([find("X1").status, find("X1").close, find("X1").source_lane], ["won", "2025-06-30", INDEXED.source_lane]);
   assert.deepEqual(find("GHOST"), { id: "GHOST", described: false });
-  assert.equal(dealResolver(doc)(B.id).close, null, "schema 9 open rows have no close date");
+  assert.equal(dealResolver(withoutLists())(B.id).close, null, "schema 9 open rows have no close date");
 });
 
 test("a cause's drawer lists its deals with their signed figures, and says when they add up to the figure", () => {
@@ -680,7 +691,7 @@ test("a week lists its created, won and lost deals, each tied to the week's figu
 });
 
 test("a week of a document without lists keeps its old drawer", () => {
-  const d = drawerFor(doc, "week:2025-02-09");
+  const d = drawerFor(withoutLists(), "week:2025-02-09");
   assert.deepEqual(d.lists, []);
   assert.ok(d.notes.includes(NO_LIST));
 });
@@ -704,16 +715,26 @@ test("the pipeline tile lists the open deals whose close date is in the quarter,
 });
 
 test("the pipeline tile keeps its old drawer where the open rows carry no close date", () => {
-  const d = drawerFor(doc, "tile:pipeline");
+  const d = drawerFor(withoutLists(), "tile:pipeline");
   assert.deepEqual(d.lists, []);
   assert.ok(d.notes.includes(NO_LIST));
 });
 
-// The same ties against the committed document, once it carries the lists. Skipped (and counted as skipped) until then.
-const HAS_LISTS = Boolean(doc.history.deal_index);
-const real = { skip: !HAS_LISTS && "the committed document is schema 9: no deal lists yet" };
+test("the pipeline tile names the deals with no known lane when they account for the difference exactly", () => {
+  const d = withDealLists();
+  const cents = doc.deals.open.slice(0, 3).reduce((a, x) => a + x.amount_cents, 0);
+  const closing = d.history.bridges[1].bridge.closing;
+  Object.assign(closing, { count: 4, face_cents: cents + 777, items: [{ id: "L1", face_cents: 777 }] });
+  d.history.bridges[1].population.closing.without_lane_ids = ["L1"];
+  const note = drawerFor(d, "tile:pipeline").notes.find((n) => n.includes("no known lane"));
+  assert.ok(note && note.includes("L1") && note.includes("leaves them out"), note);
+  closing.face_cents += 1;
+  assert.ok(!drawerFor(d, "tile:pipeline").notes.some((n) => n.includes("no known lane")));
+});
 
-test("real document: every cause and both ends list deals that add up to their figures", real, () => {
+// The same ties against the committed document, which carries the lists: they fail, not skip, if the lists go missing.
+
+test("real document: every cause and both ends list deals that add up to their figures", () => {
   doc.history.bridges.forEach((q, i) => {
     for (const c of [...q.bridge.causes, { cause: "unexplained", ...q.bridge.unexplained }].filter((x) => x.items)) {
       const d = drawerFor(doc, `walk:${i}:${c.cause}`);
@@ -729,7 +750,7 @@ test("real document: every cause and both ends list deals that add up to their f
   });
 });
 
-test("real document: every week's three lists add up to the week's counts and dollars", real, () => {
+test("real document: every week's three lists add up to the week's counts and dollars", () => {
   for (const w of doc.history.weeks) {
     const d = drawerFor(doc, `week:${w.end}`);
     assert.equal(d.lists.length, 3, w.end);
@@ -737,7 +758,7 @@ test("real document: every week's three lists add up to the week's counts and do
   }
 });
 
-test("real document: every id the lists name is described, in the deals block or the index, and never in both", real, () => {
+test("real document: every id the lists name is described, in the deals block or the index, and never in both", () => {
   const find = dealResolver(doc);
   const ids = new Set([...doc.history.weeks.flatMap((w) => Object.values(w.deals).flat().map((i) => i.id)), ...doc.history.bridges.flatMap((q) => [...q.bridge.causes, q.bridge.unexplained, q.bridge.opening, q.bridge.closing].flatMap((c) => c.items.map((i) => i.id)))]);
   for (const id of ids) assert.equal(find(id).described !== false, true, id);
@@ -745,7 +766,7 @@ test("real document: every id the lists name is described, in the deals block or
   for (const x of doc.history.deal_index) assert.equal(block.has(x.id), false, x.id);
 });
 
-test("real document: the pipeline tile lists open deals whose close date is in the quarter, its total tying to the tile or showing the difference", real, () => {
+test("real document: the pipeline tile lists open deals whose close date is in the quarter, its total tying to the tile or showing the difference", () => {
   const d = drawerFor(doc, "tile:pipeline");
   assert.equal(d.lists.length, 1);
   const closing = doc.history.bridges[1].bridge.closing.face_cents;

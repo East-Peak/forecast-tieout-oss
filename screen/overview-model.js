@@ -756,6 +756,12 @@ function pipelineTileDrawer(doc) {
     ? doc.deals.open.filter((d) => d.close_date && d.close_date >= next.quarter.start && d.close_date <= next.quarter.end).map((d) => ({ id: d.id, cents: d.amount_cents ?? null }))
     : null;
   const list = inQuarter && dealList(doc, { items: inQuarter, key: "cents", label: "Face value", figure: next.bridge.closing.face_cents, count: next.bridge.closing.count, what: "the bridge's closing figure" });
+  // deals with no known lane are in the bridge's balance and left out of the open rows: when they are the whole difference, say so
+  const noLane = next.population?.closing?.without_lane_ids ?? [];
+  const face = new Map((next.bridge.closing.items ?? []).map((i) => [i.id, i.face_cents]));
+  const noLaneCents = sum(noLane.map((id) => face.get(id) ?? 0));
+  const explained = list && !list.listed.ties && noLane.length && noLane.every((id) => face.has(id)) && list.listed.cents + noLaneCents === next.bridge.closing.face_cents && list.table.rows.length + noLane.length === next.bridge.closing.count;
+  const reason = explained ? `The difference is ${plural(noLane.length, "deal", "deals")} with no known lane (${noLane.join(", ")}), ${fmtMillions(noLaneCents)}: the bridge counts them and the open book leaves them out.` : "";
   return base({
     title: `Open pipeline for ${next.quarter.label}`,
     subtitle: `CRM close date ${fmtDate(next.quarter.start)} to ${fmtDate(next.quarter.end, true)}`,
@@ -764,7 +770,7 @@ function pipelineTileDrawer(doc) {
       box("Open deals", String(next.bridge.closing.count)),
       ...(q.left === null ? [] : [box("Plan left", fmtMillions(Math.max(q.left, 0))), box("Quarter plan", fmtMillions(q.plan))]),
     ],
-    notes: ["Unweighted: the full amount of every open deal, not its chance of winning. Plan left is the quarter's plan less its bookings so far.", doc.history.bridge_basis, list ? list.line : NO_DEAL_LIST],
+    notes: ["Unweighted: the full amount of every open deal, not its chance of winning. Plan left is the quarter's plan less its bookings so far.", doc.history.bridge_basis, list ? list.line : NO_DEAL_LIST, reason].filter(Boolean),
     lists: list ? [list] : [],
   });
 }

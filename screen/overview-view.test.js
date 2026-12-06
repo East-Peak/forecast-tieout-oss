@@ -29,7 +29,7 @@ test("every mark has a tip and a name, and every mark opens a drawer with someth
 
 test("a drawer lays out its figures, its words, the precedence list and its deals", () => {
   const walk = overviewDrawerHtml(drawerFor(doc, "walk:0:close_date_out"));
-  assert.ok(walk.includes("Close date moved out of the quarter") && walk.includes('class="ov-here"') && walk.includes("<li>Won</li>") && !walk.includes("close_date") && walk.includes("not in this document yet"));
+  assert.ok(walk.includes("Close date moved out of the quarter") && walk.includes('class="ov-here"') && walk.includes("<li>Won</li>") && !walk.includes("close_date") && walk.includes("add up to the figure") && !walk.includes("not in this document yet"));
   const booked = overviewDrawerHtml(drawerFor(doc, "wf:booked"));
   assert.ok(booked.includes("Booked: closed-won deals") && booked.includes('class="dtable'));
 });
