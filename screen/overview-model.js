@@ -521,7 +521,7 @@ export function walks(doc) {
 export function notes(doc) {
   const h = doc.history ?? {};
   const bridge = h.bridge_basis ?? "";
-  const wonLost = /Won and lost[^:]*/.exec(bridge);
+  const wonLost = /Won and lost[^.:]*/.exec(bridge);
   const footnote = [
     doc.meta.synthetic ? "Synthetic company." : "",
     h.basis ? `History is ${h.basis}.` : "",

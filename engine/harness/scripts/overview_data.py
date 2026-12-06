@@ -58,7 +58,7 @@ import numpy as np
 from engine.harness.evidence import load
 from engine.harness.evidence.lanes import make_asof
 
-BASIS = "reconstructed from the record at the as-of date: one knowledge date, the document's, by business date"
+BASIS = "rebuilt from the record as known on the as-of date, with each event placed on its business date"
 SCOPE = "new-business"
 FISCAL_YEAR_START_MONTH = 2
 OPENING = {
@@ -69,15 +69,15 @@ OPENING = {
     "deleted": "deleted",
 }
 SERIES = {
-    "admissions": "Opportunities created, by the Funnel's rule: counted on the day each was admitted; dollars are the amount on record that day",
-    "won": "Deals closed won, by effective close date; dollars are bookings, the won deals' amounts",
-    "lost": "Deals closed lost, by effective close date; dollars are the lost deals' last recorded amounts",
-    "bookings": "New-business bookings: the won deals' amounts; a won deal with no amount is counted in `won` and apart in `won_without_amount`",
+    "admissions": "Opportunities created, by the Funnel's rule: counted on the day each was admitted. Dollars are the amount on record that day",
+    "won": "Deals closed won, by effective close date. Dollars are bookings, the amounts of the won deals",
+    "lost": "Deals closed lost, by effective close date. Dollars are the last recorded amounts of the lost deals",
+    "bookings": "New-business bookings: the amounts of the won deals. A won deal with no amount is counted as won and also counted separately as won without an amount",
 }
 ACTIVITY_BASIS = (
-    "won and lost are counted by each deal's latest recorded outcome and its effective close date: a deal that is "
-    "reopened afterwards is not counted as lost in the earlier week, although the open balances do carry that transition; this is "
-    "the Funnel's rule, which is why the weeks tie to the Funnel"
+    "won and lost follow each deal's latest recorded outcome and its effective close date. A deal that is "
+    "reopened afterwards is not counted as lost in the earlier week, although the open balances carry that transition. This is "
+    "the Funnel's rule, so the weeks tie to the Funnel"
 )
 COUNTED = ("admissions", "won", "lost")
 CAUSES = (
@@ -104,14 +104,14 @@ MOVES = (
     "close_date_in",
 )  # their deals' amount changes are disclosed beside them
 BRIDGE_BASIS = (
-    "a change in the balance of open face value with a CRM close date in the quarter, between two dates; not gross activity. "
-    "Each deal's whole change in open face value goes to one cause, taken from its state at the two ends, in this order "
-    "(`bridge_precedence`): new, won, lost, close date moved out, close date moved in, amount first recorded, amount no "
-    "longer recorded, amount increased, amount decreased, reopened, deleted or restored, close date became known or unknown "
-    "(a deletion still in force takes precedence over won and lost). Won and lost are opening pipeline that left by closing, "
-    "valued at the amount on record at the opening date, not booked dollars: the weekly bookings are the won deals' amounts "
-    "at their close. A deal that both moved quarter and changed amount shows its whole change under the move; the deals of a "
-    "move whose amount differed between the two ends are counted beside it (`amount_differs`), outside the bridge arithmetic. "
+    "a change in the balance of open face value with a CRM close date in the quarter, between two dates. It is net change, "
+    "not gross activity. Each deal's whole change in open face value goes to one cause, based on its state at both ends, "
+    "in this order: new, won, lost, close date moved out, close date moved in, amount first recorded, amount no "
+    "longer recorded, amount increased, amount decreased, reopened, deleted or restored, close date became known or unknown. "
+    "A deletion still in force takes precedence over won and lost. Won and lost are opening deals that closed, "
+    "valued at the amount on record at the opening date rather than booked dollars. The weekly bookings are the won deals' amounts "
+    "at their close. A deal that both moved quarter and changed amount shows its whole change under the move. The deals of a "
+    "move whose amount differed between the two ends are counted beside it, outside the bridge arithmetic. "
     "Increases and decreases are changes between two known amounts"
 )
 
@@ -446,19 +446,19 @@ def quarter_bridge(
 
 
 DEAL_INDEX_BASIS = (
-    "the deals named by the weeks' lists (`deals`) and the bridges' lists (`items`) that the document's `deals` block has no row for, "
-    "as the record stands at the as-of date. `status` is the commercial status (open, won, lost, deleted) under the rule that "
-    "gives the counts, not the latest recorded CRM stage: a closing counts only on its effective close date, so a deal recorded "
-    "Closed Won or Closed Lost with no close date, or one after the as-of date, is `open`. `close_date` is the CRM close date "
-    "as known at the as-of date (the effective close for a won or lost deal), `amount_cents` the latest amount on record. "
-    "`segment` and `source_lane` are governed attribution from the deal observations (which may be as of the deal's creation); "
-    "null means unknown or outside the model's coverage (a lane outside the model's lane axis is not carried), not that the record "
-    "names none. A deal in a list is in the index or in the `deals` block, never both; its amount in a list is the figure that "
+    "the deals named in the weekly lists and the bridge lists that the deals block has no row for, "
+    "as the record stands at the as-of date. Status is the commercial status (open, won, lost or deleted) under the rule that "
+    "gives the counts, not the latest recorded CRM stage. A closing counts only on its effective close date, so a deal recorded "
+    "Closed Won or Closed Lost with no close date, or with one after the as-of date, is open. Close date is the CRM close date "
+    "as known at the as-of date (the effective close for a won or lost deal) and amount is the latest amount on record. "
+    "Segment and source are governed attribution from the deal observations, which may be as of the deal's creation. "
+    "Null means unknown or outside the model's coverage (a segment and source outside the model's axis is not carried), not that the record "
+    "names none. A deal in a list is in this index or in the deals block, never both. Its amount in a list is the figure that "
     "list's own total counted"
 )
 EVIDENCE_OPEN_BASIS = (
-    "the same week ends read by the evidence layer's own open-deal query (not this module's predicate, nor its amount reading), kept to the same "
-    "population: the new-business opportunities of this block; count and the face value of the known amounts on record"
+    "a second, independent count of the same week ends, using a separate open-deal query and its own reading of amounts, over the same "
+    "population: the new-business opportunities of this block. It gives the count and the face value of the known amounts on record"
 )
 
 
@@ -549,7 +549,7 @@ def history_block(
         "basis": BASIS,
         "scope": SCOPE,
         "window": {"start": start.isoformat(), "as_of": as_of.isoformat()},
-        "week_rule": "Monday to Sunday, clipped to the window; a week is named by its last day",
+        "week_rule": "Monday to Sunday, clipped to the window, each named by its last day",
         "series": SERIES,
         "activity_basis": ACTIVITY_BASIS,
         "daily": {"start": start.isoformat(), **{f: list(getattr(daily, f)) for f in FIELDS}},
@@ -558,7 +558,7 @@ def history_block(
         "open_balance": {
             "weeks": [open_balance(deals, b) for _, b in spans],
             "as_of": open_balance(deals, as_of),
-            "basis": "every commercially open new-business deal at the end of the day; the forecast's open book leaves out the deals counted here as without a lane",
+            "basis": "every commercially open new-business deal at the end of the day. The forecast's open deals leave out the deals counted here as having no known segment and source",
             **_evidence_part(sources.get("evidence_open")),
         },
         "bridges": bridges,
@@ -572,14 +572,14 @@ def history_block(
 # ---- the per-deal forecast -----------------------------------------------------------------------
 
 CURVE_BASES = {
-    "cell": "the deal's own stage and age cell: the win incidence of deals like it, continued past the evidence on the lane's creation curve",
-    "creation": "the lane's creation curve conditioned on the deal's age: no stage and age cell had enough evidence for this deal",
+    "cell": "the win incidence of deals at the same stage and age, continued past the evidence along the creation curve of the deal's segment and source",
+    "creation": "the creation curve of the deal's segment and source, conditioned on the deal's age, because too little evidence exists at the deal's own stage and age",
 }
-NO_CURVE = "no incidence curve reaches this deal's age or lane: it is carried as unresolved, books nothing, and is not a predicted loss"
+NO_CURVE = "no incidence curve reaches this deal's age or segment and source. The deal is carried as unresolved and books nothing. It is not a predicted loss"
 FORECAST_BASIS = (
-    "the expectation run's chance that each open deal wins in each month, and the cents that books (the chance times the amount "
-    "the engine books: the recorded amount at the lane's booked-to-recorded ratio, or the lane's expected deal size where none is recorded); "
-    "`reopen_*` is the chance that the deal is lost in the run, reopens and then wins; the two add to the run's open-deal bookings"
+    "the forecast's chance that each open deal wins in each month, and the cents that books. The cents are the chance times the amount "
+    "the engine books: the recorded amount at the booked-to-recorded ratio of the deal's segment and source, or that segment and source's expected deal size where none is recorded. "
+    "The reopen figures are the chance that the deal is lost, reopens and then wins. The two add to the forecast's open-deal bookings"
 )
 PROBABILITY_PLACES = 6
 
@@ -593,11 +593,11 @@ def _chance(values) -> list[float]:
 
 
 OPEN_BOOK_BASIS = (
-    "the forecast's own open-book figure by month: the run's open-deal bookings summed over its lanes, in cents, split into "
-    "the current selling spell and the path where the deal is lost, reopens and wins"
+    "the forecast's own open-deal bookings by month, in cents, summed over all segments and sources and split into "
+    "the current sales attempt and the path where the deal is lost, reopens and wins"
 )
 OPEN_BOOK_TOLERANCE = (
-    "half a cent for each supported deal (each deal's month is rounded to a whole cent) plus one cent for the run's own "
+    "half a cent for each supported deal, because each deal's month is rounded to a whole cent, plus one cent for the forecast's own "
     "figure, rounded once, in each month"
 )
 
@@ -628,7 +628,7 @@ def deal_forecast_block(expectation, months, open_book: dict | None = None) -> d
     if expectation is None:
         return {
             "status": "unavailable",
-            "reason": "the run kept no per-deal expectation",
+            "reason": "the forecast kept no per-deal expectation",
         }
     deals = []
     for j, deal_id in enumerate(expectation.deal_id):
