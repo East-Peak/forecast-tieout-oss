@@ -49,7 +49,7 @@ test("a drawer's method is one closed disclosure after the tables; a list that d
   assert.ok(walk.indexOf("<details") > walk.lastIndexOf('class="dtable'), "after the table");
   assert.ok(walk.endsWith("</details></aside>"), "last");
   const inside = walk.slice(walk.indexOf("<details"));
-  assert.ok(inside.includes("Order of precedence") && inside.includes("whole change in open face value goes to one cause"));
+  assert.ok(inside.includes("Order of precedence") && inside.includes("whole change goes to one cause"));
   assert.ok(!walk.slice(0, walk.indexOf("<details")).includes("Order of precedence"));
   const off = structuredClone(doc);
   off.history.bridges[0].bridge.causes.find((c) => c.cause === "won").cents += 1000000;

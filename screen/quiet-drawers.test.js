@@ -72,7 +72,7 @@ test("what a tip dropped is still in its drawer's disclosure", () => {
     const week = weekly(doc).weeks[1];
     assert.match(ask(week.id), /ons? and lost follow each deal's latest recorded outcome/i, label);
     const walk = walks(doc)[0];
-    for (const c of walk.columns.filter((x) => x.kind === "step" && x.id !== "unexplained")) assert.match(ask(c.drawerId), /Each deal's whole change in open face value|opening deals that closed/i, `${label} ${c.id}`);
+    for (const c of walk.columns.filter((x) => x.kind === "step" && x.id !== "unexplained")) assert.match(ask(c.drawerId), /Each deal's whole change goes to one cause|opening deals that closed/i, `${label} ${c.id}`);
   }
 });
 

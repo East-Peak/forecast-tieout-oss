@@ -399,7 +399,8 @@ test("a week's drawer has its dates, counts and dollars, the open balance, the b
   assert.equal(d.title, "Week of Feb 3 to Feb 9, 2025");
   assert.deepEqual([box(d, "Created"), box(d, "Won"), box(d, "Lost"), box(d, "Open at week end")], ["28 deals, $0.79M", "6 deals, $0.17M", "23 deals, $0.70M", "141 deals, $6.65M"]);
   assert.equal(box(d, "Without an amount"), "0 created, 0 won, 0 lost");
-  assert.ok(d.method.includes(plain(doc.history.activity_basis)) && !d.notes.includes(plain(doc.history.activity_basis)));
+  const rule = plain(doc.history.activity_basis.split(/\.\s+/).slice(0, 2).join(". "));
+  assert.ok(d.method.includes(rule) && !d.notes.includes(rule));
   assert.ok(!d.notes.includes(NO_LIST));
   assert.equal(d.lists.length, 3);
   assert.equal(d.table, null);
@@ -410,7 +411,7 @@ test("an open-pipeline point's drawer gives the balance, what is left out, and t
   assert.equal(box(d, "Open deals"), "141");
   assert.equal(box(d, "Face value"), "$6.65M");
   assert.match(box(d, "Independent count"), /^\d+ deals, \$/);
-  assert.ok(d.method.includes(plain(doc.history.open_balance.basis)) && d.notes.includes(HOLDS) && !d.notes.includes(NO_LIST));
+  assert.ok(d.method.includes(plain(doc.history.open_balance.basis.split(/\.\s+/)[0])) && d.notes.includes(HOLDS) && !d.notes.includes(NO_LIST));
 });
 
 test("a walk column's drawer has its cause, deals, dollars, the basis, the precedence and its deal list", () => {
@@ -420,8 +421,8 @@ test("a walk column's drawer has its cause, deals, dollars, the basis, the prece
   assert.equal(box(d, "Deals"), "2");
   assert.equal(box(d, "Change in open face value"), "−$0.19M");
   assert.equal(box(d, "Also changed amount"), "0 deals, $0.00M");
-  assert.ok(d.method.includes(plain(doc.history.bridge_basis)) && !d.notes.includes(NO_LIST));
-  assert.ok(d.method.some((n) => n.startsWith("Each deal's whole change in open face value is assigned to one cause")), "the tip's rule moved here");
+  assert.ok(d.method.includes(plain(doc.history.bridge_basis.split(/\.\s+/)[0])) && !d.notes.includes(NO_LIST));
+  assert.ok(d.method.some((n) => n.startsWith("Each deal's whole change goes to one cause")), "the tip's rule moved here");
   assert.deepEqual(d.notes, [], "no prose beside the figures");
   assert.equal(d.lists[0].listed.ties, true);
   assert.deepEqual(d.list.items.map((i) => i.cause), doc.history.bridge_precedence);
@@ -450,11 +451,10 @@ test("the other columns give their figures and the document's definition; a colu
 });
 
 test("the bridge definition the page footer carried is in every quarter-walk drawer's method", () => {
-  for (const id of ["walk:0:opening", "walk:0:new", "walk:1:closing"]) {
-    const method = drawerFor(doc, id).method.join(" ");
-    assert.match(method, /change in the balance of open face value with a CRM close date in the quarter, between two dates/i, id);
-    assert.match(method, /Won and lost are opening deals that closed/, id);
+  for (const id of ["walk:0:opening", "walk:0:new", "walk:0:won", "walk:1:closing"]) {
+    assert.match(drawerFor(doc, id).method.join(" "), /change in the balance of open face value with a CRM close date in the quarter, between two dates/i, id);
   }
+  assert.match(drawerFor(doc, "walk:0:won").method.join(" "), /Opening deals that closed between the walk's two dates/);
 });
 
 test("a week cut off by the window edge is marked, a whole week is not", () => {

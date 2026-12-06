@@ -127,7 +127,7 @@ export function tiles(doc) {
       delta: delta(vsPlan, "vs plan"),
       tone: vsPlan ? TONE[vsPlan.dir] : "neutral",
       note: isNumber(b.plan) ? `Plan ${fmtMillions(b.plan)}` : "No annual plan",
-      more: ["Bookings to date plus expected bookings for the months still ahead, from deals open today, deals not yet created and lost deals reopening."],
+      more: ["Booked to date plus expected bookings for the months still ahead."],
     },
     {
       id: "won",
@@ -434,19 +434,19 @@ export const SHORT_CAUSE = {
 const MISS = "#e23b37";
 const CAUSE_COLOR = { won: "#42c17e", lost: MISS, new: "#4fa5c6", reopened: "#4fa5c6" };
 const MOVES_COLOR = "#f48d2f"; // close-date moves, amount causes and anything else the document lists
-const LEFT_BY_CLOSING = "Opening deals that closed between the walk's two dates, valued at their amount on record at the opening date rather than booked dollars.";
+const LEFT_BY_CLOSING = "Opening deals that closed between the walk's two dates, valued at their amount on record at the opening date, not booked dollars.";
 
 /** One cause's rule for its tip: the valuation for won and lost, its place in the precedence for the rest. */
 function causeRule(doc, c) {
   if (c.cause === "won" || c.cause === "lost") return LEFT_BY_CLOSING;
   const order = doc.history.bridge_precedence ?? [];
   const at = order.indexOf(c.cause);
-  const place = at < 0 ? "" : ` This is cause ${at + 1} of ${order.length} in the order of precedence.`;
-  return `Each deal's whole change in open face value is assigned to one cause, based on its state at both ends.${place}`;
+  const place = at < 0 ? "" : ` Cause ${at + 1} of ${order.length} in the order of precedence.`;
+  return `Each deal's whole change goes to one cause, based on its state at both ends.${place}`;
 }
 
 /** The deals of a close-date move whose amount also differed are counted beside it, outside the walk's arithmetic. */
-const differs = (c) => (c.amount_differs?.deals ? `${plural(c.amount_differs.deals, "deal", "deals")} of this move also changed amount (${fmtMillions(c.amount_differs.cents)}). They are counted beside the walk, outside its arithmetic.` : "");
+const differs = (c) => (c.amount_differs?.deals ? `${plural(c.amount_differs.deals, "deal", "deals")} of this move also changed amount (${fmtMillions(c.amount_differs.cents)}), counted beside the walk.` : "");
 
 /** The quarter pipeline walks: opening balance, each cause the document lists in its order, closing balance. */
 export function walks(doc) {
@@ -521,6 +521,24 @@ export function openDealsTie(doc) {
   return { column, listed, difference: listed - column, tolerance, ties: Math.abs(listed - column) <= tolerance };
 }
 
+/** The first `n` sentences of a document's explanation, as product text: the disclosure keeps what the drawer needs, not the whole paragraph. */
+const firstSentences = (text, n = 1) => (text ? plain(String(text).split(/\.\s+/).slice(0, n).join(". ")) : "");
+
+/**
+ * The sentences of the document's bridge definition a drawer needs. Every one keeps what a bridge is; a cause adds the
+ * rule that applies to it (its precedence is the list beside it, its valuation is in its own rule).
+ */
+const BRIDGE_ABOUT = [
+  [/deletion/i, ["won", "lost"]],
+  [/moved quarter and changed amount/i, ["close_date_out", "close_date_in"]],
+  [/^Increases and decreases/i, ["amount_increased", "amount_decreased"]],
+];
+function bridgeSentences(doc, cause) {
+  const parts = String(doc.history.bridge_basis ?? "").split(/\.\s+/);
+  const kept = parts.filter((s, i) => i === 0 || (i === 1 && (cause === "opening" || cause === "closing")) || BRIDGE_ABOUT.some(([re, causes]) => re.test(s) && causes.includes(cause)));
+  return kept.map((s) => plain(s));
+}
+
 const box = (label, text) => ({ label, text });
 const dealsAnd = (n, cents) => `${plural(n, "deal", "deals")}, ${fmtMillions(cents)}`;
 /** Field names the document's basis strings put in parentheses; only parentheses made of these are dropped. */
@@ -593,7 +611,7 @@ function openDealsDrawer(doc, title, lead, more = []) {
     title,
     subtitle: `Deals open at ${fmtDate(doc.funnel.window.as_of, true)}`,
     boxes: [...lead, box("Open deals", String(table.rows.length)), box("Face value", fmtMillions(face)), box("Expected bookings this fiscal year", fmtMillions(c.from_open_deals_cents))],
-    method: [...more, c.definitions?.from_open_deals_cents, doc.deals.expected_by_deal?.basis, ...(tie.ties ? [tieSentence] : [])],
+    method: [...more, ...(more.length ? [] : [firstSentences(c.definitions?.from_open_deals_cents)]), firstSentences(doc.deals.expected_by_deal?.basis), ...(tie.ties ? [tieSentence] : [])],
     warnings: tie.ties ? [] : [tieSentence],
     table: { table, sort: BY_EXPECTED },
     listed: { cents: tie.listed, ties: tie.ties },
@@ -622,8 +640,7 @@ function monthDrawer(doc, month) {
       ...(fromOpen === null ? [] : [box("From deals open today", fmtMillions(fromOpen)), box("From deals not yet open", fmtMillions(m.forecastCents - fromOpen))]),
     ],
     method: [
-      "Forecast bookings for a month still ahead.",
-      ...(fromOpen === null ? [] : [f.open_book.basis, "Deals not yet open are deals not yet created plus lost deals reopening. By month, that part is the remainder of the forecast."]),
+      ...(fromOpen === null ? ["Forecast bookings for a month still ahead."] : [f.open_book.basis, "Not yet open: deals not yet created plus lost deals reopening, the rest of the forecast."]),
       CUMULATIVE_PLAN,
     ],
   });
@@ -650,7 +667,7 @@ function weekDrawer(doc, end) {
       ...(w.openCount === null ? [] : [box("Open at week end", dealsAnd(w.openCount, w.openCents))]),
     ],
     notes: lists.length ? [] : [NO_DEAL_LIST],
-    method: [doc.history.activity_basis, doc.history.series?.admissions],
+    method: [firstSentences(doc.history.activity_basis, 2), doc.history.series?.admissions],
     lists,
   });
 }
@@ -669,7 +686,7 @@ function openPointDrawer(doc, date) {
       ...(e ? [box("Independent count", `${plural(e.count, "deal", "deals")}, ${fmtMillions(e.face_cents)}`)] : []),
     ],
     notes: ["Deals not listed for past week ends"],
-    method: [doc.history.open_balance.basis, doc.history.open_balance.evidence_basis],
+    method: [firstSentences(doc.history.open_balance.basis, p.without_lane ? 2 : 1), e ? firstSentences(doc.history.open_balance.evidence_basis) : ""],
   });
 }
 
@@ -687,7 +704,7 @@ function walkDrawer(doc, index, cause) {
       subtitle: `${q.quarter.label}: ${fmtDate(q.quarter.start)} to ${fmtDate(q.quarter.end, true)}`,
       boxes: [box("Open deals", String(side.count)), box("Face value", fmtMillions(side.face_cents)), ...(pop?.without_amount ? [box("Without an amount", String(pop.without_amount))] : []), ...(pop?.without_lane ? [box("Outside forecast coverage", String(pop.without_lane))] : [])],
       notes: list ? [] : [NO_DEAL_LIST],
-      method: [doc.history.bridge_basis],
+      method: bridgeSentences(doc, cause),
       lists: list ? [list] : [],
     });
   }
@@ -699,7 +716,7 @@ function walkDrawer(doc, index, cause) {
     subtitle: `${q.quarter.label}: ${fmtDate(q.quarter.start)} to ${fmtDate(q.quarter.end, true)}`,
     boxes: [box("Deals", String(c.deals)), box("Change in open face value", fmtSignedMillions(c.cents)), ...(c.amount_differs ? [box("Also changed amount", dealsAnd(c.amount_differs.deals, c.amount_differs.cents))] : [])],
     notes: list ? [] : [NO_DEAL_LIST],
-    method: [doc.history.bridge_basis, c.cause === "unexplained" ? "Change in the balance that no cause explains." : causeRule(doc, c), differs(c)],
+    method: [...bridgeSentences(doc, cause), c.cause === "unexplained" ? "Change in the balance that no cause explains." : causeRule(doc, c), differs(c)],
     lists: list ? [list] : [],
     list: { title: "Order of precedence", items: (doc.history.bridge_precedence ?? []).map((code) => ({ cause: code, label: SHORT_CAUSE[code] ?? code.replace(/_/g, " ") })), current: cause },
   });
@@ -748,7 +765,7 @@ function pipelineTileDrawer(doc, tile) {
       ...(q.left === null ? [] : [box("Plan left", fmtMillions(Math.max(q.left, 0))), box("Quarter plan", fmtMillions(q.plan))]),
     ],
     notes: list ? [] : [NO_DEAL_LIST],
-    method: [...tile("pipeline").more, "Unweighted: the full amount of every open deal, whatever its chance of winning. Plan left is the quarter's plan less its bookings so far.", doc.history.bridge_basis],
+    method: [...tile("pipeline").more, "Plan left is the quarter's plan less its bookings so far.", ...bridgeSentences(doc, "tile")],
     lists: list ? [{ ...list, line: [list.line, reason].filter(Boolean).join(" ") }] : [],
   });
 }

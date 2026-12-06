@@ -15,12 +15,12 @@ const EXEMPT = /<div class="ov-sub">No range is shown around the forecast\. How 
 /** A word is a token with letters and no digit: figures, dates and amounts are not prose. */
 const DATE = /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2}(?:, \d{4})?/g;
 const words = (t) => t.replace(DATE, "").split(/\s+/).filter((w) => /[A-Za-z]/.test(w) && !/\d/.test(w)).length;
-const rawWords = (t) => t.split(/\s+/).filter(Boolean).length;
 const strip = (html) => html.replace(/<div class="dhead">[\s\S]*?<\/button><\/div>/, "").replace(/<(table|svg|h[1-3])\b[\s\S]*?<\/\1>/g, "").replace(/<details[\s\S]*?<\/details>/g, "");
 const texts = (html) => html.split(/<[^>]*>/).map((t) => unescape(t).trim()).filter(Boolean);
 /** The runs of six or more words a reader sees outside tables, charts and closed disclosures. */
 const prose = (html) => texts(strip(html)).filter((t) => words(t) >= 6);
-const disclosures = (html) => [...html.matchAll(/<details[^>]*>([\s\S]*?)<\/details>/g)].map((m) => texts(m[1]).join(" "));
+/** The prose a closed disclosure holds: its text runs of six or more words (a list of short labels is not prose). */
+const disclosures = (html) => [...html.matchAll(/<details[^>]*>([\s\S]*?)<\/details>/g)].map((m) => texts(m[1]).filter((t) => words(t) >= 6));
 
 /** The Overview page without its headline and the sentence under it. */
 const pageBody = (html) => html.replace(EXEMPT, "").replace(/<h1>[\s\S]*?<\/h1>/, "").replace(/<p class="ov-why">[\s\S]*?<\/p>/, "");
@@ -65,7 +65,10 @@ test("a closed disclosure holds at most 60 words", () => {
   for (const { label, doc } of docs) {
     ui.how = false;
     for (const d of [...overviewDrawers(doc), ...[...funnelDrawers(doc)].filter((x) => x.id.endsWith("how=false"))]) {
-      for (const t of disclosures(d.html)) if (rawWords(t) > DISCLOSURE_WORDS) long.set(digitless(t), `${label} ${d.id}: ${rawWords(t)} words: ${t.slice(0, 60)}`);
+      for (const runs of disclosures(d.html)) {
+        const n = runs.reduce((a, t) => a + words(t), 0);
+        if (n > DISCLOSURE_WORDS) long.set(digitless(runs.join(" ")), `${label} ${d.id}: ${n} words: ${runs[0].slice(0, 60)}`);
+      }
     }
   }
   assert.deepEqual([...long.values()], []);
