@@ -25,6 +25,13 @@
   --display: Onest, Inter, system-ui, sans-serif;
   --sans: Inter, system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  /* the type scale: six steps, each a size and a line height. Families stay behind --sans, --display (loaded at 600 only), --mono. Weights: 400 prose, 500 labels, 600 headings and figures. */
+  --fs-caption: 11px;       --lh-caption: 16px;       --text-caption: var(--fs-caption) / var(--lh-caption);
+  --fs-label: 12px;         --lh-label: 16px;         --text-label: var(--fs-label) / var(--lh-label);
+  --fs-body: 14px;          --lh-body: 20px;          --text-body: var(--fs-body) / var(--lh-body);
+  --fs-figure-small: 16px;  --lh-figure-small: 22px;  --text-figure-small: var(--fs-figure-small) / var(--lh-figure-small);
+  --fs-heading: 20px;       --lh-heading: 26px;       --text-heading: var(--fs-heading) / var(--lh-heading);
+  --fs-figure-large: 24px;  --lh-figure-large: 30px;  --text-figure-large: var(--fs-figure-large) / var(--lh-figure-large);
   --radius-bar: 2px;
   --radius-control: 6px;
   --radius-panel: 10px;
@@ -36,15 +43,16 @@ body {
   margin: 0;
   background: var(--paper);
   color: var(--ink);
-  font: 400 14px/20px var(--sans);
+  font: 400 var(--text-body) var(--sans);
   font-variant-numeric: tabular-nums;
 }
 button { font: inherit; color: inherit; }
+b, strong { font-weight: 600; }
 a { color: var(--link); text-decoration: none; }
 a:hover { color: var(--ink); }
 a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
 .loading, .failure { padding: 28px; color: var(--ink-2); }
 
 /* hover values: shown at once, in place of the browser's slow title tooltip */
-.tip { position: fixed; z-index: 100; max-width: 320px; padding: 7px 10px; border-radius: var(--radius-control); background: var(--ink); color: var(--paper); font: 400 12px/1.45 Inter, system-ui, sans-serif; white-space: pre-line; pointer-events: none; }
+.tip { position: fixed; z-index: 100; max-width: 320px; padding: 7px 10px; border-radius: var(--radius-control); background: var(--ink); color: var(--paper); font: 400 var(--text-label) var(--sans); white-space: pre-line; pointer-events: none; }
 .tip[hidden] { display: none; }
