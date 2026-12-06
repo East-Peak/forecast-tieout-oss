@@ -79,7 +79,7 @@ from engine.harness.planning.workload import (
     estimate_ceilings,
     ramped_heads_by_month,
 )
-from engine.harness.scripts import funnel_data
+from engine.harness.scripts import funnel_data, overview_data
 from engine.harness.scripts import report_common as rc
 from engine.harness.scripts.backtest_dev import (
     HELD_OUT_SEEDS,
@@ -89,7 +89,7 @@ from engine.harness.scripts.backtest_dev import (
     generate_company,
 )
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 FISCAL_YEAR_START_MONTH = 2
 ROUNDING_TOLERANCE_CENTS = 100
 RATE_TOLERANCE = 1e-9
@@ -2821,6 +2821,36 @@ def _funnel_checks(doc: dict) -> list[dict]:
     )
 
 
+def _comparison(row: dict) -> dict:
+    return _check(row["name"], row["left"], row["right"], row["tolerance"], unit=row["unit"], basis=row["basis"],
+                  compared=row["compared"], reason=row["reason"])  # fmt: skip
+
+
+def _overview_checks(doc: dict) -> list[dict]:
+    """The history block against the Funnel's actuals and its own arithmetic, and the per-deal forecast against the deal rows."""
+    funnel, deals = doc.get("funnel"), doc.get("deals")
+    funnel = funnel if funnel and _usable(funnel) else None
+    checks = []
+    if _usable(doc.get("history") or {"status": "unavailable"}):
+        checks += [
+            _comparison(r)
+            for r in overview_data.history_comparisons(doc["history"], funnel)
+        ]
+    forecast = doc.get("deal_forecast") or {"status": "unavailable"}
+    if _usable(forecast):
+        rows = deals["open"] if funnel and deals and _usable(deals) else None
+        months = (
+            [e["month"] for e in funnel["rows"][0]["cells"]["bookings"]["monthly"]]
+            if funnel
+            else []
+        )
+        checks += [
+            _comparison(r)
+            for r in overview_data.deal_forecast_comparisons(forecast, rows, months)
+        ]
+    return checks
+
+
 def run_checks(doc: dict) -> list[dict]:
     """Every reconciliation of the document: arithmetic within it, and its figures against separate sources."""
     grid, bridge, checks = doc["grid"], doc["bridge"], []
@@ -2879,6 +2909,7 @@ def run_checks(doc: dict) -> list[dict]:
         + _independent_checks(doc)
         + _sensitivity_checks(doc)
         + _funnel_checks(doc)
+        + _overview_checks(doc)
     )
 
 
@@ -2912,6 +2943,14 @@ def _link_items(doc: dict) -> None:
             i = entry["item_id"]
             entry["evidence_id"] = i if i in doc["evidence_by_item"] else None
             entry["scenario_id"] = i if i in doc["scenario_by_item"] else None
+
+
+def history_block(sources: dict | None, b: GapBridge) -> dict:
+    """The history block for the as-of date and fiscal year of the bridge, or why there is none."""
+    if sources is None:
+        return unavailable("the deal history was not supplied")
+    start = date(b.fiscal_year, FISCAL_YEAR_START_MONTH, 1)
+    return overview_data.history_block(sources, start, date.fromisoformat(b.as_of))
 
 
 def assemble(
@@ -2961,6 +3000,9 @@ def assemble(
         "scenario_by_item": scenario_by_item(b),
         "reconciliation_sources": sources,
         "sensitivity": sensitivity_block(sensitivity),
+        "history": history_block(explore.get("history"), b),
+        "deal_forecast": explore.get("deal_forecast")
+        or unavailable("the run's per-deal expectation was not supplied"),
     }
     attribute_deals(doc["deals"], (explore.get("funnel") or {}).get("facts"))
     doc["funnel"] = funnel_blocks(explore.get("funnel"), b, doc["evidence_by_item"])
@@ -4022,22 +4064,33 @@ def build(root: Path, variant: str, seed: int, sensitivity: bool = False) -> dic
     observed = _observed(mid)
     inputs = {**_item_inputs(b, mid, observed), **_nondeal_inputs(b, mid, plan, fc)}
     months = _fiscal_months(b)
+    funnel = funnel_data.sources(
+        root,
+        rc.MID_YEAR,
+        months,
+        [m for m in months if month_closed_by(m, rc.MID_YEAR)],
+        plan.lines,
+        fc,
+        tie.forecast,
+        mid.snapshot,
+        {lane: _lane_role(_estimate_options(), lane) for lane in fc.lanes},
+        _lane_cohorts(observed[0]),
+    )
     explore = {
         "monthly": _monthly(b, fc, tie),
         "composition": _composition(b, fc),
         "deals": _deals(b, mid, book, fc),
         "evidence": inputs,
-        "funnel": funnel_data.sources(
+        "funnel": funnel,
+        "history": overview_data.history_sources(
             root,
             rc.MID_YEAR,
-            months,
-            [m for m in months if month_closed_by(m, rc.MID_YEAR)],
-            plan.lines,
-            fc,
-            tie.forecast,
-            mid.snapshot,
-            {lane: _lane_role(_estimate_options(), lane) for lane in fc.lanes},
-            _lane_cohorts(observed[0]),
+            funnel["records"]["opportunities"],
+            mid.deals,
+            mid.snapshot.lanes,
+        ),
+        "deal_forecast": overview_data.deal_forecast_block(
+            fc.open_deal_expectation, fc.months
         ),
     }
     return assemble(

@@ -42,11 +42,17 @@ layer that reads them once from the evidence store. Definitional choices, each s
 
 import bisect
 import calendar
+import json
+from collections import defaultdict
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import NamedTuple
 
 import numpy as np
+
+from engine.harness.evidence import load
+from engine.harness.evidence.lanes import make_asof
 
 BASIS = "reconstructed from the record at the as-of date: one knowledge date, the document's, by business date"
 SCOPE = "new-business"
@@ -444,3 +450,279 @@ def deal_forecast_block(expectation, months) -> dict:
         },
         "deals": deals,
     }
+
+
+# ---- reading the sources -------------------------------------------------------------------------
+
+
+def extract_folders(root, when: date) -> list[Path]:
+    """The system folders of every extract made on or before `when`, found from the extract manifests under
+    `<root>/extracts`. Nothing else under the company's folder is listed or read."""
+    found = []
+    for manifest in sorted((Path(root) / "extracts").glob("*/*/manifest.json")):
+        if (
+            date.fromisoformat(json.loads(manifest.read_text())["extracted_at"][:10])
+            <= when
+        ):
+            found.append(manifest.parent)
+    return found
+
+
+def index_deals(events, points, lane_since: dict) -> list[Deal]:
+    """`Deal`s from the flat rows: `events` are (opportunity, day, kind) in the order they happened, `points` are
+    (opportunity, day, amount cents, close date) in order, `lane_since` maps an opportunity to the day its lane is known from."""
+    by_events, by_points = defaultdict(list), defaultdict(list)
+    for opp, day, kind in events:
+        by_events[opp].append((day, kind))
+    for opp, day, cents, close in points:
+        by_points[opp].append((day, cents, close))
+    return [
+        Deal(opp, tuple(sorted(by_events[opp], key=lambda e: e[0])), tuple(sorted(by_points[opp], key=lambda p: p[0])), lane_since.get(opp))
+        for opp in by_events
+    ]  # fmt: skip
+
+
+def read_sources(store, as_of: date, known_at: datetime, lane_since: dict) -> dict:
+    """The deals and the latest rows of the new-business opportunities, read once from the evidence store as of `as_of`
+    and the knowledge instant `known_at` (the one knowledge date of the document)."""
+    asof = make_asof(store, as_of, known_at)
+    rows = asof._rows("SELECT opportunity_id, stage, close_date, amount_cents FROM asof_opportunity(?, ?) WHERE type = 'New Business'", asof.t, asof.k)  # fmt: skip
+    ids = [r[0] for r in rows]
+    events = asof._rows(
+        """SELECT opportunity_id, business_date, event FROM asof_opportunity_flow(?, ?)
+           WHERE delta <> 0 AND list_contains(?, opportunity_id) ORDER BY opportunity_id, business_date, observed_at""",
+        asof.t, asof.k, ids,
+    )  # fmt: skip
+    points = asof._rows(
+        """SELECT opportunity_id, CAST(valid_from AS DATE), amount_cents, close_date FROM asof_opportunity_state(?, ?)
+           WHERE list_contains(?, opportunity_id) ORDER BY opportunity_id, valid_from""",
+        asof.t, asof.k, ids,
+    )  # fmt: skip
+    return {
+        "latest": [Latest(opp, stage, close, None if cents is None else int(cents)) for opp, stage, close, cents in rows],
+        "deals": {d.id: d for d in index_deals(events, points, lane_since)},
+    }  # fmt: skip
+
+
+def lane_known_since(deals, lanes) -> dict[str, date]:
+    """The day from which each deal's lane has been one the model covers, through to the as-of date; a deal whose lane at the
+    end is not one the model covers is left out (no lane at any date: a deal that had one earlier is counted without a lane then too)."""
+    covered, since, last = set(lanes), {}, {}
+    order = sorted(
+        range(len(deals.lane_deal)),
+        key=lambda r: (deals.lane_deal[r], deals.lane_valid_from[r]),
+    )
+    for r in order:
+        opp = str(deals.deal_ids[deals.lane_deal[r]])
+        known = deals.lanes[deals.lane_index[r]] in covered
+        day = deals.lane_valid_from[r].astype("datetime64[D]").item()
+        if known and not last.get(opp):
+            since[opp] = day
+        last[opp] = known
+        if not known:
+            since.pop(opp, None)
+    return since
+
+
+def history_sources(
+    root, as_of: date, records: list[dict], deal_observations, lanes
+) -> dict:
+    """What `history_block` reads, for the generated company at `root`: one store loaded once, the Funnel's own opportunity
+    records for the admission days, and the lane each deal had from the deal observations."""
+    store = load(extract_folders(root, as_of))
+    known_at = datetime(as_of.year, as_of.month, as_of.day, 23, 59, 59)
+    found = read_sources(
+        store, as_of, known_at, lane_known_since(deal_observations, lanes)
+    )
+    admitted = {
+        r["id"]: date.fromisoformat(r["counted"] or r["created"]) for r in records
+    }
+    return {**found, "admitted": admitted}
+
+
+# ---- the document's checks -----------------------------------------------------------------------
+
+TIES = (
+    ("admissions", "opportunities_created"),
+    ("won", "won_deals"),
+    ("won_cents", "bookings"),
+)
+FUNNEL_BASIS = (
+    "the history's days summed by month against the Funnel's own as-of query actuals"
+)
+
+
+def _month_closed(month: str, as_of: date) -> bool:
+    year, number = int(month[:4]), int(month[5:7])
+    return date(year + number // 12, number % 12 + 1, 1) <= as_of + timedelta(days=1)
+
+
+def _row(
+    name,
+    left,
+    right,
+    compared,
+    unit="count",
+    basis=None,
+    reason="nothing was compared",
+    tolerance=0,
+) -> dict:
+    return {"name": name, "left": left, "right": right, "tolerance": tolerance, "unit": unit, "compared": compared,
+            "basis": basis, "reason": reason}  # fmt: skip
+
+
+def history_comparisons(history: dict, funnel: dict | None) -> list[dict]:
+    """The block's reconciliations, as rows of (name, left, right, unit, compared) that `screen_data` turns into checks:
+    weeks and months are sums of the days; months and the year to date equal the Funnel's actuals (closed months only: the
+    Funnel states no actual for the part month); each bridge closes to the cent with nothing unexplained and ends at the
+    open balances of its own population; the as-of balance is the last week's."""
+    as_of = date.fromisoformat(history["window"]["as_of"])
+    daily, rows, unit = (
+        history["daily"],
+        [],
+        lambda f: "cents" if f.endswith("cents") else "count",
+    )
+    first = date.fromisoformat(daily["start"])
+    for kind, groups in (("weeks", history["weeks"]), ("months", history["monthly"])):
+        for field in FIELDS:
+            gaps = [
+                abs(g[field] - sum(daily[field][(date.fromisoformat(g["start"]) - first).days : (date.fromisoformat(g["end"]) - first).days + 1]))
+                for g in groups
+            ]  # fmt: skip
+            rows.append(
+                _row(
+                    f"history_{kind}_are_sums_of_days:{field}",
+                    max(gaps, default=0),
+                    0,
+                    len(gaps),
+                    unit(field),
+                )
+            )
+    total = {r["id"]: r for r in (funnel or {}).get("rows", ())}.get("total")
+    for field, stage in TIES:
+        cell = total["cells"][stage] if total else None
+        month_gaps, year_gap = [], []
+        if cell:
+            by = {m["month"]: m[field] for m in history["monthly"]}
+            month_gaps = [abs(by[e["month"]] - e["actual"]) for e in cell["monthly"] or () if e["actual"] is not None and e["month"] in by and _month_closed(e["month"], as_of)]  # fmt: skip
+            year_gap = (
+                [abs(sum(daily[field]) - cell["actual"])]
+                if cell["actual"] is not None
+                else []
+            )
+        why = "the Funnel states no actual to compare"
+        rows.append(_row(f"history_months_equal_funnel_actual:{stage}", max(month_gaps, default=0), 0, len(month_gaps), unit(field), FUNNEL_BASIS, why))  # fmt: skip
+        rows.append(_row(f"history_year_to_date_equals_funnel_actual:{stage}", max(year_gap, default=0), 0, len(year_gap), unit(field), FUNNEL_BASIS, why))  # fmt: skip
+    for item in history["bridges"]:
+        label, bridge, population = (
+            item["quarter"]["label"],
+            item["bridge"],
+            item["population"],
+        )
+        rows.append(
+            _row(
+                f"history_bridge_closes:{label}",
+                bridge["residual_cents"],
+                0,
+                1,
+                "cents",
+            )
+        )
+        rows.append(
+            _row(
+                f"history_bridge_has_no_unexplained_change:{label}",
+                bridge["unexplained"]["deals"],
+                0,
+                1,
+            )
+        )
+        gaps = [
+            abs(bridge[end]["face_cents"] - population[end]["face_cents"]) + abs(bridge[end]["count"] + bridge["without_amount"][end] - population[end]["count"])
+            for end in ("opening", "closing")
+        ]  # fmt: skip
+        rows.append(
+            _row(
+                f"history_bridge_endpoints_equal_open_balances:{label}",
+                max(gaps),
+                0,
+                2,
+                "cents",
+            )
+        )
+    balances = history["open_balance"]
+    gap = [abs(balances["as_of"][k] - balances["weeks"][-1][k]) for k in balances["as_of"] if k != "date"] if balances["weeks"] else []  # fmt: skip
+    rows.append(
+        _row(
+            "history_open_balance_at_as_of_equals_last_week_end",
+            max(gap, default=0),
+            0,
+            len(gap),
+        )
+    )
+    return rows
+
+
+def deal_forecast_comparisons(
+    block: dict, open_rows: list[dict] | None, fiscal_months: list[str]
+) -> list[dict]:
+    """The per-deal forecast against the deal rows beside it, which carry each open deal's fiscal-year figures from the same
+    run: the same deals, a month for every deal, the monthly chances and cents summing to the row's over the fiscal year (to
+    the rounding of a cent or a millionth per month), and every chance a probability."""
+    if block.get("status") == "unavailable":
+        return []
+    deals = block["deals"]
+    supported = [d for d in deals if d["status"] == "supported"]
+    n, counts = len(block["months"]), block["counts"]
+    short = sum(
+        abs(len(d[k]) - n)
+        for d in supported
+        for k in ("win_probability", "expected_cents")
+    )
+    chances = [
+        p
+        for d in supported
+        for k in ("win_probability", "reopen_win_probability")
+        for p in d.get(k, ())
+    ]
+    rows = [
+        _row("deal_forecast_counts_add_up", abs(counts["deals"] - len(deals)) + abs(counts["supported"] + counts["unsupported"] - len(deals)), 0, 1),
+        _row("deal_forecast_every_supported_deal_has_a_value_for_every_month", short, 0, len(supported)),
+        _row("deal_forecast_chances_are_probabilities", max((max(0.0, -p, p - 1) for p in chances), default=0.0), 0, len(chances), "probability", tolerance=1e-9),
+    ]  # fmt: skip
+    if open_rows is None:
+        return rows
+    by_id = {r["id"]: r for r in open_rows}
+    rows.append(
+        _row(
+            "deal_forecast_lists_the_open_deal_rows",
+            len({d["id"] for d in deals} ^ set(by_id)),
+            0,
+            1,
+        )
+    )
+    wanted = set(fiscal_months)
+    ahead = [i for i, m in enumerate(block["months"]) if m in wanted]
+    cents, odds = [], []
+    for d in supported:
+        row = by_id.get(d["id"])
+        if row is None or "expected_cents_fiscal_year" not in row:
+            continue
+        year = {k: sum(d.get(k, [0] * n)[i] for i in ahead) for k in ("expected_cents", "reopen_expected_cents", "win_probability", "reopen_win_probability")}  # fmt: skip
+        cents.append(
+            abs(
+                year["expected_cents"]
+                + year["reopen_expected_cents"]
+                - row["expected_cents_fiscal_year"]
+            )
+        )
+        odds.append(
+            abs(
+                year["win_probability"]
+                + year["reopen_win_probability"]
+                - row["win_probability_fiscal_year"]
+            )
+        )
+    slack = max(len(ahead), 1)
+    rows.append(_row("deal_forecast_monthly_cents_sum_to_the_deal_rows_fiscal_year", max(cents, default=0), 0, len(cents), "cents", tolerance=slack))  # fmt: skip
+    rows.append(_row("deal_forecast_monthly_chances_sum_to_the_deal_rows_fiscal_year", max(odds, default=0.0), 0, len(odds), "probability", tolerance=slack * 10**-PROBABILITY_PLACES))  # fmt: skip
+    return rows
