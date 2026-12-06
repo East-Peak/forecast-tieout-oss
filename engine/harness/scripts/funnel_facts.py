@@ -36,15 +36,15 @@ MEASURES = {
     "lost_deals": 8,
 }  # the query's metric, and its column of an actual row
 CLOCKS = {
-    "opportunities_created": "owner on the day the opportunity was admitted (its creation day when none was recorded yet)",
-    "won_deals": "owner at the close (the catalog's booking_owner)",
-    "bookings_cents": "owner at the close (the catalog's booking_owner)",
-    "lost_deals": "owner at the close (the catalog's booking_owner)",
+    "opportunities_created": "owner on the day the opportunity was admitted, or on its creation day when none was recorded yet",
+    "won_deals": "owner at the close (the catalog's booking owner)",
+    "bookings_cents": "owner at the close (the catalog's booking owner)",
+    "lost_deals": "owner at the close (the catalog's booking owner)",
     "open": "owner on the as-of date",
 }
-OWNER_CLOCKS_NOTE = "opportunities created use the owner on the admission day; won, bookings and lost use the owner at the close: different owner clocks, so an owner's won deals divided by their created deals is not that owner's cohort conversion"
+OWNER_CLOCKS_NOTE = "opportunities created use the owner on the admission day, and won, bookings and lost use the owner at the close. These are different owner clocks, so an owner's won deals divided by their created deals is not that owner's cohort conversion"
 PEOPLE_NOTE = "an owner's or sourcing rep's role and team are the roster's as of the as-of date, not at admission or at the close"
-CAMPAIGN_NOTE = "the campaign associated with the opportunity as known at the as-of date: its own, else its converted lead's earliest touch, which may postdate the opportunity's creation; it is not the governed source attribution"
+CAMPAIGN_NOTE = "the campaign associated with the opportunity as known at the as-of date. This is its own campaign, else its converted lead's earliest touch, which may postdate the opportunity's creation. It is not the governed source attribution"
 FAMILIES = ("opportunities_created", "won_deals", "lost_deals", "open")
 
 
@@ -400,7 +400,7 @@ def read_facts(
             "unattributed": {
                 "columns": ["segment", "source", "month", "opportunities_created"],
                 "rows": residual,
-                "note": "admissions the snapshot counts for a lane and month that have no opportunity record to attribute to a region, owner, sourcing rep or campaign",
+                "note": "admissions the snapshot counts for a segment and source in a month that have no opportunity record to attribute to a region, owner, sourcing rep or campaign",
             },
             "open": {
                 "as_of": as_of.isoformat(),

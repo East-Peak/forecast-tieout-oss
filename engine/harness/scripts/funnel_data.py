@@ -46,7 +46,7 @@ QUERIED = (
     "won_deals",
     "bookings",
 )  # read from the as-of queries; opportunities come from the snapshot
-CENSORED = "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled"
+CENSORED = "no year-to-date figure. Open deals have no outcome yet, so an in-year figure would be censored. See the modeled figure"
 MEASURED = (
     "mqls",
     "opportunities_created",
@@ -83,15 +83,15 @@ LANE_FIGURES = {
     "sales_cycle_median": ("cycle", "modeled_days", "sales cycle"),
 }
 RECORD_CLOCKS = {
-    "region": "the catalog's region as of the opportunity's creation, the account's current country where none existed then (counted in facts.attribution.*.region_fallback_current); Unknown where the account has no country the rules place",
-    "owner": "the owner on the day the opportunity was admitted (its creation day when none was recorded yet, flagged owner_fallback)",
+    "region": "the catalog's region as of the opportunity's creation. Where none existed then, the account's current country is used, and those cases are counted in the attribution facts. Unknown where the account has no country the rules can place",
+    "owner": "the owner on the day the opportunity was admitted, or on its creation day when none was recorded yet (flagged as an owner fallback)",
 }
 FLOORS = {
     "deals": 30,
     "won_deals_for_cycle": 5,
 }  # fewest deals (unresolved included), and for a cycle won deals, a row states
-NO_PLAN_HERE = "no plan at this grain"
-IMPLIED_BASIS = "implied by the plan's inputs: the tie-out's plan-inputs run, summed over the model lanes in this row"
+NO_PLAN_HERE = "no plan at this level of detail"
+IMPLIED_BASIS = "implied by the plan's inputs: the plan-inputs run of the tie-out, summed over the segment and source pairs in this row"
 
 
 class Row(NamedTuple):
@@ -186,7 +186,7 @@ class _Plan:
             note = (
                 None
                 if one is not None
-                else f"the plan's {metric} is not one value over the year"
+                else f"the plan's {_words(metric)} is not one value over the year"
             )
             return one, one, note
         year, to_date = self._summed([s], self.year), self._summed([s], self.to_date)
@@ -194,7 +194,7 @@ class _Plan:
         note = (
             None
             if year is not None
-            else f"stated for {stated} of {len(self.year)} months of the year (a partial sum is not used)"
+            else f"stated for {stated} of {len(self.year)} months of the year, and a partial sum is not used"
         )
         return year, to_date, note
 
@@ -260,7 +260,7 @@ def _plan_cell(
                     year,
                     to_date,
                     "derived",
-                    f"sum of the stated {metric} lines: "
+                    f"sum of the stated {_words(metric)} lines: "
                     + " + ".join(k["label"] for k in kids),
                     {m: _whole([e.get(m) for e in each]) for m in months},
                 )
@@ -271,7 +271,7 @@ def _plan_cell(
                     year,
                     to_date,
                     "derived",
-                    f"sum of the stated {metric} lines of {n} lanes that name no segment or source (no stated total line)",
+                    f"sum of the stated {_words(metric)} lines of {n} plan lines that name no segment or source, since there is no stated total line",
                     plan.unmapped_months(metric, months),
                 )
         if implied[0] is not None:
@@ -283,9 +283,9 @@ def _plan_cell(
         "absent",
         why
         or (
-            f"the plan states {metric} only at {grain}"
+            f"the plan states {_words(metric)} only at {grain}"
             if grain
-            else f"the plan states no {metric}"
+            else f"the plan states no {_words(metric)}"
         ),
         dict.fromkeys(months),
     )
@@ -320,7 +320,7 @@ def _evidence_cell(found: dict | None, stage: str, ids) -> dict:
         noun, where = STATED[stage]
         return {
             "actual_note": CENSORED,
-            "modeled_note": f"the engine states {noun} only {where}",
+            "modeled_note": f"the model estimates {noun} only {where}",
         }
     value = found["evidence_value"]
     field, noun = EVIDENCED[stage]
@@ -330,7 +330,7 @@ def _evidence_cell(found: dict | None, stage: str, ids) -> dict:
         "modeled": value,
         "modeled_note": None
         if value is not None
-        else found["evidence_note"] or "the engine has no evidence value for this lane",
+        else found["evidence_note"] or "the model has no estimate for this segment and source",
         "basis": None if value is None else {"count": found[field], "noun": noun},
         "evidence_id": found["item_id"] if known else None,
         "evidence_scope": _evidence_scope(ids.get(found["item_id"]))
@@ -387,9 +387,9 @@ def _lane_cell(stage: str, entries: list[dict], window) -> dict:
     if not have and left:
         why = f"Deals with no source are not estimated: {left} deals"
     elif deals < FLOORS["deals"]:
-        why = f"Too few deals to state: {deals} of the {FLOORS['deals']} needed"
+        why = f"Too few deals for an estimate: {deals} of the {FLOORS['deals']} needed"
     elif need and won < need:
-        why = f"Too few won deals to state a cycle: {won} of the {need} needed"
+        why = f"Too few won deals for a cycle: {won} of the {need} needed"
     else:
         why = None
     value = None if why else sum(x[key] * x["deals"] for x in have) / deals
@@ -415,9 +415,9 @@ def _average_deal(cells: dict) -> None:
     )
     cell["actual"], cell["forecast"] = over("actual"), over("forecast")
     cell["actual_note"] = (
-        "bookings over deals won"
+        "bookings divided by deals won"
         if cell["actual"] is not None
-        else "no deals won: no average"
+        else "no deals won, so no average"
     )
     derived = cell["plan_basis"] != "stated"
     if derived:
@@ -425,7 +425,7 @@ def _average_deal(cells: dict) -> None:
         if cell["plan"] is not None or cell["plan_to_date"] is not None:
             cell["plan_basis"], cell["plan_note"] = (
                 "derived",
-                "plan bookings / plan won deals of this row",
+                "plan bookings divided by plan won deals of this row",
             )
     for e, b, w in zip(
         cell["monthly"], bookings["monthly"], wins["monthly"], strict=True
@@ -435,13 +435,22 @@ def _average_deal(cells: dict) -> None:
                 e[field] = round(b[field] / w[field]) if b[field] is not None and w[field] else e[field]  # fmt: skip
 
 
-RATE_MONTHLY_NOTE = "a rate or median is one figure for the year, not a monthly series"
+RATE_MONTHLY_NOTE = "a rate or median has one figure for the year and no monthly series"
 
 
 def _source(lane: str) -> tuple:
     """The (segment, source) a model lane is, the key of its source row in the queries."""
     m = _members(lane)
     return m["segment"], m["source"]
+
+
+_LABELS = {stage: label for stage, label, *_ in STAGES}
+
+
+def _words(metric: str) -> str:
+    """A stage as the reader calls it, in running text: 'MQLs', 'won deals', 'MQL to opportunity'."""
+    label = _LABELS.get(metric, metric.replace("_", " "))
+    return label if label.startswith("MQL") else f"{label[0].lower()}{label[1:]}"
 
 
 def _lane_name(lane: str) -> str:
@@ -487,18 +496,18 @@ def _monthly_note(
             if e["month"] not in closed and e["forecast"] is None
         ]
         if gone and ratio:
-            parts.append("no average forecast for " + ", ".join(gone) + ": no deal expected, or the bookings or won deals are not complete in the run")  # fmt: skip
+            parts.append("no average forecast for " + ", ".join(gone) + ": no deal is expected, or the bookings or won deals are incomplete in the forecast")  # fmt: skip
         elif gone:
-            parts.append("the run has no forecast for " + _named(gone, missing) + ", so the year's forecast is not stated")  # fmt: skip
+            parts.append("the forecast has no figure for " + _named(gone, missing) + ", so the year's forecast is not stated")  # fmt: skip
         elif cell["forecast"] is None:
-            parts.append("the run has no forecast for this row")
+            parts.append("the forecast has no figure for this row")
     gone = [e["month"] for e in entries if e["plan"] is None]
     if gone:
         parts.append(
             "plan: "
             + (cell["plan_note"] or "the plan does not state " + ", ".join(gone))
         )
-    return "; ".join(parts) or None
+    return ". ".join(f"{p[0].upper()}{p[1:]}" for p in parts) or None
 
 
 def _forecast_scope(src: dict, stage: str, out: list, cover: list) -> dict:
@@ -511,9 +520,9 @@ def _forecast_scope(src: dict, stage: str, out: list, cover: list) -> dict:
     ]
     shown = None if None in actuals else sum(actuals)
     note = (
-        f"The run does not forecast {label} for {names}; their {shown:g} to date are included, nothing further is assumed."
+        f"The forecast does not cover {label} for {names}. Their {shown:g} to date are included and nothing further is assumed."
         if cover
-        else f"The run does not forecast {label} for {names}: no forecast, and none is assumed."
+        else f"The forecast does not cover {label} for {names}, and none is assumed."
     )
     return {
         "excluded": [_lane_name(x) for x in out],

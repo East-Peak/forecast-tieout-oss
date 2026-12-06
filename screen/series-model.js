@@ -84,7 +84,7 @@ function cumulativeOf(monthly, months, closedYear, unit) {
   const known = [...closedTo, ...targetTo, ...forecastTo].filter((v) => v !== null);
   const scale = niceTop(Math.max(1, ...known));
   const pct = (v) => (v === null ? null : (v / scale) * 100);
-  const so = (name, v) => (v === null ? `${name} so far not available` : `${name} so far ${fmt(v)}`);
+  const so = (name, v) => (v === null ? `${name} so far: not available` : `${name} so far ${fmt(v)}`);
   const rows = monthly.map((m, i) => {
     const closed = closedYear.has(m.month);
     const total = [closed ? so("actual", closedTo[i]) : forecastTo[i] !== null ? so("forecast", forecastTo[i]) : null, so("plan", targetTo[i])].filter(Boolean);

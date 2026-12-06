@@ -94,13 +94,13 @@ function sentenceFor(label, cells) {
 function subline(meta, cells, firstLabel) {
   const seeds = joinSeeds(meta.seeds);
   const who = meta.held_out
-    ? `Test companies excluded from development, seeds ${seeds}. Tested once with this version`
+    ? `Test companies held out of development, seeds ${seeds}. Tested once with this version`
     : `Development companies, seeds ${seeds}`;
   const counts = cells.filter((c) => c.label === firstLabel).map((c) => c.n);
   const each = counts.every((n) => n === counts[0]) ? `${counts[0]} of each kind` : `${counts.reduce((a, b) => a + b, 0)} in all`;
   return {
     text: `${counts.reduce((a, b) => a + b, 0)} ${meta.held_out ? "held-out" : "development"} synthetic companies`,
-    title: `${who}: ${each}, ${meta.draws} simulation draws per forecast.`,
+    title: `${who}, with ${each} and ${meta.draws} simulation draws per forecast.`,
   };
 }
 
@@ -132,14 +132,14 @@ function cellView(c, meta, ctx) {
     lean: {
       text: leanText(lean),
       tone: Math.abs(lean) > meta.bias_limit ? "bad" : "",
-      title: `Average forecast error divided by average actual bookings. Goal: within ${fmtPct(meta.bias_limit)} of zero.`,
+      title: `How far the forecast runs high or low: average forecast error divided by average actual bookings. Goal: within ${fmtPct(meta.bias_limit)} of zero.`,
     },
     miss: { text: fmtPct(c.point.typical_miss) },
     range: {
       text: `${c.range.inside} of ${c.range.n} inside`,
       width: `Average width: ${fmtPct(c.range.mean_width)} of bookings`,
       tone: share < lo || share > hi ? "bad" : "",
-      title: `How many outcomes fell inside the forecast's range. The aim is ${Math.round(lo * 100)}% to ${Math.round(hi * 100)}% of companies.`,
+      title: `How often the outcome landed inside the forecast's range. The aim is ${Math.round(lo * 100)}% to ${Math.round(hi * 100)}% of companies.`,
     },
     bars,
     strip,
@@ -172,9 +172,9 @@ const pctWhole = (share) => `${Math.round(share * 100)}%`;
 function measuresFor(meta) {
   const [lo, hi] = meta.coverage_band;
   return [
-    { label: "High / low", title: `Average forecast error divided by average actual bookings. Goal: within ${fmtPct(meta.bias_limit)} of zero.` },
-    { label: "Average miss", title: "Average absolute forecast error, measured relative to each company’s actual annual bookings." },
-    { label: "Range", title: `How many outcomes fell inside the forecast's range. The aim is ${pctWhole(lo)} to ${pctWhole(hi)} of companies.` },
+    { label: "High / low", title: `How far the forecast runs high or low: average forecast error divided by average actual bookings. Goal: within ${fmtPct(meta.bias_limit)} of zero.` },
+    { label: "Average miss", title: "Typical size of the miss, high or low: average absolute forecast error as a share of each company’s actual annual bookings." },
+    { label: "Range", title: `How often the outcome landed inside the forecast's range. The aim is ${pctWhole(lo)} to ${pctWhole(hi)} of companies.` },
   ];
 }
 

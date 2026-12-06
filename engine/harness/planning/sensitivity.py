@@ -219,7 +219,7 @@ class BridgeSensitivity:
         if family is None:
             return ItemSensitivity(
                 None, None, None,
-                f"its estimate ({kind or metric}) is not pooled, so it has no prior strength to vary",
+                f"its estimate ({(kind or metric).replace('_', ' ')}) is not pooled, so it has no prior strength to vary",
             )  # fmt: skip
         if self.families[family].skipped:
             return ItemSensitivity(

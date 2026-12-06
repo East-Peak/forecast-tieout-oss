@@ -402,7 +402,7 @@ const boxesHtml = (boxes) =>
 const scopeLine = (notes) => (notes?.length ? `<div class="small scopeline">${notes.map(esc).join(" ")}</div>` : "");
 
 /** The filters the page is under, as fixed chips: the drawer's own filters are separate, and Clear there leaves these alone. */
-const pageFilters = (labels) => (labels?.length ? `<div class="fchips pagefilters"><span class="label">Page filters</span>${labels.map((l) => `<span class="chip fixed" title="Set on the page; change it there">${esc(l)}</span>`).join("")}</div>` : "");
+const pageFilters = (labels) => (labels?.length ? `<div class="fchips pagefilters"><span class="label">Page filters</span>${labels.map((l) => `<span class="chip fixed" title="Set on the page. Change it there.">${esc(l)}</span>`).join("")}</div>` : "");
 
 function renderFigures(d) {
   const boxes = boxesHtml(d.boxes);

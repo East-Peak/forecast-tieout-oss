@@ -376,7 +376,7 @@ def test_the_history_block_carries_its_basis_weekly_months_balances_and_both_bri
         {"admitted": {"new": D("2025-06-10")}, "latest": [latest("won", "Closed Won", "2025-06-20", 2000)], "deals": deals},
         FY_START, AS_OF,
     )  # fmt: skip
-    assert block["basis"].startswith("reconstructed from the record at the as-of date")
+    assert block["basis"].startswith("rebuilt from the record as known on the as-of date")
     assert block["scope"] == "new-business"
     assert block["window"] == {"start": "2025-02-01", "as_of": "2025-07-31"}
     assert [w["end"] for w in block["weeks"]][-1] == "2025-07-31"
@@ -475,9 +475,9 @@ def test_the_bridge_basis_states_the_precedence_and_what_won_and_lost_are_valued
     for phrase in (
         "one cause",
         "in this order",
-        "opening pipeline that left by closing",
+        "opening deals that closed",
         "amount on record at the opening date",
-        "not booked dollars",
+        "rather than booked dollars",
         "whole change under the move",
     ):
         assert phrase in basis

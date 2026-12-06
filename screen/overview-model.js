@@ -54,7 +54,7 @@ export function headline(doc) {
   const rest = openMonths(doc);
   const all = standing(b.forecast, b.plan);
   const lead = rest.length ? `New-business bookings are forecast at ${fmtMillions(b.forecast)}` : `New-business bookings are ${fmtMillions(b.actual)}`;
-  if (!all) return { text: `${lead}. No annual plan stated.`, explanation: "" };
+  if (!all) return { text: `${lead}. No annual plan.`, explanation: "" };
   const text = `${lead} against a plan of ${fmtMillions(b.plan)}, ${standWords(all)}.`;
   const booked = standing(b.actual, b.plan_to_date);
   const left = { forecast: b.forecast - b.actual, plan: b.plan - b.plan_to_date };
@@ -66,7 +66,7 @@ export function headline(doc) {
       ? `${BOOKED.ahead}. The shortfall is in the months still to come: ${figures}`
       : booked.dir === later.dir
         ? `${BOOKED[booked.dir]}, and ${REST[later.dir]}: ${figures}`
-        : `${BOOKED[booked.dir]}; ${REST[later.dir]}: ${figures}`;
+        : `${BOOKED[booked.dir]}, but ${REST[later.dir]}: ${figures}`;
   return { text, explanation };
 }
 
@@ -114,8 +114,8 @@ export function tiles(doc) {
       value: fmtMillions(b.actual),
       delta: delta(vsToDate, "vs plan to date"),
       tone: vsToDate ? TONE[vsToDate.dir] : "neutral",
-      note: isNumber(b.plan_to_date) ? `Plan to date ${fmtMillions(b.plan_to_date)}` : "No plan to date stated",
-      tip: `Closed-won new-business bookings in the fiscal year's months closed by ${fmtDate(asOf, true)}, as measured. Plan to date is the plan for those same months. Click for the deals.`,
+      note: isNumber(b.plan_to_date) ? `Plan to date ${fmtMillions(b.plan_to_date)}` : "No plan to date",
+      tip: `Closed-won new-business bookings for the fiscal year's closed months, through ${fmtDate(asOf, true)}. Plan to date covers the same months. Click for the deals.`,
     },
     {
       id: "forecast",
@@ -123,8 +123,8 @@ export function tiles(doc) {
       value: fmtMillions(b.forecast),
       delta: delta(vsPlan, "vs plan"),
       tone: vsPlan ? TONE[vsPlan.dir] : "neutral",
-      note: isNumber(b.plan) ? `Plan ${fmtMillions(b.plan)}` : "No annual plan stated",
-      tip: "Bookings to date plus the expectation run's bookings for the months still ahead: from deals open today, from deals not yet created, and from lost deals reopening. Click for the open deals.",
+      note: isNumber(b.plan) ? `Plan ${fmtMillions(b.plan)}` : "No annual plan",
+      tip: "Bookings to date plus expected bookings for the months still ahead, from deals open today, deals not yet created and lost deals reopening. Click for the open deals.",
     },
     {
       id: "won",
@@ -132,8 +132,8 @@ export function tiles(doc) {
       value: String(won.actual),
       delta: delta(vsWon, "vs plan to date", countFmt),
       tone: vsWon ? TONE[vsWon.dir] : "neutral",
-      note: isNumber(won.plan_to_date) ? `Plan to date ${Math.round(won.plan_to_date)}` : "No plan to date stated",
-      tip: "Deals closed won in the fiscal year to the as-of date, by effective close date. Plan to date is the plan's won-deal count for the months closed. Click for the deals.",
+      note: isNumber(won.plan_to_date) ? `Plan to date ${Math.round(won.plan_to_date)}` : "No plan to date",
+      tip: "Deals closed won this fiscal year through the as-of date, by effective close date. Plan to date is the planned deal count for the months closed. Click for the deals.",
     },
   ];
   const next = quarters(doc)[quarterRoles(doc).next];
@@ -147,7 +147,7 @@ export function tiles(doc) {
     delta: `${next.bridge.closing.count} deals`,
     tone: "neutral",
     note: left ? `Unweighted face value. ${left}` : "Unweighted face value",
-    tip: `Face value of every open deal whose CRM close date falls in ${next.quarter.label}, at ${fmtDate(next.bridge.window.closing_date, true)}, not weighted by chance of winning. Plan left is the quarter's plan less its bookings so far.`,
+    tip: `Full, unweighted value of every open deal with a CRM close date in ${next.quarter.label}, as of ${fmtDate(next.bridge.window.closing_date, true)}. Plan left is the quarter's plan less its bookings so far.`,
   });
   return out;
 }
@@ -233,9 +233,9 @@ export function burnUp(doc) {
     const own = m.closed ? m.actualCents : m.forecastCents;
     const tip = [
       `${monthShort(m.month)} ${m.month.slice(0, 4)}, ${m.closed ? "closed" : "forecast"}`,
-      `${m.closed ? "Booked in the month" : "Forecast for the month"} ${fmtMillions(own)}; ${planPart(m.planCents)}`,
-      `Cumulative: ${what} ${fmtMillions(value)}; ${planPart(m.cumPlan)}${isNumber(m.cumPlan) ? `, ${against(value, m.cumPlan)}` : ""}`,
-      "Plan is the plan's bookings for the months to this one. Click for the month's figures.",
+      `${m.closed ? "Booked in the month" : "Forecast for the month"} ${fmtMillions(own)}, ${planPart(m.planCents)}`,
+      `Cumulative: ${what} ${fmtMillions(value)}, ${planPart(m.cumPlan)}${isNumber(m.cumPlan) ? `, ${against(value, m.cumPlan)}` : ""}`,
+      "Plan is cumulative through this month. Click for the month's figures.",
     ].join("\n");
     return { id: `month:${m.month}`, month: m.month, x: X(i + 1), y: Y(value), tip, label: `${monthShort(m.month)}: ${what} ${fmtMillions(value)} cumulative, ${planPart(m.cumPlan)}` };
   });
@@ -305,14 +305,14 @@ export function forecastWalk(doc) {
   const b = bookings(doc);
   const open = doc.history?.open_balance?.as_of ?? { count: doc.deals.open.length, face_cents: sum(doc.deals.open.map((d) => d.amount_cents ?? 0)) };
   const steps = [
-    { id: "booked", label: "Booked", cents: c.closed_to_date_cents, total: true, color: "#123d2b", sub: `Closed won by ${fmtDate(doc.funnel.window.as_of)}`, tip: `${plain(defs.closed_to_date_cents ?? "Bookings of the fiscal year's months closed by the as-of date.")} Click for the deals.` },
-    { id: "open", label: "Deals open today", cents: c.from_open_deals_cents, color: "#4fa5c6", sub: `Expected from ${open.count} open deals, ${fmtMillions(open.face_cents)} face value`, tip: `${plain(defs.from_open_deals_cents ?? "Expected bookings this fiscal year from the deals open at the as-of date.")} Click for the open deals.` },
-    { id: "new", label: "Deals not yet created", cents: c.from_future_pipeline_not_yet_created_cents, color: "#f48d2f", sub: "Depends on pipeline that does not exist yet", tip: "Expected bookings this fiscal year from deals not yet created at the as-of date. Click for the figures." },
-    { id: "reopen", label: "Reopening", cents: c.from_lost_deals_reopening_cents, color: "#c16bc6", sub: "Deals already lost at the as-of date, expected to reopen and win", tip: "Expected bookings this fiscal year from deals already lost at the as-of date that reopen and win. Deals open today are not in it. Click for the figures." },
+    { id: "booked", label: "Booked", cents: c.closed_to_date_cents, total: true, color: "#123d2b", sub: `Closed won by ${fmtDate(doc.funnel.window.as_of)}`, tip: `${lead(defs.closed_to_date_cents ?? "Bookings of the fiscal year's months closed by the as-of date.")} Click for the deals.` },
+    { id: "open", label: "Deals open today", cents: c.from_open_deals_cents, color: "#4fa5c6", sub: `Expected from ${open.count} open deals, ${fmtMillions(open.face_cents)} face value`, tip: `${lead(defs.from_open_deals_cents ?? "Expected bookings this fiscal year from the deals open at the as-of date.")} Click for the open deals.` },
+    { id: "new", label: "Deals not yet created", cents: c.from_future_pipeline_not_yet_created_cents, color: "#f48d2f", sub: "Depends on future pipeline", tip: "Expected bookings this fiscal year from deals not yet created at the as-of date. Click for the figures." },
+    { id: "reopen", label: "Lost deals reopening", cents: c.from_lost_deals_reopening_cents, color: "#c16bc6", sub: "Lost deals expected to reopen and win", tip: "Expected bookings this fiscal year from deals lost before the as-of date that reopen and win. Deals open today are counted separately. Click for the figures." },
   ];
   const itemized = sum(steps.map((s) => s.cents));
   const rest = b.forecast - itemized;
-  if (rest !== 0) steps.push({ id: "unitemized", label: "Unexplained difference", cents: rest, color: GRAY, sub: "In the forecast, not in the composition", tip: "The forecast figure less the composition's parts. The document's composition and forecast differ by this much." });
+  if (rest !== 0) steps.push({ id: "unitemized", label: "Unexplained difference", cents: rest, color: GRAY, sub: "In the forecast, not in the breakdown", tip: "The forecast less the listed parts. This is the amount the breakdown does not explain." });
   const cols = [];
   let run = 0;
   for (const s of steps) {
@@ -320,7 +320,7 @@ export function forecastWalk(doc) {
     run += s.cents;
   }
   const signed = isNumber(b.plan) ? b.plan - b.forecast : null;
-  cols.push({ id: "forecast", label: "Forecast", cents: b.forecast, from: 0, to: b.forecast, total: true, kind: "total", color: "#123d2b", text: fmtMillions(b.forecast), sub: "Full year", tone: "neutral", tip: rest === 0 ? "Booked to date plus the expected bookings of the three parts before it." : `The forecast figure. The parts before it do not explain all of it: ${fmtMillions(Math.abs(rest))} is unexplained.` });
+  cols.push({ id: "forecast", label: "Forecast", cents: b.forecast, from: 0, to: b.forecast, total: true, kind: "total", color: "#123d2b", text: fmtMillions(b.forecast), sub: "Full year", tone: "neutral", tip: rest === 0 ? "Booked to date plus the expected bookings from the three parts before it." : `The full-year forecast. The parts before it leave ${fmtMillions(Math.abs(rest))} unexplained.` });
   if (signed !== null) {
     const short = signed > 0;
     cols.push({
@@ -344,7 +344,7 @@ export function forecastWalk(doc) {
   return {
     zero,
     reconciled: rest === 0,
-    note: rest === 0 ? "" : `The parts do not add up to the forecast: ${fmtMillions(Math.abs(rest))} is unexplained.`,
+    note: rest === 0 ? "" : `The parts leave ${fmtMillions(Math.abs(rest))} of the forecast unexplained.`,
     columns: columns.map((col) => ({ ...col, aria: `${col.label} ${col.text}, ${col.sub}` })),
   };
 }
@@ -370,8 +370,8 @@ export function weekly(doc) {
     const lines = [
       `${fmtDate(w.start)} to ${fmtDate(w.end, true)}${w.days < 7 ? ` (${w.days} days)` : ""}`,
       `Created ${plural(w.admissions, "deal", "deals")}, ${fmtMillions(w.admissions_cents)}`,
-      `Won ${w.won}, ${fmtMillions(w.won_cents)}; lost ${w.lost}, ${fmtMillions(w.lost_cents)}`,
-      ...(without.length ? [`${without.join(", ")} without an amount, counted but not in the dollars`] : []),
+      `Won ${w.won} (${fmtMillions(w.won_cents)}), lost ${w.lost} (${fmtMillions(w.lost_cents)})`,
+      ...(without.length ? [`No amount for ${without.join(", ")}: counted as deals, left out of dollars`] : []),
       ...(open ? [`Open at week end ${plural(open.count, "deal", "deals")}, ${fmtMillions(open.face_cents)}`] : []),
       "Won and lost follow each deal's latest recorded outcome. Click for the week.",
     ];
@@ -410,8 +410,8 @@ export function weekly(doc) {
     tip: [
       fmtDate(p.date, true),
       `${plural(p.count, "deal", "deals")}, ${fmtMillions(p.face_cents)} face value, unweighted`,
-      ...(p.without_amount ? [`${p.without_amount} without an amount, counted but not in the face value`] : []),
-      ...(p.without_lane ? [`${p.without_lane} without a known lane, ${fmtMillions(p.without_lane_face_cents)}, counted here and left out of the forecast's open book`] : []),
+      ...(p.without_amount ? [`${p.without_amount} with no amount, counted as deals and left out of the face value`] : []),
+      ...(p.without_lane ? [`${p.without_lane} with no known segment and source (${fmtMillions(p.without_lane_face_cents)}), counted here and left out of the forecast's open deals`] : []),
       "Every commercially open new-business deal at the end of the day. Click for the figures.",
     ].join("\n"),
     label: `${fmtDate(p.date)}: ${plural(p.count, "deal", "deals")}, ${fmtMillions(p.face_cents)} open face value`,
@@ -448,19 +448,19 @@ export const SHORT_CAUSE = {
 
 const CAUSE_COLOR = { won: "#42c17e", lost: "#e23b37", new: "#4fa5c6", reopened: "#4fa5c6" };
 const MOVES_COLOR = "#f48d2f"; // close-date moves, amount causes and anything else the document lists
-const LEFT_BY_CLOSING = "Opening pipeline that left by closing, valued at the amount on record at the opening date, not booked dollars.";
+const LEFT_BY_CLOSING = "Opening deals that closed during the quarter, valued at their amount on record at the opening date rather than booked dollars.";
 
 /** One cause's rule for its tip: the valuation for won and lost, its place in the precedence for the rest. */
 function causeRule(doc, c) {
   if (c.cause === "won" || c.cause === "lost") return LEFT_BY_CLOSING;
   const order = doc.history.bridge_precedence ?? [];
   const at = order.indexOf(c.cause);
-  const place = at < 0 ? "" : ` This cause is ${at + 1} of ${order.length} in the order of precedence.`;
-  return `Each deal's whole change in open face value goes to one cause, taken from its state at the two ends.${place}`;
+  const place = at < 0 ? "" : ` This is cause ${at + 1} of ${order.length} in the order of precedence.`;
+  return `Each deal's whole change in open face value is assigned to one cause, based on its state at both ends.${place}`;
 }
 
 /** The deals of a close-date move whose amount also differed are counted beside it, outside the walk's arithmetic. */
-const differs = (c) => (c.amount_differs?.deals ? `${plural(c.amount_differs.deals, "deal", "deals")} of this move also changed amount (${fmtMillions(c.amount_differs.cents)}); counted beside the walk, not in it.` : "");
+const differs = (c) => (c.amount_differs?.deals ? `${plural(c.amount_differs.deals, "deal", "deals")} of this move also changed amount (${fmtMillions(c.amount_differs.cents)}). They are counted beside the walk, outside its arithmetic.` : "");
 
 /** The quarter pipeline walks: opening balance, each cause the document lists in its order, closing balance. */
 export function walks(doc) {
@@ -488,7 +488,7 @@ export function walks(doc) {
         outline: c.cause === "unexplained" ? "#e23b37" : null,
         text: fmtSignedMillions(c.cents),
         sub: plural(c.deals, "deal", "deals"),
-        tip: [`${c.label}: ${plural(c.deals, "deal", "deals")}, ${fmtSignedMillions(c.cents)}`, c.cause === "unexplained" ? "Change in the balance no cause accounts for." : causeRule(doc, c), ...(extra ? [extra] : []), "Click for the figures."].join("\n"),
+        tip: [`${c.label}: ${plural(c.deals, "deal", "deals")}, ${fmtSignedMillions(c.cents)}`, c.cause === "unexplained" ? "Change in the balance that no cause explains." : causeRule(doc, c), ...(extra ? [extra] : []), "Click for the figures."].join("\n"),
       });
       run += c.cents;
     }
@@ -498,7 +498,7 @@ export function walks(doc) {
     if (q.quarter.end <= as && b.closing.count > 0) foot.push(`${plural(b.closing.count, "deal", "deals")} worth ${fmtMillions(b.closing.face_cents)} still carry a close date in a quarter that ended on ${day(q.quarter.end)}.`);
     if (q.quarter.start > as) foot.push(`${plan.plan === null ? "No plan for the quarter." : `Plan for the quarter is ${fmtMillions(plan.plan)}.`} The forecast expects ${fmtMillions(plan.forecast)} to book in it.`);
     const noAmount = (b.without_amount?.opening ?? 0) + (b.without_amount?.closing ?? 0);
-    if (noAmount) foot.push(`${plural(Math.max(b.without_amount.opening, b.without_amount.closing), "deal", "deals")} without an amount sit outside the money.`);
+    if (noAmount) foot.push(`${plural(Math.max(b.without_amount.opening, b.without_amount.closing), "deal", "deals")} have no amount and are left out of the dollar figures.`);
     const { columns, zero } = walkGeometry(cols);
     const role = i === roles.now ? "This quarter" : i === roles.next ? "Next quarter" : q.quarter.label;
     const title = `${role}: ${day(q.quarter.start)} to ${day(q.quarter.end)}`;
@@ -521,7 +521,7 @@ export function walks(doc) {
 export function notes(doc) {
   const h = doc.history ?? {};
   const bridge = h.bridge_basis ?? "";
-  const wonLost = /Won and lost[^:]*/.exec(bridge);
+  const wonLost = /Won and lost[^.:]*/.exec(bridge);
   const footnote = [
     doc.meta.synthetic ? "Synthetic company." : "",
     h.basis ? `History is ${h.basis}.` : "",
@@ -529,14 +529,14 @@ export function notes(doc) {
     wonLost ? `${wonLost[0]}.` : "",
   ].filter(Boolean).join(" ");
   return {
-    weekly: `Deals per week; ${h.week_rule ?? "weeks end on Sunday"}. Created above the line, won and lost below, each by the deal's latest recorded outcome.`,
+    weekly: `Deals per week (${h.week_rule ?? "weeks end on Sunday"}). Created above the line, won and lost below.`,
     footnote,
   };
 }
 
 // ---- drawers -----------------------------------------------------------------------------------------
 
-const NO_DEAL_LIST = "The deal list behind this figure is not in this document yet.";
+const NO_DEAL_LIST = "No deal list is available for this figure.";
 const BY_AMOUNT = { key: "amount", dir: "desc" };
 const BY_EXPECTED = { key: "expected", dir: "desc" };
 
@@ -570,6 +570,9 @@ export function plain(text) {
   return /[.!?]$/.test(cap) ? cap : `${cap}.`;
 }
 
+/** The first sentence of a document definition as tip text: the tip leads, the drawer keeps the rest. */
+const lead = (text) => plain(String(text).split(/\.\s/)[0]);
+
 const base = (d) => ({ subtitle: "", boxes: [], notes: [], table: null, lists: [], list: null, listed: null, ...d, notes: (d.notes ?? []).map(plain) });
 
 /** One drawer row for an id, from the closed-won rows, the open rows or the history's index; an id found nowhere stays, undescribed. */
@@ -591,8 +594,8 @@ function dealList(doc, { title, items, key, label, figure, count, fmt = fmtMilli
   const listed = sum(rows.map((r) => r.cents ?? 0));
   const none = rows.filter((r) => r.cents === null).length;
   const ties = listed === figure && rows.length === count && (unpriced === null || none === unpriced);
-  const off = [`The listed deals add up to ${fmt(listed)}`, `${what} is ${fmt(figure)}`, `they differ by ${exact(Math.abs(listed - figure))}`, ...(rows.length === count ? [] : [`${plural(rows.length, "deal", "deals")} are listed against ${count}`])];
-  const line = [ties ? "The listed deals add up to the figure." : `${off.join("; ")}.`, none ? `${none} without an amount, counted but not in the dollars.` : ""].filter(Boolean).join(" ");
+  const off = [`The listed deals add up to ${fmt(listed)}`, `${what.charAt(0).toUpperCase()}${what.slice(1)} is ${fmt(figure)}, a difference of ${exact(Math.abs(listed - figure))}`, ...(rows.length === count ? [] : [`${plural(rows.length, "deal", "deals")} are listed against ${count}`])];
+  const line = [ties ? "The listed deals add up to the figure." : `${off.join(". ")}.`, none ? `${none} with no amount, counted as deals and left out of dollars.` : ""].filter(Boolean).join(" ");
   return { title: title ?? plural(rows.length, "deal", "deals"), table: listedDealsTable(rows, label), sort: BY_AMOUNT, line, listed: { cents: listed, ties } };
 }
 
@@ -623,7 +626,7 @@ function openDealsDrawer(doc, title, lead) {
     notes: [
       c.definitions?.from_open_deals_cents,
       doc.deals.expected_by_deal?.basis,
-      `The listed deals' expected bookings are ${fmtMillions(tie.listed)}; they differ from the column by ${Math.abs(tie.difference)} cents, ${tie.ties ? "within" : "outside"} the document's rounding tolerance of ${Math.round(tie.tolerance)} cents.`,
+      `The listed deals' expected bookings are ${fmtMillions(tie.listed)}. They differ from the column by ${Math.abs(tie.difference)} cents, ${tie.ties ? "within" : "outside"} the rounding tolerance of ${Math.round(tie.tolerance)} cents.`,
     ].filter(Boolean),
     table: { table, sort: BY_EXPECTED },
     listed: { cents: tie.listed, ties: tie.ties },
@@ -635,7 +638,7 @@ function monthDrawer(doc, month) {
   if (!m) return null;
   const title = `${monthName(month)} ${month.slice(0, 4)}, ${m.closed ? "closed" : "forecast"}`;
   if (m.closed) {
-    return base({ title, boxes: [box("Booked in the month", fmtMillions(m.actualCents)), box("Plan for the month", planBox(m.planCents)), box("Cumulative booked", fmtMillions(m.cumActual)), box("Cumulative plan", planBox(m.cumPlan))], notes: ["A closed month: the figure is the bookings measured for it. Plan is the plan's bookings for the month."] });
+    return base({ title, boxes: [box("Booked in the month", fmtMillions(m.actualCents)), box("Plan for the month", planBox(m.planCents)), box("Cumulative booked", fmtMillions(m.cumActual)), box("Cumulative plan", planBox(m.cumPlan))], notes: ["Bookings measured for this closed month. Plan is the plan's bookings for the month."] });
   }
   const f = doc.deal_forecast;
   const at = f ? f.months.indexOf(month) : -1;
@@ -650,8 +653,8 @@ function monthDrawer(doc, month) {
       ...(fromOpen === null ? [] : [box("From deals open today", fmtMillions(fromOpen)), box("From deals not yet open", fmtMillions(m.forecastCents - fromOpen))]),
     ],
     notes: [
-      "A month still ahead: the expectation run's bookings, on top of what is booked.",
-      ...(fromOpen === null ? [] : [f.open_book.basis, "Deals not yet open are those not yet created and lost deals reopening: the document gives that part by month only as the remainder."]),
+      "Forecast bookings for a month still ahead.",
+      ...(fromOpen === null ? [] : [f.open_book.basis, "Deals not yet open are deals not yet created plus lost deals reopening. By month, that part is the remainder of the forecast."]),
     ],
   });
 }
@@ -668,7 +671,7 @@ function weekDrawer(doc, end) {
     : [];
   return base({
     title: `Week of ${fmtDate(w.start)} to ${fmtDate(w.end, true)}`,
-    subtitle: w.days < 7 ? `${w.days} days: the week is clipped to the history's window` : "",
+    subtitle: w.days < 7 ? `${w.days} days: the week is cut off at the edge of the history window` : "",
     boxes: [
       box("Created", dealsAnd(w.created, w.createdCents)),
       box("Won", dealsAnd(w.won, w.wonCents)),
@@ -691,10 +694,10 @@ function openPointDrawer(doc, date) {
       box("Open deals", String(p.count)),
       box("Face value", fmtMillions(p.face_cents)),
       ...(p.without_amount ? [box("Without an amount", String(p.without_amount))] : []),
-      ...(p.without_lane ? [box("Without a known lane", `${p.without_lane}, ${fmtMillions(p.without_lane_face_cents)}`)] : []),
-      ...(e ? [box("Read by the evidence layer", `${plural(e.count, "deal", "deals")}, ${fmtMillions(e.face_cents)}`)] : []),
+      ...(p.without_lane ? [box("No known segment and source", `${p.without_lane}, ${fmtMillions(p.without_lane_face_cents)}`)] : []),
+      ...(e ? [box("Independent count", `${plural(e.count, "deal", "deals")}, ${fmtMillions(e.face_cents)}`)] : []),
     ],
-    notes: [doc.history.open_balance.basis, doc.history.open_balance.evidence_basis, "The document holds this balance as a count and a face value at each week end; it does not list the deals open on that date."].filter(Boolean),
+    notes: [doc.history.open_balance.basis, doc.history.open_balance.evidence_basis, "Only the count and face value are kept for each week end. The deals open on that date are not listed."].filter(Boolean),
   });
 }
 
@@ -710,7 +713,7 @@ function walkDrawer(doc, index, cause) {
     return base({
       title: cause === "opening" ? `Opening, ${fmtDate(b.window.opening_date, true)}` : `At ${fmtDate(b.window.closing_date, true)}`,
       subtitle: `${q.quarter.label}: ${fmtDate(q.quarter.start)} to ${fmtDate(q.quarter.end, true)}`,
-      boxes: [box("Open deals", String(side.count)), box("Face value", fmtMillions(side.face_cents)), ...(pop?.without_amount ? [box("Without an amount", String(pop.without_amount))] : []), ...(pop?.without_lane ? [box("Without a known lane", String(pop.without_lane))] : [])],
+      boxes: [box("Open deals", String(side.count)), box("Face value", fmtMillions(side.face_cents)), ...(pop?.without_amount ? [box("Without an amount", String(pop.without_amount))] : []), ...(pop?.without_lane ? [box("No known segment and source", String(pop.without_lane))] : [])],
       notes: [doc.history.bridge_basis, list ? list.line : NO_DEAL_LIST],
       lists: list ? [list] : [],
     });
@@ -738,12 +741,12 @@ function figuresDrawer(doc, id) {
   const gapFigures = [box("Plan", planBox(b.plan)), box("Forecast", fmtMillions(b.forecast)), box(col.label, col.text)];
   const expected = [box("Expected bookings", fmtMillions(col.cents))];
   const figures = {
-    new: { boxes: expected, notes: [defs.from_future_pipeline_not_yet_created_cents, "Deals not yet created do not exist yet, so there are no deals to list."] },
-    reopen: { boxes: expected, notes: [defs.from_lost_deals_reopening_cents, "The expectation run books this from lost deals as a group; the document lists no deal rows for it."] },
+    new: { boxes: expected, notes: [defs.from_future_pipeline_not_yet_created_cents, "No records to list: these deals have not been created."] },
+    reopen: { boxes: expected, notes: [defs.from_lost_deals_reopening_cents, "The forecast books this from lost deals as a group, so no deal rows are listed."] },
     unitemized: { boxes: [box("Not itemized", col.text)], notes: [col.tip] },
-    forecast: { boxes: w.columns.filter((x) => x.kind !== "gap" && x.id !== "plan" && x.id !== "forecast").map((x) => box(x.label, x.text)).concat(box("Forecast", fmtMillions(b.forecast))), notes: [w.reconciled ? "The forecast is booked to date plus the expected bookings of the parts before it. Each part has its definition in its own column." : w.note] },
+    forecast: { boxes: w.columns.filter((x) => x.kind !== "gap" && x.id !== "plan" && x.id !== "forecast").map((x) => box(x.label, x.text)).concat(box("Forecast", fmtMillions(b.forecast))), notes: [w.reconciled ? "The forecast is booked to date plus the expected bookings from the parts before it. Each part is defined in its own column." : w.note] },
     gap: { boxes: gapFigures, notes: [b.plan_note ? `Plan basis: ${b.plan_note}.` : "", `The gap is the plan less the forecast, ${planBox(b.plan)} less ${fmtMillions(b.forecast)}.`] },
-    plan: { boxes: [box("Plan", planBox(b.plan)), box("Plan to date", planBox(b.plan_to_date)), box("Plan basis", b.plan_basis ?? "not stated")], notes: [b.plan_note, "The plan is the sum of the plan's months; plan to date is its months closed by the as-of date."].filter(Boolean) },
+    plan: { boxes: [box("Plan", planBox(b.plan)), box("Plan to date", planBox(b.plan_to_date)), box("Plan basis", b.plan_basis ?? "not stated")], notes: [b.plan_note, "The plan is the sum of the monthly plans. Plan to date covers the months closed by the as-of date."].filter(Boolean) },
   }[id];
   return figures ? base({ title: col.label, subtitle: "Full-year new-business bookings", boxes: figures.boxes, notes: figures.notes.filter(Boolean) }) : null;
 }
@@ -761,7 +764,7 @@ function pipelineTileDrawer(doc) {
   const face = new Map((next.bridge.closing.items ?? []).map((i) => [i.id, i.face_cents]));
   const noLaneCents = sum(noLane.map((id) => face.get(id) ?? 0));
   const explained = list && !list.listed.ties && noLane.length && noLane.every((id) => face.has(id)) && list.listed.cents + noLaneCents === next.bridge.closing.face_cents && list.table.rows.length + noLane.length === next.bridge.closing.count;
-  const reason = explained ? `The difference is ${plural(noLane.length, "deal", "deals")} with no known lane (${noLane.join(", ")}), ${fmtMillions(noLaneCents)}: the bridge counts them and the open book leaves them out.` : "";
+  const reason = explained ? `The difference is ${plural(noLane.length, "deal", "deals")} with no known segment and source (${noLane.join(", ")}), ${fmtMillions(noLaneCents)}. The bridge counts them. The open deal list leaves them out.` : "";
   return base({
     title: `Open pipeline for ${next.quarter.label}`,
     subtitle: `CRM close date ${fmtDate(next.quarter.start)} to ${fmtDate(next.quarter.end, true)}`,
@@ -770,7 +773,7 @@ function pipelineTileDrawer(doc) {
       box("Open deals", String(next.bridge.closing.count)),
       ...(q.left === null ? [] : [box("Plan left", fmtMillions(Math.max(q.left, 0))), box("Quarter plan", fmtMillions(q.plan))]),
     ],
-    notes: ["Unweighted: the full amount of every open deal, not its chance of winning. Plan left is the quarter's plan less its bookings so far.", doc.history.bridge_basis, list ? list.line : NO_DEAL_LIST, reason].filter(Boolean),
+    notes: ["Unweighted: the full amount of every open deal, whatever its chance of winning. Plan left is the quarter's plan less its bookings so far.", doc.history.bridge_basis, list ? list.line : NO_DEAL_LIST, reason].filter(Boolean),
     lists: list ? [list] : [],
   });
 }

@@ -100,10 +100,10 @@ COMPONENT = {"win_rate": "win rate", "sales_cycle_median": "sales cycle median"}
 COMPOUND = {"win_probability": ("win_rate", "sales_cycle_median")}
 # stated inputs the forward model has no place for, and why
 NOT_MODELED = {
-    "provisional_spend": "spend: the model has no spend response (it is not estimated), so MQLs follow the trailing level",
+    "provisional_spend": "spend: the model has no estimated spend response, so MQLs follow the trailing level",
     "provisional_cost_per_mql": "cost per MQL: the model has no spend response, so spend and cost per MQL drive nothing",
-    "provisional_source_mix": "source mix: the forward model derives the mix from each lane's own demand; a stated mix is not an input",
-    "mql_to_opportunity_lag": "MQL-to-opportunity lag: no forward-model input reads a delay between an MQL and its offer",
+    "provisional_source_mix": "source mix: the model derives the mix from each segment and source's own demand, so a stated mix is not an input",
+    "mql_to_opportunity_lag": "MQL-to-opportunity lag: the forecast has no input for a delay between an MQL and its offer",
 }
 LANE_DIMS = {"segment", "source.group", "source"}
 # the dimensions a plan lane may name, per metric (every named dimension must be one of these)

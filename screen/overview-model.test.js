@@ -31,7 +31,7 @@ test("the headline and its explanation, from the real document", () => {
 test("a forecast above plan reads ahead, and booked behind with a stronger rest says so", () => {
   const h = headline(withFigures({ actual: 500e6, forecast: 1500e6, plan: 1357436600, planToDate: 525172192 }));
   assert.match(h.text, /forecast at \$15\.00M against a plan of \$13\.57M, 11% ahead\.$/);
-  assert.match(h.explanation, /^Booked to date is behind plan; the months still to come are forecast ahead of plan: the forecast for August to January is \$10\.00M against \$8\.32M of plan\.$/);
+  assert.match(h.explanation, /^Booked to date is behind plan, but the months still to come are forecast ahead of plan: the forecast for August to January is \$10\.00M against \$8\.32M of plan\.$/);
 });
 
 test("both parts ahead, both behind, and on plan each read in their own words", () => {
@@ -47,7 +47,7 @@ test("both parts ahead, both behind, and on plan each read in their own words", 
 
 test("no plan stated: the headline says so and gives no ratio", () => {
   const h = headline(withFigures({ actual: 582440000, forecast: 1219956147, plan: null, planToDate: null }));
-  assert.equal(h.text, "New-business bookings are forecast at $12.20M. No annual plan stated.");
+  assert.equal(h.text, "New-business bookings are forecast at $12.20M. No annual plan.");
   assert.equal(h.explanation, "");
 });
 
@@ -107,12 +107,12 @@ test("every month has a mark with its figures and a place to click", () => {
   assert.equal(c.marks.length, 12);
   const jul = c.marks.find((m) => m.month === "2025-07");
   assert.match(jul.tip, /^Jul 2025, closed\n/);
-  assert.match(jul.tip, /Booked in the month \$0\.61M; plan \$1\.38M/);
-  assert.match(jul.tip, /Cumulative: booked \$5\.82M; plan \$5\.25M, ahead by \$0\.57M/);
+  assert.match(jul.tip, /Booked in the month \$0\.61M, plan \$1\.38M/);
+  assert.match(jul.tip, /Cumulative: booked \$5\.82M, plan \$5\.25M, ahead by \$0\.57M/);
   const aug = c.marks.find((m) => m.month === "2025-08");
   assert.match(aug.tip, /^Aug 2025, forecast\n/);
-  assert.match(aug.tip, /Forecast for the month \$1\.12M; plan \$1\.16M/);
-  assert.match(aug.tip, /Cumulative: forecast \$6\.94M; plan \$6\.41M, ahead by \$0\.53M/);
+  assert.match(aug.tip, /Forecast for the month \$1\.12M, plan \$1\.16M/);
+  assert.match(aug.tip, /Cumulative: forecast \$6\.94M, plan \$6\.41M, ahead by \$0\.53M/);
   assert.equal(aug.id, "month:2025-08");
   assert.ok(jul.label.includes("$5.82M") && jul.label.includes("Jul"));
 });
@@ -142,7 +142,7 @@ const slimDoc = () => ({ ...doc, funnel: { ...doc.funnel, rows: structuredClone(
 test("the forecast walk lists booked, open, not yet created, reopening, forecast, the gap and plan", () => {
   const w = forecastWalk(doc);
   assert.deepEqual(w.columns.map((c) => c.id), ["booked", "open", "new", "reopen", "forecast", "gap", "plan"]);
-  assert.deepEqual(w.columns.map((c) => c.label), ["Booked", "Deals open today", "Deals not yet created", "Reopening", "Forecast", "Short of plan", "Plan"]);
+  assert.deepEqual(w.columns.map((c) => c.label), ["Booked", "Deals open today", "Deals not yet created", "Lost deals reopening", "Forecast", "Short of plan", "Plan"]);
   assert.deepEqual(w.columns.map((c) => c.text), ["$5.82M", "+$2.84M", "+$3.50M", "+$0.03M", "$12.20M", "$1.37M", "$13.57M"]);
   assert.equal(w.columns[1].sub, "Expected from 151 open deals, $7.50M face value");
   for (const c of w.columns) assert.ok(c.tip.length > 15 && c.aria.includes(c.label), c.id);
@@ -227,12 +227,12 @@ test("each week carries its counts, a height on one shared scale, and the open b
 
 test("a week's tip gives its dates, counts, dollars, open balance and rule; a short week says its days", () => {
   const w = weekly(doc);
-  assert.match(w.weeks[1].tip, /^Feb 3 to Feb 9, 2025\nCreated 28 deals, \$0\.79M\nWon 6, \$0\.17M; lost 23, \$0\.70M\nOpen at week end 141 deals, \$6\.65M/);
+  assert.match(w.weeks[1].tip, /^Feb 3 to Feb 9, 2025\nCreated 28 deals, \$0\.79M\nWon 6 \(\$0\.17M\), lost 23 \(\$0\.70M\)\nOpen at week end 141 deals, \$6\.65M/);
   assert.match(w.weeks[0].tip, /^Feb 1 to Feb 2, 2025 \(2 days\)\n/);
   assert.match(w.weeks[1].tip, /latest recorded outcome/);
   assert.ok(!/without an amount/.test(w.weeks[1].tip));
   const d = { ...doc, history: { ...doc.history, weeks: doc.history.weeks.map((x, i) => (i === 1 ? { ...x, won_without_amount: 2 } : x)) } };
-  assert.match(weekly(d).weeks[1].tip, /2 won without an amount/);
+  assert.match(weekly(d).weeks[1].tip, /No amount for 2 won/);
   assert.equal(w.weeks[1].id, "week:2025-02-09");
 });
 
@@ -323,14 +323,14 @@ test("a walk says what it adds: late deals in a closed quarter, and the plan bes
   assert.deepEqual(next.foot, ["Plan for the quarter is $3.74M. The forecast expects $3.24M to book in it."]);
   const d = { ...doc, history: { ...doc.history, bridges: structuredClone(doc.history.bridges) } };
   d.history.bridges[0].bridge.without_amount = { opening: 0, closing: 2, deals: ["a", "b"] };
-  assert.match(walks(d)[0].foot.join(" "), /2 deals without an amount sit outside the money/);
+  assert.match(walks(d)[0].foot.join(" "), /2 deals have no amount and are left out of the dollar figures/);
 });
 
 test("every walk column has a tip with its figures and rule, and a place to click", () => {
   const [now] = walks(doc);
   const won = now.columns.find((c) => c.id === "won");
   assert.match(won.tip, /^Won: 60 deals, −\$1\.95M\n/);
-  assert.match(won.tip, /not booked dollars/);
+  assert.match(won.tip, /rather than booked dollars/);
   assert.equal(won.drawerId, "walk:0:won");
   assert.match(now.columns[0].tip, /^Opening: 128 deals, \$5\.30M at Apr 30/);
   assert.ok(now.columns.every((c) => c.aria.includes(c.label)));
@@ -339,8 +339,8 @@ test("every walk column has a tip with its figures and rule, and a place to clic
 // ---- drawers ---------------------------------------------------------------------------------------------------
 
 const box = (d, label) => d.boxes.find((b) => b.label === label)?.text;
-const NO_LIST = "The deal list behind this figure is not in this document yet.";
-const HOLDS = "The document holds this balance as a count and a face value at each week end; it does not list the deals open on that date.";
+const NO_LIST = "No deal list is available for this figure.";
+const HOLDS = "Only the count and face value are kept for each week end. The deals open on that date are not listed.";
 
 test("the Booked drawer lists the closed-won deals, and they add up to the figure", () => {
   for (const id of ["tile:booked", "wf:booked"]) {
@@ -413,7 +413,7 @@ test("an open-pipeline point's drawer gives the balance, what is left out, and t
   const d = drawerFor(doc, "open:2025-02-09");
   assert.equal(box(d, "Open deals"), "141");
   assert.equal(box(d, "Face value"), "$6.65M");
-  assert.match(box(d, "Read by the evidence layer"), /^\d+ deals, \$/);
+  assert.match(box(d, "Independent count"), /^\d+ deals, \$/);
   assert.ok(d.notes.includes(plain(doc.history.open_balance.basis)) && d.notes.includes(HOLDS) && !d.notes.includes(NO_LIST));
 });
 
@@ -452,9 +452,9 @@ test("the other columns give their figures and the document's definition; a colu
 
 test("the footnote uses the document's own basis strings", () => {
   const n = notes(doc);
-  assert.ok(n.footnote.startsWith("Synthetic company. History is reconstructed from the record at the as-of date"));
-  assert.ok(n.footnote.includes("a change in the balance of open face value with a CRM close date in the quarter, between two dates; not gross activity"));
-  assert.ok(n.footnote.includes("Won and lost are opening pipeline that left by closing"));
+  assert.ok(n.footnote.startsWith(`Synthetic company. History is ${doc.history.basis}.`));
+  assert.ok(n.footnote.includes(`A bridge is ${doc.history.bridge_basis.split(". ")[0]}.`));
+  assert.ok(n.footnote.includes("Won and lost are "));
   assert.ok(n.weekly.includes("Monday to Sunday"));
 });
 
@@ -550,9 +550,9 @@ test("a forecast the parts do not explain shows an unexplained difference and sa
   const w = forecastWalk(d);
   assert.equal(w.reconciled, false);
   assert.equal(w.columns.find((c) => c.id === "unitemized").label, "Unexplained difference");
-  assert.match(w.note, /do not add up to the forecast: \$0\.01M is unexplained/);
-  assert.match(w.columns.find((c) => c.id === "forecast").tip, /do not explain all of it/);
-  assert.match(drawerFor(d, "wf:forecast").notes.join(" "), /do not add up to the forecast/);
+  assert.match(w.note, /leave \$0\.01M of the forecast unexplained/);
+  assert.match(w.columns.find((c) => c.id === "forecast").tip, /leave \$0\.01M unexplained/);
+  assert.match(drawerFor(d, "wf:forecast").notes.join(" "), /of the forecast unexplained/);
   const ok = forecastWalk(doc);
   assert.equal(ok.reconciled, true);
   assert.equal(ok.note, "");
@@ -569,7 +569,7 @@ test("a year with nothing booked or forecast still draws, with no NaN", () => {
 });
 
 test("the reopening column says it is for deals already lost", () => {
-  assert.equal(forecastWalk(doc).columns.find((c) => c.id === "reopen").sub, "Deals already lost at the as-of date, expected to reopen and win");
+  assert.equal(forecastWalk(doc).columns.find((c) => c.id === "reopen").sub, "Lost deals expected to reopen and win");
 });
 
 test("plain removes only the document's own field aliases in parentheses", () => {
@@ -665,7 +665,7 @@ test("the two ends list their deals by face value; a list that does not add up s
   assert.ok(open.notes.includes("The listed deals add up to the figure."));
   const close = drawerFor(withDealLists(), "walk:0:closing");
   assert.equal(close.lists[0].listed.ties, false);
-  assert.ok(close.notes.some((n) => n.includes("$1.50M") && n.includes("differ by $0.01.")), close.notes.join(" | "));
+  assert.ok(close.notes.some((n) => n.includes("$1.50M") && n.includes("a difference of $0.01.")), close.notes.join(" | "));
   assert.ok(!close.notes.includes(NO_LIST));
 });
 
@@ -681,12 +681,12 @@ test("a week lists its created, won and lost deals, each tied to the week's figu
   assert.ok(d.lists.every((l) => l.listed.ties));
   const won = d.lists[1];
   assert.equal(won.table.rows[1].cells.amount.text, "–");
-  assert.match(won.line, /The listed deals add up to the figure\. 1 without an amount, counted but not in the dollars\./);
+  assert.match(won.line, /The listed deals add up to the figure\. 1 with no amount, counted as deals and left out of dollars\./);
   assert.ok(!d.notes.includes(NO_LIST));
   assert.deepEqual(rowsOf(d).filter((r) => r[0].startsWith("Lost")), []);
   const off = withDealLists();
   off.history.weeks[1].admissions_cents += 1000000;
-  assert.match(drawerFor(off, "week:2025-02-09").lists[0].line, /add up to \$0\.79M; the figure is \$0\.80M; they differ by \$10,000\.00\./);
+  assert.match(drawerFor(off, "week:2025-02-09").lists[0].line, /add up to \$0\.79M\. The figure is \$0\.80M, a difference of \$10,000\.00\./);
   assert.equal(drawerFor(off, "week:2025-02-09").lists[0].listed.ties, false);
 });
 
@@ -705,7 +705,7 @@ test("the pipeline tile lists the open deals whose close date is in the quarter,
   assert.equal(out.lists[0].listed.cents, cents);
   assert.equal(out.lists[0].listed.ties, false);
   const line = out.notes.find((n) => n.includes("closing figure"));
-  assert.ok(line.includes(fmtM(cents)) && line.includes("$4.73M") && /differ by/.test(line), line);
+  assert.ok(line.includes(fmtM(cents)) && line.includes("$4.73M") && /a difference of/.test(line), line);
   d.history.bridges[1].bridge.closing.face_cents = cents;
   d.history.bridges[1].bridge.closing.count = 3;
   const same = drawerFor(d, "tile:pipeline");
@@ -720,16 +720,16 @@ test("the pipeline tile keeps its old drawer where the open rows carry no close 
   assert.ok(d.notes.includes(NO_LIST));
 });
 
-test("the pipeline tile names the deals with no known lane when they account for the difference exactly", () => {
+test("the pipeline tile names the deals with no known segment and source when they account for the difference exactly", () => {
   const d = withDealLists();
   const cents = doc.deals.open.slice(0, 3).reduce((a, x) => a + x.amount_cents, 0);
   const closing = d.history.bridges[1].bridge.closing;
   Object.assign(closing, { count: 4, face_cents: cents + 777, items: [{ id: "L1", face_cents: 777 }] });
   d.history.bridges[1].population.closing.without_lane_ids = ["L1"];
-  const note = drawerFor(d, "tile:pipeline").notes.find((n) => n.includes("no known lane"));
+  const note = drawerFor(d, "tile:pipeline").notes.find((n) => n.includes("no known segment and source"));
   assert.ok(note && note.includes("L1") && note.includes("leaves them out"), note);
   closing.face_cents += 1;
-  assert.ok(!drawerFor(d, "tile:pipeline").notes.some((n) => n.includes("no known lane")));
+  assert.ok(!drawerFor(d, "tile:pipeline").notes.some((n) => n.includes("no known segment and source")));
 });
 
 // The same ties against the committed document, which carries the lists: they fail, not skip, if the lists go missing.

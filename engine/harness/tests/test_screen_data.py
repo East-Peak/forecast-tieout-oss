@@ -361,7 +361,7 @@ def test_the_raw_resolved_rate_is_named_apart_from_the_modeled_rate():
     ev = small_doc()["evidence"]
     assert ev["raw_resolved_rate"] == {"won": 1, "lost": 2, "value": 1 / 3}
     assert ev["modeled_rate"] != ev["raw_resolved_rate"]["value"]
-    assert "first spell" in ev["row_basis"]
+    assert "first sales attempt" in ev["row_basis"]
     assert "not necessarily open" in ev["definitions"]["censored"]
 
 
@@ -717,7 +717,7 @@ def test_forecast_composition_names_closed_open_deals_and_future_pipeline():
         ("from_reopen_expectation_cents", "from_open_deals_after_reopen_cents"),
     ):
         assert comp["Alpha"][old] == comp["Alpha"][new]
-        assert "deprecated" in comp["Total"]["definitions"][old]
+        assert "older name" in comp["Total"]["definitions"][old]
     defs = comp["Total"]["definitions"]
     assert "lost before the as-of date" in defs["from_lost_deals_reopening_cents"]
     assert "not yet created" in defs["from_future_pipeline_not_yet_created_cents"]
@@ -1581,7 +1581,7 @@ def test_seed_one_evidence_cohorts_reproduce_the_estimators_own_inputs(
 def test_cycle_evidence_names_each_basis_and_says_they_differ():
     ev = small_doc()["evidence_by_item"][CYCLE_ID]
     assert "closed-won" in ev["plan_basis"] and "prior fiscal year" in ev["plan_basis"]
-    assert "supported win" in ev["modeled_basis"]
+    assert "support limit" in ev["modeled_basis"]
     assert ev["comparable"] is False and ev["comparable_reason"]
     text = json.dumps(ev["definitions"])
     assert "eventual" not in text and "runs short" not in text
@@ -1698,8 +1698,8 @@ def test_the_amount_at_close_is_the_one_known_at_the_knowledge_cutoff():
 def test_the_size_evidence_states_the_knowledge_cutoff_in_its_row_basis_and_window():
     ev = small_doc()["evidence_by_item"][SIZE_ID]
     assert (
-        "effective at the close" in ev["row_basis"]
-        and "knowledge cutoff" in ev["row_basis"]
+        "in effect at the close" in ev["row_basis"]
+        and "as known at the as-of date" in ev["row_basis"]
     )
     assert "recorded by the close" not in ev["row_basis"]
 
@@ -2657,9 +2657,9 @@ def test_the_offer_ratio_fallback_and_floor_are_stated_per_lane_with_the_rows_th
     assert second["group"] == "the lane" and second["floored_at_one"] is False
     text = ev["modeled_basis"]
     assert (
-        f"{MQL_LANES[0]}: the team fallback applied; the ratio was floored at 1" in text
+        f"{MQL_LANES[0]}: the team fallback applied, floored at 1" in text
     )
-    assert f"{MQL_LANES[1]}: the lane's own ratio; not floored" in text
+    assert f"{MQL_LANES[1]}: its own ratio, not floored" in text
 
 
 def test_pooling_support_names_the_other_lanes_the_pooled_fit_also_consumed():
@@ -2719,7 +2719,7 @@ def test_capacity_is_not_comparable_when_the_plans_ramp_differs_from_the_one_the
     ev = nd(nd2_doc(**{CAP_ID: capacity_input(carry_ramp=ramp)}), CAP_ID)
     assert ev["comparable"] is False and ev["carry_ramp"] == ramp
     assert "ramp" in ev["comparable_reason"] and "step" in ev["comparable_reason"]
-    assert "ramped AE" in ev["plan_basis"] and "carry_ramp" in ev["modeled_basis"]
+    assert "ramped AE" in ev["plan_basis"] and "carry ramp" in ev["modeled_basis"]
     assert nd(nd2_doc(), CAP_ID)["comparable"] is True
 
 

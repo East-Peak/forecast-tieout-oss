@@ -257,7 +257,7 @@ def test_a_rate_has_no_modeled_value_where_the_engine_has_none_and_says_so():
         c = cell(block(), row, "win_rate")
         assert (
             c["modeled"] is None
-            and c["modeled_note"] == "Too few deals to state: 0 of the 30 needed"
+            and c["modeled_note"] == "Too few deals for an estimate: 0 of the 30 needed"
         )
         assert c["basis"] is None and "censored" in c["actual_note"]
     c = cell(block(), "Alpha/Marketing", "sales_cycle_median")
@@ -380,7 +380,7 @@ def test_a_stated_rate_is_the_value_over_every_month_and_never_implied_or_blende
     for row in ("total", "Alpha", "Alpha/Marketing/Paid"):
         c = cell(block(), row, "win_rate")
         assert c["plan"] is None and c["plan_basis"] == "absent"
-        assert c["plan_note"] == "no plan at this grain"
+        assert c["plan_note"] == "no plan at this level of detail"
 
 
 def test_a_rate_that_changes_during_the_window_is_absent_with_the_reason():
@@ -398,7 +398,7 @@ def test_a_metric_the_plan_never_states_is_absent_with_the_reason():
     c = cell(block(), "Alpha", "mql_to_opportunity")
     assert (
         c["plan_basis"] == "absent"
-        and c["plan_note"] == "the plan states no mql_to_opportunity"
+        and c["plan_note"] == "the plan states no MQL to opportunity"
     )
 
 
@@ -412,9 +412,9 @@ def test_average_deal_is_bookings_over_won_deals_of_the_same_row_in_each_column(
     )
     assert (
         c["plan_basis"] == "derived"
-        and c["plan_note"] == "plan bookings / plan won deals of this row"
+        and c["plan_note"] == "plan bookings divided by plan won deals of this row"
     )
-    assert c["actual_note"] == "bookings over deals won"
+    assert c["actual_note"] == "bookings divided by deals won"
     assert c["basis"] is None and c["evidence_id"] is None
 
 
@@ -426,13 +426,13 @@ def test_a_stated_average_deal_lane_has_the_same_actual_as_any_row_and_keeps_its
         5_000_000,
         "stated",
     )
-    assert c["actual_note"] == "bookings over deals won"
+    assert c["actual_note"] == "bookings divided by deals won"
     assert c["modeled"] == 2_000_000.0
 
 
 def test_average_deal_with_no_deals_won_is_null_and_says_so():
     c = cell(block(), "Alpha/Unknown", "average_deal")
-    assert c["actual"] is None and c["actual_note"] == "no deals won: no average"
+    assert c["actual"] is None and c["actual_note"] == "no deals won, so no average"
     assert c["plan_basis"] == "absent"
 
 
@@ -524,7 +524,7 @@ def test_a_rate_or_a_median_has_no_monthly_series_and_says_why():
 def test_a_cell_the_stage_does_not_apply_to_has_no_forecast_months_and_the_note_says_why():
     c = cell(block(), "Alpha/Sales", "mqls")
     assert all(e["actual"] is None and e["forecast"] is None for e in c["monthly"])
-    assert "not applicable" in c["monthly_note"]
+    assert "Not applicable" in c["monthly_note"]
 
 
 def test_a_complete_series_has_no_note():
@@ -606,7 +606,7 @@ def test_a_rate_across_segments_is_null_and_says_where_it_is_stated():
     c = cell(block(), "group:Marketing", "win_rate")
     assert (
         c["modeled"] is None
-        and c["modeled_note"] == "Too few deals to state: 0 of the 30 needed"
+        and c["modeled_note"] == "Too few deals for an estimate: 0 of the 30 needed"
     )
     assert c["plan"] is None and c["plan_basis"] == "absent"
 
@@ -716,9 +716,9 @@ def test_a_source_rows_plan_goes_through_the_same_basis_rules_as_any_other_row()
 
 def test_a_rate_at_a_source_across_segments_is_null_and_says_where_it_is_stated():
     for stage, note in (
-        ("win_rate", "Too few deals to state: 0 of the 30 needed"),
-        ("mql_to_opportunity", "the engine states MQL to opportunity only per source"),
-        ("sales_cycle_median", "Too few deals to state: 0 of the 30 needed"),
+        ("win_rate", "Too few deals for an estimate: 0 of the 30 needed"),
+        ("mql_to_opportunity", "the model estimates MQL to opportunity only per source"),
+        ("sales_cycle_median", "Too few deals for an estimate: 0 of the 30 needed"),
     ):
         c = cell(block(), "source-segment:Paid", stage)
         assert c["modeled"] is None and c["modeled_note"] == note
@@ -729,7 +729,7 @@ def test_a_rate_at_a_source_across_segments_is_null_and_says_where_it_is_stated(
 def test_the_average_deal_of_a_source_is_its_bookings_over_its_won_deals():
     c = cell(block(), "source-segment:Paid", "average_deal")
     assert (c["actual"], c["forecast"]) == (100, round(1600 / 9))
-    assert c["actual_note"] == "bookings over deals won"
+    assert c["actual_note"] == "bookings divided by deals won"
 
 
 # ---- what an estimate stands on ---------------------------------------------------------------------
@@ -803,11 +803,11 @@ def test_where_an_estimate_is_stated_is_said_as_a_fact_about_the_stage_never_as_
         assert "beneath" not in cell(b, row, "mql_to_opportunity")["modeled_note"]
     assert (
         cell(b, "source-segment:Paid", "mql_to_opportunity")["modeled_note"]
-        == "the engine states MQL to opportunity only per source"
+        == "the model estimates MQL to opportunity only per source"
     )
     assert (
         cell(b, "total", "average_deal")["modeled_note"]
-        == "the engine states average deal only per segment and source group"
+        == "the model estimates average deal only per segment and source group"
     )
 
 
@@ -895,7 +895,7 @@ def test_a_row_the_plan_does_not_state_shows_the_deal_weighted_average_of_its_la
         assert (c["plan"], c["plan_basis"], c["plan_note"]) == (
             None,
             "absent",
-            "no plan at this grain",
+            "no plan at this level of detail",
         ), row
         assert c["evidence_id"] is None
         a = c["aggregate"]
@@ -941,7 +941,7 @@ def test_a_row_the_plan_states_is_unchanged_and_has_no_aggregate():
 def test_a_row_with_fewer_deals_than_the_floor_is_blank_and_says_how_many_it_has():
     c = cell(lane_block(), "Alpha/Sales/BDR Outbound", "win_rate")
     assert c["modeled"] is None and c["basis"] is None
-    assert c["modeled_note"] == "Too few deals to state: 12 of the 30 needed"
+    assert c["modeled_note"] == "Too few deals for an estimate: 12 of the 30 needed"
     assert c["aggregate"]["deals"] == 12 and c["aggregate"]["lanes"][0]["value"] == 0.30
 
 
@@ -951,7 +951,7 @@ def test_a_cycle_needs_five_won_deals_even_where_there_are_deals_enough():
     c = cell(b, "Beta/Marketing/Paid", "sales_cycle_median")
     assert (
         c["modeled"] is None
-        and c["modeled_note"] == "Too few won deals to state a cycle: 4 of the 5 needed"
+        and c["modeled_note"] == "Too few won deals for a cycle: 4 of the 5 needed"
     )
     assert c["aggregate"]["won"] == 4 and c["aggregate"]["deals"] == 50
 
@@ -972,7 +972,7 @@ def test_a_row_where_the_engine_gave_no_lane_values_is_blank_with_the_floor_reas
     c = cell(block(), "total", "win_rate")
     assert (
         c["modeled"] is None
-        and c["modeled_note"] == "Too few deals to state: 0 of the 30 needed"
+        and c["modeled_note"] == "Too few deals for an estimate: 0 of the 30 needed"
     )
 
 
@@ -993,7 +993,7 @@ def test_mql_to_opportunity_keeps_saying_where_it_is_stated():
     c = cell(lane_block(), "source-segment:Paid", "mql_to_opportunity")
     assert (
         c["modeled"] is None
-        and c["modeled_note"] == "the engine states MQL to opportunity only per source"
+        and c["modeled_note"] == "the model estimates MQL to opportunity only per source"
     )
 
 
@@ -1226,7 +1226,7 @@ def test_an_implied_plan_is_null_where_a_lane_that_should_contribute_has_no_plan
     src["implied"]["to_date"][PAID].pop("won_deals")
     c = cell(block(src), "Alpha/Marketing", "won_deals")
     assert c["plan_basis"] == "absent" and c["plan"] is None
-    assert all(e["plan"] is None for e in c["monthly"]) and "plan:" in c["monthly_note"]
+    assert all(e["plan"] is None for e in c["monthly"]) and "Plan:" in c["monthly_note"]
 
 
 def test_a_parent_with_a_figure_over_a_child_that_has_none_fails_the_checks_and_so_does_the_reverse():
@@ -1402,7 +1402,7 @@ def test_the_out_of_scope_lanes_own_row_has_actual_only_and_no_forecast_with_a_n
     assert c["actual"] == 4 and c["forecast"] is None
     assert c["forecast_scope"]["excluded_actual"] == 4
     assert all(e["forecast"] is None for e in c["monthly"][6:])
-    assert "does not forecast" in c["monthly_note"]
+    assert "does not cover" in c["monthly_note"]
 
 
 def test_a_plan_over_lanes_the_plan_run_does_not_cover_sums_the_covered_ones_and_names_the_others():
@@ -1979,7 +1979,7 @@ def test_seed_one_source_first_rows_sum_to_the_segment_orders_figures_and_state_
             c = r["cells"][stage]
             assert (
                 "aggregate" in c
-                and c["plan_note"] == "no plan at this grain"
+                and c["plan_note"] == "no plan at this level of detail"
                 and (c["modeled"] is None) == (c["modeled_note"] is not None)
             )
         c = r["cells"][
@@ -2014,7 +2014,7 @@ def test_seed_one_every_estimate_says_what_it_stands_on_and_the_source_level_rat
     assert paid["excluded"] == [
         {
             "lane": "Enterprise / Paid",
-            "reason": "no MQLs in the window: this lane's demand is not MQL-driven",
+            "reason": "no MQLs in the window, so this segment and source's demand is not MQL-driven",
         }
     ]
     assert paid["window"]["offers_per_mql_months"] == ["2024-06", "2025-05"]
@@ -2084,7 +2084,7 @@ def test_seed_one_win_rate_and_cycle_are_stated_at_every_row_the_floors_allow_an
     )  # 18 cells, each in the two orders that have a segment by source group row
     thin = cell(funnel, "Enterprise/Marketing/Inbound", "win_rate")
     assert thin["modeled"] is None and thin["modeled_note"].startswith(
-        "Too few deals to state: 1 of the 30"
+        "Too few deals for an estimate: 1 of the 30"
     )
     assert (
         cell(funnel, "Enterprise/Marketing/Paid", "win_rate")["aggregate"]["deals"] == 0

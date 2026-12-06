@@ -672,7 +672,7 @@ test("forecast composition: four parts sum to the forecast and the bar is propor
   for (const name of SEGMENTS) {
     const c = cellDrawer(doc, name, "forecast").composition;
     assert.deepEqual(c.parts.map((p) => p.key), ["closed_to_date_cents", "from_open_deals_cents", "from_lost_deals_reopening_cents", "from_future_pipeline_not_yet_created_cents"]);
-    assert.deepEqual(c.parts.map((p) => p.label), ["Bookings to date", "Open deal forecast", "Lost deals reopening", "Future pipeline"]);
+    assert.deepEqual(c.parts.map((p) => p.label), ["Booked to date", "Deals open today", "Lost deals reopening", "Deals not yet created"]);
     assert.ok(Math.abs(sum(c.parts.map((p) => p.cents)) - doc.grid[name].forecast_cents) <= 12, name);
     assert.ok(Math.abs(sum(c.parts.map((p) => p.width)) - 100) < 1e-9);
     const total = sum(c.parts.map((p) => p.cents));
@@ -724,7 +724,7 @@ test("won deals in the open month are reported apart and kept out of the closed 
   d.deals.reconciliation[d.deals.closed_won[0].segment].won_after_last_closed_month_cents = d.deals.closed_won[0].amount_cents;
   const t = cellDrawer(d, "Total", "closed").table;
   assert.equal(t.rows.length, d.deals.closed_won.length - 1);
-  assert.match(t.note, /booked this month/);
+  assert.match(t.note, /booked later this month/);
 });
 
 // ---- the item drawers --------------------------------------------------------------------------
@@ -968,7 +968,7 @@ test("a deal with no recorded amount shows its expected figure marked as the lan
 test("the open-deal figure carries its two sources on hover", () => {
   const parts = cellDrawer(doc, "Enterprise", "forecast").composition.parts;
   const c = doc.forecast_composition.Enterprise;
-  assert.equal(parts[1].detail, `${fmtThousands(c.from_open_deals_current_spell_cents)} on each deal’s current run, ${fmtThousands(c.from_open_deals_after_reopen_cents)} from being lost and reopened later`);
+  assert.equal(parts[1].detail, `${fmtThousands(c.from_open_deals_current_spell_cents)} if they win in their current sales attempt, ${fmtThousands(c.from_open_deals_after_reopen_cents)} if they are lost, reopen and win`);
   assert.equal(parts.length, 4);
   assert.equal(parts.some((p) => p.split !== undefined), false);
 });
@@ -1501,10 +1501,10 @@ test("page level: a document whose sensitivity was not run says so once, and mar
 test("firmness: the longer reading says how many fitted strengths sat on the search bound; coverage differences pass through", () => {
   const f = firmness(doc, FOCUS, addBackOf(FOCUS));
   const s = SENS()[FOCUS];
-  assert.match(f.how, new RegExp(`least end, ${s.borrow_least_at_bound.at_bound} of ${s.borrow_least_at_bound.moved}`));
-  assert.match(f.how, new RegExp(`most end, ${s.borrow_most_at_bound.at_bound} of ${s.borrow_most_at_bound.moved}`));
+  assert.match(f.how, new RegExp(`least-influence end, ${s.borrow_least_at_bound.at_bound} of ${s.borrow_least_at_bound.moved}`));
+  assert.match(f.how, new RegExp(`most-influence end, ${s.borrow_most_at_bound.at_bound} of ${s.borrow_most_at_bound.moved}`));
   const none = firmness(doc, "mql_to_opportunity|source=Paid", addBackOf("mql_to_opportunity|source=Paid"));
-  assert.doesNotMatch(none.how, /most end/);
+  assert.doesNotMatch(none.how, /most-influence end/);
   assert.equal(f.coverage, null);
   const d = clone();
   d.sensitivity.items[FOCUS].add_back_cents.coverage_differs = "the high run forecast one lane fewer";
@@ -1515,8 +1515,8 @@ test("firmness: one short sentence on the block; the longer reading sits in a se
   const f = firmness(doc, FOCUS, addBackOf(FOCUS));
   assert.equal(f.sentence.split(/[.!?]/).filter(Boolean).length, 1);
   assert.ok(f.sentence.length < 110);
-  assert.match(f.how, /not a confidence interval/i);
-  assert.match(f.how, /not a confidence interval/i);
+  assert.match(f.how, /not confidence intervals/i);
+  assert.match(f.how, /not confidence intervals/i);
 });
 
 test("the drawer carries the firmness of the add-back it shows; an item with no what-if carries none", () => {

@@ -263,8 +263,8 @@ function averageDeal(bookings, won) {
   const over = (b, w) => (known(b) && w ? Math.round(b / w) : null);
   cell.actual = over(bookings.actual, won.actual);
   cell.forecast = over(bookings.forecast, won.forecast);
-  cell.actual_note = cell.actual !== null ? "bookings over deals won" : "no deals won: no average";
-  cell.plan_note = "no plan for a selection: bookings over deals won, for actual and forecast only";
+  cell.actual_note = cell.actual !== null ? "bookings divided by deals won" : "no deals won, so no average";
+  cell.plan_note = "no plan for a selection. Average deal is bookings divided by deals won, for actual and forecast only";
   cell.plan_none = true;
   if (bookings.monthly && won.monthly) {
     cell.monthly = bookings.monthly.map((b, i) => ({ month: b.month, actual: over(b.actual, won.monthly[i].actual), forecast: over(b.forecast, won.monthly[i].forecast), plan: null }));
@@ -285,17 +285,17 @@ export function laneCell(funnel, S, C, stageId, window) {
   const left = total(gone.map((l) => l.deals));
   const needWon = stageId === "sales_cycle_median" ? floors.won_deals_for_cycle : null;
   const why = !have.length && left ? `Deals with no source are not estimated: ${left} deals`
-    : deals < floors.deals ? `Too few deals to state: ${deals} of the ${floors.deals} needed`
-    : needWon && won < needWon ? `Too few won deals to state a cycle: ${won} of the ${needWon} needed`
+    : deals < floors.deals ? `Too few deals for an estimate: ${deals} of the ${floors.deals} needed`
+    : needWon && won < needWon ? `Too few won deals for a cycle: ${won} of the ${needWon} needed`
     : null; // fmt: skip
   const cell = blank();
   Object.assign(cell, {
-    actual_note: "not shown to date: an in-year figure would be censored (open deals have no outcome yet); see modeled",
+    actual_note: "no year-to-date figure. Open deals have no outcome yet, so an in-year figure would be censored. See the modeled figure",
     modeled: why ? null : total(have.map((l) => l[key] * l.deals)) / deals,
     modeled_note: why,
     basis: why ? null : { count: deals, noun: "deals" },
-    plan_note: "no plan at this grain",
-    monthly_note: "a rate or median is one figure for the year, not a monthly series",
+    plan_note: "no plan at this level of detail",
+    monthly_note: "a rate or median has one figure for the year and no monthly series",
     aggregate: {
       deals, won, lost, unresolved, single: entries.length === 1, window, floor: { deals: floors.deals, won: needWon },
       lanes: have.map((l) => ({ lane: laneName(l), deals: l.deals, value: l[key] })),
@@ -330,7 +330,7 @@ export function cellsFor(funnel, S, C, named = null) {
   }
   for (const stage of funnel.stages) {
     if (stage.id === "average_deal") cells[stage.id] = averageDeal(cells.bookings, cells.won_deals);
-    else if (!cells[stage.id]) cells[stage.id] = { ...blank(), not_applicable: true, modeled_note: "the engine states this for one source at a time; not available for this selection" };
+    else if (!cells[stage.id]) cells[stage.id] = { ...blank(), not_applicable: true, modeled_note: "the model estimates this for one source at a time, so it is not available for this selection" };
   }
   return cells;
 }
