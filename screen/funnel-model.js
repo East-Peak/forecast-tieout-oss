@@ -214,7 +214,7 @@ export function laneLines(cell, stage) {
   return [laneCounts(a), figure && what ? (a.single ? what.one : what.many) : null, figure ? HISTORICAL : null, figure ? windowLine(a) : null, laneLeftOut(a)].filter(Boolean);
 }
 
-const HISTORICAL = "Historical model estimate; it does not change with the period";
+const HISTORICAL = "Historical model estimate that does not change with the period";
 const windowLine = (a) => (a.window?.created_after ? `Deals created after ${a.window.created_after} and through ${a.window.created_through}` : null);
 
 /** How a figure built from lanes is made, in two or three sentences without a full stop (the drawer adds it). */
@@ -223,8 +223,8 @@ export function laneHow(cell, stage) {
   const w = a?.window;
   const since = w?.created_after ? `deals created after ${w.created_after} and through ${w.created_through}` : "the deals the estimator was fitted on";
   return [
-    `Built from ${since}; deals still open count as undecided`,
-    "Sources with few deals lean on their segment and the company",
+    `Built from ${since}, with deals still open counted as undecided`,
+    "Estimates for sources with few deals also use segment and company history",
     STATISTIC[stage.id]?.[a?.single ? "one" : "many"],
     HISTORICAL,
   ].filter(Boolean);
@@ -267,7 +267,7 @@ export function planSumNote(funnel, row, stageId) {
   if (Math.abs(sum - cell.plan) <= Math.max(kids.length, 1e-6 * Math.abs(cell.plan))) return null;
   const bases = [...new Set(kids.map((c) => c.plan_basis))];
   const below = bases.length === 1 ? BELOW[bases[0]] : "of mixed bases";
-  return `${ABOVE[cell.plan_basis]?.(row) ?? "Plan"}; not the sum of the plans beneath, which are ${below}.`;
+  return `${ABOVE[cell.plan_basis]?.(row) ?? "Plan"}. It is not the sum of the plans beneath, which are ${below}.`;
 }
 
 /** The columns to draw: the funnel's order, with the two secondary stages only when asked for. */
@@ -466,7 +466,7 @@ export function headline(funnel, period, selection = null) {
   const named = sub ? ` in ${p.short}` : "";
   const who = selection ? ` for ${selection}` : "";
   const lead = p.kind === "todate" ? `Bookings to date${who} are ${t.text}` : pv.open ? `Bookings${who}${named} are forecast at ${show(held, "cents")}` : `Bookings${who}${named} are ${t.text}`;
-  if (t.verdict === "none") return `${lead}. No ${p.kind === "todate" ? "plan to date" : sub ? `plan for ${p.short}` : "annual plan"} ${selection ? "available for this selection" : "stated"}.`;
+  if (t.verdict === "none") return `${lead}. No ${p.kind === "todate" ? "plan to date" : sub ? `plan for ${p.short}` : "annual plan"}${selection ? " for this selection" : ""}.`;
   const share = Math.abs(Math.round((held / pv.plan - 1) * 100));
   const standing = share === 0 ? "on plan" : `${share}% ${held < pv.plan ? "behind" : "ahead"}`;
   return `${lead} against a plan of ${show(pv.plan, "cents")}, ${standing}.`;
@@ -509,13 +509,19 @@ export function cellTitle(funnel, row, stage, period) {
   else if (!sub && cell.forecast !== null) lines.push(`Annual forecast ${fmt(cell.forecast)}`);
   const name = isModeled(stage) ? "Plan" : p.kind === "todate" ? "Plan to date" : sub ? `Plan${when}` : "Annual plan";
   if (isModeled(stage)) lines.push(...laneLines(cell, stage));
-  lines.push(pv.plan === null ? (cell.aggregate ? "No plan at this grain" : `No plan${cell.plan_note ? `: ${cell.plan_note}` : ""}`) : `${name} ${fmt(pv.plan)}${cell.plan_basis === "implied" ? ` (${IMPLIED})` : ""}`);
+  lines.push(pv.plan === null ? (cell.aggregate ? "No plan at this level of detail" : `No plan${cell.plan_note ? `: ${cell.plan_note}` : ""}`) : `${name} ${fmt(pv.plan)}${cell.plan_basis === "implied" ? ` (${IMPLIED})` : ""}`);
   const sum = planSumNote(funnel, row, stage.id);
   if (sum) lines.push(sum);
-  if (pv.fy && !cell.aggregate) lines.push("A full-year figure; it is not available by month.");
+  if (pv.fy && !cell.aggregate) lines.push("A full-year figure with no monthly values");
   const uses = forecastUses(cell, stage);
   return [...lines, ...(uses ? [uses] : []), ...evidenceLines(cell)];
 }
+
+/** A drawer note as a sentence: capitalized, with no full stop (the drawer adds it). */
+const sentence = (note) => {
+  const text = note.replace(/\.$/, "");
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+};
 
 // ---- the drawer for a cell with nothing further behind it ----------------------------------------
 
@@ -539,12 +545,12 @@ export function figuresDrawer(funnel, row, stage, period) {
   const boxes = [
     ...(value === null ? [] : [{ label: isModeled(stage) ? "Estimate" : sub ? "Actual" : "Actual to date", text: `${lowerBound(cell, stage) ? "≥" : ""}${fmt(value)}` }]),
     ...(forecast === null ? [] : [{ label: sub ? "Forecast" : "Annual forecast", text: fmt(forecast), ...(cell.forecast_scope?.excluded?.length ? { note: scopeText("forecast", cell.forecast_scope, stage) } : {}) }]),
-    { label: planLabel, text: plan === null ? (cell.aggregate ? "No plan at this grain" : "Not stated") : fmt(plan), ...(plan === null ? { absent: true } : {}), ...(plan !== null && cell.plan_scope?.excluded?.length ? { note: scopeText("plan", cell.plan_scope, stage) } : {}) },
+    { label: planLabel, text: plan === null ? (cell.aggregate ? "No plan at this level of detail" : "Not stated") : fmt(plan), ...(plan === null ? { absent: true } : {}), ...(plan !== null && cell.plan_scope?.excluded?.length ? { note: scopeText("plan", cell.plan_scope, stage) } : {}) },
   ];
   const scopeNotes = [...new Set(boxes.map((b) => b.note).filter(Boolean))];
   const first = isModeled(stage) ? cell.modeled_note : cell.actual_note;
   const a = cell.aggregate;
-  const notes = [first, ...(a ? [laneCounts(a), ...(value === null ? [] : laneHow(cell, stage)), laneLeftOut(a)] : []), forecastUses(cell, stage), implied || a ? null : sub && plan === null ? (cell.monthly_note ?? cell.plan_note) : cell.plan_note, planSumNote(funnel, row, stage.id), ...evidenceLines(cell)].filter(Boolean);
+  const notes = [first, ...(a ? [laneCounts(a), ...(value === null ? [] : laneHow(cell, stage)), laneLeftOut(a)] : []), forecastUses(cell, stage), implied || a ? null : sub && plan === null ? (cell.monthly_note ?? cell.plan_note) : cell.plan_note, planSumNote(funnel, row, stage.id), ...evidenceLines(cell)].filter(Boolean).map(sentence);
   const unit = stage.unit;
   const seen = a?.lanes.filter((x) => x.deals > 0) ?? []; // a source with no deals has no weight: it only borrows its segment's value
   const lanes = seen.length ? { title: "Sources in this row", head: ["Source", "Deals", stage.label], rows: seen.map((x) => [x.lane, count(x.deals), show(x.value, unit)]) } : null;

@@ -240,12 +240,12 @@ test("the drawer follows the period, the total reads as all segments, and the no
   assert.equal(d.crumb, "All segments");
   assert.deepEqual(d.boxes.map((b) => b.label), ["Actual to date", "Annual forecast", "Plan to date"]);
   assert.equal(d.boxes[2].text, "1,980");
-  assert.deepEqual(d.notes, ["sum of the stated mqls lines of 9 lanes that name no segment or source (no stated total line)"]);
+  assert.deepEqual(d.notes, ["Sum of the stated mqls lines of 9 lanes that name no segment or source (no stated total line)"]);
   const avg = figuresDrawer(fixture, total, stage("average_deal"), "full");
-  assert.deepEqual(avg.notes, ["bookings over deals won", "plan bookings / plan won deals of this row"]);
+  assert.deepEqual(avg.notes, ["Bookings over deals won", "Plan bookings / plan won deals of this row"]);
   const blank = figuresDrawer(fixture, total, stage("win_rate"), "full");
   assert.deepEqual(blank.boxes, [{ label: "Annual plan", text: "Not stated", absent: true }]);
-  assert.deepEqual(blank.notes, ["the engine states no evidence value for win_rate at this level", "the plan states win_rate only at segment x source.group"]);
+  assert.deepEqual(blank.notes, ["The engine states no evidence value for win_rate at this level", "The plan states win_rate only at segment x source.group"]);
   const rate = figuresDrawer(fixture, fixture.rows.find((r) => r.id === "Enterprise/Marketing"), stage("win_rate"), "full");
   assert.deepEqual(rate.boxes.map((b) => b.label), ["Estimate", "Annual plan"]);
 });
@@ -432,7 +432,7 @@ test("to date it reads the actuals against the plan to date", () => {
 test("with no plan the sentence says only what is booked, and that no plan is stated", () => {
   const bare = structuredClone(fixture);
   for (const r of bare.rows) r.cells.bookings.plan = r.cells.bookings.plan_to_date = null;
-  assert.equal(headline(bare, "full"), "Bookings are forecast at $12.20M. No annual plan stated.");
+  assert.equal(headline(bare, "full"), "Bookings are forecast at $12.20M. No annual plan.");
 });
 
 // ---- the fixture itself ---------------------------------------------------------------------------
@@ -793,7 +793,7 @@ test("rows that span segments state the modeled rate and cycle with their deals,
   const under = bySource.rows.find((r) => r.id === "source-segment:Paid/Enterprise");
   assert.equal(gridLevel(under), "leaf");
   const thin = cellFigures(under.cells.win_rate, realStage("win_rate"), "full", gridLevel(under), under.cells);
-  assert.deepEqual([thin.text, thin.left], ["–", "Too few deals to state: 0 of the 30 needed"]);
+  assert.deepEqual([thin.text, thin.left], ["–", under.cells.win_rate.modeled_note]);
   assert.equal(gridLevel(view("source_group-source-segment").rows.find((r) => r.id === "source_group-source-segment:Marketing")), "group_top");
   assert.equal(gridLevel(view("segment-source").rows.find((r) => r.id === "segment-source:Enterprise")), "segment");
 });
@@ -902,7 +902,7 @@ test("the hover and the drawer say, in plain words, what the estimate leaves out
   assert.ok(lines.includes("Estimated from MQLs and offers 2024-06 to 2025-05, and admissions 2024-08 to 2025-07."), lines.join("|"));
   assert.ok(!lines.some((l) => /evidence|engine|mql_to_opportunity|lane/.test(l.replace("this lane's demand", ""))), lines.join("|"));
   const d = figuresDrawer(fixture, row, stage("mql_to_opportunity"), "full");
-  assert.ok(d.notes.includes("Leaves out Enterprise, Paid (no MQLs in the window: this lane's demand is not MQL-driven)."));
+  assert.ok(d.notes.includes("Leaves out Enterprise, Paid (no MQLs in the window: this lane's demand is not MQL-driven)"));
   assert.ok(d.notes.some((n) => n.startsWith("Not compared with the plan:")));
 });
 
@@ -938,13 +938,13 @@ test("the hint follows the chips in use: a grain no shown row reaches is only sa
 
 test("a stated target above implied plans says so, in words for the order the grid is in", () => {
   const seg = view("segment-source", 2);
-  assert.equal(planSumNote(seg, rowIn(seg, "segment-source:Enterprise"), "bookings"), "Stated segment target; not the sum of the plans beneath, which are implied by the plan's inputs.");
+  assert.equal(planSumNote(seg, rowIn(seg, "segment-source:Enterprise"), "bookings"), "Stated segment target. It is not the sum of the plans beneath, which are implied by the plan's inputs.");
   const src = view("source-segment", 2);
-  assert.equal(planSumNote(src, rowIn(src, "source-segment:total"), "won_deals"), "Sum of the stated lines; not the sum of the plans beneath, which are implied by the plan's inputs.");
+  assert.equal(planSumNote(src, rowIn(src, "source-segment:total"), "won_deals"), "Sum of the stated lines. It is not the sum of the plans beneath, which are implied by the plan's inputs.");
   assert.equal(planSumNote(src, rowIn(src, "source-segment:Paid"), "bookings"), null);
   assert.equal(planSumNote(src, rowIn(src, "source-segment:total"), "win_rate"), null);
   const old = view("segment");
-  assert.equal(planSumNote(old, rowIn(old, "Enterprise"), "bookings"), "Stated segment target; not the sum of the plans beneath, which are implied by the plan's inputs.");
+  assert.equal(planSumNote(old, rowIn(old, "Enterprise"), "bookings"), "Stated segment target. It is not the sum of the plans beneath, which are implied by the plan's inputs.");
   assert.equal(planSumNote(old, rowIn(old, "Enterprise/Marketing"), "bookings"), null);
   assert.equal(planSumNote(view("segment", 1), rowIn(view("segment", 1), "Enterprise"), "bookings"), null);
 });
@@ -955,15 +955,15 @@ test("the rows carry that note for the stage, and the hover and the drawer repea
   const e = rows.find((r) => r.id === "segment-source:Enterprise");
   assert.match(e.planNotes.bookings, /^Stated segment target/);
   assert.equal(e.planNotes.mqls ?? null, null);
-  assert.ok(cellTitle(seg, e, realStage("bookings"), "full").some((l) => l.startsWith("Stated segment target;")));
-  assert.ok(figuresDrawer(seg, e, realStage("bookings"), "full").notes.some((l) => l.startsWith("Stated segment target;")));
+  assert.ok(cellTitle(seg, e, realStage("bookings"), "full").some((l) => l.startsWith("Stated segment target.")));
+  assert.ok(figuresDrawer(seg, e, realStage("bookings"), "full").notes.some((l) => l.startsWith("Stated segment target.")));
 });
 
 
 // ---- win rate and sales cycle at every row ------------------------------------------------------------
 
 const agg = (over = {}) => ({ deals: 296, won: 62, lost: 214, unresolved: 20, single: false, window: { created_after: "2023-07-31", created_through: "2025-07-21", recency_months: 24 }, floor: { deals: 30, won: null }, left_out: null, lanes: [{ lane: "Mid-Market / Paid", deals: 296, value: 0.245 }], ...over });
-const lanesCell = (over = {}) => cell({ modeled: 0.245, basis: { count: 296, noun: "deals" }, plan_note: "no plan at this grain", aggregate: agg(), ...over });
+const lanesCell = (over = {}) => cell({ modeled: 0.245, basis: { count: 296, noun: "deals" }, plan_note: "no plan at this level of detail", aggregate: agg(), ...over });
 
 test("a rate built from lanes shows the value, its deals and no plan at this grain, with no percent, verdict or bar", () => {
   const f = cellFigures(lanesCell(), stage("win_rate"), "full", "source");
@@ -971,9 +971,9 @@ test("a rate built from lanes shows the value, its deals and no plan at this gra
 });
 
 test("a blank built from lanes says why in the cell and shows no hint to look elsewhere", () => {
-  const blank = lanesCell({ modeled: null, basis: null, modeled_note: "Too few deals to state: 14 of the 30 needed", aggregate: agg({ deals: 14 }) });
+  const blank = lanesCell({ modeled: null, basis: null, modeled_note: "Too few deals for an estimate: 14 of the 30 needed", aggregate: agg({ deals: 14 }) });
   const f = cellFigures(blank, stage("win_rate"), "full", "source", null, "by segment");
-  assert.deepEqual([f.text, f.left, f.right, f.why], ["–", "Too few deals to state: 14 of the 30 needed", "", "Too few deals to state: 14 of the 30 needed"]);
+  assert.deepEqual([f.text, f.left, f.right, f.why], ["–", "Too few deals for an estimate: 14 of the 30 needed", "", "Too few deals for an estimate: 14 of the 30 needed"]);
 });
 
 test("the tooltip gives the counts, says what the figure is in plain words and never calls an average a median", () => {
@@ -981,7 +981,7 @@ test("the tooltip gives the counts, says what the figure is in plain words and n
   const lines = cellTitle(fixture, row, stage("sales_cycle_median"), "full");
   assert.ok(lines.includes("296 deals: 62 won, 214 lost, 20 unresolved"));
   assert.ok(lines.includes("Average of the modeled median cycles of the sources in this row, weighted by deals"));
-  assert.ok(lines.includes("No plan at this grain"));
+  assert.ok(lines.includes("No plan at this level of detail"));
   const one = { ...row, cells: { ...row.cells, sales_cycle_median: lanesCell({ modeled: 76, aggregate: agg({ single: true }) }) } };
   assert.ok(cellTitle(fixture, one, stage("sales_cycle_median"), "full").includes("Modeled median cycle of this source"));
 });
@@ -995,10 +995,10 @@ test("a row that includes deals with no source says how many are left out", () =
 test("the drawer says how the figure is made and lists the sources with their deals and values", () => {
   const row = { ...fixture.rows[1], cells: { ...fixture.rows[1].cells, win_rate: lanesCell({ aggregate: agg({ lanes: [{ lane: "Mid-Market / Paid", deals: 200, value: 0.2 }, { lane: "Mid-Market / ABM", deals: 96, value: 0.3 }, { lane: "Mid-Market / Partner", deals: 0, value: 0.25 }] }) }) } };  // a source with no deals borrows its segment and is not listed
   const d = figuresDrawer(fixture, row, stage("win_rate"), "full");
-  assert.ok(d.notes.some((n) => n.startsWith("Built from deals created after 2023-07-31 and through 2025-07-21; deals still open count as undecided")));
-  assert.ok(d.notes.includes("Sources with few deals lean on their segment and the company"));
+  assert.ok(d.notes.some((n) => n.startsWith("Built from deals created after 2023-07-31 and through 2025-07-21, with deals still open counted as undecided")));
+  assert.ok(d.notes.includes("Estimates for sources with few deals also use segment and company history"));
   assert.deepEqual(d.lanes, { title: "Sources in this row", head: ["Source", "Deals", "Win rate"], rows: [["Mid-Market / Paid", "200", "20%"], ["Mid-Market / ABM", "96", "30%"]] });
-  assert.deepEqual(d.boxes.at(-1), { label: "Annual plan", text: "No plan at this grain", absent: true });
+  assert.deepEqual(d.boxes.at(-1), { label: "Annual plan", text: "No plan at this level of detail", absent: true });
   assert.equal(figuresDrawer(fixture, fixture.rows[1], stage("win_rate"), "full").lanes, null);
 });
 
@@ -1064,11 +1064,11 @@ test("an estimate built from lanes carries no full-year badge in any period, and
     assert.equal(f.fy, false, id);
     const row = { ...fixture.rows[1], cells: { ...fixture.rows[1].cells, win_rate: c } };
     const lines = cellTitle(fixture, row, stage("win_rate"), period);
-    assert.ok(lines.includes("Historical model estimate; it does not change with the period"), id);
+    assert.ok(lines.includes("Historical model estimate that does not change with the period"), id);
     assert.ok(!lines.some((l) => l.startsWith("A full-year figure")), id);
     assert.ok(lines.includes("Deals created after 2023-07-31 and through 2025-07-21"), id);
     const d = figuresDrawer(fixture, row, stage("win_rate"), period);
-    assert.ok(d.notes.includes("Historical model estimate; it does not change with the period"), id);
+    assert.ok(d.notes.includes("Historical model estimate that does not change with the period"), id);
     assert.ok(d.notes.some((n) => n.startsWith("Built from deals created after 2023-07-31 and through 2025-07-21")), id);
     assert.ok(!d.notes.some((n) => /24 months to/.test(n)), id);
   }
@@ -1080,8 +1080,8 @@ test("a plan-stated rate keeps its full-year treatment in a month view", () => {
   assert.equal(f.fy, true);
   const row = { ...fixture.rows[1], cells: { ...fixture.rows[1].cells, win_rate: stated } };
   const lines = cellTitle(fixture, row, stage("win_rate"), P("q2"));
-  assert.ok(lines.includes("A full-year figure; it is not available by month."));
-  assert.ok(!lines.includes("Historical model estimate; it does not change with the period"));
+  assert.ok(lines.includes("A full-year figure with no monthly values"));
+  assert.ok(!lines.includes("Historical model estimate that does not change with the period"));
 });
 
 // ---- filters in the hash, the sentence and the total's name -------------------------------------------------------
@@ -1158,8 +1158,8 @@ test("the sentence says so when the selection has no plan", () => {
   const made = filteredView(real, "source_group", 1, f);
   const planless = (c) => ({ ...c, plan: null, plan_to_date: null, plan_basis: "absent", monthly: c.monthly.map((m) => ({ ...m, plan: null })) });
   const view = { ...made, rows: made.rows.map((r) => (r.level === "total" ? { ...r, cells: { ...r.cells, bookings: planless(r.cells.bookings) } } : r)) };
-  assert.match(headline(view, "full", selectionText(f)), /^Bookings for Enterprise or Mid-Market · Marketing or Sales are forecast at \$[\d.]+M\. No annual plan available for this selection\.$/);
-  assert.match(headline(view, "todate", "x"), /^Bookings to date for x are \$[\d.]+M\. No plan to date available for this selection\.$/);
+  assert.match(headline(view, "full", selectionText(f)), /^Bookings for Enterprise or Mid-Market · Marketing or Sales are forecast at \$[\d.]+M\. No annual plan for this selection\.$/);
+  assert.match(headline(view, "todate", "x"), /^Bookings to date for x are \$[\d.]+M\. No plan to date for this selection\.$/);
   const none = filteredView(real, "segment", 1, { source_group: ["Sales"], source: ["Paid"] });
   assert.equal(headline(none, "full", "Sales · Paid"), "Nothing matches these filters.");
 });
