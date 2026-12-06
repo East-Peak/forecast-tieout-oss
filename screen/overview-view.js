@@ -50,8 +50,9 @@ function walkColumns(w, height, idOf, cls = "") {
 }
 
 function forecastWalkHtml(doc) {
+  const w = forecastWalk(doc);
   return `<section class="ov-card"><div class="ov-head"><h2>What the forecast is made of</h2><span class="ov-sub">Full-year bookings, walked from booked to date up to the plan</span></div>
-    <div role="group" aria-label="What the forecast is made of, from booked to plan">${walkColumns(forecastWalk(doc), 170, (c) => `wf:${c.id}`, "long")}</div></section>`;
+    <div role="group" aria-label="What the forecast is made of, from booked to plan">${walkColumns(w, 170, (c) => `wf:${c.id}`, "long")}</div>${w.note ? `<div class="ov-sub warn">${esc(w.note)}</div>` : ""}</section>`;
 }
 
 function weeklyHtml(doc) {

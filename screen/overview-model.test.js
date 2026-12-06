@@ -71,7 +71,7 @@ test("the open-pipeline tile says plan met when nothing is left, and drops the p
   for (const m of slim.funnel.rows[0].cells.bookings.monthly) if (m.month >= "2025-08" && m.month <= "2025-10") m.plan = 0;
   assert.match(tiles(slim)[3].note, /Plan met for those months$/);
   for (const m of slim.funnel.rows[0].cells.bookings.monthly) m.plan = null;
-  assert.equal(tiles(slim)[3].note, "Unweighted face value");
+  assert.equal(tiles(slim)[3].note, "Unweighted face value. No plan for those months");
 });
 
 // ---- burn-up ----------------------------------------------------------------------------------------
@@ -494,4 +494,92 @@ test("no drawer prints a backtick or a field name", () => {
     for (const n of d.notes) assert.ok(/^[A-Z0-9$]/.test(n), `${id}: ${n}`);
   }
   assert.ok(!/`/.test(notes(doc).footnote));
+});
+
+// ---- a missing plan is not a zero plan ----------------------------------------------------------------------------
+
+const planMonths = (d) => d.funnel.rows[0].cells.bookings.monthly;
+
+test("a stated zero plan reads as a dollar difference with no percentage; a missing one makes no comparison", () => {
+  const zero = withFigures({ actual: 582440000, forecast: 1219956147, plan: 0, planToDate: 0, won: 212, wonPlanToDate: 0 });
+  const h = headline(zero);
+  assert.equal(h.text, "New-business bookings are forecast at $12.20M against a plan of $0.00M, $12.20M ahead.");
+  assert.match(h.explanation, /^Booked to date is ahead of plan, and the months still to come are forecast ahead of plan: the forecast for August to January is \$6\.38M against \$0\.00M of plan\.$/);
+  assert.equal(tiles(zero)[0].delta, "+$5.82M vs plan to date");
+  assert.equal(tiles(zero)[2].delta, "+212 vs plan to date");
+  const missing = headline(withFigures({ actual: 582440000, forecast: 1219956147, plan: 1357436600, planToDate: null }));
+  assert.match(missing.text, /10% behind\.$/);
+  assert.equal(missing.explanation, "");
+});
+
+test("a month with no plan stops the cumulative plan line, and nothing is compared against it", () => {
+  const d = withFigures({ actual: 582440000, forecast: 1219956147, plan: 1357436600, planToDate: 525172192 });
+  for (const m of planMonths(d)) if (m.month >= "2025-10") m.plan = null;
+  const c = burnUp(d);
+  assert.equal(c.months.find((m) => m.month === "2025-09").cumPlan > 0, true);
+  assert.equal(c.months.find((m) => m.month === "2025-10").cumPlan, null);
+  assert.equal(c.lines.plan.length, 9);
+  assert.equal(c.endLabels.some((l) => l.key === "plan"), false);
+  const oct = c.marks.find((m) => m.month === "2025-10").tip;
+  assert.match(oct, /plan no plan|no plan/);
+  assert.ok(!/ahead by|behind by/.test(oct));
+  assert.equal(drawerFor(d, "month:2025-10").boxes.find((b) => b.label === "Plan for the month").text, "No plan");
+});
+
+test("a missing plan to date or won-deal plan says no plan in the drawers, not zero", () => {
+  const d = withFigures({ actual: 582440000, forecast: 1219956147, plan: 1357436600, planToDate: null, won: 212, wonPlanToDate: null });
+  assert.equal(drawerFor(d, "tile:won").boxes.find((b) => b.label === "Plan to date").text, "No plan");
+  assert.equal(drawerFor(d, "wf:booked").boxes.find((b) => b.label === "Plan to date").text, "No plan");
+});
+
+test("a quarter whose plan is only partly stated has no plan, and says so", () => {
+  const d = withFigures({ actual: 582440000, forecast: 1219956147, plan: 1357436600, planToDate: 525172192 });
+  planMonths(d).find((m) => m.month === "2025-08").plan = null;
+  assert.equal(tiles(d)[3].note, "Unweighted face value. No plan for those months");
+  assert.deepEqual(walks(d)[1].foot, ["No plan for the quarter. The forecast expects $3.24M to book in it."]);
+});
+
+// ---- a walk that does not reconcile says so -------------------------------------------------------------------
+
+test("a forecast the parts do not explain shows an unexplained difference and says the walk is not reconciled", () => {
+  const d = slimDoc();
+  d.forecast_composition.Total.from_open_deals_cents -= 500000;
+  const w = forecastWalk(d);
+  assert.equal(w.reconciled, false);
+  assert.equal(w.columns.find((c) => c.id === "unitemized").label, "Unexplained difference");
+  assert.match(w.note, /do not add up to the forecast: \$0\.01M is unexplained/);
+  assert.match(w.columns.find((c) => c.id === "forecast").tip, /do not explain all of it/);
+  assert.match(drawerFor(d, "wf:forecast").notes.join(" "), /do not add up to the forecast/);
+  const ok = forecastWalk(doc);
+  assert.equal(ok.reconciled, true);
+  assert.equal(ok.note, "");
+  assert.match(ok.columns.find((c) => c.id === "forecast").tip, /Booked to date plus/);
+});
+
+test("a year with nothing booked or forecast still draws, with no NaN", () => {
+  const d = withFigures({ actual: 0, forecast: 0, plan: 0, planToDate: 0 });
+  for (const m of planMonths(d)) Object.assign(m, { plan: 0, actual: m.actual === null ? null : 0, forecast: m.forecast === null ? null : 0 });
+  const c = burnUp(d);
+  const coords = [...c.lines.plan, ...c.lines.actual, ...c.lines.forecast, ...c.ticks.map((t) => [0, t.y])].flat().concat(c.marks.flatMap((m) => [m.x, m.y]), c.endLabels.map((l) => l.y));
+  assert.ok(coords.every(Number.isFinite));
+  assert.ok(c.ticks.length >= 2);
+});
+
+test("the reopening column says it is for deals already lost", () => {
+  assert.equal(forecastWalk(doc).columns.find((c) => c.id === "reopen").sub, "Deals already lost at the as-of date, expected to reopen and win");
+});
+
+test("plain removes only the document's own field aliases in parentheses", () => {
+  assert.equal(plain("Excluded (not_booked)."), "Excluded (not booked).");
+  assert.equal(plain("held in order (`bridge_precedence`), then rest"), "Held in order, then rest.");
+  assert.equal(plain("a chance (win_probability_fiscal_year) of winning"), "A chance of winning.");
+});
+
+test("this and next quarter are the ones that fit the as-of date; any other bridges keep their own labels", () => {
+  assert.deepEqual(walks(doc).map((w) => w.title.split(":")[0]), ["This quarter", "Next quarter"]);
+  const d = { ...doc, funnel: { ...doc.funnel, window: { ...doc.funnel.window, as_of: "2025-03-15" } } };
+  assert.deepEqual(walks(d).map((w) => w.title.split(":")[0]), ["FY2025 Q2", "FY2025 Q3"]);
+  assert.equal(tiles(d).some((t) => t.id === "pipeline"), false);
+  const mid = { ...doc, funnel: { ...doc.funnel, window: { ...doc.funnel.window, as_of: "2025-06-30" } } };
+  assert.deepEqual(walks(mid).map((w) => w.title.split(":")[0]), ["This quarter", "Next quarter"]);
 });
