@@ -155,7 +155,6 @@ button.item, button.inrow { cursor: pointer; }
 .deal .exp { position: relative; }
 .deal .exp .ebar { position: absolute; left: 0; top: 2px; bottom: 2px; background: rgba(18, 61, 43, 0.16); }
 .deal .exp span { position: relative; }
-@media (min-width: 1200px) { body.drawer-open .listed { display: none; } }
 
 /* filter buttons: one line each, the row wraps between buttons */
 .seg.filters { flex-wrap: wrap; gap: 4px; border: 0; overflow: visible; }

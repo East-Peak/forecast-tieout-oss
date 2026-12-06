@@ -85,7 +85,7 @@
 .ov-facts dd { margin: 0; font-weight: 600; text-align: right; }
 .ov-order { margin: 6px 0 12px; padding-left: 22px; color: var(--ink-2); }
 .ov-order .ov-here { color: var(--ink); font-weight: 600; }
-/* by the page's own width, which a drawer takes 560px from: tiles two by two, walks one to a row, long notes dropped */
+/* by the page's own width: tiles two by two, walks one to a row, long notes dropped */
 @container ov (max-width: 820px) { .ov-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container ov (max-width: 940px) { .ov-pair { grid-template-columns: minmax(0, 1fr); } }
 @container ov (max-width: 760px) { .ov-cols.long .ov-cs { display: none; } }
