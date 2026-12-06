@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { headline, tiles, burnUp, forecastWalk, weekly, walks } from "./overview-model.js";
+import { headline, tiles, burnUp, forecastWalk, weekly, walks, drawerFor, openDealsTie, notes } from "./overview-model.js";
 
 const doc = JSON.parse(readFileSync(new URL("./data/demand_limited_1.json", import.meta.url)));
 import { fmtMillions as fmtM } from "./model.js";
@@ -332,4 +332,121 @@ test("every walk column has a tip with its figures and rule, and a place to clic
   assert.equal(won.drawerId, "walk:0:won");
   assert.match(now.columns[0].tip, /^Opening: 128 deals, \$5\.30M at Apr 30/);
   assert.ok(now.columns.every((c) => c.aria.includes(c.label)));
+});
+
+// ---- drawers ---------------------------------------------------------------------------------------------------
+
+const box = (d, label) => d.boxes.find((b) => b.label === label)?.text;
+const NO_LIST = "The deal list behind this figure is not in this document yet.";
+
+test("the Booked drawer lists the closed-won deals, and they add up to the figure", () => {
+  for (const id of ["tile:booked", "wf:booked"]) {
+    const d = drawerFor(doc, id);
+    assert.equal(d.title, "Booked: closed-won deals");
+    assert.equal(d.table.sort.key, "amount");
+    assert.equal(d.table.sort.dir, "desc");
+    assert.equal(d.table.table.rows.length, doc.deals.closed_won.length);
+    assert.equal(sum(d.table.table.rows.map((r) => r.cents)), doc.forecast_composition.Total.closed_to_date_cents);
+    assert.equal(box(d, "Booked"), "$5.82M");
+    assert.equal(box(d, "Listed deals"), "$5.82M");
+    assert.equal(d.listed.ties, true);
+  }
+});
+
+test("the won-deals tile lists the same deals, with the count against plan to date", () => {
+  const d = drawerFor(doc, "tile:won");
+  assert.equal(box(d, "Won deals"), "212");
+  assert.equal(box(d, "Plan to date"), "140");
+  assert.equal(d.table.table.rows.length, 212);
+});
+
+test("the open-deals drawer lists every open deal, and its expected bookings tie to the column within the document's tolerance", () => {
+  const tie = openDealsTie(doc);
+  assert.equal(tie.column, doc.forecast_composition.Total.from_open_deals_cents);
+  assert.equal(tie.listed, sum(doc.deals.open.map((x) => x.expected_cents_fiscal_year)));
+  assert.ok(Math.abs(tie.listed - tie.column) <= tie.tolerance, `${tie.listed} vs ${tie.column} within ${tie.tolerance}`);
+  assert.ok(tie.tolerance < 1000, "the tolerance is a few cents a deal, not a loose bound");
+  assert.equal(tie.ties, true);
+  for (const id of ["wf:open", "tile:forecast"]) {
+    const d = drawerFor(doc, id);
+    assert.equal(d.table.table.rows.length, 151);
+    assert.equal(d.table.sort.key, "expected");
+    assert.equal(d.table.sort.dir, "desc");
+    assert.equal(box(d, "Open deals"), "151");
+    assert.equal(box(d, "Face value"), "$7.50M");
+    assert.equal(box(d, "Expected bookings this fiscal year"), "$2.84M");
+  }
+  assert.equal(box(drawerFor(doc, "tile:forecast"), "Forecast"), "$12.20M");
+  const off = { ...doc, forecast_composition: { ...doc.forecast_composition, Total: { ...doc.forecast_composition.Total, from_open_deals_cents: doc.forecast_composition.Total.from_open_deals_cents + 5000 } } };
+  assert.equal(openDealsTie(off).ties, false);
+});
+
+test("a month's drawer: closed gives booked and plan, a forecast month splits what the document splits", () => {
+  const jul = drawerFor(doc, "month:2025-07");
+  assert.equal(jul.title, "July 2025, closed");
+  assert.deepEqual([box(jul, "Booked in the month"), box(jul, "Plan for the month"), box(jul, "Cumulative booked"), box(jul, "Cumulative plan")], ["$0.61M", "$1.38M", "$5.82M", "$5.25M"]);
+  const aug = drawerFor(doc, "month:2025-08");
+  assert.equal(aug.title, "August 2025, forecast");
+  const book = doc.deal_forecast.open_book;
+  const open = book.current_cents[0] + book.reopen_cents[0];
+  assert.equal(box(aug, "Forecast for the month"), "$1.12M");
+  assert.equal(box(aug, "From deals open today"), fmtM(open));
+  assert.equal(box(aug, "From deals not yet open"), fmtM(111770908 - open));
+  assert.equal(aug.table, null);
+});
+
+test("a week's drawer has its dates, counts and dollars, the open balance, the basis and the missing deal list", () => {
+  const d = drawerFor(doc, "week:2025-02-09");
+  assert.equal(d.title, "Week of Feb 3 to Feb 9, 2025");
+  assert.deepEqual([box(d, "Created"), box(d, "Won"), box(d, "Lost"), box(d, "Open at week end")], ["28 deals, $0.79M", "6 deals, $0.17M", "23 deals, $0.70M", "141 deals, $6.65M"]);
+  assert.equal(box(d, "Without an amount"), "0 created, 0 won, 0 lost");
+  assert.ok(d.notes.includes(doc.history.activity_basis));
+  assert.ok(d.notes.includes(NO_LIST));
+  assert.equal(d.table, null);
+});
+
+test("an open-pipeline point's drawer gives the balance, what is left out, and the evidence layer's own reading", () => {
+  const d = drawerFor(doc, "open:2025-02-09");
+  assert.equal(box(d, "Open deals"), "141");
+  assert.equal(box(d, "Face value"), "$6.65M");
+  assert.match(box(d, "Read by the evidence layer"), /^\d+ deals, \$/);
+  assert.ok(d.notes.includes(doc.history.open_balance.basis) && d.notes.includes(NO_LIST));
+});
+
+test("a walk column's drawer has its cause, deals, dollars, the basis, the precedence and the missing deal list", () => {
+  const d = drawerFor(doc, "walk:0:close_date_out");
+  assert.equal(d.title, "Close date moved out of the quarter");
+  assert.equal(box(d, "Deals"), "2");
+  assert.equal(box(d, "Change in open face value"), "−$0.19M");
+  assert.equal(box(d, "Also changed amount"), "0 deals, $0.00M");
+  assert.ok(d.notes.includes(doc.history.bridge_basis) && d.notes.includes(NO_LIST));
+  assert.deepEqual(d.list.items, doc.history.bridge_precedence);
+  assert.equal(d.list.current, "close_date_out");
+  const open = drawerFor(doc, "walk:1:opening");
+  assert.equal(box(open, "Open deals"), "9");
+  assert.equal(box(open, "Face value"), "$1.41M");
+  assert.ok(!drawerFor(doc, "walk:1:lost").boxes.some((b) => b.label === "Also changed amount"));
+});
+
+test("the other columns give their figures and the document's definition; a column with no deals says why", () => {
+  const c = doc.forecast_composition.Total;
+  const created = drawerFor(doc, "wf:new");
+  assert.equal(box(created, "Expected bookings"), "$3.50M");
+  assert.ok(created.notes.includes(c.definitions.from_future_pipeline_not_yet_created_cents));
+  assert.ok(!created.notes.includes(NO_LIST));
+  assert.ok(drawerFor(doc, "wf:reopen").notes.includes(c.definitions.from_lost_deals_reopening_cents));
+  const gap = drawerFor(doc, "wf:gap");
+  assert.deepEqual([box(gap, "Plan"), box(gap, "Forecast"), box(gap, "Short of plan")], ["$13.57M", "$12.20M", "$1.37M"]);
+  const plan = drawerFor(doc, "wf:plan");
+  assert.ok(plan.notes.some((n) => n.includes("sum of the stated bookings lines")));
+  assert.equal(drawerFor(doc, "wf:nonsense"), null);
+  assert.equal(drawerFor(doc, "week:1999-01-01"), null);
+});
+
+test("the footnote uses the document's own basis strings", () => {
+  const n = notes(doc);
+  assert.ok(n.footnote.startsWith("Synthetic company. History is reconstructed from the record at the as-of date"));
+  assert.ok(n.footnote.includes("a change in the balance of open face value with a CRM close date in the quarter, between two dates; not gross activity"));
+  assert.ok(n.footnote.includes("Won and lost are opening pipeline that left by closing"));
+  assert.ok(n.weekly.includes("Monday to Sunday"));
 });
