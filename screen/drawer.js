@@ -214,19 +214,16 @@ function renderFirmness(f) {
   if (f.kind === "absent" || f.kind === "mismatch") return `<div class="small firm">${esc(f.text)}</div>`;
   if (f.kind === "not_varied") return `<div class="small firm">${esc(f.reason.charAt(0).toUpperCase() + f.reason.slice(1))}.</div>`;
   const pc = (n) => `${Number((n * 100).toFixed(2))}%`;
-  const ROW = 26; // px per line of dots; the one place the chart's height is set
   const d = f.dots;
-  const dots = d.dots
-    .map((x) => {
-      const edge = x.side === "right" ? `left:calc(${pc(x.pos)} + 11px)` : `right:calc(${pc(1 - x.pos)} + 11px);text-align:right`;
-      return `<i class="dot ${x.filled ? "filled" : "hollow"}" style="left:${pc(x.pos)};top:${x.line * ROW + 8}px"></i><span class="dl" style="${edge};top:${x.line * ROW + 4}px">${esc(x.label)} <b>${esc(x.text)}</b></span>`;
-    })
+  // One row per run: name, a shared dollar track with the run's dot, value. Nothing joins the dots.
+  const zero = d.zero === null ? "" : `<i class="dzero" style="left:${pc(d.zero)}"></i>`;
+  const rows = d.dots
+    .map((x) => `<span class="dl">${esc(x.label)}</span><span class="dtrack">${zero}<i class="dot ${x.filled ? "filled" : "hollow"}" style="left:${pc(x.pos)}"></i></span><b class="dv">${esc(x.text)}</b>`)
     .join("");
-  const zero = d.zero === null ? "" : `<i class="dzero" style="left:${pc(d.zero)}"></i><span class="dzl" style="left:${pc(d.zero)};top:${d.lines * ROW}px">$0</span>`;
-  const rules = Array.from({ length: d.lines }, (_, i) => `<i class="drule" style="top:${i * ROW + 13}px"></i>`).join("");
+  const zeroCap = d.zero === null ? "" : `<span></span><span class="dtrack dcap"><span class="dzl" style="left:${pc(d.zero)}">$0</span></span><span></span>`;
   const missing = d.missing.map((r) => `<div class="small"><span class="na"${r.reason ? ` title="${esc(r.reason)}"` : ""}>${esc(r.label)}: ${esc(r.text)}</span></div>`).join("");
   const cover = f.coverage ? `<div class="small">${esc(f.coverage)}</div>` : "";
-  return `<div class="firm"><div class="small fhead"><span>${esc(f.sentence)}</span></div><div class="dots" role="img" aria-label="${esc(d.dots.map((x) => `${x.label} ${x.text}`).join(", "))}" style="height:${d.lines * ROW + (d.zero === null ? 0 : 18)}px">${rules}${zero}${dots}</div>${missing}${cover}</div>`;
+  return `<div class="firm"><div class="small fhead"><span>${esc(f.sentence)}</span></div><div class="dots" role="img" aria-label="${esc(d.dots.map((x) => `${x.label} ${x.text}`).join(", "))}" >${rows}${zeroCap}</div>${missing}${cover}</div>`;
 }
 
 /** The reading of the three dots, for the closed disclosure at the bottom of the drawer. */

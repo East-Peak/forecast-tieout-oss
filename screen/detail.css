@@ -220,14 +220,15 @@ button.item, button.inrow { cursor: pointer; }
 .soft { display: inline-block; width: 6px; height: 6px; margin-right: 8px; border: 1.5px solid var(--series-3); border-radius: 50%; vertical-align: middle; cursor: help; }
 .firm { display: flex; flex-direction: column; }
 .firm > .small:first-child { padding-bottom: 4px; }
-.dots { position: relative; margin: 4px 0 2px; }
-.dots .drule { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--line); }
-.dots .dzero { position: absolute; top: 0; bottom: 18px; width: 0; border-left: 1px solid var(--ink-3); }
-.dots .dzl { position: absolute; transform: translateX(-50%); font-size: var(--fs-caption); line-height: var(--lh-caption); color: var(--ink-3); }
-.dots .dot { position: absolute; width: 10px; height: 10px; margin-left: -5px; box-sizing: border-box; border: 2px solid var(--ink); border-radius: 50%; background: var(--paper); }
+.dots { display: grid; grid-template-columns: max-content 1fr max-content; column-gap: 12px; row-gap: 6px; align-items: center; margin: 6px 0 2px; }
+.dots .dl { font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-2); white-space: nowrap; }
+.dots .dv { font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink); font-variant-numeric: tabular-nums; text-align: right; }
+.dots .dtrack { position: relative; height: 14px; margin: 0 6px; background: linear-gradient(var(--line), var(--line)) 0 50% / 100% 1px no-repeat; }
+.dots .dzero { position: absolute; top: -3px; bottom: -3px; width: 0; border-left: 1px solid var(--ink-3); }
+.dots .dcap { height: 14px; background: none; }
+.dots .dzl { position: absolute; top: -4px; transform: translateX(-50%); font-size: var(--fs-caption); line-height: var(--lh-caption); color: var(--ink-3); }
+.dots .dot { position: absolute; top: 2px; width: 10px; height: 10px; margin-left: -5px; box-sizing: border-box; border: 2px solid var(--ink); border-radius: 50%; background: var(--paper); }
 .dots .dot.filled { background: var(--ink); }
-.dots .dl { position: absolute; white-space: nowrap; font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-2); }
-.dots .dl b { color: var(--ink); font-variant-numeric: tabular-nums; }
 .firm .na { font: italic 400 var(--text-label) var(--sans); font-variant-numeric: tabular-nums; }
 .fhead { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .fhead .hint { flex: none; white-space: nowrap; }
