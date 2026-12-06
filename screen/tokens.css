@@ -32,10 +32,22 @@
   --fs-figure-small: 16px;  --lh-figure-small: 22px;  --text-figure-small: var(--fs-figure-small) / var(--lh-figure-small);
   --fs-heading: 20px;       --lh-heading: 26px;       --text-heading: var(--fs-heading) / var(--lh-heading);
   --fs-figure-large: 24px;  --lh-figure-large: 30px;  --text-figure-large: var(--fs-figure-large) / var(--lh-figure-large);
-  --radius-bar: 2px;
-  --radius-control: 6px;
-  --radius-panel: 10px;
-  --shadow-drawer: -8px 0 24px rgba(20, 36, 28, 0.08);
+  /* shape: every corner is one of these. bar = a horizontal track or fill; mark = a vertical column or waterfall step; pill = a button, chip or toggle; control = a menu, input or small box; panel = a card; card = a block inside a drawer; tray = the recess that holds tiles */
+  --radius-bar: 999px;
+  --radius-mark: 6px;
+  --radius-pill: 999px;
+  --radius-control: 10px;
+  --radius-panel: 18px;
+  --radius-drawer: 22px;
+  --radius-card: 14px;
+  --radius-tray: 26px;
+  /* depth: a card lifts, a control sits a hair above its ground, the drawer floats */
+  --shadow-lift: 0 1px 2px rgba(20,36,28,.06), 0 10px 24px -14px rgba(20,36,28,.18);
+  --shadow-control: 0 1px 1.5px rgba(20,36,28,.08), inset 0 -1px 0 rgba(20,36,28,.04);
+  --shadow-drawer: 0 0 0 1px rgba(20,36,28,.08), 0 24px 60px -12px rgba(20,36,28,.35), 0 8px 20px -8px rgba(20,36,28,.2);
+  --ground: #f6f7f6;
+  --ground-dots: radial-gradient(rgba(20,36,28,.10) 1px, transparent 1.2px) 0 0 / 14px 14px;
+  --tray: #e9edeb;
 }
 
 * { box-sizing: border-box; }

@@ -47,7 +47,7 @@
 
 .sect { margin-top: 28px; }
 .sect h2 { margin: 0 0 8px; font: 600 var(--text-body) var(--sans); font-variant-numeric: tabular-nums; }
-.stable { max-width: 560px; border: 1px solid var(--line); border-radius: var(--radius-panel); overflow: hidden; }
+.stable { max-width: 560px; border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--paper); box-shadow: var(--shadow-lift); overflow: hidden; }
 .trow { display: grid; grid-template-columns: 168px repeat(2, minmax(0, 1fr)); gap: 0 12px; padding: 7px 12px; border-top: 1px solid var(--line); align-items: baseline; }
 .trow.thead { border-top: 0; background: var(--mist); font-size: var(--fs-label); line-height: var(--lh-label); font-weight: 500; color: var(--ink-2); }
 .trow.group { font-size: var(--fs-label); line-height: var(--lh-label); font-weight: 500; color: var(--ink-3); padding-bottom: 3px; }
@@ -61,7 +61,7 @@
 /* the date shows in each cell only where the column headings are gone */
 .cellhead { display: none; margin-bottom: 6px; font-size: var(--fs-label); line-height: var(--lh-label); font-weight: 600; }
 @media (max-width: 600px) {
-  .gridbox { overflow: visible; border: 0; border-radius: 0; }
+  .gridbox { overflow: visible; border: 0; border-radius: 0; background: none; box-shadow: none; }
   .sgrid { flex-basis: 100%; }
   .sgrid .row.head { display: none; }
   .sgrid .row { display: block; border: 1px solid var(--line); border-radius: var(--radius-panel); margin-bottom: 12px; }

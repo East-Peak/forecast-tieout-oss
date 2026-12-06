@@ -65,8 +65,8 @@ test("surfaces: one card padding, radii from the tokens only", () => {
     assert.match(rule, /padding: 16px[;\s]/, sel);
   }
   for (const [, v] of all.matchAll(/border-radius:\s*([^;}]+)/g)) {
-    const raw = v.replace(/var\(--radius-(bar|control|panel)\)/g, "").trim();
-    assert.ok(/^(0|50%|999px)?(\s*(0|50%))*$/.test(raw), `raw radius: ${v}`);
+    const raw = v.replace(/var\(--radius-(bar|mark|pill|control|panel|drawer|card|tray)\)/g, "").trim();
+    assert.ok(/^(0|50%)?(\s*(0|50%))*$/.test(raw), `raw radius: ${v}`);
   }
 });
 

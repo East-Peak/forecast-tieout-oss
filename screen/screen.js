@@ -3,7 +3,7 @@ import { buildView, checksView, fmtDate, toggleScenario } from "./model.js";
 import { toggleValue, clearField, setQuery, emptyFilters, switchTab, slug } from "./deals-model.js";
 import { dealView } from "./deal-model.js";
 import { dealDrawerHtml } from "./deal-view.js";
-import { ui, esc, drawerModel, drawerHtml } from "./drawer.js";
+import { ui, esc, drawerModel, drawerHtml, withBackdrop } from "./drawer.js";
 import { openingTable } from "./series-drawer.js";
 import { openTarget } from "./rate-grid-model.js";
 import { dimensionName, moveDimension, nudge, orderText, removeDim, addDim, addChoices, expandAll, expandLabel, expandedChips } from "./pivot-model.js";
@@ -287,7 +287,7 @@ function render() {
   const open = currentDrawer();
   $app.innerHTML = `<div class="shell">${renderSidebar()}<div class="main">${renderTopbar()}${renderAlert()}
     ${renderPage()}</div>
-    ${open ? drawerMarkup(open) : ""}</div>`;
+    ${open ? withBackdrop(drawerMarkup(open)) : ""}</div>`;
   const box = document.getElementById("gridbox");
   if (box) {
     if (keep.room && $app.querySelector(".drawer")) box.style.setProperty("--room", keep.room);

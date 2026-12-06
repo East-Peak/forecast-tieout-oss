@@ -67,7 +67,7 @@ export function dealsHtml(doc) {
   const table = cellDrawer(doc, "Total", tab === "closed" ? "closed" : "forecast", { segmentColumn: true }).table;
   return `<main class="page"><h1>Deals</h1>
     <div class="path"><div class="period" role="group" aria-label="Deals">${button("open", "Open")}${button("closed", "Closed won")}</div></div>
-    <div class="panel">${renderTable(table, "page")}</div></main>`;
+    <div class="panel sheet">${renderTable(table, "page")}</div></main>`;
 }
 
 export function assumptionsHtml(doc) {

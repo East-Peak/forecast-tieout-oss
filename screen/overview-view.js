@@ -22,12 +22,19 @@ function tilesHtml(doc) {
 
 function burnUpHtml(doc, accuracyHref) {
   const c = burnUp(doc);
-  const poly = (cls, pts) => (pts.length > 1 ? `<polyline class="${cls}" points="${pts.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ")}"/>` : "");
+  const xy = (pts) => pts.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
+  const round = `stroke-linejoin="round" stroke-linecap="round"`;
+  const poly = (cls, pts, extra = "") => (pts.length > 1 ? `<polyline class="${cls}" ${round}${extra} points="${xy(pts)}"/>` : "");
+  const act = c.lines.actual;
+  /* a fade under the actual line only, down to the axis: the same straight segments, closed along the zero line */
+  const fade = act.length > 1
+    ? `<defs><linearGradient id="ov-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--peak);stop-opacity:.16"/><stop offset="1" style="stop-color:var(--peak);stop-opacity:0"/></linearGradient></defs><polygon class="ov-area" fill="url(#ov-area)" points="${xy(act)} ${act.at(-1)[0].toFixed(1)},${c.zero.toFixed(1)} ${act[0][0].toFixed(1)},${c.zero.toFixed(1)}"/>`
+    : "";
   const svg = `<svg viewBox="0 0 ${c.width} ${c.height}" role="img" aria-label="${esc(c.aria)}">
     ${c.ticks.map((t) => `<line class="ov-grid" x1="${c.left}" x2="${c.right}" y1="${t.y.toFixed(1)}" y2="${t.y.toFixed(1)}"/><text class="ov-axis" x="${c.left - 6}" y="${(t.y + 4).toFixed(1)}" text-anchor="end">${esc(t.label)}</text>`).join("")}
     ${c.monthLabels.map((m) => `<text class="ov-axis" x="${m.x.toFixed(1)}" y="${c.height - 8}" text-anchor="middle">${esc(m.text)}</text>`).join("")}
     <line class="ov-asof" x1="${c.asOf.x.toFixed(1)}" x2="${c.asOf.x.toFixed(1)}" y1="${c.top}" y2="${c.zero}"/><text class="ov-axis" x="${c.asOf.x.toFixed(1)}" y="12" text-anchor="middle">${esc(c.asOf.label)}</text>
-    ${poly("ov-plan", c.lines.plan)}${poly("ov-fc", c.lines.forecast)}${poly("ov-act", c.lines.actual)}
+    ${fade}${poly("ov-plan", c.lines.plan)}${poly("ov-fc", c.lines.forecast, ` stroke-dasharray="1 7"`)}${poly("ov-act", act)}
     ${c.endLabels.map((l) => `<text class="ov-end ${l.key}" x="${l.x.toFixed(1)}" y="${l.y.toFixed(1)}" text-anchor="${l.anchor}">${esc(l.text)}</text>`).join("")}
   </svg>`;
   const step = c.marks.length > 1 ? c.marks[1].x - c.marks[0].x : c.right - c.left;
@@ -42,7 +49,7 @@ function burnUpHtml(doc, accuracyHref) {
 function walkColumns(w, height, idOf, cls = "") {
   const cols = w.columns
     .map((c) => {
-      const bar = `<i class="ov-bar" style="bottom:${pct(c.bottom)};height:${pct(c.height)};background:${c.color};${c.outline ? `box-shadow:inset 0 0 0 1px ${c.outline}` : ""}"></i>
+      const bar = `<i class="ov-bar${c.bottom > 0 ? "" : " base"}" style="bottom:${pct(c.bottom)};height:${pct(c.height)};background:${c.color};${c.outline ? `box-shadow:inset 0 0 0 1px ${c.outline}` : ""}"></i>
         <i class="ov-conn" style="bottom:${pct(c.conn)};opacity:${c.connOn}"></i><span class="ov-val${c.weight >= 600 ? " strong" : ""}" style="bottom:${pct(c.labelBottom)}">${esc(c.text)}</span>`;
       const body = `<span class="ov-box" style="height:${height}px">${w.zero ? `<i class="ov-zero" style="bottom:${pct(w.zero)}"></i>` : ""}${bar}</span><span class="ov-cl${c.weight >= 600 ? " strong" : ""}">${esc(c.label)}</span><span class="ov-cs">${esc(c.sub)}</span>`;
       return mark(idOf(c), c.tip, c.aria, "ov-col", "", body);

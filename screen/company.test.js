@@ -137,7 +137,7 @@ test("with no manifest and no document the page says so plainly", async () => {
 test("the picker reuses the period button and menu styles, so size, radius and type are the same tokens", () => {
   const css = readFileSync(new URL("./screen.css", import.meta.url), "utf8");
   const rule = (sel) => css.split("\n").find((l) => l.startsWith(`${sel} {`)) ?? "";
-  assert.match(rule(".pbtn"), /height: 32px[^}]*border-radius: var\(--radius-control\)/);
+  assert.match(rule(".pbtn"), /height: 32px[^}]*border-radius: var\(--radius-pill\)/);
   assert.match(rule("a.pitem"), /color: inherit/, "a link item reads as the buttons do");
 });
 

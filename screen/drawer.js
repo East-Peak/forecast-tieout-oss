@@ -36,6 +36,9 @@ Object.assign(COL_WIDTH, {
 const PAGE_WIDTH = { segment: "104px", prob: "80px" };
 const FIT_WIDTH = { id: "110px", source: "minmax(0,1.2fr)", stage: "minmax(0,1fr)", closed: "82px", created: "82px", status: "62px", cycle: "40px", amount: "62px", expected: "72px" };
 
+/** A purely visual layer behind an open drawer (CSS gives it a light blur); it never takes a click, and there is none when no drawer is open. */
+export const withBackdrop = (drawerHtml) => (drawerHtml ? `<div class="drawer-backdrop" aria-hidden="true"></div>${drawerHtml}` : "");
+
 export const closeButton = `<button type="button" class="close" data-action="close" aria-label="Close"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 2l10 10M12 2L2 12"/></svg></button>`;
 
 export function head(title, subtitle) {
