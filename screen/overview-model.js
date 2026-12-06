@@ -1,6 +1,6 @@
 // The Overview page's view model: the headline, the tiles, the charts' geometry and the drawers' figures.
 // Pure: no DOM, no I/O. Every number comes from the document; money is integer cents.
-import { fmtMillions, fmtSignedMillions, fmtDate, cellDrawer } from "./model.js";
+import { fmtMillions, fmtSignedMillions, fmtDate, cellDrawer, listedDealsTable } from "./model.js";
 
 const MINUS = "−";
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -570,7 +570,31 @@ export function plain(text) {
   return /[.!?]$/.test(cap) ? cap : `${cap}.`;
 }
 
-const base = (d) => ({ subtitle: "", boxes: [], notes: [], table: null, list: null, listed: null, ...d, notes: (d.notes ?? []).map(plain) });
+const base = (d) => ({ subtitle: "", boxes: [], notes: [], table: null, lists: [], list: null, listed: null, ...d, notes: (d.notes ?? []).map(plain) });
+
+/** One drawer row for an id, from the closed-won rows, the open rows or the history's index; an id found nowhere stays, undescribed. */
+export function dealResolver(doc) {
+  const by = new Map();
+  const put = (d, status, close) => by.set(d.id, { id: d.id, segment: d.segment, source_lane: d.source_lane, status, close });
+  for (const d of doc.history?.deal_index ?? []) put(d, d.status, d.close_date);
+  for (const d of doc.deals.open) put(d, "open", d.close_date ?? null);
+  for (const d of doc.deals.closed_won) put(d, "won", d.closed);
+  return (id) => by.get(id) ?? { id, described: false };
+}
+
+const exact = (c) => `${c < 0 ? MINUS : ""}$${(Math.abs(c) / 100).toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
+
+/** A list of deals for one figure, with its total checked against that figure and its deal count, in words. */
+function dealList(doc, { title, items, key, label, figure, count, fmt = fmtMillions, what = "the figure", unpriced = null }) {
+  const find = dealResolver(doc);
+  const rows = items.map((i) => ({ ...find(i.id), cents: i[key] ?? null }));
+  const listed = sum(rows.map((r) => r.cents ?? 0));
+  const none = rows.filter((r) => r.cents === null).length;
+  const ties = listed === figure && rows.length === count && (unpriced === null || none === unpriced);
+  const off = [`The listed deals add up to ${fmt(listed)}`, `${what} is ${fmt(figure)}`, `they differ by ${exact(Math.abs(listed - figure))}`, ...(rows.length === count ? [] : [`${plural(rows.length, "deal", "deals")} are listed against ${count}`])];
+  const line = [ties ? "The listed deals add up to the figure." : `${off.join("; ")}.`, none ? `${none} without an amount, counted but not in the dollars.` : ""].filter(Boolean).join(" ");
+  return { title: title ?? plural(rows.length, "deal", "deals"), table: listedDealsTable(rows, label), sort: BY_AMOUNT, line, listed: { cents: listed, ties } };
+}
 
 function closedWonDrawer(doc, title, lead) {
   const table = cellDrawer(doc, "Total", "closed").table;
@@ -636,6 +660,12 @@ function weekDrawer(doc, end) {
   const w = weekly(doc).weeks.find((x) => x.end === end);
   if (!w) return null;
   const raw = doc.history.weeks.find((x) => x.end === end);
+  const lists = raw.deals
+    ? [["admissions", "Created"], ["won", "Won"], ["lost", "Lost"]].map(([s, name]) => ({
+        ...dealList(doc, { title: `${name}: ${dealsAnd(raw[s], raw[`${s}_cents`])}`, items: raw.deals[s], key: "cents", label: name === "Created" ? "Amount on creation" : "Amount counted", figure: raw[`${s}_cents`], count: raw[s], unpriced: raw[`${s}_without_amount`] }),
+        inline: true,
+      }))
+    : [];
   return base({
     title: `Week of ${fmtDate(w.start)} to ${fmtDate(w.end, true)}`,
     subtitle: w.days < 7 ? `${w.days} days: the week is clipped to the history's window` : "",
@@ -646,7 +676,8 @@ function weekDrawer(doc, end) {
       box("Without an amount", `${raw.admissions_without_amount} created, ${raw.won_without_amount} won, ${raw.lost_without_amount} lost`),
       ...(w.openCount === null ? [] : [box("Open at week end", dealsAnd(w.openCount, w.openCents))]),
     ],
-    notes: [doc.history.activity_basis, doc.history.series?.admissions, NO_DEAL_LIST].filter(Boolean),
+    notes: [doc.history.activity_basis, doc.history.series?.admissions, ...(lists.length ? [] : [NO_DEAL_LIST])].filter(Boolean),
+    lists,
   });
 }
 
@@ -663,7 +694,7 @@ function openPointDrawer(doc, date) {
       ...(p.without_lane ? [box("Without a known lane", `${p.without_lane}, ${fmtMillions(p.without_lane_face_cents)}`)] : []),
       ...(e ? [box("Read by the evidence layer", `${plural(e.count, "deal", "deals")}, ${fmtMillions(e.face_cents)}`)] : []),
     ],
-    notes: [doc.history.open_balance.basis, doc.history.open_balance.evidence_basis, NO_DEAL_LIST].filter(Boolean),
+    notes: [doc.history.open_balance.basis, doc.history.open_balance.evidence_basis, "The document holds this balance as a count and a face value at each week end; it does not list the deals open on that date."].filter(Boolean),
   });
 }
 
@@ -675,20 +706,24 @@ function walkDrawer(doc, index, cause) {
   const pop = q.population?.[cause];
   if (end) {
     const side = b[cause];
+    const list = side.items && dealList(doc, { items: side.items, key: "face_cents", label: "Face value", figure: side.face_cents, count: side.count });
     return base({
       title: cause === "opening" ? `Opening, ${fmtDate(b.window.opening_date, true)}` : `At ${fmtDate(b.window.closing_date, true)}`,
       subtitle: `${q.quarter.label}: ${fmtDate(q.quarter.start)} to ${fmtDate(q.quarter.end, true)}`,
       boxes: [box("Open deals", String(side.count)), box("Face value", fmtMillions(side.face_cents)), ...(pop?.without_amount ? [box("Without an amount", String(pop.without_amount))] : []), ...(pop?.without_lane ? [box("Without a known lane", String(pop.without_lane))] : [])],
-      notes: [doc.history.bridge_basis, NO_DEAL_LIST],
+      notes: [doc.history.bridge_basis, list ? list.line : NO_DEAL_LIST],
+      lists: list ? [list] : [],
     });
   }
-  const c = b.causes.find((x) => x.cause === cause) ?? (cause === "unexplained" && b.unexplained?.cents ? { cause, label: "Unexplained", deals: b.unexplained.deals, cents: b.unexplained.cents } : null);
+  const c = b.causes.find((x) => x.cause === cause) ?? (cause === "unexplained" && b.unexplained?.cents ? { cause, label: "Unexplained", ...b.unexplained } : null);
   if (!c) return null;
+  const list = c.items && dealList(doc, { items: c.items, key: "cents", label: "Change", figure: c.cents, count: c.deals, fmt: fmtSignedMillions });
   return base({
     title: c.label,
     subtitle: `${q.quarter.label}: ${fmtDate(q.quarter.start)} to ${fmtDate(q.quarter.end, true)}`,
     boxes: [box("Deals", String(c.deals)), box("Change in open face value", fmtSignedMillions(c.cents)), ...(c.amount_differs ? [box("Also changed amount", dealsAnd(c.amount_differs.deals, c.amount_differs.cents))] : [])],
-    notes: [doc.history.bridge_basis, NO_DEAL_LIST],
+    notes: [doc.history.bridge_basis, list ? list.line : NO_DEAL_LIST],
+    lists: list ? [list] : [],
     list: { title: "Order of precedence", items: (doc.history.bridge_precedence ?? []).map((code) => ({ cause: code, label: SHORT_CAUSE[code] ?? code.replace(/_/g, " ") })), current: cause },
   });
 }
@@ -717,6 +752,10 @@ function pipelineTileDrawer(doc) {
   const next = quarters(doc)[quarterRoles(doc).next];
   if (!next) return null;
   const q = quarterPlan(doc, next.quarter);
+  const inQuarter = doc.deals.open.some((d) => "close_date" in d)
+    ? doc.deals.open.filter((d) => d.close_date && d.close_date >= next.quarter.start && d.close_date <= next.quarter.end).map((d) => ({ id: d.id, cents: d.amount_cents ?? null }))
+    : null;
+  const list = inQuarter && dealList(doc, { items: inQuarter, key: "cents", label: "Face value", figure: next.bridge.closing.face_cents, count: next.bridge.closing.count, what: "the bridge's closing figure" });
   return base({
     title: `Open pipeline for ${next.quarter.label}`,
     subtitle: `CRM close date ${fmtDate(next.quarter.start)} to ${fmtDate(next.quarter.end, true)}`,
@@ -725,7 +764,8 @@ function pipelineTileDrawer(doc) {
       box("Open deals", String(next.bridge.closing.count)),
       ...(q.left === null ? [] : [box("Plan left", fmtMillions(Math.max(q.left, 0))), box("Quarter plan", fmtMillions(q.plan))]),
     ],
-    notes: ["Unweighted: the full amount of every open deal, not its chance of winning. Plan left is the quarter's plan less its bookings so far.", doc.history.bridge_basis, NO_DEAL_LIST],
+    notes: ["Unweighted: the full amount of every open deal, not its chance of winning. Plan left is the quarter's plan less its bookings so far.", doc.history.bridge_basis, list ? list.line : NO_DEAL_LIST],
+    lists: list ? [list] : [],
   });
 }
 

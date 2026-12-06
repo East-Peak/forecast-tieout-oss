@@ -33,3 +33,10 @@ test("a drawer lays out its figures, its words, the precedence list and its deal
   const booked = overviewDrawerHtml(drawerFor(doc, "wf:booked"));
   assert.ok(booked.includes("Booked: closed-won deals") && booked.includes('class="dtable'));
 });
+
+test("a drawer with deal lists lays each list under its title, an empty one saying None", () => {
+  const d = drawerFor(doc, "week:2025-02-09");
+  d.lists = [{ title: "Won: 1 deal, $0.01M", inline: true, line: "The listed deals add up to the figure.", table: { rows: [] } }];
+  const html = overviewDrawerHtml(d);
+  assert.ok(html.includes("Won: 1 deal, $0.01M") && html.includes("add up to the figure") && html.includes("None."));
+});

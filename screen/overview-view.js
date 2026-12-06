@@ -91,6 +91,10 @@ export function overviewHtml(doc) {
     <p class="ov-foot">${esc(notes(doc).footnote)}</p></main>`;
 }
 
+/** One list of deals: its title, its tie line when the drawer has several, then the table (or None). */
+const listHtml = (l) =>
+  `<h3 class="ov-lh">${esc(l.title)}</h3>${l.inline ? `<p class="ov-note">${esc(l.line)}</p>` : ""}${l.table.rows.length ? renderTable(l.table, "drawer") : `<p class="ov-note">None.</p>`}`;
+
 /** The drawer behind a mark: its figures, the document's words, a list of deals when the document has one. */
 export function overviewDrawerHtml(m) {
   const list = m.list
@@ -99,5 +103,5 @@ export function overviewDrawerHtml(m) {
   return `<aside class="drawer" role="dialog" aria-modal="false" aria-labelledby="dtitle">${head(m.title, m.subtitle)}
     <dl class="ov-facts">${m.boxes.map((b) => `<div><dt>${esc(b.label)}</dt><dd>${esc(b.text)}</dd></div>`).join("")}</dl>
     ${m.notes.map((n) => `<p class="ov-note">${esc(n)}</p>`).join("")}${list}
-    ${m.table ? renderTable(m.table.table, "drawer") : ""}</aside>`;
+    ${m.table ? renderTable(m.table.table, "drawer") : ""}${m.lists.map(listHtml).join("")}</aside>`;
 }

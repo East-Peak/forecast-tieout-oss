@@ -758,6 +758,32 @@ function closedTable(doc, name, { segmentColumn = false, sources = null, segment
   });
 }
 
+const STATUS_WORD = { open: "Open", won: "Won", lost: "Lost", deleted: "Deleted" };
+
+/** The deals a drawer lists beside one figure: id, segment, source, status, close date and that figure (`figure` names it). */
+export function listedDealsTable(deals, figure) {
+  const rows = deals.map((d) => {
+    const priced = typeof d.cents === "number";
+    const amount = priced ? amountCell(d.cents) : { cell: { kind: "na", text: "–", reason: "No amount counted in this figure" }, cents: null };
+    const status = d.described === false ? "Not described in this document" : (STATUS_WORD[d.status] ?? "–");
+    const source = d.source_lane ? sourceName(d.source_lane) : "–";
+    const segment = d.segment ?? "–";
+    return {
+      id: d.id,
+      cents: amount.cents,
+      cells: { id: { kind: "value", text: d.id }, segment: { kind: "value", text: segment }, source: { kind: "value", text: source }, status: { kind: "value", text: status }, closed: { kind: "value", text: d.close ? fmtDate(d.close, true) : "–" }, amount: amount.cell },
+      sort: { id: d.id, segment, source, status, closed: d.close ?? "", amount: priced ? Math.abs(d.cents) : null },
+      tags: { status },
+    };
+  });
+  return makeTable({
+    columns: [COL.id, COL.segment, COL.source, { key: "status", label: "Status" }, COL.closed, { ...COL.amount, label: figure }],
+    rows,
+    defaultSort: { key: "amount", dir: "desc" },
+    filterField: "status",
+  });
+}
+
 function openTable(doc, name, { segmentColumn = false, sources = null, segments = null } = {}) {
   const basis = doc.deals.expected_by_deal?.available ? doc.deals.expected_by_deal.basis : null;
   const rows = doc.deals.open
