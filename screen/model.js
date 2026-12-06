@@ -135,7 +135,7 @@ const METRIC_NAMES = {
   ramped_heads: "Ramped headcount",
   short_of_plan: "Short of plan",
   open_end: "Open at end",
-  load_end: "Open opportunities per ramped AE at month end",
+  load_end: "Open deals per ramped AE at month end",
   capacity_exits: "Capacity exits",
   used_for_ceiling: "Included in estimate",
   slip_days: "Hiring delay",
@@ -172,7 +172,7 @@ const isStatus = (v) => v !== null && typeof v === "object" && "status" in v;
 
 /** A document cell as a view value: a value, a substituted value, or an explicit not-available. */
 export function cellView(v, fmt) {
-  if (v === null || v === undefined) return { kind: "na", text: NA, reason: "no value in the document" };
+  if (v === null || v === undefined) return { kind: "na", text: NA, reason: "no value available" };
   if (isStatus(v)) {
     if (v.status === "substituted") {
       return { kind: "substituted", text: fmt(v.cents), cents: v.cents, reason: v.reason };
@@ -419,16 +419,16 @@ function sensitivityRow(entry, spec) {
 
 /** Where fitted strengths sat on the edge of the search range, one clause per end that had any. */
 function boundNote(entry) {
-  const clause = (b, end, edge) => (b && b.at_bound > 0 ? ` At the ${end} end, ${b.at_bound} of ${b.moved} fitted strengths that moved sat on ${edge}.` : "");
+  const clause = (b, end, edge) => (b && b.at_bound > 0 ? ` At the ${end}-influence end, ${b.at_bound} of ${b.moved} fitted strengths that moved reached ${edge}.` : "");
   return (
-    clause(entry.borrow_least_at_bound, "least", "the search bound, leaning wholly on their own history") +
-    clause(entry.borrow_most_at_bound, "most", "the search bound, leaning wholly on the parent")
+    clause(entry.borrow_least_at_bound, "least", "the search limit and rely wholly on their own history") +
+    clause(entry.borrow_most_at_bound, "most", "the search limit and rely wholly on their parent level")
   );
 }
 
 const GRADE_RANK = { firm: 0, moderate: 1, soft: 2 };
 const SENSITIVITY_HOW =
-  "Three runs with this input set to plan. Segments with limited history use company history. The other runs use the least and most company influence the data supports. These values are not a confidence interval or guaranteed bounds.";
+  "Three runs set this input to plan. The first run uses company history for segments with limited history. The other two use the least and most company influence the data supports. These values are not confidence intervals or guaranteed bounds.";
 const NOT_RUN_LINE = "Assumption sensitivity was not tested.";
 
 const sensitivityRan = (doc) => !!doc.sensitivity?.items && doc.sensitivity.status !== "not_run";
@@ -754,7 +754,7 @@ function closedTable(doc, name, { segmentColumn = false, sources = null, segment
     defaultSort: { key: "closed", dir: "desc" },
     filterField: "source",
     fields: dealFields(doc, name, { id: "month", label: "Close month", byValue: true, all: doc.monthly[name].map((m) => m.month), labelOf: (m) => `${MONTHS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}` }),
-    note: later.length ? `${fmtMillions(laterCents)} booked this month; excluded from bookings to date.` : null,
+    note: later.length ? `${fmtMillions(laterCents)} booked later this month is excluded from bookings to date.` : null,
   });
 }
 
@@ -924,10 +924,10 @@ function inputsView(doc, name) {
 }
 
 const COMPOSITION = [
-  ["closed_to_date_cents", "Bookings to date"],
-  ["from_open_deals_cents", "Open deal forecast"],
+  ["closed_to_date_cents", "Booked to date"],
+  ["from_open_deals_cents", "Deals open today"],
   ["from_lost_deals_reopening_cents", "Lost deals reopening"],
-  ["from_future_pipeline_not_yet_created_cents", "Future pipeline"],
+  ["from_future_pipeline_not_yet_created_cents", "Deals not yet created"],
 ];
 
 /** A forecast part in millions, or in thousands when it is too small for two decimals of millions. */
@@ -942,7 +942,7 @@ function compositionView(doc, name) {
     const width = total ? (c[key] / total) * 100 : 0;
     const detail =
       key === "from_open_deals_cents"
-        ? `${fmtThousands(c.from_open_deals_current_spell_cents)} on each deal’s current run, ${fmtThousands(c.from_open_deals_after_reopen_cents)} from being lost and reopened later`
+        ? `${fmtThousands(c.from_open_deals_current_spell_cents)} if they win in their current sales attempt, ${fmtThousands(c.from_open_deals_after_reopen_cents)} if they are lost, reopen and win`
         : null;
     const hint = key === "from_open_deals_cents" || key === "from_lost_deals_reopening_cents" ? (defs[key] ?? null) : null;
     const part = { key, label, cents: c[key], text: fmtPart(c[key]), left, width, detail, hint };
@@ -1034,7 +1034,7 @@ export function evidenceView(doc, evidenceId) {
   };
   const w = ev.estimation_window;
   const estimator = ev.estimator && usable(ev.estimator)
-    ? `${ev.estimator.method === "aalen_johansen_cumulative_incidence" ? "Aalen-Johansen cumulative incidence" : ev.estimator.method.replace(/_/g, " ")}: ${ev.estimator.rate}; ${ev.estimator.aggregation}.`
+    ? `${ev.estimator.method === "aalen_johansen_cumulative_incidence" ? "Aalen-Johansen cumulative incidence" : ev.estimator.method.replace(/_/g, " ")}: ${ev.estimator.rate}. ${ev.estimator.aggregation.charAt(0).toUpperCase()}${ev.estimator.aggregation.slice(1)}.`
     : null;
   const low = (v) => metric === "win_rate" && typeof v === "number" && v < ev.plan_value;
   // behind plan by 5% or more reads as behind; fewer days is better
@@ -1104,7 +1104,7 @@ const signed = (n) => (n < 0 ? `${MINUS}${num(-n, 1)}` : num(n, 1));
 const figCell = (v, d = 1, show = (x) => num(x, d)) =>
   isNum(v)
     ? { cell: { kind: "value", text: show(v) }, sort: v }
-    : { cell: isStatus(v) ? cellView(v, String) : { kind: "na", text: NA, reason: "no value in the document" }, sort: null };
+    : { cell: isStatus(v) ? cellView(v, String) : { kind: "na", text: NA, reason: "no value available" }, sort: null };
 const textCell = (text, sort = text) => ({ cell: { kind: "value", text }, sort });
 
 /** A sortable table of rows `{ id, cols: { key: { cell, sort } }, tags }`; no filter row, no money. */
@@ -1151,7 +1151,7 @@ function monthSlot(i, month, n) {
 }
 
 const naBar = (cls, reason) => ({ cls, value: null, na: true, reason });
-const barOfNumber = (cls, v) => (isNum(v) ? { cls, value: v } : naBar(cls, isStatus(v) ? v.reason : "no value in the document"));
+const barOfNumber = (cls, v) => (isNum(v) ? { cls, value: v } : naBar(cls, isStatus(v) ? v.reason : "no value available"));
 
 function flowView(ev) {
   const months = [...new Set(ev.rows.map((r) => r.month))].sort();
@@ -1178,7 +1178,7 @@ function flowView(ev) {
   );
   const rows = ev.by_source_lane.map((l) => {
     const opps = isNum(l.opportunities) ? l.opportunities : null;
-    const why = isStatus(l.opportunities) ? l.opportunities.reason : "no value in the document";
+    const why = isStatus(l.opportunities) ? l.opportunities.reason : "no value available";
     return {
       name: wholeLane(l.source_lane),
       mqls: l.mqls,
@@ -1545,7 +1545,7 @@ const BOXES = {
     const last = ev.rows.filter((r) => r.employed_source === "roster" && isNum(r.employed_heads)).at(-1);
     return {
       modeled: "",
-      raw: { label: "roster, latest month", value: last?.employed_heads, sub: last ? `${monthName(last.month)}` : "", reason: "no month of the roster has employed heads" },
+      raw: { label: "roster, latest month", value: last?.employed_heads, sub: last ? `${monthName(last.month)}` : "", reason: "no month of the roster has a headcount" },
       window: `${ev.rows.length} months, roster through ${fmtDate(ev.estimation_window.roster_through, true)}.`,
     };
   },
@@ -1752,7 +1752,7 @@ export const SCHEMA_VERSION = 10;
 
 function requireSchema(doc) {
   if (doc.schema_version !== SCHEMA_VERSION) {
-    throw new Error(`This page reads schema version ${SCHEMA_VERSION}; the data is ${doc.schema_version ?? "none"}. Regenerate it (see README.md).`);
+    throw new Error(`This page reads schema version ${SCHEMA_VERSION}, but the data is version ${doc.schema_version ?? "none"}. Regenerate it (see README.md).`);
   }
 }
 

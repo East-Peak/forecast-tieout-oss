@@ -142,7 +142,7 @@ const slimDoc = () => ({ ...doc, funnel: { ...doc.funnel, rows: structuredClone(
 test("the forecast walk lists booked, open, not yet created, reopening, forecast, the gap and plan", () => {
   const w = forecastWalk(doc);
   assert.deepEqual(w.columns.map((c) => c.id), ["booked", "open", "new", "reopen", "forecast", "gap", "plan"]);
-  assert.deepEqual(w.columns.map((c) => c.label), ["Booked", "Deals open today", "Deals not yet created", "Reopening", "Forecast", "Short of plan", "Plan"]);
+  assert.deepEqual(w.columns.map((c) => c.label), ["Booked", "Deals open today", "Deals not yet created", "Lost deals reopening", "Forecast", "Short of plan", "Plan"]);
   assert.deepEqual(w.columns.map((c) => c.text), ["$5.82M", "+$2.84M", "+$3.50M", "+$0.03M", "$12.20M", "$1.37M", "$13.57M"]);
   assert.equal(w.columns[1].sub, "Expected from 151 open deals, $7.50M face value");
   for (const c of w.columns) assert.ok(c.tip.length > 15 && c.aria.includes(c.label), c.id);
