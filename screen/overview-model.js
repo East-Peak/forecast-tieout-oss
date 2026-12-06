@@ -1,6 +1,6 @@
 // The Overview page's view model: the headline, the tiles, the charts' geometry and the drawers' figures.
 // Pure: no DOM, no I/O. Every number comes from the document; money is integer cents.
-import { fmtMillions, fmtDate } from "./model.js";
+import { fmtMillions, fmtSignedMillions, fmtDate } from "./model.js";
 
 const MINUS = "−";
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -242,4 +242,82 @@ export function burnUp(doc) {
     monthLabels: months.map((m, i) => ({ x: (X(i) + X(i + 1)) / 2, text: m.label })),
     asOf: { x: X(shut), label: `As of ${fmtDate(asOfIso)}` },
   };
+}
+
+// ---- column waterfalls -------------------------------------------------------------------------------
+
+const GRAY = "#8b9a92";
+const HEADROOM = 0.86; // the tallest column leaves this share of the box; the rest is for its label
+
+/**
+ * Where each column of a waterfall stands, in percent of the box: its bottom and height, where its label goes, and the
+ * level its connector runs at. A column is a `from` to `to` step; a balance that dips below zero moves the axis up.
+ */
+function walkGeometry(cols) {
+  const levels = cols.flatMap((c) => [c.from, c.to]);
+  const floor = Math.min(0, ...levels);
+  const range = (Math.max(...levels) - floor) / HEADROOM || 1;
+  const pct = (v) => ((v - floor) / range) * 100;
+  return {
+    zero: Number(pct(0).toFixed(2)),
+    columns: cols.map((c, i) => {
+      const lo = Math.min(c.from, c.to);
+      const hi = Math.max(c.from, c.to);
+      return {
+        ...c,
+        bottom: Number(pct(lo).toFixed(2)),
+        height: Number(Math.max(pct(hi) - pct(lo), 0.8).toFixed(2)),
+        labelBottom: Number(Math.max(pct(hi), pct(lo) + 0.8).toFixed(2)),
+        conn: Number(pct(c.to).toFixed(2)),
+        connOn: i === cols.length - 1 ? 0 : 1,
+        weight: c.total ? 600 : 400,
+      };
+    }),
+  };
+}
+
+/** The booked-to-plan walk of the full-year forecast, and the gap to plan, from the forecast's own composition. */
+export function forecastWalk(doc) {
+  const c = doc.forecast_composition.Total;
+  const defs = c.definitions ?? {};
+  const b = bookings(doc);
+  const open = doc.history?.open_balance?.as_of ?? { count: doc.deals.open.length, face_cents: sum(doc.deals.open.map((d) => d.amount_cents ?? 0)) };
+  const steps = [
+    { id: "booked", label: "Booked", cents: c.closed_to_date_cents, total: true, color: "#123d2b", sub: `Closed won by ${fmtDate(doc.funnel.window.as_of)}`, tip: `${defs.closed_to_date_cents ?? "Bookings of the fiscal year's months closed by the as-of date."} Click for the deals.` },
+    { id: "open", label: "Deals open today", cents: c.from_open_deals_cents, color: "#4fa5c6", sub: `Expected from ${open.count} open deals, ${fmtMillions(open.face_cents)} face value`, tip: `${defs.from_open_deals_cents ?? "Expected bookings this fiscal year from the deals open at the as-of date."} Click for the open deals.` },
+    { id: "new", label: "Deals not yet created", cents: c.from_future_pipeline_not_yet_created_cents, color: "#f48d2f", sub: "Depends on pipeline that does not exist yet", tip: defs.from_future_pipeline_not_yet_created_cents ?? "Expected bookings from deals not yet created at the as-of date." },
+    { id: "reopen", label: "Reopening", cents: c.from_lost_deals_reopening_cents, color: "#c16bc6", sub: "Lost deals expected to reopen and win", tip: defs.from_lost_deals_reopening_cents ?? "Expected bookings from deals lost before the as-of date that reopen and win." },
+  ];
+  const itemized = sum(steps.map((s) => s.cents));
+  const rest = b.forecast - itemized;
+  if (rest !== 0) steps.push({ id: "unitemized", label: "Not itemized", cents: rest, color: GRAY, sub: "In the forecast, not in the composition", tip: "The forecast figure less the composition's parts. The document's composition and forecast differ by this much." });
+  const cols = [];
+  let run = 0;
+  for (const s of steps) {
+    cols.push({ ...s, from: s.total ? 0 : run, to: run + s.cents, kind: s.total ? "total" : "step", text: s.total ? fmtMillions(s.cents) : fmtSignedMillions(s.cents), tone: "neutral" });
+    run += s.cents;
+  }
+  const signed = isNumber(b.plan) ? b.plan - b.forecast : null;
+  cols.push({ id: "forecast", label: "Forecast", cents: b.forecast, from: 0, to: b.forecast, total: true, kind: "total", color: "#123d2b", text: fmtMillions(b.forecast), sub: "Full year", tone: "neutral", tip: "Booked to date plus the expected bookings of the three parts before it." });
+  if (signed !== null) {
+    const short = signed > 0;
+    cols.push({
+      id: "gap",
+      label: signed === 0 ? "On plan" : short ? "Short of plan" : "Ahead of plan",
+      cents: Math.abs(signed),
+      signed,
+      from: b.forecast,
+      to: b.plan,
+      kind: "gap",
+      color: short ? "#fdecea" : "#e9f7ef",
+      outline: short ? "#e23b37" : "#42c17e",
+      tone: short ? "behind" : signed === 0 ? "neutral" : "ahead",
+      text: fmtMillions(Math.abs(signed)),
+      sub: short ? "Plan less forecast" : "Forecast less plan",
+      tip: `${short ? "The plan exceeds the forecast" : signed === 0 ? "The forecast equals the plan" : "The forecast exceeds the plan"} by ${fmtMillions(Math.abs(signed))}. Plan ${fmtMillions(b.plan)}, forecast ${fmtMillions(b.forecast)}. Click for the figures.`,
+    });
+    cols.push({ id: "plan", label: "Plan", cents: b.plan, from: 0, to: b.plan, total: true, kind: "total", color: GRAY, text: fmtMillions(b.plan), sub: "Full year", tone: "neutral", tip: `${b.plan_note ?? "The year's bookings plan."} Click for the figures.` });
+  }
+  const { columns, zero } = walkGeometry(cols);
+  return { zero, columns: columns.map((col) => ({ ...col, aria: `${col.label} ${col.text}, ${col.sub}` })) };
 }

@@ -2,9 +2,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { headline, tiles, burnUp } from "./overview-model.js";
+import { headline, tiles, burnUp, forecastWalk } from "./overview-model.js";
 
 const doc = JSON.parse(readFileSync(new URL("./data/demand_limited_1.json", import.meta.url)));
+import { fmtMillions as fmtM } from "./model.js";
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 
 /** The real document with the funnel's company-wide bookings and won-deal cells replaced, for the other signs. */
@@ -130,4 +131,65 @@ test("end labels stay inside the drawing and do not sit on each other, in either
     assert.ok(high - low >= 14.99, "the two year-end labels do not overlap");
     assert.ok(c.endLabels.every((l) => l.y >= 10 && l.y <= c.height));
   }
+});
+
+// ---- what the forecast is made of -----------------------------------------------------------------------
+
+const forecastOf = (d) => d.funnel.rows.find((r) => r.level === "total").cells.bookings.forecast;
+const planOf = (d) => d.funnel.rows.find((r) => r.level === "total").cells.bookings.plan;
+const slimDoc = () => ({ ...doc, funnel: { ...doc.funnel, rows: structuredClone(doc.funnel.rows.filter((r) => r.level === "total")) }, forecast_composition: structuredClone(doc.forecast_composition) });
+
+test("the forecast walk lists booked, open, not yet created, reopening, forecast, the gap and plan", () => {
+  const w = forecastWalk(doc);
+  assert.deepEqual(w.columns.map((c) => c.id), ["booked", "open", "new", "reopen", "forecast", "gap", "plan"]);
+  assert.deepEqual(w.columns.map((c) => c.label), ["Booked", "Deals open today", "Deals not yet created", "Reopening", "Forecast", "Short of plan", "Plan"]);
+  assert.deepEqual(w.columns.map((c) => c.text), ["$5.82M", "+$2.84M", "+$3.50M", "+$0.03M", "$12.20M", "$1.37M", "$13.57M"]);
+  assert.equal(w.columns[1].sub, "Expected from 151 open deals, $7.50M face value");
+  for (const c of w.columns) assert.ok(c.tip.length > 15 && c.aria.includes(c.label), c.id);
+});
+
+test("ties: the steps add up to the forecast, and the forecast plus the gap is the plan", () => {
+  const w = forecastWalk(doc);
+  const by = Object.fromEntries(w.columns.map((c) => [c.id, c]));
+  assert.equal(by.booked.cents + by.open.cents + by.new.cents + by.reopen.cents, by.forecast.cents);
+  assert.equal(by.forecast.cents, forecastOf(doc));
+  assert.equal(by.forecast.cents + by.gap.signed, by.plan.cents);
+  assert.equal(by.plan.cents, planOf(doc));
+  assert.equal(w.columns.filter((c) => c.id === "unitemized").length, 0);
+});
+
+test("a forecast above plan reads Ahead of plan, drawn between plan and forecast", () => {
+  const d = slimDoc();
+  d.funnel.rows[0].cells.bookings.plan = 1100e6;
+  const w = forecastWalk(d);
+  const gap = w.columns.find((c) => c.id === "gap");
+  assert.equal(gap.label, "Ahead of plan");
+  assert.equal(gap.text, fmtM(forecastOf(d) - 1100e6));
+  assert.equal(gap.signed, 1100e6 - forecastOf(d));
+  const forecast = w.columns.find((c) => c.id === "forecast");
+  assert.ok(Math.abs(gap.bottom + gap.height - forecast.height) < 0.01, "the gap's top is the forecast");
+  assert.equal(gap.tone, "ahead");
+});
+
+test("a forecast that does not equal the composition's parts shows the difference as its own column, so the walk still closes", () => {
+  const d = slimDoc();
+  d.forecast_composition.Total.from_open_deals_cents -= 500000;
+  const w = forecastWalk(d);
+  const rest = w.columns.find((c) => c.id === "unitemized");
+  assert.equal(rest.cents, 500000);
+  const by = Object.fromEntries(w.columns.map((c) => [c.id, c]));
+  assert.equal(by.booked.cents + by.open.cents + by.new.cents + by.reopen.cents + rest.cents, by.forecast.cents);
+});
+
+test("the walk's geometry stays inside its box and its connectors sit at each running level", () => {
+  const w = forecastWalk(doc);
+  for (const c of w.columns) {
+    assert.ok(c.bottom >= 0 && c.bottom + c.height <= 100, `${c.id} fits`);
+    assert.ok(c.labelBottom <= 100);
+  }
+  const forecast = w.columns.find((c) => c.id === "forecast");
+  const booked = w.columns[0];
+  assert.ok(Math.abs(forecast.height / booked.height - forecastOf(doc) / 582440000) < 0.02);
+  assert.equal(w.columns.at(-1).connOn, 0);
+  assert.equal(w.columns[0].connOn, 1);
 });
