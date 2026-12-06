@@ -226,12 +226,26 @@ function lanesHtml(lanes) {
     .join("");
 }
 
+/**
+ * One figure of a comparison row, always in four rows: label, basis, value, note. A box with no basis or no
+ * note still holds the row, so values sit on one line across the boxes and across the metrics.
+ */
+const figureBox = ({ tone = "", label, labelCls = "", labelAttrs = "", basis = "", basisAttrs = "", value, valueCls = "", valueAttrs = "", note = "" }) =>
+  `<div class="box${tone && tone !== "neutral" ? ` ${tone}` : ""}"><span class="label${labelCls}"${labelAttrs}>${label}</span><span class="nl"${basisAttrs}>${basis}</span><span class="big${valueCls}"${valueAttrs}>${value}</span><span class="small note">${note}</span></div>`;
+
 function boxHtml(b, i, d) {
-  const unlike = i === 1 && d.notLikeForLike ? `<span class="nl" title="${esc(d.notLikeForLike.reason)}">${esc(d.notLikeForLike.text)}</span>` : "";
-  const big = b.na
-    ? `<span class="big na" title="${esc(b.reason)}">${esc(b.text)}</span>`
-    : `<span class="big${b.wide ? " wide" : ""}"${b.hint ? ` title="${esc(b.hint)}"` : ""}>${esc(b.text)}</span>`;
-  return `<div${b.tone && b.tone !== "neutral" ? ` class="${b.tone}"` : ""}><span class="label"${b.labelHint ? ` title="${esc(b.labelHint)}"` : ""}>${esc(b.label)}</span>${unlike}${big}<span class="small">${esc(b.sub)}</span></div>`;
+  const unlike = i === 1 ? d.notLikeForLike : null;
+  return figureBox({
+    tone: b.tone,
+    label: esc(b.label),
+    labelAttrs: b.labelHint ? ` title="${esc(b.labelHint)}"` : "",
+    basis: unlike ? esc(unlike.text) : "",
+    basisAttrs: unlike ? ` title="${esc(unlike.reason)}"` : "",
+    value: esc(b.text),
+    valueCls: b.na ? " na" : b.wide ? " wide" : "",
+    valueAttrs: b.na ? ` title="${esc(b.reason)}"` : b.hint ? ` title="${esc(b.hint)}"` : "",
+    note: esc(b.sub),
+  });
 }
 
 // ---- the charts of the input drawers ------------------------------------------------------------
@@ -339,8 +353,8 @@ function renderItemDrawer(d) {
   if (d.rowsKind) return renderInputDrawer(d);
   const boxes = d.hasEvidence
     ? d.boxes.map((b, i) => boxHtml(b, i, d)).join("")
-    : `<div><span class="label">Plan</span><span class="big">${esc(d.planText)}</span><span class="small">${esc(d.owner)}</span></div>
-       <div><span class="label">Evidence</span><span class="big">${d.observed.kind === "na" ? show(d.observed) : esc(d.observed.text)}</span></div>`;
+    : figureBox({ label: "Plan", value: esc(d.planText), note: esc(d.owner) }) +
+      figureBox({ label: "Evidence", value: d.observed.kind === "na" ? show(d.observed) : esc(d.observed.text) });
   let body = "";
   if (d.hasEvidence) {
     const e = d;
@@ -382,7 +396,7 @@ function renderItemDrawer(d) {
 /** The figures at the top of a cell drawer; one with a scope carries a dotted underline and its note on hover. */
 const boxesHtml = (boxes) =>
   boxes
-    .map((b) => `<div><span class="label${b.note ? " scoped" : ""}"${b.note ? ` title="${esc(b.note)}"` : ""}>${esc(b.label)}</span><span class="big${b.absent ? " na" : ""}">${esc(b.text)}</span></div>`)
+    .map((b) => figureBox({ label: esc(b.label), labelCls: b.note ? " scoped" : "", labelAttrs: b.note ? ` title="${esc(b.note)}"` : "", value: esc(b.text), valueCls: b.absent ? " na" : "" }))
     .join("");
 
 const scopeLine = (notes) => (notes?.length ? `<div class="small scopeline">${notes.map(esc).join(" ")}</div>` : "");
