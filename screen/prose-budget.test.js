@@ -10,7 +10,7 @@ const DRAWER_WORDS = 25;
 const BLOCK_CHARS = 90;
 const DISCLOSURE_WORDS = 60;
 /** The funnel's evidence drawers define each of the document's terms in one sentence; their cap is the most they need, to come down with the Plan assumptions batch. */
-const EVIDENCE_DISCLOSURE_WORDS = 120;
+const EVIDENCE_DISCLOSURE_WORDS = 160; // definitions from the document plus the scenario reading; the assumption-drawer redesign brings this down
 /** A reliability warning, kept as written: the forecast carries no range. */
 const EXEMPT = /<div class="ov-sub">No range is shown around the forecast\. How far it has missed before is on <a [^>]*>Forecast accuracy<\/a>\.<\/div>/;
 
