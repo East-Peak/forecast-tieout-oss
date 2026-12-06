@@ -92,6 +92,16 @@ def test_the_checks_catch_overlap_a_gap_a_leak_and_a_person_outside_employment()
             "EffectiveTo"
         ] = "2022-10-14"
 
+    def identity(rows):
+        first(rows, PersonId="P-006", FiscalQuarter="FY22-Q3")["RampGapCents"] += 1
+
+    def moved_total(rows):
+        first(
+            rows, PersonId=None, SeatId="QS-002", Revision=2, FiscalQuarter="FY22-Q3"
+        )["PlannedQuotaCents"] += 1
+
+    assert any("holder + unstaffed" in m for m in broken(identity))
+    assert any("planned total moves" in m for m in broken(moved_total))
     assert any("overlap" in m for m in broken(overlap))
     assert any("quarter" in m for m in broken(outside))
     assert any("employment" in m for m in broken(after_the_end))

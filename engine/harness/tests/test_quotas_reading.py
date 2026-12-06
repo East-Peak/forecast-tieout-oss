@@ -1,6 +1,10 @@
 """The reading rule: the latest revision recorded at or before the cutoff, per seat-quarter."""
 
-from engine.harness.synth.quotas import carried_quota_cents, latest_revision_rows
+from engine.harness.synth.quotas import (
+    holder_quota_cents,
+    latest_revision_rows,
+    planned_quota_cents,
+)
 from engine.harness.tests.quotas_support import small_quotas
 
 ROWS = [
@@ -9,28 +13,32 @@ ROWS = [
         "FiscalQuarter": "Q",
         "Revision": 1,
         "RecordedAt": "2022-06-30T18:00:00Z",
-        "QuotaCents": 100,
+        "PlannedQuotaCents": 100,
+        "HolderQuotaCents": 100,
     },
     {
         "SeatId": "S1",
         "FiscalQuarter": "Q",
         "Revision": 2,
         "RecordedAt": "2022-10-14T17:00:00Z",
-        "QuotaCents": 30,
+        "PlannedQuotaCents": 60,
+        "HolderQuotaCents": 30,
     },
     {
         "SeatId": "S1",
         "FiscalQuarter": "Q",
         "Revision": 2,
         "RecordedAt": "2022-10-14T17:00:00Z",
-        "QuotaCents": 0,
+        "PlannedQuotaCents": 40,
+        "HolderQuotaCents": 0,
     },
     {
         "SeatId": "S2",
         "FiscalQuarter": "Q",
         "Revision": 1,
         "RecordedAt": "2022-06-30T18:00:00Z",
-        "QuotaCents": 7,
+        "PlannedQuotaCents": 7,
+        "HolderQuotaCents": 7,
     },
 ]
 
@@ -48,12 +56,17 @@ def test_the_latest_revision_at_or_before_the_cutoff_is_read_whole():
 
 def test_nothing_is_read_before_anything_was_recorded():
     assert latest_revision_rows(ROWS, "2022-06-30T17:59:59Z") == []
-    assert carried_quota_cents(ROWS, "2022-06-30T17:59:59Z") == 0
+    assert planned_quota_cents(ROWS, "2022-06-30T17:59:59Z") == 0
+    assert holder_quota_cents(ROWS, "2022-06-30T17:59:59Z") == 0
 
 
-def test_carried_quota_sums_the_intervals_of_the_selected_revisions():
-    assert carried_quota_cents(ROWS, "2022-07-01T00:00:00Z") == 107
-    assert carried_quota_cents(ROWS, "2022-11-01T00:00:00Z") == 37
+def test_each_reading_sums_its_own_field_over_the_selected_revisions():
+    assert planned_quota_cents(ROWS, "2022-07-01T00:00:00Z") == 107
+    assert holder_quota_cents(ROWS, "2022-07-01T00:00:00Z") == 107
+    assert (
+        planned_quota_cents(ROWS, "2022-11-01T00:00:00Z") == 107
+    )  # constant in the year
+    assert holder_quota_cents(ROWS, "2022-11-01T00:00:00Z") == 37
 
 
 def test_at_any_cutoff_each_seat_quarter_has_exactly_one_selected_revision():

@@ -21,7 +21,6 @@ def test_the_synthetic_assumptions_are_named_as_such():
     for assumption in (
         "over-assignment",
         "quota ramp",
-        "departure relief",
         "planned quota",
         "unmatched",
     ):
@@ -36,6 +35,26 @@ def test_the_reading_rule_and_the_deferred_measures_are_stated():
     assert "quota_over" in text
 
 
+def test_quota_stays_on_the_seat_and_the_two_readings_are_stated():
+    text = section()
+    assert "departure relief" not in text
+    for phrase in (
+        "stays on the seat",
+        "frozen",
+        "team obligation",
+        "individual obligation",
+        "`PlannedQuotaCents`",
+        "`HolderQuotaCents`",
+        "`UnstaffedQuotaCents`",
+        "`RampGapCents`",
+        "`ExcessAssignedCents`",
+        "Promotion is not modeled",
+        "no calibration",
+        "re-plans",
+    ):
+        assert phrase in text, phrase
+
+
 def test_the_ledger_text_says_who_is_absent_and_the_departure_policy_is_explicit():
     from engine.harness.contract.schemas import SCHEMAS
 
@@ -44,5 +63,5 @@ def test_the_ledger_text_says_who_is_absent_and_the_departure_policy_is_explicit
     assert "left on or before the plan date" in docs[0]
     assert "left on or before the plan date" in docs[2]
     for text in docs[:2]:
-        assert "every later quarter of the plan year" in text
-        assert "attainment" in text and "carried quota" in text
+        assert "end of the plan year" in text or "plan year" in text
+        assert "unstaffed" in text

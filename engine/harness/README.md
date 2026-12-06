@@ -88,19 +88,48 @@ value moved; `tests/contract_layer_baseline.py` ignores them by design.
 | Object, key | What a row is | What null means |
 |---|---|---|
 | `QuotaSeat`, `SeatId` | A seat of the plan date's ledger: an employee that day, a requisition open that day, or a hire the plan added, with its `SourceKey` (person id, requisition id, or `PLAN-AE-<segment>`), exact `PlannedStart` (the plan date for an employee) and `Team`, which gives a vacant seat a manager for rollups. Never inferred from the finished roster or from headcount differences; someone who left on or before the plan date, or a requisition opened later, is not in it (an employee at the plan date who departs afterward is in it). | Not nullable. |
-| `QuotaPlan`, `Id` | One segment-quarter: the plan's bookings target, the over-assignment, the ramp schedule, the base quota of a fully ramped seat (frozen at the plan date, rounded to $5,000) and the assigned total of revision 1, reported beside the target and not forced to equal it. Base quota = target x (1 + over-assignment) / weighted seat-quarters, where a seat's weight is its quota-ramp-weighted days over the quarter's days (the extension's own weight, independent of the plan's ramped-heads figure). | `BaseQuotaCents` null: no seat had any weight that quarter, so there is no base quota (stated, not zero). |
+| `QuotaPlan`, `Id` | One segment-quarter: the plan's bookings target, the over-assignment, the ramp schedule, the base quota of a fully ramped seat (frozen at the plan date, rounded to $5,000) and the assigned total of revision 1's planned cents (the team obligation), reported beside the target and not forced to equal it. Base quota = target x (1 + over-assignment) / weighted seat-quarters, where a seat's weight is its quota-ramp-weighted days over the quarter's days (the extension's own weight, independent of the plan's ramped-heads figure). | `BaseQuotaCents` null: no seat had any weight that quarter, so there is no base quota (stated, not zero). |
 | `QuotaAssignment`, `Id` | One interval of one **revision** of one seat for one quarter. A revision is the whole interval schedule of that seat-quarter and replaces the earlier one. Revision 1 is recorded at the plan date; a later revision is appended on the day an event is known: a requisition hire's start, a departure's last day (the people extract shows the end date that day), a backfill's start (matched to its predecessor's seat on that day only). Earlier revisions are never altered and stay in every later extract. | `PersonId` null: the seat is vacant in that interval. |
 
-**Reading rule.** Quota at a cutoff: for each seat-quarter take the latest revision recorded at or before the cutoff and sum its intervals (`quotas.latest_revision_rows`). Revision 1 is "as planned";
-the latest known is "as carried". An extract on a date holds only revisions recorded by that date,
+**Reading rule.** Quota at a cutoff: for each seat-quarter take the latest revision recorded at or before the cutoff and sum its intervals (`quotas.latest_revision_rows`). Revision 1 is the plan as first recorded;
+the latest known is the plan as staffed. An extract on a date holds only revisions recorded by that date,
 so a departure is invisible in every row recorded before its last day.
+
+**Quota stays on the seat.** In real organizations quota does not drop to zero when a rep
+leaves: the team number stays and the manager covers and backfills. A seat's plan-date allocation
+(its planned start, planned ramp and base rate) is frozen for the plan year, per day, before any
+revision: later revisions only repartition the days by who holds the seat, so the planned cents of
+a seat-quarter are identical in every revision (rounding never moves them). Each
+`QuotaAssignment` interval carries `PlannedQuotaCents` (the frozen allocation over its dates),
+`HolderQuotaCents` (the holder's own quota under the tenure ramp; zero with no holder),
+`UnstaffedQuotaCents` (the planned amount when nobody holds the seat), `RampGapCents` (planned
+minus holder when occupied and positive: a holder still ramping, or hired later or slower than
+planned), `ExcessAssignedCents` (holder minus planned when positive, for example an earlier start
+than planned), and the planned and holder ramp percentages (`PlannedRampPct`, `HolderRampPct`). On
+every row, exactly in cents: planned = holder + unstaffed + ramp gap - excess assigned. There is no
+single "quota" column; each reading names its field. Two readings: the **team obligation** is the
+sum of planned (constant in the plan year; `quotas.planned_quota_cents`), the
+**individual obligation** is the sum of holder (`quotas.holder_quota_cents`). Unstaffed and ramp gap are the
+cost of attrition and of hiring later or slower than planned.
+
+Knowledge is unchanged: a departure is recorded at 17:00 on the last employed day, the seat is
+vacant from the next day and projected so to the end of the plan year until a backfill is known; a
+backfill is recorded on its start day; before a recording the incumbent runs through. The planned
+amounts are visible throughout; their staffing split is not (a departure is invisible in every row
+recorded before it). `quota_problems` checks the identity on every row and that each seat-quarter's
+planned total in every revision equals revision 1's.
+
+**Promotion is not modeled.** Moving a person out of an AE seat changes who sells, which would
+move existing simulated data; a label that changed nothing would misstate the mechanism.
+
+**Two ramps.** The quota ramp (tenure steps, below) and the simulation's productivity ramps are
+different stated policies. Attainment during ramp reflects both; no calibration between them is claimed.
 
 **Synthetic assumptions (ours, not measurements).** Every number in this list is a synthetic assumption of ours. The over-assignment (one whole percent per
 company, drawn between 10 and 30); the quota ramp (tenure days 1 to 30 at 0 percent, 31 to 90 at 50,
 after that 100; the seat-holder's own start, restarting for a backfill); the $5,000 rounding;
-departure relief (a seat is empty and carries zero from the day after a departure, for the rest of that quarter and for every later quarter of the plan year, until a backfill is matched; so carried quota falls, and attainment against carried quota rises mechanically, when a rep leaves); zero quota before a planned start; and the
-planned quota carried by a planned seat still unfilled after its planned start, so unfilled plan
-seats show as unattained quota. A hire that matches no seat (a requisition opened after the plan
+the staffing rules below; and zero quota before a planned start.
+A hire that matches no seat (a requisition opened after the plan
 date, a backfill of someone who left before it) has no quota in this version and is counted as
 unmatched, never placed in a convenient vacancy. A plan-added seat stays vacant: the simulation
 hires nobody under its key. A requisition that is later cancelled stays a vacant seat with its
@@ -111,8 +140,9 @@ and nothing that forecasts reads it.
 
 **Not built here.** Attainment (bookings credited at the first recorded win against carried quota as
 known at a cutoff) is a definition for the later Pipeline page: no attainment measure, query or
-screen exists yet. Not in this version: mid-year management changes, territories, accelerators,
-BDR quotas, stored manager quotas.
+screen exists yet. Not in this version: a manager closing deals for an empty seat, mid-year re-plans,
+account redistribution as a quota event, territories, accelerators, BDR quotas, stored manager
+quotas (a manager's number is a reading of `PersonManager`, not a quota object).
 
 ## Notes for the generator builder
 

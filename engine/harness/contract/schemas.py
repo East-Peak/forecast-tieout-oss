@@ -781,7 +781,7 @@ _OBJECTS = [
             F(
                 "AssignedTotalCents",
                 "cents",
-                "Sum of revision 1 of the segment's seats for the quarter, reported beside the target and not forced to equal it",
+                "Sum of PlannedQuotaCents of revision 1 of the segment's seats for the quarter (the team obligation, constant in the plan year), reported beside the target and not forced to equal it",
             ),
             F("RecordedAt", "datetime", "The plan date"),
         ),
@@ -816,7 +816,41 @@ _OBJECTS = [
             ),
             F("EffectiveFrom", "date", "First day of the interval"),
             F("EffectiveTo", "date", "Last day of the interval (inclusive)"),
-            F("QuotaCents", "cents", "Quota carried by the interval, whole cents"),
+            F(
+                "PlannedQuotaCents",
+                "cents",
+                "The seat's frozen plan-date allocation over the interval's days, whole cents; the sum over a seat-quarter is the same in every revision. Team obligation = the sum of this",
+            ),
+            F(
+                "HolderQuotaCents",
+                "cents",
+                "The holder's own quota under the tenure ramp from their start; zero when the seat has no holder. Individual obligation = the sum of this",
+            ),
+            F(
+                "UnstaffedQuotaCents",
+                "cents",
+                "The planned amount when the seat has no holder in the interval; else zero",
+            ),
+            F(
+                "RampGapCents",
+                "cents",
+                "Planned minus holder when the seat is occupied and the difference is positive (a holder still ramping, or hired later than planned)",
+            ),
+            F(
+                "ExcessAssignedCents",
+                "cents",
+                "Holder minus planned when positive (for example a holder who started earlier than planned)",
+            ),
+            F(
+                "PlannedRampPct",
+                "int",
+                "Whole percent of a full quota the plan allocated for these days (the plan-date holder's or the planned start's ramp)",
+            ),
+            F(
+                "HolderRampPct",
+                "int",
+                "Whole percent of a full quota the holder carries under the tenure ramp; zero with no holder",
+            ),
             F(
                 "Basis",
                 "string",
@@ -827,7 +861,11 @@ _OBJECTS = [
         "Quota assignments as revisions. A revision is the complete interval schedule of one seat for one quarter and replaces the earlier revision whole. "
         "To read quota at a cutoff, take for each seat-quarter the latest revision recorded at or before the cutoff and sum its intervals; earlier revisions stay, so revision 1 (as planned) and the latest known (as carried) are both readable. "
         "An extract holds only revisions recorded by its date: a departure is invisible in every row recorded before its last day. "
-        "Synthetic policies: vacant before a planned start carries zero; a planned seat still vacant after its planned start carries its planned quota; after a departure the seat carries zero (departure relief) for the rest of that quarter and for every later quarter of the plan year until a backfill is matched to its predecessor's seat on the backfill's start day, when the ramp restarts; so carried quota falls, and attainment against carried quota rises mechanically, when a rep leaves. "
+        "Exact identity on every row, in cents: PlannedQuotaCents = HolderQuotaCents + UnstaffedQuotaCents + RampGapCents - ExcessAssignedCents. "
+        "Quota stays on the seat: a seat's plan-date allocation (its planned start, planned ramp and base rate) is frozen for the plan year, so the planned cents of a seat-quarter are the same in every revision and the team obligation (the sum of planned) is constant in the year. Later revisions only repartition the days by who holds the seat; "
+        "unstaffed quota and ramp gap are the cost of attrition and of hiring later or slower than planned, and the individual obligation is the sum of holder quota. "
+        "Synthetic policies: a seat before its planned start carries zero; a departure is recorded on the last employed day and the seat is unstaffed from the next day through the end of the plan year until a backfill is matched to its predecessor's seat on the backfill's start day, when the holder's ramp restarts; before that the incumbent runs through. "
+        "The quota ramp and the simulation's productivity ramps are different stated policies, with no calibration claimed. Promotion is not modeled. "
         "A hire that matches no seat has no quota. Absent from an estate means quotas are unavailable.",
     ),
 ]

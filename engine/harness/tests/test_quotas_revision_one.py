@@ -23,7 +23,8 @@ def shape(rs):
             r["PersonId"],
             r["EffectiveFrom"],
             r["EffectiveTo"],
-            r["QuotaCents"],
+            r["PlannedQuotaCents"],
+            r["HolderQuotaCents"],
             r["Basis"],
         )
         for r in rs
@@ -39,7 +40,7 @@ def test_a_ramped_employee_carries_the_base_for_the_whole_quarter():
     )
     assert plan["BaseQuotaCents"] == 108_000_000  # 900,000 dollars x 1.20 over one seat
     assert shape(rows(b, "P-006", "FY22-Q3")) == [
-        ("P-006", "2022-08-01", "2022-10-31", 108_000_000, "full")
+        ("P-006", "2022-08-01", "2022-10-31", 108_000_000, 108_000_000, "full")
     ]
 
 
@@ -48,15 +49,15 @@ def test_a_requisition_seat_is_vacant_ramping_from_its_planned_start_not_its_act
     # REQ-002 planned 2022-07-01: tenure day 31 is 2022-07-31, day 91 is 2022-09-29
     got = shape(rows(b, "REQ-002", "FY22-Q3"))
     assert got[0][:3] == (None, "2022-08-01", "2022-09-28")
-    assert got[0][4] == "vacant" and got[0][3] > 0
-    assert got[1][:3] == (None, "2022-09-29", "2022-10-31") and got[1][4] == "vacant"
+    assert got[0][5] == "vacant" and got[0][3] > 0 and got[0][4] == 0
+    assert got[1][:3] == (None, "2022-09-29", "2022-10-31") and got[1][5] == "vacant"
 
 
 def test_a_plan_added_seat_is_zero_before_its_planned_start_then_carries_planned_quota():
     b = small_quotas()
     got = shape(rows(b, "PLAN-AE-SMB", "FY22-Q3"))
     # planned 2022-09-01: days 1 to 30 are 0 percent, so a zero vacant interval spans 08-01..09-30
-    assert got == [(None, "2022-08-01", "2022-09-30", 0, "vacant"), got[1]]
+    assert got == [(None, "2022-08-01", "2022-09-30", 0, 0, "vacant"), got[1]]
     assert got[1][:3] == (None, "2022-10-01", "2022-10-31") and got[1][3] > 0
 
 
@@ -78,14 +79,14 @@ def test_intervals_partition_the_quarter_and_the_seat_total_is_the_base_times_th
             for a, c in itertools.pairwise(days)
         )
     # a ramped employee seat and a seat that is vacant for the whole quarter on the plan
-    assert sum(r["QuotaCents"] for r in rows(b, "P-006", q.label)) == 108_000_000
+    assert sum(r["PlannedQuotaCents"] for r in rows(b, "P-006", q.label)) == 108_000_000
 
 
 def test_the_plan_reports_the_assigned_total_beside_the_target_and_never_forces_a_tie():
     b = small_quotas()
     for p in b.plans:
         total = sum(
-            r["QuotaCents"]
+            r["PlannedQuotaCents"]
             for r in b.assignments
             if r["Revision"] == 1
             and r["FiscalQuarter"] == p["FiscalQuarter"]

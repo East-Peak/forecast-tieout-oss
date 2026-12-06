@@ -3,7 +3,8 @@
 A quota is a plan-date assignment of a segment's new-business target to AE seats by fiscal quarter.
 Everything here is an annotation: it reads the finished roster only through what was knowable on
 each recording day, draws only from its own keyed stream, and gives no existing object a field or a
-row. The over-assignment, the ramp and the departure relief are synthetic assumptions of ours.
+row. The over-assignment and the ramp are synthetic assumptions of ours. A seat's plan-date allocation is
+frozen for the plan year (quota stays on the seat); revisions only repartition its days by holder.
 """
 
 import json
@@ -208,47 +209,91 @@ def known_stays(chain: list[Person], moment: str) -> list[Stay]:
     ]
 
 
-def day_labels(
+def planned_pcts(
     planned: int, stays: list[Stay], quarter: Quarter, ramp: tuple[tuple[int, int], ...]
-) -> list[tuple[str | None, int]]:
-    """For each day of the quarter, who holds the seat (None when vacant) and the percent of quota
-    it carries. A holder ramps from their own start. A vacancy is zero before the planned start and
-    after a departure (departure relief); a planned seat still unfilled after its planned start
-    carries its planned quota, ramping from the planned start."""
+) -> list[int]:
+    """The planned ramp percent of each day of the quarter, as known on the plan date: a known
+    holder ramps from their own start; a seat without one ramps from its planned start (zero before
+    it). These percents, and the cents allocated by them, are frozen for the plan year."""
     out = []
     for d in range(quarter.first.toordinal(), quarter.last.toordinal() + 1):
         holder = next(
             (s for s in stays if s.start <= d and (s.end is None or d <= s.end)), None
         )
-        if holder is not None:
-            out.append((holder.person_id, ramp_pct(d - holder.start + 1, ramp)))
-        elif d < planned or any(s.end is not None and s.end < d for s in stays):
-            out.append((None, 0))
-        else:
-            out.append((None, ramp_pct(d - planned + 1, ramp)))
+        out.append(ramp_pct(d - (holder.start if holder else planned) + 1, ramp))
     return out
 
 
-def weighted_pct_days(labels: list[tuple[str | None, int]]) -> int:
-    return sum(pct for _, pct in labels)
+def holder_labels(
+    stays: list[Stay], quarter: Quarter, ramp: tuple[tuple[int, int], ...]
+) -> list[tuple[str | None, int]]:
+    """For each day of the quarter, who holds the seat (None when vacant) and the holder's own
+    tenure-ramp percent (zero with no holder). A holder ramps from their own start."""
+    out = []
+    for d in range(quarter.first.toordinal(), quarter.last.toordinal() + 1):
+        holder = next(
+            (s for s in stays if s.start <= d and (s.end is None or d <= s.end)), None
+        )
+        out.append(
+            (holder.person_id, ramp_pct(d - holder.start + 1, ramp))
+            if holder
+            else (None, 0)
+        )
+    return out
+
+
+def weighted_pct_days(pcts: list[int]) -> int:
+    return sum(pcts)
+
+
+def frozen_allocation(planned_pct: list[int], total: int) -> list[int]:
+    """The seat-quarter's planned cents by day: `total` split exactly over the planned ramp
+    percents. Computed once, on the plan date; every later revision sums these same days, so
+    rounding never moves the planned cents of any day range."""
+    return split_exact(total, planned_pct)
 
 
 def schedule(
-    labels: list[tuple[str | None, int]], quarter: Quarter, base: int | None
+    planned: list[int],
+    planned_pct: list[int],
+    labels: list[tuple[str | None, int]],
+    quarter: Quarter,
+    base: int | None,
 ) -> list[dict]:
     """The complete interval schedule of one seat for one quarter: runs of one holder at one
-    percent, each with its share of the seat's quota (the total is exact in cents)."""
-    runs, first = [], quarter.first.toordinal()
-    for i, label in enumerate(labels):
-        if runs and runs[-1][0] == label:
-            runs[-1][2] = first + i
+    holder percent and one planned percent. Each interval sums the frozen planned cents of its
+    days and carries the holder's own quota beside it. Where the holder's percent equals the
+    planned percent the holder's cents are the planned cents of the day; elsewhere the holder's
+    rate is the base times the percent, split exactly over those days. Per interval, in cents:
+    planned = holder + unstaffed + ramp gap - excess assigned."""
+    n, first = len(labels), quarter.first.toordinal()
+    off = [
+        i
+        for i, (who, pct) in enumerate(labels)
+        if who is not None and pct != planned_pct[i]
+    ]
+    rest = (
+        _half_up(Fraction(base * sum(labels[i][1] for i in off), 100 * quarter.days))
+        if base is not None
+        else 0
+    )
+    split = dict(zip(off, split_exact(rest, [labels[i][1] for i in off]), strict=True))
+    holder = [
+        0 if who is None else split.get(i, planned[i])
+        for i, (who, _) in enumerate(labels)
+    ]
+    runs: list[list] = []
+    for i in range(n):
+        key = (*labels[i], planned_pct[i])
+        if runs and runs[-1][0] == key:
+            runs[-1][2] = i
         else:
-            runs.append([label, first + i, first + i])
-    total = seat_quota_cents(base, weighted_pct_days(labels), quarter.days)
-    shares = split_exact(total, [pct * (b - a + 1) for (_, pct), a, b in runs])
+            runs.append([key, i, i])
     out = []
-    for ((who, pct), a, b), cents in zip(runs, shares, strict=True):
-        whole = a == quarter.first.toordinal() and b == quarter.last.toordinal()
+    for (who, pct, ppct), a, b in runs:
+        plan = sum(planned[a : b + 1])
+        mine = sum(holder[a : b + 1])
+        whole = a == 0 and b == n - 1
         basis = (
             "vacant"
             if who is None
@@ -261,9 +306,15 @@ def schedule(
         out.append(
             {
                 "PersonId": who,
-                "EffectiveFrom": _iso(a),
-                "EffectiveTo": _iso(b),
-                "QuotaCents": cents,
+                "EffectiveFrom": _iso(first + a),
+                "EffectiveTo": _iso(first + b),
+                "PlannedQuotaCents": plan,
+                "HolderQuotaCents": mine,
+                "UnstaffedQuotaCents": plan if who is None else 0,
+                "RampGapCents": max(plan - mine, 0) if who is not None else 0,
+                "ExcessAssignedCents": max(mine - plan, 0),
+                "PlannedRampPct": ppct,
+                "HolderRampPct": pct,
                 "Basis": basis,
             }
         )
@@ -300,9 +351,13 @@ def build_quotas(
     seat_of = {x.pid: sid for sid, chain in chains.items() for x in chain}
     plan_moment = ts(plan_date.toordinal(), PLAN_SEC)
     plans, assignments, base_of, latest = [], [], {}, {}
+    frozen: dict[
+        tuple[str, str], tuple[list[int], list[int]]
+    ] = {}  # planned cents, pct
 
     def record(seat: Seat, q: Quarter, moment: str, labels):
-        rows = schedule(labels, q, base_of[seat.segment, q.label])
+        planned, ppct = frozen[seat.seat_id, q.label]
+        rows = schedule(planned, ppct, labels, q, base_of[seat.segment, q.label])
         shape = [tuple(r.values()) for r in rows]
         revision = latest.get((seat.seat_id, q.label), (0, None))
         if shape == revision[1]:
@@ -322,12 +377,12 @@ def build_quotas(
             )
 
     for q in quarters:
+        plan_stays = {
+            s.seat_id: known_stays(chains[s.seat_id], plan_moment) for s in seats
+        }
         first = {
-            s.seat_id: day_labels(
-                s.planned_start.toordinal(),
-                known_stays(chains[s.seat_id], plan_moment),
-                q,
-                ramp,
+            s.seat_id: planned_pcts(
+                s.planned_start.toordinal(), plan_stays[s.seat_id], q, ramp
             )
             for s in seats
         }
@@ -343,7 +398,14 @@ def build_quotas(
             )
             base_of[seg, q.label] = base
             for s in mine:
-                record(s, q, plan_moment, first[s.seat_id])
+                total = seat_quota_cents(
+                    base, weighted_pct_days(first[s.seat_id]), q.days
+                )
+                frozen[s.seat_id, q.label] = (
+                    frozen_allocation(first[s.seat_id], total),
+                    first[s.seat_id],
+                )
+                record(s, q, plan_moment, holder_labels(plan_stays[s.seat_id], q, ramp))
             plans.append(
                 {
                     "Id": f"QP-{q.label}-{seg}",
@@ -354,10 +416,7 @@ def build_quotas(
                     "RampSchedule": ramp_text(ramp),
                     "BaseQuotaCents": base,
                     "AssignedTotalCents": sum(
-                        r["QuotaCents"]
-                        for r in assignments
-                        if r["FiscalQuarter"] == q.label
-                        and r["SeatId"] in {s.seat_id for s in mine}
+                        sum(frozen[s.seat_id, q.label][0]) for s in mine
                     ),
                     "RecordedAt": plan_moment,
                 }
@@ -383,8 +442,7 @@ def build_quotas(
         for q in quarters:
             if q.last.isoformat() >= moment[:10]:
                 stays = known_stays(chains[sid], moment)
-                labels = day_labels(seat.planned_start.toordinal(), stays, q, ramp)
-                record(seat, q, moment, labels)
+                record(seat, q, moment, holder_labels(stays, q, ramp))
     return QuotaBuild(
         tuple(seats),
         tuple(plans),
@@ -411,9 +469,20 @@ def latest_revision_rows(assignments, cutoff: str) -> list[dict]:
     ]
 
 
-def carried_quota_cents(assignments, cutoff: str) -> int:
-    """Quota carried at a cutoff: the sum of the selected revisions' intervals."""
-    return sum(r["QuotaCents"] for r in latest_revision_rows(assignments, cutoff))
+def _sum_reading(assignments, cutoff: str, field: str) -> int:
+    return sum(r[field] for r in latest_revision_rows(assignments, cutoff))
+
+
+def planned_quota_cents(assignments, cutoff: str) -> int:
+    """The team obligation at a cutoff: the planned cents of the selected revisions. The planned
+    cents of a seat-quarter never change in a plan year, so this is the same at every cutoff."""
+    return _sum_reading(assignments, cutoff, "PlannedQuotaCents")
+
+
+def holder_quota_cents(assignments, cutoff: str) -> int:
+    """The individual obligation at a cutoff: the holders' own quota in the selected revisions
+    (zero for a vacant interval)."""
+    return _sum_reading(assignments, cutoff, "HolderQuotaCents")
 
 
 def quota_problems(
@@ -423,7 +492,9 @@ def quota_problems(
     complete schedule: its intervals lie inside the quarter, follow each other without overlap or
     gap, and cover it. A person's interval lies within their employment as known at the revision's
     own recording moment: not before their recorded start, not after an end already recorded, and
-    not cut short by an end that was not yet recorded (a leak of the future)."""
+    not cut short by an end that was not yet recorded (a leak of the future). Every interval obeys
+    planned = holder + unstaffed + ramp gap - excess assigned, in exact cents, and every revision
+    of a seat-quarter has the planned total of revision 1 (the allocation is frozen)."""
     by_pid = {x.pid: x for x in people}
     quarter = {q.label: q for q in quarters}
     groups: dict[tuple[str, str, int], list[dict]] = {}
@@ -448,6 +519,26 @@ def quota_problems(
             z = date.fromisoformat(r["EffectiveTo"]).toordinal()
             if a < q.first.toordinal() or z > q.last.toordinal() or z < a:
                 problems.append(f"{tag}: interval outside the quarter")
+            parts = [
+                r[k]
+                for k in (
+                    "PlannedQuotaCents",
+                    "HolderQuotaCents",
+                    "UnstaffedQuotaCents",
+                    "RampGapCents",
+                    "ExcessAssignedCents",
+                )
+            ]
+            if min(parts) < 0:
+                problems.append(f"{tag}: a negative quota amount")
+            if r["PlannedQuotaCents"] != parts[1] + parts[2] + parts[3] - parts[4]:
+                problems.append(
+                    f"{tag}: planned is not holder + unstaffed + gap - excess"
+                )
+            if r["PersonId"] is None and (parts[1] or parts[3] or parts[4]):
+                problems.append(f"{tag}: a vacant interval carries holder quota")
+            if r["PersonId"] is not None and parts[2]:
+                problems.append(f"{tag}: an occupied interval carries unstaffed quota")
             if a <= covered:
                 problems.append(f"{tag}: intervals overlap")
             elif a > covered + 1:
@@ -476,6 +567,13 @@ def quota_problems(
         got = sorted(r for s, f, r in groups if (s, f) == (seat, label))
         if got != list(range(1, len(got) + 1)):
             problems.append(f"{seat} {label}: revisions {got} are not 1, 2, 3...")
+        planned = {
+            n: sum(r["PlannedQuotaCents"] for r in groups[seat, label, n]) for n in got
+        }
+        if any(total != planned.get(1) for total in planned.values()):
+            problems.append(
+                f"{seat} {label}: planned total moves between revisions {planned}"
+            )
     return problems
 
 

@@ -51,10 +51,15 @@ def test_quota_assignment_fields_revision_rule_and_null_meaning():
     s = SCHEMAS["QuotaAssignment"]
     assert [f.name for f in s.fields] == [
         "Id", "SeatId", "FiscalQuarter", "Revision", "RecordedAt", "PersonId",
-        "EffectiveFrom", "EffectiveTo", "QuotaCents", "Basis",
+        "EffectiveFrom", "EffectiveTo", "PlannedQuotaCents", "HolderQuotaCents",
+        "UnstaffedQuotaCents", "RampGapCents", "ExcessAssignedCents",
+        "PlannedRampPct", "HolderRampPct", "Basis",
     ]  # fmt: skip
+    assert "QuotaCents" not in [f.name for f in s.fields]  # the single reading is gone
     assert s.field("PersonId").nullable and "vacant" in s.field("PersonId").doc
     assert s.field("SeatId").ref == "QuotaSeat"
     assert s.field("Basis").choices == ("full", "ramping", "prorated", "vacant")
     assert "latest revision recorded at or before" in s.doc
-    assert "departure relief" in s.doc and "Synthetic policies" in s.doc
+    assert "departure relief" not in s.doc and "Synthetic policies" in s.doc
+    assert "frozen" in s.doc and "Promotion is not modeled" in s.doc
+    assert "PlannedQuotaCents = HolderQuotaCents + UnstaffedQuotaCents" in s.doc
