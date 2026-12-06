@@ -204,6 +204,8 @@ jobs:
       - name: Tests (slice ${{ matrix.slice }} of 6)
         env:
           SLICE: ${{ matrix.slice }}
+          # The session's one document build with sensitivity reruns shares them across the runner's cores.
+          FT_JOBS: "4"
         run: |
           mapfile -t files < <(ls engine/harness/tests/test_*.py | LC_ALL=C sort | awk -v s="$SLICE" '(NR - 1) % 6 == s')
           printf '%s test files in this slice\n' "${#files[@]}"

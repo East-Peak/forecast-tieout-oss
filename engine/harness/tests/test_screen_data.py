@@ -3,6 +3,7 @@
 import copy
 import dataclasses
 import json
+import os
 from collections import Counter
 from datetime import date
 from types import SimpleNamespace
@@ -1372,9 +1373,11 @@ def test_a_reused_best_state_is_a_valid_witness_only_if_it_reports_best():
 
 @pytest.fixture(scope="session")
 def seed_one_document():
-    """The one seed-one build of the session, with the sensitivity runs (the only one that runs them)."""
+    """The one seed-one build of the session, with the sensitivity runs (the only one that runs them).
+    `FT_JOBS` worker processes share the reruns; unset, the build is serial. The document is the same."""
     root = generated_dir(CompanyParams.for_variant("demand_limited"), 1)
-    return screen_data.build(root, "demand_limited", 1, sensitivity=True)
+    jobs = screen_data.resolve_jobs(None, os.environ, 1)
+    return screen_data.build(root, "demand_limited", 1, sensitivity=True, jobs=jobs)
 
 
 def test_seed_one_carries_the_family_sensitivity_with_its_checks_passing(
