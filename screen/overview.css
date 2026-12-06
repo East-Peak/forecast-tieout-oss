@@ -72,10 +72,11 @@
 .ov-wk .up { justify-content: flex-end; }
 .ov-wk i { display: block; width: 100%; }
 .ov-wk .up i { border-radius: var(--radius-bar) var(--radius-bar) 0 0; }
+/* a week cut off by the window edge: the same colors, hatched */
+.ov-wk.cut i { background-image: repeating-linear-gradient(135deg, var(--paper) 0 2px, transparent 2px 5px) !important; outline: 1px dashed var(--ink-3); outline-offset: -1px; }
 .ov-wk:hover, .ov-wk:focus-visible { background: var(--hover) !important; }
 .ov-months, .ov-ends { position: relative; height: 16px; font-size: var(--fs-caption); line-height: var(--lh-caption); color: var(--ink-3); }
 .ov-months span, .ov-ends span { position: absolute; white-space: nowrap; }
-.ov-foot { margin: 0; font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-3); max-width: 820px; }
 /* the drawer */
 .ov-note.warn { color: var(--behind-text); }
 .ov-lh { margin: 14px 0 0; font: 600 var(--text-body) var(--sans); font-variant-numeric: tabular-nums; }

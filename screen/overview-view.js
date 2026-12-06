@@ -1,5 +1,5 @@
 // The Overview page and its drawer, laid out. Every figure, label and tip comes from overview-model.js.
-import { headline, tiles, burnUp, forecastWalk, weekly, walks, notes } from "./overview-model.js";
+import { headline, tiles, burnUp, forecastWalk, weekly, walks } from "./overview-model.js";
 import { esc, head, renderTable, methodBlock } from "./drawer.js";
 
 /** A mark: a button that shows its tip on hover and focus, and opens its drawer. `data-key` brings focus back on close. */
@@ -52,25 +52,25 @@ function walkColumns(w, height, idOf, cls = "") {
 
 function forecastWalkHtml(doc) {
   const w = forecastWalk(doc);
-  return `<section class="ov-card"><div class="ov-head"><h2>What the forecast is made of</h2><span class="ov-sub">Full-year bookings, from booked to plan</span></div>
+  return `<section class="ov-card"><div class="ov-head"><h2>What the forecast is made of</h2><span class="ov-sub">Booked to plan, full year</span></div>
     <div role="group" aria-label="What the forecast is made of, from booked to plan">${walkColumns(w, 170, (c) => `wf:${c.id}`, "long")}</div>${w.note ? `<div class="ov-sub warn">${esc(w.note)}</div>` : ""}</section>`;
 }
 
 function weeklyHtml(doc) {
   const w = weekly(doc);
   const cols = w.weeks
-    .map((x) => mark(x.id, x.tip, x.label, "ov-wk", "", `<span class="up"><i style="height:${x.createdPx.toFixed(1)}px;background:var(--series-2)"></i></span><span class="dn"><i style="height:${x.wonPx.toFixed(1)}px;background:var(--peak)"></i><i style="height:${x.lostPx.toFixed(1)}px;background:var(--line-strong)"></i></span>`))
+    .map((x) => mark(x.id, x.tip, x.label, `ov-wk${x.cut ? " cut" : ""}`, "", `<span class="up"><i style="height:${x.createdPx.toFixed(1)}px;background:var(--series-2)"></i></span><span class="dn"><i style="height:${x.wonPx.toFixed(1)}px;background:var(--peak)"></i><i style="height:${x.lostPx.toFixed(1)}px;background:var(--line-strong)"></i></span>`))
     .join("");
   const l = w.line;
   const pts = l.points.map((p) => `${(p.x * 7.6).toFixed(1)},${(p.y * 0.8).toFixed(1)}`).join(" ");
   const gap = l.points.length > 1 ? l.points[1].x - l.points[0].x : 100;
   const dots = l.points.map((p) => mark(p.id, p.tip, p.label, `ov-band ahead${p.peak ? " peak" : ""}`, `left:${pct(p.x - gap / 2)};width:${pct(gap)};--y:${pct(p.y)}`)).join("");
   const align = (x) => (x < 12 ? "left:0" : x > 88 ? "right:0" : `left:${pct(x)};transform:translateX(-50%)`);
-  return `<section class="ov-card"><div class="ov-head"><h2>Pipeline build by week</h2><span class="ov-sub">${esc(notes(doc).weekly)}</span>
+  return `<section class="ov-card"><div class="ov-head"><h2>Pipeline build by week</h2><span class="ov-sub">Deals per week</span>
     <span class="ov-key"><span><i class="ov-sw" style="background:var(--series-2)"></i>Created</span><span><i class="ov-sw" style="background:var(--peak)"></i>Won</span><span><i class="ov-sw" style="background:var(--line-strong)"></i>Lost</span></span></div>
     <div role="group" aria-label="${esc(w.aria)}"><div class="ov-weeks">${cols}</div></div>
     <div class="ov-months">${w.months.map((m) => `<span style="left:${pct(m.x)}">${esc(m.text)}</span>`).join("")}</div>
-    <div class="ov-head"><h3>Open pipeline at each week end</h3><span class="ov-sub">Face value of every open deal, unweighted</span><span class="ov-now">${esc(l.now)}</span></div>
+    <div class="ov-head"><h3>Open pipeline at each week end</h3><span class="ov-sub">Unweighted face value</span><span class="ov-now">${esc(l.now)}</span></div>
     <div class="ov-plot line" role="group" aria-label="${esc(l.aria)}"><svg viewBox="0 0 760 80" preserveAspectRatio="none" aria-hidden="true"><polyline class="ov-act" vector-effect="non-scaling-stroke" points="${pts}"/></svg>${dots}</div>
     <div class="ov-ends">${l.labels.map((x) => `<span style="${align(x.x)}">${esc(x.text)}</span>`).join("")}</div></section>`;
 }
@@ -88,8 +88,7 @@ function walksHtml(doc) {
 export function overviewHtml(doc, { accuracyHref = "scorecard.html" } = {}) {
   const h = headline(doc);
   return `<main class="page overview"><h1>${esc(h.text)}</h1>${h.explanation ? `<p class="ov-why">${esc(h.explanation)}</p>` : ""}
-    ${tilesHtml(doc)}${burnUpHtml(doc, accuracyHref)}${forecastWalkHtml(doc)}${weeklyHtml(doc)}${walksHtml(doc)}
-    <p class="ov-foot">${esc(notes(doc).footnote)}</p></main>`;
+    ${tilesHtml(doc)}${burnUpHtml(doc, accuracyHref)}${forecastWalkHtml(doc)}${weeklyHtml(doc)}${walksHtml(doc)}</main>`;
 }
 
 /** One list of deals: its title, a line only where the table needs one (a mismatch, deals with no amount), then the table (or None). */

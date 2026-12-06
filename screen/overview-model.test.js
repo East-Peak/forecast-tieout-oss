@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { headline, tiles, burnUp, forecastWalk, weekly, walks, drawerFor, openDealsTie, notes, plain, SHORT_CAUSE, dealResolver } from "./overview-model.js";
+import { headline, tiles, burnUp, forecastWalk, weekly, walks, drawerFor, openDealsTie, plain, SHORT_CAUSE, dealResolver } from "./overview-model.js";
 
 const doc = JSON.parse(readFileSync(new URL("./data/demand_limited_1.json", import.meta.url)));
 import { fmtMillions as fmtM } from "./model.js";
@@ -60,7 +60,7 @@ test("the four tiles carry the document's figures, signs and tones", () => {
   assert.deepEqual([t[1].label, t[1].value, t[1].delta, t[1].tone, t[1].note], ["Forecast, full year", "$12.20M", "−10% vs plan", "behind", "Plan $13.57M"]);
   assert.deepEqual([t[2].label, t[2].value, t[2].delta, t[2].tone, t[2].note], ["Won deals to date", "212", "+52% vs plan to date", "ahead", "Plan to date 140"]);
   assert.deepEqual([t[3].label, t[3].value, t[3].delta, t[3].tone], ["Open, CRM close date Aug 1 to Oct 31", "$4.73M", "123 deals", "neutral"]);
-  assert.match(t[3].note, /^Unweighted face value\. Plan left for those months \$3\.74M$/);
+  assert.match(t[3].note, /^Plan left \$3\.74M$/);
   for (const x of t) assert.ok(x.tip.length > 20, `${x.id} has a rule on hover`);
 });
 
@@ -69,9 +69,9 @@ test("the open-pipeline tile says plan met when nothing is left, and drops the p
   assert.ok(met.length === 2);
   const slim = { ...doc, funnel: { ...doc.funnel, rows: structuredClone(doc.funnel.rows.filter((r) => r.level === "total")) } };
   for (const m of slim.funnel.rows[0].cells.bookings.monthly) if (m.month >= "2025-08" && m.month <= "2025-10") m.plan = 0;
-  assert.match(tiles(slim)[3].note, /Plan met for those months$/);
+  assert.match(tiles(slim)[3].note, /^Plan met$/);
   for (const m of slim.funnel.rows[0].cells.bookings.monthly) m.plan = null;
-  assert.equal(tiles(slim)[3].note, "Unweighted face value. No plan for those months");
+  assert.equal(tiles(slim)[3].note, "No plan");
 });
 
 // ---- burn-up ----------------------------------------------------------------------------------------
@@ -140,8 +140,8 @@ test("the forecast walk lists booked, open, not yet created, reopening, forecast
   assert.deepEqual(w.columns.map((c) => c.id), ["booked", "open", "new", "reopen", "forecast", "gap", "plan"]);
   assert.deepEqual(w.columns.map((c) => c.label), ["Booked", "Deals open today", "Deals not yet created", "Lost deals reopening", "Forecast", "Short of plan", "Plan"]);
   assert.deepEqual(w.columns.map((c) => c.text), ["$5.82M", "+$2.84M", "+$3.50M", "+$0.03M", "$12.20M", "$1.37M", "$13.57M"]);
-  assert.equal(w.columns[1].sub, "Expected from 151 open deals, $7.50M face value");
-  for (const c of w.columns) assert.ok(c.tip.length > 15 && c.aria.includes(c.label), c.id);
+  assert.equal(w.columns[1].sub, "151 open deals, $7.50M face value");
+  for (const c of w.columns) assert.ok(c.tip.length > 10 && c.aria.includes(c.label), c.id);
 });
 
 test("ties: the steps add up to the forecast, and the forecast plus the gap is the plan", () => {
@@ -265,7 +265,7 @@ test("two walks, this quarter and next, from the document's bridges in its own o
   const [now, next] = walks(doc);
   assert.equal(now.title, "This quarter: May 1 to Jul 31");
   assert.equal(next.title, "Next quarter: Aug 1 to Oct 31");
-  assert.equal(now.sub, "Open face value with a CRM close date in the quarter, from Apr 30 to Jul 31");
+  assert.equal(now.sub, "Open face value by CRM close date, change from Apr 30 to Jul 31");
   assert.deepEqual(now.columns.map((c) => c.id), ["opening", "new", "won", "lost", "close_date_out", "reopened", "closing"]);
   assert.deepEqual(now.columns.map((c) => c.text), ["$5.30M", "+$0.26M", "−$1.95M", "−$1.89M", "−$0.19M", "+$0.14M", "$1.67M"]);
   assert.equal(now.columns[4].label, "Close date moved out");
@@ -277,10 +277,11 @@ test("two walks, this quarter and next, from the document's bridges in its own o
   assert.equal(next.columns.at(-1).sub, "123 deals");
 });
 
-test("the walk colors: totals gray, won green, lost red, new and reopened blue, the rest orange", () => {
+test("the walk colors: totals gray (red for a closing balance past its quarter), won green, lost red, new and reopened blue, the rest orange", () => {
   const [now, next] = walks(doc);
   const color = (w) => Object.fromEntries(w.columns.map((c) => [c.id, c.color]));
-  assert.deepEqual(color(now), { opening: "#8b9a92", new: "#4fa5c6", won: "#42c17e", lost: "#e23b37", close_date_out: "#f48d2f", reopened: "#4fa5c6", closing: "#8b9a92" });
+  assert.deepEqual(color(now), { opening: "#8b9a92", new: "#4fa5c6", won: "#42c17e", lost: "#e23b37", close_date_out: "#f48d2f", reopened: "#4fa5c6", closing: "#e23b37" });
+  assert.equal(color(next).closing, "#8b9a92");
   assert.equal(color(next).close_date_in, "#f48d2f");
 });
 
@@ -312,8 +313,11 @@ test("causes the demo does not have are drawn in the document's order, and an un
 
 test("a walk says what it adds: late deals in a closed quarter, and the plan beside the next one's forecast", () => {
   const [now, next] = walks(doc);
-  assert.deepEqual(now.foot, ["23 deals worth $1.67M still carry a close date in a quarter that ended on Jul 31."]);
-  assert.deepEqual(next.foot, ["Plan for the quarter is $3.74M. The forecast expects $3.24M to book in it."]);
+  assert.deepEqual(now.foot, []);
+  assert.deepEqual(next.foot, ["Plan $3.74M · forecast $3.24M"]);
+  const late = now.columns.at(-1);
+  assert.deepEqual([late.sub, late.color], ["23 deals, past close date", "#e23b37"], "a quarter that has ended shows its leftover deals as a miss");
+  assert.notEqual(next.columns.at(-1).color, "#e23b37");
   const d = { ...doc, history: { ...doc.history, bridges: structuredClone(doc.history.bridges) } };
   d.history.bridges[0].bridge.without_amount = { opening: 0, closing: 2, deals: ["a", "b"] };
   assert.match(walks(d)[0].foot.join(" "), /2 deals have no amount and are left out of the dollar figures/);
@@ -445,12 +449,18 @@ test("the other columns give their figures and the document's definition; a colu
   assert.equal(drawerFor(doc, "week:1999-01-01"), null);
 });
 
-test("the footnote uses the document's own basis strings", () => {
-  const n = notes(doc);
-  assert.ok(n.footnote.startsWith(`Synthetic company. History is ${doc.history.basis}.`));
-  assert.ok(n.footnote.includes(`A bridge is ${doc.history.bridge_basis.split(". ")[0]}.`));
-  assert.ok(n.footnote.includes("Won and lost are "));
-  assert.ok(n.weekly.includes("Monday to Sunday"));
+test("the bridge definition the page footer carried is in every quarter-walk drawer's method", () => {
+  for (const id of ["walk:0:opening", "walk:0:new", "walk:1:closing"]) {
+    const method = drawerFor(doc, id).method.join(" ");
+    assert.match(method, /change in the balance of open face value with a CRM close date in the quarter, between two dates/i, id);
+    assert.match(method, /Won and lost are opening deals that closed/, id);
+  }
+});
+
+test("a week cut off by the window edge is marked, a whole week is not", () => {
+  const w = weekly(doc).weeks;
+  assert.deepEqual(w.map((x) => x.cut), w.map((x) => x.days < 7));
+  assert.ok(w.some((x) => x.cut) && w.some((x) => !x.cut));
 });
 
 // ---- readable words ----------------------------------------------------------------------------------------------
@@ -491,7 +501,6 @@ test("no drawer prints a backtick or a field name", () => {
     }
     for (const n of d.notes) assert.ok(/^[A-Z0-9$]/.test(n), `${id}: ${n}`);
   }
-  assert.ok(!/`/.test(notes(doc).footnote));
 });
 
 // ---- a missing plan is not a zero plan ----------------------------------------------------------------------------
@@ -533,8 +542,8 @@ test("a missing plan to date or won-deal plan says no plan in the drawers, not z
 test("a quarter whose plan is only partly stated has no plan, and says so", () => {
   const d = withFigures({ actual: 582440000, forecast: 1219956147, plan: 1357436600, planToDate: 525172192 });
   planMonths(d).find((m) => m.month === "2025-08").plan = null;
-  assert.equal(tiles(d)[3].note, "Unweighted face value. No plan for those months");
-  assert.deepEqual(walks(d)[1].foot, ["No plan for the quarter. The forecast expects $3.24M to book in it."]);
+  assert.equal(tiles(d)[3].note, "No plan");
+  assert.deepEqual(walks(d)[1].foot, ["No plan · forecast $3.24M"]);
 });
 
 // ---- a walk that does not reconcile says so -------------------------------------------------------------------
@@ -564,7 +573,7 @@ test("a year with nothing booked or forecast still draws, with no NaN", () => {
 });
 
 test("the reopening column says it is for deals already lost", () => {
-  assert.equal(forecastWalk(doc).columns.find((c) => c.id === "reopen").sub, "Lost deals expected to reopen and win");
+  assert.equal(forecastWalk(doc).columns.find((c) => c.id === "reopen").sub, "Lost, then reopened and won");
 });
 
 test("plain removes only the document's own field aliases in parentheses", () => {

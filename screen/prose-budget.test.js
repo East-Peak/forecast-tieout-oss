@@ -10,19 +10,20 @@ const DRAWER_WORDS = 25;
 const BLOCK_CHARS = 90;
 const DISCLOSURE_WORDS = 60;
 /** A reliability warning, kept as written: the forecast carries no range. */
-const EXEMPT = ["No range is shown around the forecast. How far it has missed before is on Forecast accuracy."];
+const EXEMPT = /<div class="ov-sub">No range is shown around the forecast\. How far it has missed before is on <a [^>]*>Forecast accuracy<\/a>\.<\/div>/;
 
 /** A word is a token with letters and no digit: figures, dates and amounts are not prose. */
-const words = (t) => t.split(/\s+/).filter((w) => /[A-Za-z]/.test(w) && !/\d/.test(w)).length;
+const DATE = /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2}(?:, \d{4})?/g;
+const words = (t) => t.replace(DATE, "").split(/\s+/).filter((w) => /[A-Za-z]/.test(w) && !/\d/.test(w)).length;
 const rawWords = (t) => t.split(/\s+/).filter(Boolean).length;
 const strip = (html) => html.replace(/<div class="dhead">[\s\S]*?<\/button><\/div>/, "").replace(/<(table|svg|h[1-3])\b[\s\S]*?<\/\1>/g, "").replace(/<details[\s\S]*?<\/details>/g, "");
 const texts = (html) => html.split(/<[^>]*>/).map((t) => unescape(t).trim()).filter(Boolean);
 /** The runs of six or more words a reader sees outside tables, charts and closed disclosures. */
-const prose = (html) => texts(strip(html)).filter((t) => words(t) >= 6 && !EXEMPT.includes(t));
+const prose = (html) => texts(strip(html)).filter((t) => words(t) >= 6);
 const disclosures = (html) => [...html.matchAll(/<details[^>]*>([\s\S]*?)<\/details>/g)].map((m) => texts(m[1]).join(" "));
 
 /** The Overview page without its headline and the sentence under it. */
-const pageBody = (html) => html.replace(/<h1>[\s\S]*?<\/h1>/, "").replace(/<p class="ov-why">[\s\S]*?<\/p>/, "");
+const pageBody = (html) => html.replace(EXEMPT, "").replace(/<h1>[\s\S]*?<\/h1>/, "").replace(/<p class="ov-why">[\s\S]*?<\/p>/, "");
 const digitless = (s) => s.replace(/\d[\d,.]*/g, "#");
 
 test("the Overview page keeps its prose under 40 words, no block over 90 characters", () => {

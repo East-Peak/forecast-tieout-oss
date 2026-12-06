@@ -142,14 +142,14 @@ export function tiles(doc) {
   const next = quarters(doc)[quarterRoles(doc).next];
   if (!next) return out.map(oneLine);
   const q = quarterPlan(doc, next.quarter);
-  const left = q.left === null ? "No plan for those months" : q.left <= 0 ? "Plan met for those months" : `Plan left for those months ${fmtMillions(q.left)}`;
+  const left = q.left === null ? "No plan" : q.left <= 0 ? "Plan met" : `Plan left ${fmtMillions(q.left)}`;
   out.push({
     id: "pipeline",
     label: `Open, CRM close date ${fmtDate(next.quarter.start)} to ${fmtDate(next.quarter.end)}`,
     value: fmtMillions(next.bridge.closing.face_cents),
     delta: `${next.bridge.closing.count} deals`,
     tone: "neutral",
-    note: left ? `Unweighted face value. ${left}` : "Unweighted face value",
+    note: left,
     more: [`Full, unweighted value of every open deal with a CRM close date in ${next.quarter.label}, as of ${fmtDate(next.bridge.window.closing_date, true)}.`],
   });
   return out.map(oneLine);
@@ -296,26 +296,26 @@ function walkGeometry(cols) {
 /** The booked-to-plan walk of the full-year forecast, and the gap to plan, from the forecast's own composition. */
 export function forecastWalk(doc) {
   const c = doc.forecast_composition.Total;
-  const defs = c.definitions ?? {};
   const b = bookings(doc);
   const open = doc.history?.open_balance?.as_of ?? { count: doc.deals.open.length, face_cents: sum(doc.deals.open.map((d) => d.amount_cents ?? 0)) };
   const steps = [
-    { id: "booked", label: "Booked", cents: c.closed_to_date_cents, total: true, color: "#123d2b", sub: `Closed won by ${fmtDate(doc.funnel.window.as_of)}`, tip: lead(defs.closed_to_date_cents ?? "Bookings of the fiscal year's months closed by the as-of date.") },
-    { id: "open", label: "Deals open today", cents: c.from_open_deals_cents, color: "#4fa5c6", sub: `Expected from ${open.count} open deals, ${fmtMillions(open.face_cents)} face value`, tip: lead(defs.from_open_deals_cents ?? "Expected bookings this fiscal year from the deals open at the as-of date.") },
-    { id: "new", label: "Deals not yet created", cents: c.from_future_pipeline_not_yet_created_cents, color: "#f48d2f", sub: "Depends on future pipeline", tip: "Expected bookings this fiscal year from deals not yet created at the as-of date." },
-    { id: "reopen", label: "Lost deals reopening", cents: c.from_lost_deals_reopening_cents, color: "#c16bc6", sub: "Lost deals expected to reopen and win", tip: "Expected bookings this fiscal year from deals lost before the as-of date that reopen and win.", more: ["Deals open today are counted separately."] },
+    { id: "booked", label: "Booked", cents: c.closed_to_date_cents, total: true, color: "#123d2b", sub: `Closed won by ${fmtDate(doc.funnel.window.as_of)}` },
+    { id: "open", label: "Deals open today", cents: c.from_open_deals_cents, color: "#4fa5c6", sub: `${open.count} open deals, ${fmtMillions(open.face_cents)} face value` },
+    { id: "new", label: "Deals not yet created", cents: c.from_future_pipeline_not_yet_created_cents, color: "#f48d2f", sub: "Depends on future pipeline" },
+    { id: "reopen", label: "Lost deals reopening", cents: c.from_lost_deals_reopening_cents, color: "#c16bc6", sub: "Lost, then reopened and won", more: ["Deals open today are counted separately."] },
   ];
   const itemized = sum(steps.map((s) => s.cents));
   const rest = b.forecast - itemized;
-  if (rest !== 0) steps.push({ id: "unitemized", label: "Unexplained difference", cents: rest, color: GRAY, sub: "In the forecast, not in the breakdown", tip: "The forecast less the listed parts. This is the amount the breakdown does not explain." });
+  if (rest !== 0) steps.push({ id: "unitemized", label: "Unexplained difference", cents: rest, color: GRAY, sub: "In the forecast, not in the breakdown", tip: "Forecast less the listed parts" });
   const cols = [];
   let run = 0;
   for (const s of steps) {
-    cols.push({ ...s, from: s.total ? 0 : run, to: run + s.cents, kind: s.total ? "total" : "step", text: s.total ? fmtMillions(s.cents) : fmtSignedMillions(s.cents), tone: "neutral" });
+    const text = s.total ? fmtMillions(s.cents) : fmtSignedMillions(s.cents);
+    cols.push({ ...s, from: s.total ? 0 : run, to: run + s.cents, kind: s.total ? "total" : "step", text, tone: "neutral", tip: s.tip ?? `${s.label}: ${text}` });
     run += s.cents;
   }
   const signed = isNumber(b.plan) ? b.plan - b.forecast : null;
-  cols.push({ id: "forecast", label: "Forecast", cents: b.forecast, from: 0, to: b.forecast, total: true, kind: "total", color: "#123d2b", text: fmtMillions(b.forecast), sub: "Full year", tone: "neutral", tip: rest === 0 ? "Booked to date plus the expected bookings from the three parts before it." : `The full-year forecast. The parts before it leave ${fmtMillions(Math.abs(rest))} unexplained.` });
+  cols.push({ id: "forecast", label: "Forecast", cents: b.forecast, from: 0, to: b.forecast, total: true, kind: "total", color: "#123d2b", text: fmtMillions(b.forecast), sub: "Full year", tone: "neutral", tip: rest === 0 ? "Booked to date plus the three expected parts" : `The parts before it leave ${fmtMillions(Math.abs(rest))} unexplained.` });
   if (signed !== null) {
     const short = signed > 0;
     cols.push({
@@ -333,7 +333,7 @@ export function forecastWalk(doc) {
       sub: short ? "Plan less forecast" : "Forecast less plan",
       tip: `${short ? "The plan exceeds the forecast" : signed === 0 ? "The forecast equals the plan" : "The forecast exceeds the plan"} by ${fmtMillions(Math.abs(signed))}. Plan ${fmtMillions(b.plan)}, forecast ${fmtMillions(b.forecast)}.`,
     });
-    cols.push({ id: "plan", label: "Plan", cents: b.plan, from: 0, to: b.plan, total: true, kind: "total", color: GRAY, text: fmtMillions(b.plan), sub: "Full year", tone: "neutral", tip: `Plan: ${plain(b.plan_note ?? "the year's bookings plan.").replace(/^./, (ch) => ch.toLowerCase())}` });
+    cols.push({ id: "plan", label: "Plan", cents: b.plan, from: 0, to: b.plan, total: true, kind: "total", color: GRAY, text: fmtMillions(b.plan), sub: "Full year", tone: "neutral", tip: `Plan: ${fmtMillions(b.plan)}` });
   }
   const { columns, zero } = walkGeometry(cols);
   return {
@@ -367,6 +367,7 @@ export function weekly(doc) {
       start: w.start,
       end: w.end,
       days: w.days,
+      cut: w.days < 7,
       created: w.admissions,
       won: w.won,
       lost: w.lost,
@@ -430,7 +431,8 @@ export const SHORT_CAUSE = {
   unexplained: "Unexplained",
 };
 
-const CAUSE_COLOR = { won: "#42c17e", lost: "#e23b37", new: "#4fa5c6", reopened: "#4fa5c6" };
+const MISS = "#e23b37";
+const CAUSE_COLOR = { won: "#42c17e", lost: MISS, new: "#4fa5c6", reopened: "#4fa5c6" };
 const MOVES_COLOR = "#f48d2f"; // close-date moves, amount causes and anything else the document lists
 const LEFT_BY_CLOSING = "Opening deals that closed between the walk's two dates, valued at their amount on record at the opening date rather than booked dollars.";
 
@@ -475,11 +477,12 @@ export function walks(doc) {
       });
       run += c.cents;
     }
-    cols.push({ id: "closing", label: `At ${day(b.window.closing_date)}`, cents: b.closing.face_cents, from: 0, to: b.closing.face_cents, total: true, kind: "total", color: GRAY, text: fmtMillions(b.closing.face_cents), sub: plural(b.closing.count, "deal", "deals"), tip: `At ${day(b.window.closing_date)}: ${plural(b.closing.count, "deal", "deals")}, ${fmtMillions(b.closing.face_cents)}` });
+    // deals still carrying a close date in a quarter that has ended are the quarter's misses: the column says so
+    const late = q.quarter.end <= as && b.closing.count > 0;
+    cols.push({ id: "closing", label: `At ${day(b.window.closing_date)}`, cents: b.closing.face_cents, from: 0, to: b.closing.face_cents, total: true, kind: "total", color: late ? MISS : GRAY, text: fmtMillions(b.closing.face_cents), sub: late ? `${plural(b.closing.count, "deal", "deals")}, past close date` : plural(b.closing.count, "deal", "deals"), tip: `At ${day(b.window.closing_date)}: ${plural(b.closing.count, "deal", "deals")}, ${fmtMillions(b.closing.face_cents)}` });
     const plan = quarterPlan(doc, q.quarter);
     const foot = [];
-    if (q.quarter.end <= as && b.closing.count > 0) foot.push(`${plural(b.closing.count, "deal", "deals")} worth ${fmtMillions(b.closing.face_cents)} still carry a close date in a quarter that ended on ${day(q.quarter.end)}.`);
-    if (q.quarter.start > as) foot.push(`${plan.plan === null ? "No plan for the quarter." : `Plan for the quarter is ${fmtMillions(plan.plan)}.`} The forecast expects ${fmtMillions(plan.forecast)} to book in it.`);
+    if (q.quarter.start > as) foot.push(`${plan.plan === null ? "No plan" : `Plan ${fmtMillions(plan.plan)}`} · forecast ${fmtMillions(plan.forecast)}`);
     const noAmount = (b.without_amount?.opening ?? 0) + (b.without_amount?.closing ?? 0);
     if (noAmount) foot.push(`${plural(Math.max(b.without_amount.opening, b.without_amount.closing), "deal", "deals")} have no amount and are left out of the dollar figures.`);
     const { columns, zero } = walkGeometry(cols);
@@ -489,32 +492,13 @@ export function walks(doc) {
       id: `walk:${i}`,
       quarter: q.quarter,
       title,
-      sub: `Open face value with a CRM close date in the quarter, from ${day(b.window.opening_date)} to ${day(b.window.closing_date)}`,
+      sub: `Open face value by CRM close date, change from ${day(b.window.opening_date)} to ${day(b.window.closing_date)}`,
       zero,
       columns: columns.map((c) => ({ ...c, drawerId: `walk:${i}:${c.id}`, aria: `${c.fullLabel ?? c.label} ${c.text}, ${c.sub}` })),
       foot,
       ties: cols[0].cents + sum(cols.filter((c) => c.kind === "step").map((c) => c.signed)) === b.closing.face_cents,
     };
   });
-}
-
-// ---- the page's own words ---------------------------------------------------------------------------
-
-/** The weekly chart's subtitle and the footnote on basis, in the document's own strings where it has them. */
-export function notes(doc) {
-  const h = doc.history ?? {};
-  const bridge = h.bridge_basis ?? "";
-  const wonLost = /Won and lost[^.:]*/.exec(bridge);
-  const footnote = [
-    doc.meta.synthetic ? "Synthetic company." : "",
-    h.basis ? `History is ${h.basis}.` : "",
-    bridge ? `A bridge is ${bridge.split(". ")[0]}.` : "",
-    wonLost ? `${wonLost[0]}.` : "",
-  ].filter(Boolean).join(" ");
-  return {
-    weekly: `Deals per week (${h.week_rule ?? "weeks end on Sunday"}). Created above the line, won and lost below.`,
-    footnote,
-  };
 }
 
 // ---- drawers -----------------------------------------------------------------------------------------
@@ -552,9 +536,6 @@ export function plain(text) {
   const cap = s.charAt(0).toUpperCase() + s.slice(1);
   return /[.!?]$/.test(cap) ? cap : `${cap}.`;
 }
-
-/** The first sentence of a document definition as tip text: the tip leads, the drawer keeps the rest. */
-const lead = (text) => plain(String(text).split(/\.\s/)[0]);
 
 /**
  * A drawer's descriptor. `notes` and `warnings` are the few short lines shown with the figures (a warning is a mismatch
@@ -736,7 +717,7 @@ function figuresDrawer(doc, id) {
   const figures = {
     new: { boxes: expected, notes: ["No records to list: these deals have not been created."], method: [defs.from_future_pipeline_not_yet_created_cents] },
     reopen: { boxes: expected, notes: ["The forecast books this from lost deals as a group, so no deal rows are listed."], method: [defs.from_lost_deals_reopening_cents] },
-    unitemized: { boxes: [box("Not itemized", col.text)], method: [col.tip] },
+    unitemized: { boxes: [box("Not itemized", col.text)], method: ["The forecast less the listed parts. This is the amount the breakdown does not explain."] },
     forecast: { boxes: w.columns.filter((x) => x.kind !== "gap" && x.id !== "plan" && x.id !== "forecast").map((x) => box(x.label, x.text)).concat(box("Forecast", fmtMillions(b.forecast))), notes: w.reconciled ? [] : [w.note], method: w.reconciled ? ["The forecast is booked to date plus the expected bookings from the parts before it. Each part is defined in its own column."] : [] },
     gap: { boxes: gapFigures, method: [b.plan_note ? `Plan basis: ${b.plan_note}.` : "", `The gap is the plan less the forecast, ${planBox(b.plan)} less ${fmtMillions(b.forecast)}.`] },
     plan: { boxes: [box("Plan", planBox(b.plan)), box("Plan to date", planBox(b.plan_to_date)), box("Plan basis", b.plan_basis ?? "not stated")], method: [b.plan_note, "The plan is the sum of the monthly plans. Plan to date covers the months closed by the as-of date."] },
