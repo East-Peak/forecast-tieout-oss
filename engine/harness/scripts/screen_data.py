@@ -163,9 +163,9 @@ SIZE_DEFINITIONS = {
 SIZE_ROW_BASIS = "each row is one deal won in the window, in the segment and source it was in at the close, at the amount in effect at the close, as known at the as-of date"
 EXPECTED_BY_DEAL_BASIS = "each open deal's chance of winning in the months of the fiscal year still ahead, and the expected bookings from it. Expected bookings are that chance in each month times the amount the forecast books, which is the recorded amount at the booked-to-recorded ratio of the deal's segment and source. Both are split into the current sales attempt and the path where the deal is lost, reopens and wins. A chance of ever winning is left out because the forecast's horizon ends before every deal has resolved, so it would rest on the assumed tail"
 DEAL_DEFINITIONS = {
-    "closed_won": "every deal won in the fiscal year to the as-of date, in the lane it held at the close; amount_cents is the latest amount recorded by the knowledge time, which the snapshot counts; amount_at_close_cents is the amount in effect at the close, which the deal size estimate books; recorded_amount_cents is the amount on record at the last monthly landmark before the close, null when the deal was not open at one",
-    "open": "every deal open at the as-of date; amount_cents is the amount on record by the knowledge time, null (with amount: unavailable) when none is recorded; win_probability_fiscal_year and expected_cents_fiscal_year are the expectation run's chance that the deal books a win in the months of the fiscal year still ahead and the cents that books, either in its current selling spell (the *_current_spell_* keys) or after the run loses it, it reopens and wins (the *_after_reopen_* keys; the total is their sum); expected_uses_lane_average_size is true where the engine books the lane's expected deal size because no amount is recorded",
-    "reconciliation": "closed_won_rows_cents counts wins in months closed by the as-of date and reconciles to the grid's closed to date; wins in the open month are reported apart",
+    "closed_won": "every deal won in the fiscal year to the as-of date, in the segment and source it held at the close. Amount (amount_cents) is the latest amount recorded by the as-of date, which the snapshot counts. Amount at close (amount_at_close_cents) is the amount in effect at the close, which the deal size estimate books. Recorded amount (recorded_amount_cents) is the amount on record at the last monthly landmark before the close, null when the deal was not open at one",
+    "open": "every deal open at the as-of date. Amount (amount_cents) is the amount on record by the as-of date, null (with amount: unavailable) when none is recorded. The fiscal-year win probability and expected cents are the forecast's chance that the deal books a win in the months of the fiscal year still ahead, and the cents that books. They are given for the current sales attempt (the current-spell keys) and for the path where the forecast loses the deal, it reopens and wins (the after-reopen keys), and the total is their sum. The lane-average-size flag is true where the engine books the expected deal size of the deal's segment and source because no amount is recorded",
+    "reconciliation": "the closed-won rows total (closed_won_rows_cents) counts wins in months closed by the as-of date and reconciles to the grid's closed to date. Wins in the open month are reported apart",
 }
 FORECAST_RANGE_REASON = "the forecast is an expected value, so the engine's simulation quantiles are not part of the bridge"
 
@@ -250,7 +250,7 @@ def _without_dollars(item: Item) -> dict | None:
         "metric": item.metric,
         "plan_lane": item.plan_lane,
         "measures": [m for m, _ in missing],
-        "reason": "; ".join(dict.fromkeys(r for _, r in missing if r))
+        "reason": ". ".join(dict.fromkeys(r for _, r in missing if r))
         or "the run could not be built",
     }
 
@@ -298,7 +298,7 @@ def _parts(x, substituted: bool) -> dict:
     if substituted:
         why = {
             "state_against_phasing": "the freeze-evidence run was replaced by today's evidence, so this part also holds the refresh of unstated inputs",
-            "evidence_refresh_of_unstated_inputs": "the freeze-evidence run was replaced by today's evidence; the refresh is zero by construction, not measured",
+            "evidence_refresh_of_unstated_inputs": "the freeze run was replaced by today's estimates, so the refresh is zero by construction and was not measured",
         }
         for name, reason in why.items():
             parts[name] = {
@@ -499,7 +499,7 @@ def grid_blocks(b: GapBridge, book: dict) -> dict:
             "open_amount_cents": r["open_amount_known_cents"]
             if not missing
             else unavailable(
-                f"{missing} open deal(s) have no recorded amount; the known amounts are in open_amount_known_cents"
+                f"{missing} open deal(s) have no recorded amount. The known amounts are in open_amount_known_cents"
             ),
             "open_amount_known_cents": r["open_amount_known_cents"],
             "open_deals_missing_amount": missing,
@@ -554,8 +554,8 @@ def estimator_block(lanes: list[dict] | None, **described) -> dict:
     return {
         "method": "aalen_johansen_cumulative_incidence",
         "pools_toward_parent": True,
-        "rate": "win incidence over win plus loss incidence at the last supported day, from creation",
-        "aggregation": "exposure-weighted average over the model lanes",
+        "rate": "win incidence divided by win plus loss incidence at the last supported day, counted from creation",
+        "aggregation": "exposure-weighted average over the segments and sources the model covers",
         **described,
         "by_model_lane": by_lane,
     }
@@ -680,7 +680,7 @@ def _cycle_block(item: Item, rows, window, lanes) -> dict:
             [_days(r) for r in rows if r["outcome"] == "won"], "won"
         ),
         "estimator": estimator_block(
-            lanes, rate="median day of the cumulative win incidence, from creation"
+            lanes, rate="median day of the cumulative win incidence, counted from creation"
         ),
         "row_basis": ROW_BASIS,
         "definitions": {**DEFINITIONS, **CYCLE_DEFINITIONS},
@@ -1380,10 +1380,10 @@ def attribute_deals(deals: dict, facts: dict | None) -> None:
         missing[name] = lost
     deals["definitions"] = {
         **deals["definitions"],
-        "region": "the catalog's region as of the deal's creation; the account's current country where none existed then (counted in facts.attribution.*.region_fallback_current); Unknown where the account has no country the rules place",
-        "owner": "closed_won: the owner at the close (the catalog's booking_owner); open: the owner on the as-of date",
-        "sourcing_rep": "the catalog's sourcing_person: the Salesforce user who sourced the deal, Unknown where none",
-        "campaign": "the campaign associated with the opportunity as known at the as-of date: its own, else its converted lead's earliest touch, which may postdate the opportunity's creation; None where neither; not the governed source attribution",
+        "region": "the catalog's region as of the deal's creation. Where none existed then, the account's current country is used, and those cases are counted in the attribution facts. Unknown where the account has no country the rules can place",
+        "owner": "for closed-won deals, the owner at the close (the catalog's booking owner). For open deals, the owner on the as-of date",
+        "sourcing_rep": "the Salesforce user who sourced the deal, from the catalog's sourcing person. Unknown where none",
+        "campaign": "the campaign associated with the opportunity as known at the as-of date. This is its own campaign, else its converted lead's earliest touch, which may postdate the opportunity's creation. None where neither exists. It is not the governed source attribution",
     }
     deals["rows_without_region_or_owner"] = missing
 
@@ -1887,7 +1887,7 @@ def _plan_sealed(cell: dict) -> bool:
     return cell.get("plan_scope") is not None and cell["plan"] is None
 
 
-NOT_SUMMED = "the parent's plan is a stated or derived target; the rows beneath carry plans implied by the plan's inputs, so they are not expected to sum"
+NOT_SUMMED = "the parent's plan is a stated or derived target, and the rows beneath carry plans implied by the plan's inputs, so they are not expected to sum"
 
 
 def _not_summed(parents: int) -> str:
@@ -2978,7 +2978,7 @@ def attach_close_dates(deals: dict, history: dict | None, as_of: date) -> None:
         row["close_date"] = known.get(row["id"])
     deals["definitions"] = {
         **deals["definitions"],
-        "close_date": "open: the deal's CRM close date as known at the as-of date, null where none is recorded; the open deals with a close date in a quarter are the deals behind that quarter's bridge closing population (less the deals with no known lane, which the forecast's open book leaves out)",
+        "close_date": "for open deals, the CRM close date as known at the as-of date, null where none is recorded. The open deals with a close date in a quarter are the deals behind that quarter's bridge closing population, less the deals with no known segment and source, which the forecast's open deals leave out",
     }
 
 

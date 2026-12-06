@@ -2014,7 +2014,7 @@ def test_seed_one_every_estimate_says_what_it_stands_on_and_the_source_level_rat
     assert paid["excluded"] == [
         {
             "lane": "Enterprise / Paid",
-            "reason": "no MQLs in the window: this lane's demand is not MQL-driven",
+            "reason": "no MQLs in the window, so this segment and source's demand is not MQL-driven",
         }
     ]
     assert paid["window"]["offers_per_mql_months"] == ["2024-06", "2025-05"]

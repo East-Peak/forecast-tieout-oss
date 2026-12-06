@@ -717,7 +717,7 @@ def test_forecast_composition_names_closed_open_deals_and_future_pipeline():
         ("from_reopen_expectation_cents", "from_open_deals_after_reopen_cents"),
     ):
         assert comp["Alpha"][old] == comp["Alpha"][new]
-        assert "deprecated" in comp["Total"]["definitions"][old]
+        assert "older name" in comp["Total"]["definitions"][old]
     defs = comp["Total"]["definitions"]
     assert "lost before the as-of date" in defs["from_lost_deals_reopening_cents"]
     assert "not yet created" in defs["from_future_pipeline_not_yet_created_cents"]
