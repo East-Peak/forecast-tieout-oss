@@ -13,6 +13,7 @@ const defined = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v 
 
 // each collection, read into one shape; a later collection fills in only what it knows
 const fromHistory = (r) => defined({ id: r.id, segment: r.segment, source: sourceName(r.source_lane), status: r.status, created: r.created, crmClose: r.close_date, amount: r.amount_cents });
+const fromEvidence = (r) => defined({ id: r.id, segment: r.source_lane.split(";")[0].split("=")[1], source: sourceName(r.source_lane), status: r.outcome, created: r.created, closed: r.closed, amount: r.amount_cents });
 const fromRecord = (r) => defined({ id: r.id, segment: r.segment, source: r.source, region: r.region, sourcing_rep: r.sourcing_rep, campaign: r.campaign, owner: r.owner, created: r.created, status: r.status, closed: r.closed, amount: r.amount_cents });
 const fromDeal = (kind) => (r) => defined({ ...r, kind, source: sourceName(r.source_lane), status: kind === "open" ? "open" : "won", crmClose: r.close_date, amount: r.amount_cents });
 
@@ -20,7 +21,7 @@ const lookups = new WeakMap();
 
 /**
  * `find(id)` returns the merged deal or null; it takes the hash's lower-case word as well as the id. Open and won deals
- * come from `deals`, and what the funnel's records and the history know fills in under them. A deal known only there is kind "other".
+ * come from `deals`, and what the funnel's records, the history and the evidence behind the plan's rates know fills in under them. A deal known only there is kind "other".
  */
 export function dealLookup(doc) {
   if (lookups.has(doc)) return lookups.get(doc);
@@ -29,6 +30,8 @@ export function dealLookup(doc) {
     const key = slug(record.id);
     byKey.set(key, { ...(byKey.get(key) ?? { kind: "other" }), ...read(record) });
   };
+  const evidence = [doc.evidence, ...Object.values(doc.evidence_by_item ?? {})].flatMap((e) => e?.deals ?? []);
+  for (const r of evidence) add(fromEvidence, r);
   for (const r of doc.history?.deal_index ?? []) add(fromHistory, r);
   for (const r of doc.funnel?.records?.opportunities ?? []) add(fromRecord, r);
   for (const r of doc.deals.closed_won) add(fromDeal("won"), r);

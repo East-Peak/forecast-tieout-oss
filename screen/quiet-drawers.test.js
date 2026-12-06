@@ -7,6 +7,10 @@ import { drawerFor, tiles, forecastWalk, burnUp, weekly, walks } from "./overvie
 import { ui, drawerModel, drawerHtml } from "./drawer.js";
 import { drawerFor as funnelDrawerFor } from "./funnel-model.js";
 import { resolvePeriod, hierarchyView } from "./period-model.js";
+import { dealLookup, dealView } from "./deal-model.js";
+import { dealDrawerHtml } from "./deal-view.js";
+import { dealsHtml } from "./views.js";
+import { emptyDeals } from "./deals-model.js";
 
 const at = (f) => new URL(`./data/${f}`, import.meta.url);
 const companies = JSON.parse(readFileSync(at("companies.json")));
@@ -134,4 +138,71 @@ test("a tip that is a single sentence of fact stays: name, count and amount, one
   assert.equal(walks(doc)[0].columns.find((c) => c.id === "won").tip, "Won: 60 deals, −$1.95M");
   const [booked] = tiles(doc);
   assert.equal(booked.tip, `${booked.label}: ${booked.value}, ${booked.note}`);
+});
+
+// ---- the deal drawer ----------------------------------------------------------------------------------
+
+/** A few deals of each kind, and each odd case the documents have: no amount, a passed close date, a reopen share, no recorded amount. */
+function sampleDeals(doc) {
+  const { open, closed_won: won } = doc.deals;
+  const known = new Set([...open, ...won].map((d) => d.id));
+  const pick = (list, n) => list.filter((_, i) => i % Math.ceil(list.length / n) === 0);
+  return [
+    ...pick(open, 25),
+    ...open.filter((d) => d.close_date < doc.funnel.window.as_of).slice(0, 3),
+    ...open.filter((d) => d.expected_cents_after_reopen_fiscal_year > 0).slice(0, 3),
+    ...open.filter((d) => d.expected_uses_lane_average_size).slice(0, 3),
+    ...pick(won, 15),
+    ...won.filter((d) => typeof d.recorded_amount_cents !== "number" || d.recorded_amount_cents !== d.amount_cents).slice(0, 4),
+    ...pick(doc.history.deal_index.filter((d) => !known.has(d.id)), 15),
+    ...doc.history.deal_index.filter((d) => d.status === "deleted"),
+    ...doc.funnel.records.opportunities.filter((r) => !known.has(r.id)).slice(0, 5),
+  ];
+}
+
+test("a deal drawer shows no block of prose over the limit outside its disclosure, closed and open", () => {
+  const long = new Map();
+  const kinds = new Set();
+  let seen = 0;
+  for (const { label, doc } of docs) {
+    for (const d of sampleDeals(doc)) {
+      for (const how of [false, true]) {
+        ui.how = how;
+        const view = dealView(doc, d.id);
+        kinds.add(view.kind);
+        const html = dealDrawerHtml(view, { title: "Forecast, All segments" });
+        seen++;
+        for (const b of visibleBlocks(html)) if (b.length > MAX_PROSE && !long.has(b)) long.set(b, `${label} ${d.id}: ${b.length} ${b.slice(0, 90)}`);
+      }
+    }
+  }
+  ui.how = false;
+  assert.deepEqual([...kinds].sort(), ["open", "other", "won"]);
+  assert.ok(seen > 300, `${seen} deal drawers swept`);
+  assert.deepEqual([...long.values()], []);
+});
+
+test("every deal in every deal table of every drawer and of the Deals page opens a deal drawer", () => {
+  let ids = 0;
+  const saved = ui.table;
+  for (const { label, doc } of docs) {
+    const find = dealLookup(doc);
+    const pages = ["closed", "open"].map((tab) => {
+      ui.page = { ...emptyDeals(), tab };
+      ui.table = { all: true };
+      return dealsHtml(doc);
+    });
+    ui.table = { all: true };
+    const htmls = [...pages, ...overviewDrawers(doc), ...funnelDrawers(doc)].map((x) => (typeof x === "string" ? x : x.html));
+    ui.table = saved;
+    for (const html of htmls) {
+      for (const m of html.matchAll(/data-deal-id="([^"]+)"/g)) {
+        ids++;
+        const id = unescape(m[1]);
+        assert.ok(find(id), `${label}: ${id} is in a deal table but not in the lookup`);
+        assert.ok(!dealView(doc, id).missing, id);
+      }
+    }
+  }
+  assert.ok(ids > 10000, `${ids} deal rows checked`);
 });
