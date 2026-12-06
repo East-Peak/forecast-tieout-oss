@@ -141,3 +141,11 @@ button.od-row:hover, button.od-row:focus-visible { background: var(--hover); }
 .od-win { display: flex; align-items: center; gap: 8px; }
 .od-wbar { display: block; width: 48px; height: 6px; background: var(--mist); border-radius: var(--radius-bar); flex: none; }
 .od-wbar i { display: block; height: 6px; background: var(--peak); border-radius: var(--radius-bar); }
+.od-line { display: flex; flex-direction: column; gap: 2px; }
+.od-line + .od-line { margin-top: 6px; }
+.od-line .ov-plot.line { margin-top: 0; }
+.od-selrule { stroke: var(--line-strong); stroke-dasharray: 3 3; }
+.od-line.count .ov-act { stroke: var(--series-2); }
+.od-line.count .ov-plot.line .ov-band::after { background: var(--series-2); }
+.od-line .ov-band { overflow: visible; }
+.od-row.mv { grid-template-columns: 110px minmax(0, 1fr) 76px 64px; }

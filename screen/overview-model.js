@@ -1,7 +1,7 @@
 // The Overview page's view model: the headline, the tiles, the charts' geometry and the drawers' figures.
 // Pure: no DOM, no I/O. Every number comes from the document; money is integer cents.
 import { fmtMillions, fmtSignedMillions, fmtDate, cellDrawer, listedDealsTable } from "./model.js";
-import { monthView } from "./overview-drawers-model.js";
+import { monthView, openWeekView } from "./overview-drawers-model.js";
 
 const MINUS = "−";
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -670,20 +670,25 @@ function weekDrawer(doc, end) {
 }
 
 function openPointDrawer(doc, date) {
+  const view = openWeekView(doc, date);
+  if (!view) return null;
   const p = doc.history.open_balance.weeks.find((x) => x.date === date);
-  if (!p) return null;
   const e = doc.history.open_balance.evidence_weeks?.find((x) => x.date === date);
+  const peak = p.face_cents === Math.max(...doc.history.open_balance.weeks.map((x) => x.face_cents));
   return base({
-    title: `Open pipeline at ${fmtDate(date, true)}`,
-    boxes: [
-      box("Open deals", String(p.count)),
-      box("Face value", fmtMillions(p.face_cents)),
-      ...(p.without_amount ? [box("Without an amount", String(p.without_amount))] : []),
-      ...(p.without_lane ? [box("Outside forecast coverage", `${p.without_lane}, ${fmtMillions(p.without_lane_face_cents)}`)] : []),
-      ...(e ? [box("Independent count", `${plural(e.count, "deal", "deals")}, ${fmtMillions(e.face_cents)}`)] : []),
+    kind: "openweek",
+    title: `Week ending ${fmtDate(date, true)}${peak ? ", the peak" : ""}`,
+    subtitle: "Open pipeline at each week end",
+    boxes: view.figures,
+    open: view,
+    method: [
+      firstSentences(doc.history.open_balance.basis, p.without_lane ? 2 : 1),
+      e ? firstSentences(doc.history.open_balance.evidence_basis) : "",
+      e ? `Independent count: ${dealsAnd(e.count, e.face_cents)}.` : "",
+      p.without_amount ? `${plural(p.without_amount, "open deal", "open deals")} without an amount.` : "",
+      p.without_lane ? `Outside forecast coverage: ${dealsAnd(p.without_lane, p.without_lane_face_cents)}.` : "",
+      "Deals open at past week ends are not listed.",
     ],
-    notes: ["Deals not listed for past week ends"],
-    method: [firstSentences(doc.history.open_balance.basis, p.without_lane ? 2 : 1), e ? firstSentences(doc.history.open_balance.evidence_basis) : ""],
   });
 }
 

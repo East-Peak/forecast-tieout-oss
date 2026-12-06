@@ -407,12 +407,17 @@ test("a week's drawer has its dates, counts and dollars, the open balance, the b
   assert.equal(d.table, null);
 });
 
-test("an open-pipeline point's drawer gives the balance, what is left out, and the evidence layer's own reading", () => {
+test("an open-pipeline week's drawer gives the balance against the week before; the independent count and what is left out are in its disclosure", () => {
   const d = drawerFor(doc, "open:2025-02-09");
+  assert.equal(d.kind, "openweek");
+  assert.equal(d.title, "Week ending Feb 9, 2025");
   assert.equal(box(d, "Open deals"), "141");
   assert.equal(box(d, "Face value"), "$6.65M");
-  assert.match(box(d, "Independent count"), /^\d+ deals, \$/);
-  assert.ok(d.method.includes(plain(doc.history.open_balance.basis.split(/\.\s+/)[0])) && d.notes.includes(HOLDS) && !d.notes.includes(NO_LIST));
+  assert.equal(d.boxes.length, 3);
+  assert.ok(!d.boxes.some((b) => b.label === "Independent count") && d.method.some((m) => /^Independent count: \d+ deals, \$/.test(m)));
+  assert.ok(d.method.includes(plain(doc.history.open_balance.basis.split(/\.\s+/)[0])) && d.method.includes("Deals open at past week ends are not listed."));
+  assert.deepEqual(d.notes, []);
+  assert.equal(drawerFor(doc, "open:2025-04-27").title, "Week ending Apr 27, 2025, the peak");
 });
 
 test("a walk column's drawer has its cause, deals, dollars, the basis, the precedence and its deal list", () => {

@@ -1,11 +1,11 @@
 // The Month, Open-pipeline-week and Forecast drawers' view models: every figure reconciles to the document, to the cent.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fmtMillions, fmtSignedMillions, fmtDollars } from "./model.js";
+import { fmtMillions, fmtSignedMillions, fmtDollars, fmtThousands } from "./model.js";
 import { decodeRoute, encodeRoute } from "./route.js";
 import { DEFAULT_DIMS } from "./orders.js";
 import { docs } from "./drawer-sweep.js";
-import { monthView } from "./overview-drawers-model.js";
+import { monthView, openWeekView } from "./overview-drawers-model.js";
 
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 const value = (r) => (r.closed ? r.actual_closed_cents : r.forecast_cents);
@@ -153,4 +153,91 @@ test("a month the forecast does not cover has no open-deal split, and an unknown
   assert.deepEqual(aug.figures.map((x) => x.label), ["Forecast for the month", "Against plan"]);
   assert.equal(aug.deals, null);
   assert.equal(monthView(docs[0].doc, "2031-01"), null);
+});
+
+// ---- the open-pipeline week drawer ---------------------------------------------------------------------
+
+const weeksOf = (doc) => doc.history.open_balance.weeks;
+
+test("the three figures are the week's open deals, face value and average deal, each against the week before, to the cent", () => {
+  for (const { label, doc } of docs) {
+    const wk = weeksOf(doc);
+    wk.forEach((w, i) => {
+      const v = openWeekView(doc, w.date);
+      const prev = wk[i - 1];
+      assert.deepEqual(v.figures.map((f) => f.label), ["Open deals", "Face value", "Average open deal"], label);
+      assert.equal(v.figures[0].text, String(w.count));
+      assert.equal(v.figures[1].text, fmtMillions(w.face_cents));
+      assert.equal(v.figures[1].cents, w.face_cents);
+      assert.equal(v.figures[2].text, fmtThousands(Math.round(w.face_cents / (w.count - w.without_amount))));
+      if (prev) {
+        const d = w.count - prev.count;
+        assert.equal(v.figures[0].note, d === 0 ? "No change on the week before" : `${d > 0 ? "+" : "−"}${Math.abs(d)} on the week before`);
+        assert.equal(v.figures[1].note, `${fmtSignedMillions(w.face_cents - prev.face_cents)} on the week before`);
+      } else assert.equal(v.figures[0].note, "First week shown");
+      assert.equal(v.figures[2].note, `${fmtThousands(Math.round(wk[0].face_cents / (wk[0].count - wk[0].without_amount)))} at ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(wk[0].date.slice(5, 7)) - 1]} ${Number(wk[0].date.slice(8))}`);
+    });
+  }
+});
+
+test("both small charts run over every week end, the selected week marked, each week a target for its own drawer", () => {
+  for (const { label, doc } of docs) {
+    const wk = weeksOf(doc);
+    const date = wk[Math.floor(wk.length / 2)].date;
+    const v = openWeekView(doc, date);
+    assert.deepEqual(v.charts.map((c) => c.label), ["Face value", "Open deals"], label);
+    for (const [c, key] of [[v.charts[0], "face_cents"], [v.charts[1], "count"]]) {
+      assert.equal(c.points.length, wk.length);
+      c.points.forEach((p, i) => {
+        assert.equal(p.id, `open:${wk[i].date}`);
+        assert.equal(p.value, wk[i][key]);
+        assert.equal(p.selected, wk[i].date === date);
+        assert.ok(p.x >= 0 && p.x <= 100 && p.y >= 0 && p.y <= 100, `${label} ${p.id}`);
+      });
+      assert.equal(c.points.filter((p) => p.selected).length, 1);
+      const hi = Math.max(...wk.map((w) => w[key]));
+      assert.equal(c.points.find((p) => p.value === hi).y, Math.min(...c.points.map((p) => p.y)), "higher is higher");
+    }
+  }
+  const flat = structuredClone(docs[0].doc);
+  for (const w of weeksOf(flat)) w.count = 7;
+  assert.ok(openWeekView(flat, weeksOf(flat)[2].date).charts[1].points.every((p) => p.y === 50));
+});
+
+test("what moved that week is the matching history week's created, won and lost, each opening that week's drawer", () => {
+  for (const { label, doc } of docs) {
+    for (const w of weeksOf(doc)) {
+      const v = openWeekView(doc, w.date);
+      const h = doc.history.weeks.find((x) => x.end === w.date);
+      assert.deepEqual(v.moved.map((m) => m.name), ["Created", "Won", "Lost"]);
+      assert.deepEqual(v.moved.map((m) => m.cents), [h.admissions_cents, h.won_cents, h.lost_cents], `${label} ${w.date}`);
+      assert.deepEqual(v.moved.map((m) => m.count), [h.admissions, h.won, h.lost]);
+      assert.deepEqual(v.moved.map((m) => m.text), [`+${fmtMillions(h.admissions_cents)}`, `−${fmtMillions(h.won_cents)}`, `−${fmtMillions(h.lost_cents)}`]);
+      assert.ok(v.moved.every((m) => m.id === `week:${w.date}`));
+      assert.equal(Math.max(...v.moved.map((m) => m.pct)), 100);
+    }
+  }
+});
+
+test("the deals created that week are the history's own admissions, largest first, and add up to the week's created dollars", () => {
+  for (const { label, doc } of docs) {
+    for (const w of weeksOf(doc)) {
+      const h = doc.history.weeks.find((x) => x.end === w.date);
+      const v = openWeekView(doc, w.date);
+      assert.deepEqual(v.created.rows.map((r) => r.id).sort(), h.deals.admissions.map((d) => d.id).sort(), `${label} ${w.date}`);
+      assert.equal(sum(v.created.rows.map((r) => r.cents ?? 0)), h.admissions_cents);
+      assert.deepEqual(v.created.rows.map((r) => r.cents ?? -1), [...v.created.rows.map((r) => r.cents ?? -1)].sort((a, b) => b - a));
+      assert.deepEqual(v.created.columns.map((c) => c.label), ["Opportunity", "Event", "Amount"]);
+    }
+  }
+});
+
+test("a week with no history entry or no deal list leaves those parts out, and an unknown week has no view", () => {
+  const doc = structuredClone(docs[0].doc);
+  const date = weeksOf(doc)[3].date;
+  doc.history.weeks.find((x) => x.end === date).deals = undefined;
+  assert.equal(openWeekView(doc, date).created, null);
+  doc.history.weeks = doc.history.weeks.filter((x) => x.end !== date);
+  assert.equal(openWeekView(doc, date).moved, null);
+  assert.equal(openWeekView(docs[0].doc, "2031-01-01"), null);
 });
