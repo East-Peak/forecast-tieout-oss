@@ -33,6 +33,17 @@
 .strip { position: relative; margin: 14px 22px 0; border-bottom: 1px solid var(--line-strong); }
 .strip .gl { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); }
 .strip .gl.zero { background: var(--ink-3); }
+/* the aim around zero, behind the rows, and the cell's average as a diamond on the top edge, clear of the tick labels */
+.strip .aim { position: absolute; top: 0; bottom: 0; background: var(--peak); opacity: 0.1; }
+.strip .avg { position: absolute; top: -5px; width: 8px; height: 8px; margin-left: -4px; transform: rotate(45deg); background: var(--peak); box-shadow: 0 0 0 1.5px var(--paper); z-index: 1; }
+.strip .avg.off { background: var(--behind); }
+/* under the range figure: the aim band on a 0 to 100% track and where the cell landed */
+.meter { position: relative; display: block; height: 4px; margin: 5px 0 4px; max-width: 150px; border-radius: var(--radius-bar); background: var(--line); }
+.meter .band { position: absolute; top: 0; bottom: 0; border-radius: var(--radius-bar); background: var(--peak); opacity: 0.28; }
+.meter .at { position: absolute; top: -3px; width: 2px; height: 10px; margin-left: -1px; background: var(--peak); }
+.meter .at.off { background: var(--behind); }
+.legend .key-aim { width: 12px; height: 10px; background: var(--peak); opacity: 0.18; }
+.legend .key-avg { width: 7px; height: 7px; transform: rotate(45deg); background: var(--peak); }
 .mrow { position: absolute; left: 0; right: 0; height: 9px; }
 .mrow:hover { background: var(--hover); }
 .mrow .rng { position: absolute; top: 4px; height: 1px; background: var(--ink-3); opacity: 0.55; }

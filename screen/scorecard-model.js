@@ -139,10 +139,13 @@ function cellView(c, meta, ctx) {
       text: `${c.range.inside} of ${c.range.n} inside`,
       width: `Average width: ${fmtPct(c.range.mean_width)} of bookings`,
       tone: share < lo || share > hi ? "bad" : "",
+      meter: { low: lo * 100, high: hi * 100, at: share * 100, off: share < lo || share > hi },
       title: `How often the outcome landed inside the forecast's range. The aim is ${Math.round(lo * 100)}% to ${Math.round(hi * 100)}% of companies.`,
     },
     bars,
     strip,
+    // the lean's aim around zero and the cell's average, on the strip's axis
+    aim: { low: at(-meta.bias_limit), high: at(meta.bias_limit), mean: at(lean), off: Math.abs(lean) > meta.bias_limit },
   };
 }
 

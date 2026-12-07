@@ -159,3 +159,12 @@ test("no sentence repeats across Forecast accuracy, Plan assumptions and Checks"
     assert.deepEqual([...seen].filter(([, p]) => p.size > 1).map(([s, p]) => `${[...p]}: ${s}`), [], label);
   }
 });
+
+test("Forecast accuracy draws its aims as marks: a lean band and average on each strip, a meter under each range figure", () => {
+  const html = accuracyHtml();
+  const cells = (html.match(/<div class="scell">/g) ?? []).length;
+  assert.ok(cells > 0);
+  assert.equal((html.match(/<i class="aim"/g) ?? []).length, cells);
+  assert.equal((html.match(/<i class="avg( off)?"/g) ?? []).length, cells);
+  assert.equal((html.match(/<span class="meter"/g) ?? []).length, cells);
+});

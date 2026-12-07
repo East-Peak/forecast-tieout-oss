@@ -9,9 +9,12 @@ export function topbar() {
   return `<header class="topbar"><div class="planpill">Forecast accuracy</div></header>`;
 }
 
-function figure(value, tone, title, sub = "") {
+const meter = (m) =>
+  `<span class="meter"><i class="band" style="left:${m.low}%;width:${m.high - m.low}%"></i><i class="at${m.off ? " off" : ""}" style="left:${m.at}%"></i></span>`;
+
+function figure(value, tone, title, sub = "", mark = "") {
   return `<div class="sfig"${title ? ` title="${esc(title)}"` : ""}>
-    <div class="value${tone === "bad" ? " bad" : ""}">${esc(value)}</div>
+    <div class="value${tone === "bad" ? " bad" : ""}">${esc(value)}</div>${mark}
     <div class="sub">${esc(sub)}</div>
   </div>`;
 }
@@ -26,7 +29,7 @@ function bars(list) {
     .join("")}</div>`;
 }
 
-function strip(marks, axis) {
+function strip(marks, axis, aim) {
   const grid = axis.ticks.map((t) => `<i class="gl${t.value === 0 ? " zero" : ""}" style="left:${t.left}%"></i>`).join("");
   const rows = marks
     .map(
@@ -36,7 +39,8 @@ function strip(marks, axis) {
     )
     .join("");
   const labels = axis.ticks.map((t) => `<span class="tl${t.value === 0 ? " zero" : ""}" style="left:${t.left}%">${esc(t.text)}</span>`).join("");
-  return `<div class="strip" style="height:${marks.length * ROW_PX + 2}px">${grid}${rows}</div><div class="ticks">${labels}</div>`;
+  const band = `<i class="aim" style="left:${aim.low}%;width:${aim.high - aim.low}%"></i><i class="avg${aim.off ? " off" : ""}" style="left:${aim.mean}%"></i>`;
+  return `<div class="strip" style="height:${marks.length * ROW_PX + 2}px">${band}${grid}${rows}</div><div class="ticks">${labels}</div>`;
 }
 
 function measureLabels(measures) {
@@ -50,10 +54,10 @@ function cellHtml(c, axis) {
     <div class="sfigs">
       ${figure(c.lean.text, c.lean.tone, "")}
       ${figure(c.miss.text, "", "")}
-      ${figure(c.range.text, c.range.tone, c.range.width, c.range.width)}
+      ${figure(c.range.text, c.range.tone, c.range.width, c.range.width, meter(c.range.meter))}
     </div>
     ${bars(c.bars)}
-    ${strip(c.strip, axis)}
+    ${strip(c.strip, axis, c.aim)}
   </div>`;
 }
 
@@ -81,6 +85,8 @@ function legend(v) {
     <span><i class="key-bar own"></i>forecast, average miss</span>
     <span><i class="key-bar other"></i>plan, run rate, weighted pipeline</span>
     <span title="Each row is one company. The dot is the forecast error and the bar is its range. Zero is the actual annual bookings."><i class="key-dot" style="background:var(--peak)"></i>each company: error and range</span>
+    <span><i class="key-aim"></i>aim</span>
+    <span><i class="key-avg"></i>average</span>
     ${v.misses.map((m) => `<span><i class="${m.mark === "range" ? "key-range" : "key-dot"}" style="background:var(--behind-text)"></i>${esc(m.text)}</span>`).join("")}
   </div>`;
 }

@@ -248,3 +248,18 @@ test("the marks of a miss are labeled from the limits in the data", () => {
     { mark: "range", text: "miss: range excludes outcome" },
   ]);
 });
+
+test("a cell carries the lean aim band and the average on the strip's axis", () => {
+  const v = buildScorecard(doc());
+  const c = v.rows[0].cells[1]; // lean 0.02, limit 0.03
+  const at = (x) => ((x + v.axis.max) / (2 * v.axis.max)) * 100;
+  assert.ok(Math.abs(c.aim.low - at(-0.03)) < 1e-9);
+  assert.ok(Math.abs(c.aim.high - at(0.03)) < 1e-9);
+  assert.ok(Math.abs(c.aim.mean - at(0.02)) < 1e-9);
+  assert.equal(c.aim.off, false);
+});
+
+test("the range figure carries a meter: the aim band and where the cell landed, in percent", () => {
+  const c = buildScorecard(doc()).rows[0].cells[1]; // 1 of 2 inside, band 65% to 95%
+  assert.deepEqual(c.range.meter, { low: 65, high: 95, at: 50, off: true });
+});
