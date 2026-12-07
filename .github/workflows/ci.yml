@@ -141,13 +141,23 @@ jobs:
               --out /tmp/tieout-report-plan/$c
           done
 
-  # Rebuilds the screen document on this image, the one place it is generated, and compares it with the committed
-  # file. The rebuilt file is uploaded either way, so a stale committed file is replaced from here, not from a laptop.
+  # Rebuilds each shipped screen document on this image and compares it with the committed file: one job per
+  # company in screen/data/companies.json. The rebuilt file is uploaded either way, so a stale committed file is
+  # replaced from here, not from a laptop.
   document:
     needs: changes
     if: needs.changes.outputs.document == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { variant: demand_limited, seed: 1 }
+          - { variant: capacity_constrained, seed: 9 }
+          - { variant: demand_limited, seed: 4 }
+    env:
+      DOC: ${{ matrix.variant }}_${{ matrix.seed }}.json
     steps:
       - uses: actions/checkout@v4
 
@@ -163,19 +173,19 @@ jobs:
       - name: Rebuild the screen document
         run: |
           mkdir -p "$RUNNER_TEMP/work" "$RUNNER_TEMP/out"
-          python -m engine.harness.scripts.screen_data --variant demand_limited --seed 1 \
-            --workdir "$RUNNER_TEMP/work" --sensitivity --jobs "$(nproc)" --out "$RUNNER_TEMP/out/demand_limited_1.json"
+          python -m engine.harness.scripts.screen_data --variant "${{ matrix.variant }}" --seed "${{ matrix.seed }}" \
+            --workdir "$RUNNER_TEMP/work" --sensitivity --jobs "$(nproc)" --out "$RUNNER_TEMP/out/$DOC"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: screen-document
-          path: ${{ runner.temp }}/out/demand_limited_1.json
+          name: screen-document-${{ matrix.variant }}_${{ matrix.seed }}
+          path: ${{ runner.temp }}/out/${{ matrix.variant }}_${{ matrix.seed }}.json
           retention-days: 3
 
       # Exact, except the commit the document names and floats within one part in a billion: two runners with
       # different processors disagree in the last bits.
       - name: The committed document is the rebuilt one
-        run: python -m engine.harness.scripts.document_same "$RUNNER_TEMP/out/demand_limited_1.json" screen/data/demand_limited_1.json
+        run: python -m engine.harness.scripts.document_same "$RUNNER_TEMP/out/$DOC" "screen/data/$DOC"
 
   # The harness: contract, evidence, catalog and planning model. Independent of the other jobs.
   # The suite is split by test file across six machines that run at once: every test file lands in exactly one
