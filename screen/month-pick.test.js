@@ -38,7 +38,61 @@ test("a chosen month presses its column and marks its row; the other kinds have 
   } finally {
     ui.month = null;
   }
-  for (const o of items.filter((x) => !byMonth.has(x.model.rowsKind))) assert.ok(!o.html.includes("pickmonth") && !o.html.includes("data-month-row"), o.id);
+  for (const o of items.filter((x) => !byMonth.has(x.model.rowsKind) && x.model.rowsKind !== "monthly_flow")) assert.ok(!o.html.includes("pickmonth") && !o.html.includes("data-month-row"), o.id);
+});
+
+test("monthly_flow drawers: one pressed-state button a month column, no month rows (its table is by source)", () => {
+  const flows = items.filter((d) => d.model.rowsKind === "monthly_flow");
+  assert.ok(flows.length >= 1);
+  for (const d of flows) {
+    assert.equal(d.model.chart.pick, true, d.id);
+    const n = d.model.chart.months.length;
+    assert.equal(count(d.html, /<button type="button" class="mc-col[^"]*" data-action="pickmonth"/g), n, d.id);
+    assert.ok(!d.html.includes("data-month-row") && count(d.html, /data-action="pickmonth"[^>]*aria-pressed="true"/g) === 0, `${d.id}: nothing chosen yet`);
+    const month = d.model.chart.months[1].month;
+    ui.month = month;
+    try {
+      const h = html(d.id).html;
+      assert.match(h, new RegExp(`data-action="pickmonth" data-month="${month}" data-key="pm:${month}" aria-pressed="true"`));
+      assert.equal(count(h, /data-action="pickmonth"[^>]*aria-pressed="true"/g), 1);
+      assert.ok(!h.includes("data-month-row") && !h.includes('class="deal sel"'), d.id);
+    } finally {
+      ui.month = null;
+    }
+  }
+});
+
+test("monthly_flow: each month's readout is its column's own figures", () => {
+  for (const d of items.filter((x) => x.model.rowsKind === "monthly_flow")) {
+    for (const m of d.model.chart.months) {
+      const r = m.readout;
+      assert.equal(r.label, m.title.split(":")[0], d.id);
+      assert.equal(r.mqls, m.bars[0].value, d.id);
+      assert.equal(r.opps, m.bars[1].value, d.id);
+      assert.equal(r.outside, m.faded, d.id);
+      assert.equal(r.conversion, r.mqls === 0 ? "\u2013" : `${((100 * r.opps) / r.mqls).toFixed(1)}%`, d.id);
+      assert.ok(m.title.includes(`${r.mqls.toLocaleString("en-US")} MQLs`), d.id);
+    }
+  }
+});
+
+test("monthly_flow: the readout shows under the legend only for a picked month", () => {
+  const d = items.find((x) => x.model.rowsKind === "monthly_flow");
+  assert.ok(!d.html.includes('class="mc-readout"'));
+  const m = d.model.chart.months.find((x) => x.faded) ?? d.model.chart.months[1];
+  ui.month = m.month;
+  try {
+    const h = html(d.id).html;
+    assert.equal(count(h, /class="mc-readout"/g), 1);
+    const r = h.slice(h.indexOf('class="mc-readout"'));
+    assert.ok(h.indexOf('class="mc-readout"') > h.indexOf('class="key mc-key"'));
+    assert.match(r, new RegExp(`<b>${m.readout.label}</b>`));
+    assert.match(r, />MQLs<\/span> <b>/);
+    assert.ok(r.includes("Opportunities created") && r.includes("Conversion") && r.includes(m.readout.conversion));
+    assert.equal(r.slice(0, r.indexOf("</div>")).includes("outside window"), m.faded);
+  } finally {
+    ui.month = null;
+  }
 });
 
 test("the pick action is in the click table", () => {

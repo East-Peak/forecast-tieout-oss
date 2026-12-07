@@ -1274,6 +1274,7 @@ function flowView(ev) {
         title: `${monthName(month)}: ${num(mqls)} MQLs, ${num(opps)} opportunities${faded ? ", outside the window" : ""}`,
         bars: [{ cls: "mql", value: mqls }, { cls: "opp", value: opps, overlay: true }],
         tick: null,
+        readout: { label: monthName(month), mqls, opps, conversion: mqls === 0 ? "\u2013" : `${((100 * opps) / mqls).toFixed(1)}%`, outside: faded },
       };
     }),
     [],
@@ -1300,7 +1301,7 @@ function flowView(ev) {
   const ps = ev.pooling_support;
   const supportRow = (l, other) => ({ name: wholeLane(l.lane), numerator: l.offers, denominator: l.mqls, numeratorText: num(l.offers), denominatorText: num(l.mqls), rate: fmtValue(l.offers / l.mqls, "count"), other });
   return {
-    chart,
+    chart: { ...chart, pick: true },
     bySource: { rows },
     coverage: ev.raw.complete === false ? { text: `${included} of ${included + left.length} sources included`, hint: left.map((x) => `${wholeLane(x.lane)}: ${x.reason}`).join("; ") } : null,
     pooling: ps && {

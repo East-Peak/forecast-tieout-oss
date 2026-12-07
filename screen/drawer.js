@@ -265,6 +265,12 @@ function boxHtml(b, i, d) {
 
 // ---- the charts of the input drawers ------------------------------------------------------------
 
+/** The picked month's own figures, one quiet row under the legend. */
+function readoutHtml(r) {
+  const fig = (label, value) => `<span><span>${esc(label)}</span> <b>${esc(String(value))}</b></span>`;
+  return `<div class="mc-readout"><b>${esc(r.label)}</b>${fig("MQLs", r.mqls.toLocaleString("en-US"))}${fig("Opportunities created", r.opps.toLocaleString("en-US"))}${fig("Conversion", r.conversion)}${r.outside ? `<span class="chip">outside window</span>` : ""}</div>`;
+}
+
 function renderSeries(chart, title = "") {
   const bar = (b) =>
     b.na ? `<i class="b na" title="${esc(b.reason)}"></i>` : `<i class="b s-${b.cls}${b.overlay ? " ov" : ""}" style="height:${b.pct}%"></i>`;
@@ -283,8 +289,10 @@ function renderSeries(chart, title = "") {
   const key = chart.key
     .map((k) => (k.shape ? `<span><i class="ks ks-${k.shape} s-${k.cls}"></i>${esc(k.text)}</span>` : `<span>${esc(k.text)}</span>`))
     .join("");
+  const picked = chart.months.find((m) => m.readout && m.month === ui.month);
+  const read = picked ? readoutHtml(picked.readout) : "";
   return `<div class="chart">${title ? `<div class="key"><h3>${esc(title)}</h3></div>` : ""}<div class="mc-top">${esc(chart.scale.text)}</div>
-    <div class="mchart">${cols}${lines}</div><div class="key mc-key">${key}</div></div>`;
+    <div class="mchart">${cols}${lines}</div><div class="key mc-key">${key}</div>${read}</div>`;
 }
 
 function renderRamp(r) {

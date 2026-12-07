@@ -114,6 +114,10 @@ details.method[open] > summary { margin-bottom: 4px; }
 .mc-l { text-align: center; padding-top: 3px; font: 500 var(--text-caption) var(--sans); font-variant-numeric: tabular-nums; color: var(--ink-2); }
 .mc-l b { display: block; font: 500 var(--text-caption) var(--sans); font-variant-numeric: tabular-nums; color: var(--ink-3); letter-spacing: 0.02em; }
 .mc-key { padding-top: 2px; }
+.mc-readout { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-top: 6px; font: 400 var(--text-caption) var(--sans); font-variant-numeric: tabular-nums; color: var(--ink); }
+.mc-readout b { font-weight: 600; }
+.mc-readout > span > span { color: var(--ink); }
+.mc-readout .chip { padding: 0 8px; border: 1px solid var(--line); border-radius: var(--radius-pill); font: inherit; color: var(--ink); }
 .mc-key span { display: inline-flex; align-items: center; gap: 5px; }
 .ks { display: inline-block; flex: none; }
 .ks-tick { width: 12px; height: 2px; background: var(--ink); }
