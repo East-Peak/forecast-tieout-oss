@@ -107,3 +107,123 @@ test("the segment chip leads to the Funnel on its row; the source chip and the w
   const plain = dealDrawerHtml({ ...v, chipLinks: v.chips.map(() => null), boxes: v.boxes.map((b) => ({ ...b, lane: null })) });
   assert.ok(!plain.includes("dchip:"));
 });
+
+// ---- the span, lane context, booked vs recorded and record sections
+const WON = "006SY0000003441";
+const OPEN = "006SY0000003671";
+const sectionOf = (h, title) => {
+  const i = h.indexOf(`<h3>${title}</h3>`);
+  assert.ok(i >= 0, `${title} is there`);
+  return h.slice(i, h.indexOf("</section>", i));
+};
+const textOf = (h) => h.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+
+test("a won deal's drawer, top to bottom: figures, span, lane context, booked vs recorded, record, facts", () => {
+  const h = html(WON);
+  const order = ['class="rates two"', "<h3>Deal span</h3>", "<h3>Lane context</h3>", "<h3>Booked vs recorded</h3>", "<h3>Record</h3>", 'class="dfacts"'];
+  order.reduce((prev, s) => {
+    assert.ok(h.indexOf(s) > prev, `${s} comes after the part before it`);
+    return h.indexOf(s);
+  }, -1);
+  assert.doesNotMatch(h, /Expected close timing/);
+});
+
+test("an open deal's drawer puts the span and lane context above the expected close timing and the record above the facts", () => {
+  const h = html(passed.id);
+  const order = ['class="rates"', "<h3>Deal span</h3>", "<h3>Lane context</h3>", "Expected close timing", "dwarn", "<h3>Record</h3>", 'class="dfacts"', '<details class="method"'];
+  order.reduce((prev, s) => {
+    assert.ok(h.indexOf(s) > prev, `${s} comes after the part before it`);
+    return h.indexOf(s);
+  }, -1);
+  assert.doesNotMatch(h, /Booked vs recorded/);
+});
+
+test("a won deal's span: created and won with their dates, the days under the middle", () => {
+  const s = sectionOf(html(WON), "Deal span");
+  const t = textOf(s);
+  assert.match(t, /Created\s+Apr 14, 2025/);
+  assert.match(t, /Won\s+Jul 29, 2025/);
+  assert.match(t, /106 days/);
+  assert.doesNotMatch(s, /sp-behind/);
+});
+
+test("an open deal's span: created, as-of, the CRM close tick when inside, and the behind stretch when it has passed", () => {
+  const p = dealView(doc, passed.id).span;
+  const h = html(passed.id);
+  const s = sectionOf(h, "Deal span");
+  assert.match(textOf(s), /Created /);
+  assert.match(textOf(s), /As of Jul 31, 2025/);
+  assert.match(s, /class="sp-tick"/);
+  assert.equal([...s.matchAll(/class="sp-behind"/g)].length, 1);
+  assert.match(s, new RegExp(`class="sp-behind" style="--from:${p.behind.from};--to:${p.behind.to}"`));
+  const future = sectionOf(html(OPEN), "Deal span");
+  assert.doesNotMatch(future, /sp-tick|sp-behind|CRM close/);
+});
+
+test("lane context: a caption, two strips, a median, the ends, and one dot per peer", () => {
+  const s = sectionOf(html(WON), "Lane context");
+  assert.match(textOf(s), /11 Mid-Market Inbound deals won this year/);
+  assert.equal([...s.matchAll(/class="lstrip"/g)].length, 2);
+  assert.match(textOf(s), /Sales cycle/);
+  assert.match(textOf(s), /Bookings/);
+  assert.match(textOf(s), /lane median 74 d/);
+  assert.match(textOf(s), /lane median \$40K/);
+  assert.match(textOf(s), /44 d\s+lane median 74 d\s+178 d/);
+  assert.equal([...s.matchAll(/class="ldot self"/g)].length, 2);
+  assert.equal([...s.matchAll(/class="ldot"/g)].length, 20);
+  const open = sectionOf(html(OPEN), "Lane context");
+  assert.match(textOf(open), /Age vs won cycles/);
+  assert.match(textOf(open), /Amount/);
+  assert.match(textOf(open), /22 Mid-Market Paid deals won this year/);
+});
+
+test("every peer dot is a button that opens that deal through the deal action", () => {
+  const s = sectionOf(html(WON), "Lane context");
+  const lc = dealView(doc, WON).laneContext;
+  const dots = [...s.matchAll(/<button type="button" class="ldot" data-action="deal" data-deal-id="([^"]+)" data-key="peer:([a-z]+):([^"]+)" title="([^"]+)"[^>]*>/g)];
+  assert.equal(dots.length, 20);
+  for (const strip of lc.strips) {
+    for (const d of strip.dots) {
+      const m = dots.find((x) => x[2] === strip.key && x[3] === d.id);
+      assert.ok(m, `${strip.key} ${d.id}`);
+      assert.equal(m[1], d.id);
+      assert.equal(m[4], d.title);
+    }
+  }
+  assert.equal(new Set(dots.map((m) => m[0].match(/data-key="[^"]+"/)[0])).size, 20, "keys are unique");
+  assert.doesNotMatch(s, /<button[^>]*self/);
+});
+
+test("dots take their place from the model: horizontal position, and a row for stacked ones; the track grows to fit", () => {
+  const s = sectionOf(html(WON), "Lane context");
+  const cycle = dealView(doc, WON).laneContext.strips[0];
+  const stacked = cycle.dots.filter((d) => d.row > 0)[0];
+  assert.match(s, new RegExp(`data-key="peer:cycle:${stacked.id}"[^>]*style="--x:${stacked.x};--row:${stacked.row}"`));
+  assert.match(s, /class="ltrack" style="--rows:2"/);
+  assert.match(s, /class="ltrack" style="--rows:1"/);
+});
+
+test("booked vs recorded: one bar, the smaller amount solid and the difference hatched, with a caption each side", () => {
+  const s = sectionOf(html(WON), "Booked vs recorded");
+  const r = dealView(doc, WON).reconcile;
+  assert.match(s, new RegExp(`class="rsolid" style="width:${r.solidPct.toFixed(2)}%"`));
+  assert.match(s, /class="rdiff"/);
+  assert.match(textOf(s), /Booked\s+\$35,700\s+\$1,500\s+below recorded\s+\$37,200/);
+  assert.doesNotMatch(html(OPEN), /Booked vs recorded/);
+});
+
+test("the record: a plain pill with a ring per flag, above the facts; nothing at all when none apply", () => {
+  const s = sectionOf(html(WON), "Record");
+  assert.equal([...s.matchAll(/<span class="dflag"><i><\/i>([^<]+)<\/span>/g)].map((m) => m[1]).join("|"), "No sourcing rep|Booked differs from recorded");
+  assert.doesNotMatch(s.slice(0, s.indexOf('class="dfacts"')), /<button/);
+  const none = dealView(doc, WON);
+  const quiet = dealDrawerHtml({ ...none, flags: [] });
+  assert.doesNotMatch(quiet, /<h3>Record<\/h3>|dflag/);
+  assert.match(quiet, /class="dfacts"/);
+});
+
+test("a deal with no lane context shows no lane section", () => {
+  const v = dealView(doc, WON);
+  const h = dealDrawerHtml({ ...v, laneContext: null });
+  assert.doesNotMatch(h, /Lane context/);
+});

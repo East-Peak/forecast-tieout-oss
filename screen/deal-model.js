@@ -78,12 +78,117 @@ function openBoxes(doc, deal, forecast, lane) {
   ];
 }
 
-function wonBoxes(deal) {
-  const recorded = num(deal.recorded_amount_cents);
+/** The medians come from the lane context; with it omitted the figures have no sub-line. The recorded amount has its own section. */
+function wonBoxes(deal, lane) {
+  const median = (label) => lane?.strips.find((s) => s.label === label)?.median.value;
+  const note = (m, show) => (m === undefined ? "" : `lane median ${show(Math.round(m))}`);
   return [
-    { label: "Bookings", text: fmtDollars(deal.amount), note: "" },
-    { label: "Sales cycle", text: plural(deal.cycle_days, "day"), note: "" },
-    ...(recorded !== null && recorded !== deal.amount ? [{ label: "Recorded amount", text: fmtDollars(recorded), note: "" }] : []),
+    { label: "Bookings", text: fmtDollars(deal.amount), note: note(median("Bookings"), fmtDollars) },
+    { label: "Sales cycle", text: plural(deal.cycle_days, "day"), note: note(median("Sales cycle"), (n) => plural(n, "day")) },
+  ];
+}
+
+const middle = (xs) => {
+  const s = [...xs].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+const dayOf = (iso) => Date.parse(iso) / 864e5;
+
+/** The line from created to won, or from created to the as-of date with the CRM close date where it falls on that line. */
+function spanOf(d, asOf) {
+  if (d.kind === "won") {
+    return { kind: "won", points: [{ key: "created", x: 0, label: "Created", date: fmtDate(d.created, true) }, { key: "won", x: 1, label: "Won", date: fmtDate(d.closed, true) }], middle: plural(d.cycle_days, "day"), behind: null };
+  }
+  const length = dayOf(asOf) - dayOf(d.created);
+  const where = (iso) => (length > 0 ? (dayOf(iso) - dayOf(d.created)) / length : 1);
+  const inside = d.crmClose && d.crmClose >= d.created && d.crmClose <= asOf;
+  const point = (key, x, label, iso) => ({ key, x, label, date: fmtDate(iso, true), text: `${label} ${fmtDate(iso, true)}` });
+  const crm = inside ? point("crm", where(d.crmClose), "CRM close", d.crmClose) : null;
+  return {
+    kind: "open",
+    points: [point("created", 0, "Created", d.created), ...(crm ? [crm] : []), point("asof", 1, "As of", asOf)],
+    middle: null,
+    behind: crm && d.crmClose < asOf ? { from: crm.x, to: 1 } : null,
+  };
+}
+
+const days = (n) => `${Math.round(n)} d`;
+/** Each strip: what a peer's value is, where this deal's value comes from, and how both read. */
+const STRIPS = {
+  won: [
+    { key: "cycle", label: "Sales cycle", peer: (r) => num(r.cycle_days), self: (d) => num(d.cycle_days), full: (n) => plural(n, "day"), short: days },
+    { key: "bookings", label: "Bookings", peer: (r) => num(r.amount_cents), self: (d) => num(d.amount_cents), full: fmtDollars, short: fmtThousands },
+  ],
+  open: [
+    { key: "age", label: "Age vs won cycles", peer: (r) => num(r.cycle_days), self: (d) => num(d.age_days), full: (n) => plural(n, "day"), short: days },
+    { key: "amount", label: "Amount", peer: (r) => num(r.amount_cents), self: (d) => (d.expected_uses_lane_average_size ? null : num(d.amount_cents)), full: fmtDollars, short: fmtThousands },
+  ],
+};
+
+function strip(spec, d, wins, peers) {
+  const own = spec.self(d);
+  if (own === null) return null;
+  const values = peers.map(spec.peer);
+  const lo = Math.min(own, ...values);
+  const hi = Math.max(own, ...values);
+  const x = (v) => (hi > lo ? (v - lo) / (hi - lo) : 0);
+  const used = new Map([[own, 1]]);
+  const dots = peers.map((r, i) => {
+    const row = used.get(values[i]) ?? 0;
+    used.set(values[i], row + 1);
+    return { id: r.id, value: values[i], x: x(values[i]), row, title: `${r.id}: ${spec.full(values[i])}` };
+  });
+  const mid = middle(wins.map(spec.peer));
+  const end = (v) => ({ value: v, x: x(v), text: spec.short(v) });
+  return {
+    key: spec.key,
+    label: spec.label,
+    rows: Math.max(...used.values()),
+    min: end(lo),
+    max: end(hi),
+    median: { value: mid, x: x(mid), text: `lane median ${spec.short(mid)}` },
+    self: { id: d.id, value: own, x: x(own), row: 0, title: `${d.id}: ${spec.full(own)}` },
+    dots,
+  };
+}
+
+/** This deal against the deals won in its lane; null for a deal with fewer than three peers to stand beside. */
+function laneContextOf(doc, d) {
+  if (d.kind !== "won" && d.kind !== "open") return null;
+  const wins = doc.deals.closed_won.filter((r) => r.source_lane === d.source_lane);
+  const peers = wins.filter((r) => r.id !== d.id);
+  if (peers.length < 3) return null;
+  const strips = STRIPS[d.kind].map((spec) => strip(spec, d, wins, peers)).filter(Boolean);
+  return strips.length ? { caption: `${wins.length} ${d.segment} ${d.source} deals won this year`, strips } : null;
+}
+
+/** Booked against recorded: the smaller amount solid, the difference hatched, both scaled to the larger. */
+function reconcileOf(d) {
+  const booked = num(d.amount);
+  const recorded = num(d.recorded_amount_cents);
+  if (d.kind !== "won" || booked === null || recorded === null || booked === recorded) return null;
+  const larger = Math.max(booked, recorded);
+  const solid = Math.min(booked, recorded);
+  return {
+    bookedText: fmtDollars(booked),
+    recordedText: fmtDollars(recorded),
+    diffText: fmtDollars(larger - solid),
+    direction: booked < recorded ? "below" : "above",
+    solidPct: (solid / larger) * 100,
+    diffPct: ((larger - solid) / larger) * 100,
+  };
+}
+
+/** The record's gaps, each only when true. */
+function flagsOf(d, asOf, reconcile) {
+  const live = d.kind === "open";
+  const owned = live || d.kind === "won";
+  return [
+    ...(owned && (!d.sourcing_rep || d.sourcing_rep === "Unknown") ? ["No sourcing rep"] : []),
+    ...(reconcile ? ["Booked differs from recorded"] : []),
+    ...(live && d.crmClose < asOf ? ["Past close date"] : []),
+    ...(live && d.expected_uses_lane_average_size ? ["No amount recorded"] : []),
   ];
 }
 
@@ -115,8 +220,11 @@ export function dealView(doc, key) {
   const forecast = d.kind === "open" ? forecastView(doc, d) : null;
   const status = d.kind === "open" ? "Open" : d.kind === "won" ? "Won" : capital(d.status ?? "unknown");
   const winLane = laneTarget(doc.funnel, d.segment, d.source);
-  const boxes = d.kind === "open" ? openBoxes(doc, d, forecast, winLane) : d.kind === "won" ? wonBoxes(d) : [{ label: "Amount", ...(num(d.amount) === null ? { text: "None", na: true } : { text: fmtDollars(d.amount) }), note: "" }];
-  const passed = d.kind === "open" && d.crmClose < doc.funnel.window.as_of;
+  const asOf = doc.funnel.window.as_of;
+  const laneContext = laneContextOf(doc, d);
+  const reconcile = reconcileOf(d);
+  const boxes = d.kind === "open" ? openBoxes(doc, d, forecast, winLane) : d.kind === "won" ? wonBoxes(d, laneContext) : [{ label: "Amount", ...(num(d.amount) === null ? { text: "None", na: true } : { text: fmtDollars(d.amount) }), note: "" }];
+  const passed = d.kind === "open" && d.crmClose < asOf;
   const chips = [[status], ...(d.kind === "open" ? [[d.stage]] : []), [d.segment, "segment"], [d.source, "lane"], [d.region]].filter(([c]) => c && c !== "Unknown");
   const segment = segmentTarget(doc.funnel, d.segment);
   const targets = { segment, lane: winLane };
@@ -127,6 +235,10 @@ export function dealView(doc, key) {
     chipLinks: chips.map(([, kind]) => (kind && targets[kind] ? { kind, target: targets[kind] } : null)),
     winLane: d.kind === "open" ? winLane : null,
     boxes,
+    span: d.kind === "won" || d.kind === "open" ? spanOf(d, asOf) : null,
+    laneContext,
+    reconcile,
+    flags: flagsOf(d, asOf, reconcile),
     forecast: forecast && { months: forecast.months, after: forecast.after, afterLine: forecast.afterLine },
     fact: passed ? `CRM close date ${fmtDate(d.crmClose, true)} has passed.` : null,
     facts: factsOf(d),

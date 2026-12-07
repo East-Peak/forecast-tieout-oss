@@ -426,3 +426,51 @@ details.cfam[open] > summary::before { transform: rotate(45deg); top: 14px; }
 /* the strongest and weakest lane: a figure that is a button to its lane */
 .rates .lanefig { padding: 0; border: 0; background: transparent; font: inherit; color: inherit; text-align: left; cursor: pointer; text-decoration: underline transparent; text-underline-offset: 4px; text-decoration-thickness: 1px; }
 .rates .lanefig:hover { text-decoration-color: currentColor; }
+
+/* deal drawer: lane context */
+.dsec { display: flex; flex-direction: column; gap: 12px; }
+.dsec .key { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; font-size: var(--fs-caption); line-height: var(--lh-caption); color: var(--ink-2); }
+.dsec .key h3 { color: var(--ink); }
+.dsec .key .cap { margin-left: auto; font-size: var(--fs-label); line-height: var(--lh-label); }
+
+/* span: one line, marks placed by --x (0 to 1) inside a 6px inset so the end dots stay in the box */
+.spanline { position: relative; height: 64px; font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-2); font-variant-numeric: tabular-nums; --pad: 8px; }
+.spanline .sp-line, .spanline .sp-behind { position: absolute; top: 22px; height: 6px; border-radius: var(--radius-bar); }
+.spanline .sp-line { left: var(--pad); right: var(--pad); background: var(--peak); }
+.spanline .sp-behind { left: calc(var(--pad) + (100% - 2 * var(--pad)) * var(--from)); width: calc((100% - 2 * var(--pad)) * (var(--to) - var(--from))); background: var(--behind); }
+.spanline .sp-dot { position: absolute; top: 18px; box-sizing: border-box; width: 14px; height: 14px; margin-left: -7px; left: calc(var(--pad) + (100% - 2 * var(--pad)) * var(--x)); border-radius: 50%; background: var(--peak); }
+.spanline .sp-dot.start { border: 3px solid var(--peak); background: var(--paper); }
+.spanline .sp-tick { position: absolute; top: 14px; width: 2px; height: 22px; margin-left: -1px; left: calc(var(--pad) + (100% - 2 * var(--pad)) * var(--x)); background: var(--ink); }
+.spanline .sp-label { position: absolute; display: flex; flex-direction: column; white-space: nowrap; }
+.spanline .sp-label.start { top: 40px; left: 0; }
+.spanline .sp-label.end { top: 40px; right: 0; align-items: flex-end; text-align: right; }
+.spanline .sp-label.mid { top: 40px; left: calc(var(--pad) + (100% - 2 * var(--pad)) * var(--x)); transform: translateX(-50%); }
+.spanline .sp-label.above { top: -2px; left: clamp(72px, calc(var(--pad) + (100% - 2 * var(--pad)) * var(--x)), calc(100% - 72px)); transform: translateX(-50%); color: var(--ink); }
+.spanline .sp-cap { color: var(--ink-3); }
+
+/* lane context: a tray track, one button per peer; stacked equal values step down by --row */
+.lstrip { display: grid; gap: 4px; }
+.lstrip .ll { font: 500 var(--text-label) var(--sans); font-variant-numeric: tabular-nums; }
+.ltrack { --pad: 14px; --step: 12px; position: relative; height: calc(20px + (var(--rows) - 1) * var(--step)); border-radius: var(--radius-bar); background: var(--tray); }
+.ltrack .lmed { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; left: calc(var(--pad) + (100% - 2 * var(--pad)) * var(--x)); border-radius: var(--radius-bar); background: var(--ink); }
+.ltrack .ldot { position: absolute; box-sizing: border-box; width: 10px; height: 10px; margin: -5px 0 0 -5px; padding: 0; border: 0; border-radius: 50%; background: var(--ink-3); left: calc(var(--pad) + (100% - 2 * var(--pad)) * var(--x)); top: calc(10px + var(--row) * var(--step)); cursor: pointer; }
+.ltrack .ldot::after { content: ""; position: absolute; inset: -4px; }
+.ltrack button.ldot:hover { background: var(--ink); }
+.ltrack .ldot:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.ltrack .ldot.self { width: 16px; height: 16px; margin: -8px 0 0 -8px; border: 2.5px solid var(--paper); background: var(--peak); cursor: default; z-index: 1; }
+.lscale { position: relative; height: var(--lh-caption); font-size: var(--fs-caption); line-height: var(--lh-caption); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.lscale .lmin { position: absolute; left: 2px; }
+.lscale .lmax { position: absolute; right: 2px; }
+.lscale .lmedl { position: absolute; left: calc(14px + (100% - 28px) * var(--x)); transform: translateX(-50%); white-space: nowrap; }
+
+/* booked against recorded: the solid part and the hatched difference are one rounded shape */
+.rbar { display: flex; height: 14px; overflow: hidden; border-radius: var(--radius-bar); background: var(--tray); }
+.rbar .rsolid { background: var(--peak); }
+.rbar .rdiff { flex: 1; background: repeating-linear-gradient(135deg, var(--behind) 0 3px, var(--paper) 3px 6px); }
+.rcap { display: flex; justify-content: space-between; gap: 12px; font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.rcap b { color: var(--ink); }
+
+/* record: plain pills, a hollow ring in the behind color before the text */
+.dflags { display: flex; flex-wrap: wrap; gap: 8px; }
+.dflag { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px 5px 10px; border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--paper); font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink); }
+.dflag i { width: 8px; height: 8px; box-sizing: border-box; border: 2px solid var(--behind); border-radius: 50%; }

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dealLookup, dealView } from "./deal-model.js";
-import { fmtDollars, fmtDate } from "./model.js";
+import { fmtDollars, fmtDate, fmtThousands } from "./model.js";
 
 const at = (f) => new URL(`./data/${f}`, import.meta.url);
 const docs = JSON.parse(readFileSync(at("companies.json"))).map((c) => ({ label: c.label, doc: JSON.parse(readFileSync(at(c.file))) }));
@@ -155,8 +155,8 @@ test("a won deal: bookings, sales cycle, and the recorded amount only where it d
   assert.equal(a.forecast, null);
   assert.equal(a.facts.map((f) => f.label).join(), "Created,Closed,Cycle,Owner,Sourced by,Campaign");
   const b = dealView(doc, differs.id);
-  assert.deepEqual(b.boxes.map((x) => x.label), ["Bookings", "Sales cycle", "Recorded amount"]);
-  assert.equal(b.boxes[2].text, fmtDollars(differs.recorded_amount_cents));
+  assert.deepEqual(b.boxes.map((x) => x.label), ["Bookings", "Sales cycle"]);
+  assert.equal(b.reconcile.recordedText, fmtDollars(differs.recorded_amount_cents));
   const unrecorded = doc.deals.closed_won.find((d) => d.recorded_amount_cents === null);
   assert.equal(dealView(doc, unrecorded.id).boxes.length, 2);
 });
@@ -207,4 +207,173 @@ test("the segment and source chips carry where they lead; the others are plain",
   assert.equal(v.chipLinks[3]?.kind, "lane");
   assert.ok(v.winLane, "the win chance box has a lane to open");
   assert.equal(dealView(doc, doc.deals.closed_won[0].id).winLane ?? null, null);
+});
+
+// ---- the lane context, span, reconciliation and record flags
+const dl1 = JSON.parse(readFileSync(at("demand_limited_1.json")));
+const WON = "006SY0000003441";
+const OPEN = "006SY0000003671";
+const wonOf = (doc, id) => doc.deals.closed_won.find((d) => d.id === id);
+const median = (xs) => {
+  const s = [...xs].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+const clone = (o) => JSON.parse(JSON.stringify(o));
+/** The deal's view from a fresh copy of the document with `change` applied (the lookup is cached per document). */
+const altered = (id, change) => {
+  const doc = clone(dl1);
+  change(doc, doc.deals.open.find((d) => d.id === id) ?? wonOf(doc, id));
+  return dealView(doc, id);
+};
+
+test("a won deal's span runs from created to won, labeled with both dates and the days between", () => {
+  const w = wonOf(dl1, WON);
+  const s = dealView(dl1, WON).span;
+  assert.equal(s.kind, "won");
+  assert.deepEqual(s.points.map((p) => [p.key, p.x, p.label, p.date]), [["created", 0, "Created", fmtDate(w.created, true)], ["won", 1, "Won", fmtDate(w.closed, true)]]);
+  assert.equal(s.middle, "106 days");
+  assert.equal(s.behind, null);
+});
+
+test("an open deal's span runs from created to the as-of date, with the CRM close tick where it falls inside", () => {
+  const o = dl1.deals.open.find((d) => d.id === OPEN);
+  const asOf = dl1.funnel.window.as_of;
+  const ms = (x) => Date.parse(x);
+  const at01 = (d) => (ms(d) - ms(o.created)) / (ms(asOf) - ms(o.created));
+  // close date after the as-of date: outside the drawn range, no tick
+  let s = dealView(dl1, OPEN).span;
+  assert.equal(s.kind, "open");
+  assert.deepEqual(s.points.map((p) => [p.key, p.x, p.text]), [["created", 0, `Created ${fmtDate(o.created, true)}`], ["asof", 1, `As of ${fmtDate(asOf, true)}`]]);
+  assert.equal(s.behind, null);
+  // close date inside the range, before as-of: tick and the behind stretch
+  s = altered(OPEN, (doc, d) => (d.close_date = "2025-07-01")).span;
+  assert.deepEqual(s.points.map((p) => p.key), ["created", "crm", "asof"]);
+  const crm = s.points[1];
+  assert.equal(crm.text, "CRM close Jul 1, 2025");
+  assert.ok(Math.abs(crm.x - at01("2025-07-01")) < 1e-9);
+  assert.deepEqual(s.behind, { from: crm.x, to: 1 });
+  // close date equal to as-of: a tick at the end, nothing behind
+  s = altered(OPEN, (doc, d) => (d.close_date = asOf)).span;
+  assert.equal(s.points.find((p) => p.key === "crm").x, 1);
+  assert.equal(s.behind, null);
+  // before it was created: not drawn
+  s = altered(OPEN, (doc, d) => (d.close_date = "2025-01-01")).span;
+  assert.deepEqual(s.points.map((p) => p.key), ["created", "asof"]);
+});
+
+test("a won deal's lane context: peers are the other deals won in its lane, two strips with numeric positions", () => {
+  const w = wonOf(dl1, WON);
+  const lane = dl1.deals.closed_won.filter((d) => d.source_lane === w.source_lane);
+  const peers = lane.filter((d) => d.id !== w.id);
+  const lc = dealView(dl1, WON).laneContext;
+  assert.equal(lc.caption, `${lane.length} Mid-Market Inbound deals won this year`);
+  assert.deepEqual(lc.strips.map((s) => s.label), ["Sales cycle", "Bookings"]);
+  assert.deepEqual(lc.strips.map((s) => s.key), ["cycle", "bookings"]);
+  const [cycle, book] = lc.strips;
+  assert.equal(cycle.dots.length, peers.length);
+  assert.equal(cycle.median.text, "lane median 74 d");
+  assert.equal(cycle.min.text, "44 d");
+  assert.equal(cycle.max.text, "178 d");
+  const lo = 44, hi = 178;
+  assert.ok(Math.abs(cycle.self.x - (106 - lo) / (hi - lo)) < 1e-9);
+  assert.ok(Math.abs(cycle.median.x - (74 - lo) / (hi - lo)) < 1e-9);
+  assert.equal(cycle.self.title, `${w.id}: 106 days`);
+  for (const d of cycle.dots) {
+    const p = peers.find((x) => x.id === d.id);
+    assert.ok(Math.abs(d.x - (p.cycle_days - lo) / (hi - lo)) < 1e-9, d.id);
+    assert.equal(d.title, `${p.id}: ${p.cycle_days} days`);
+  }
+  assert.equal(book.median.value, median(lane.map((d) => d.amount_cents)));
+  assert.equal(book.min.text, "$9K");
+  assert.equal(book.max.text, "$168K");
+  assert.equal(book.dots[0].title.split(": ")[1], fmtDollars(peers.find((x) => x.id === book.dots[0].id).amount_cents));
+  assert.ok(cycle.dots.concat(cycle.self, book.dots, book.self).every((d) => d.x >= 0 && d.x <= 1));
+});
+
+test("peers with exactly equal values stack: same x, successive rows, and the strip counts its rows", () => {
+  const lc = dealView(dl1, WON).laneContext;
+  const cycle = lc.strips[0]; // two peers at 70 days, two at 74
+  const at70 = cycle.dots.filter((d) => d.value === 70);
+  assert.equal(at70.length, 2);
+  assert.equal(at70[0].x, at70[1].x);
+  assert.deepEqual(at70.map((d) => d.row).sort(), [0, 1]);
+  assert.equal(cycle.rows, 2);
+  assert.equal(lc.strips[1].rows, 1);
+  const seen = new Set(cycle.dots.map((d) => `${d.x}/${d.row}`));
+  assert.equal(seen.size, cycle.dots.length, "no two dots share a place");
+});
+
+test("an open deal's lane context places its age and amount among the lane's won cycles and bookings", () => {
+  const o = dl1.deals.open.find((d) => d.id === OPEN);
+  const wins = dl1.deals.closed_won.filter((d) => d.source_lane === o.source_lane);
+  const lc = dealView(dl1, OPEN).laneContext;
+  assert.equal(lc.caption, `${wins.length} Mid-Market Paid deals won this year`);
+  assert.deepEqual(lc.strips.map((s) => s.label), ["Age vs won cycles", "Amount"]);
+  assert.deepEqual(lc.strips.map((s) => s.key), ["age", "amount"]);
+  const [age, amount] = lc.strips;
+  assert.equal(age.dots.length, wins.length, "an open deal is not itself a peer");
+  const cyc = wins.map((d) => d.cycle_days);
+  const lo = Math.min(...cyc, o.age_days), hi = Math.max(...cyc, o.age_days);
+  assert.ok(Math.abs(age.self.x - (o.age_days - lo) / (hi - lo)) < 1e-9);
+  assert.equal(age.median.value, median(cyc));
+  const am = wins.map((d) => d.amount_cents);
+  const alo = Math.min(...am, o.amount_cents), ahi = Math.max(...am, o.amount_cents);
+  assert.ok(Math.abs(amount.self.x - (o.amount_cents - alo) / (ahi - alo)) < 1e-9);
+  assert.equal(amount.max.text, fmtThousands(ahi));
+  assert.equal(amount.self.title, `${o.id}: ${fmtDollars(o.amount_cents)}`);
+  assert.ok(age.dots.every((d) => d.id !== o.id));
+});
+
+test("an open deal with no recorded amount has no Amount strip", () => {
+  const doc = clone(dl1);
+  doc.deals.open.find((d) => d.id === OPEN).expected_uses_lane_average_size = true;
+  assert.deepEqual(dealView(doc, OPEN).laneContext.strips.map((s) => s.label), ["Age vs won cycles"]);
+});
+
+test("the lane context is omitted with fewer than three peers", () => {
+  const doc = clone(dl1);
+  const w = wonOf(doc, WON);
+  const keep = doc.deals.closed_won.filter((d) => d.source_lane !== w.source_lane || d.id === w.id);
+  const peers = doc.deals.closed_won.filter((d) => d.source_lane === w.source_lane && d.id !== w.id);
+  doc.deals.closed_won = [...keep, ...peers.slice(0, 2)];
+  const v = dealView(doc, WON);
+  assert.equal(v.laneContext, null);
+  assert.deepEqual(v.boxes.map((b) => b.note), ["", ""].slice(0, v.boxes.length));
+  doc.deals.closed_won.push(peers[2]);
+  assert.ok(dealView(doc, WON).laneContext);
+  assert.equal(dealView(dl1, "nosuchdeal").laneContext, undefined);
+  assert.equal(dealView(dl1, doc.history.deal_index.find((d) => !dl1.deals.open.concat(dl1.deals.closed_won).some((x) => x.id === d.id)).id).laneContext, null);
+});
+
+test("a won deal's headline figures carry the lane medians", () => {
+  const v = dealView(dl1, WON);
+  assert.deepEqual(v.boxes.map((b) => [b.label, b.text, b.note]), [["Bookings", "$35,700", "lane median $39,500"], ["Sales cycle", "106 days", "lane median 74 days"]]);
+});
+
+test("booked against recorded: only a won deal whose two amounts differ", () => {
+  const r = dealView(dl1, WON).reconcile;
+  assert.equal(r.bookedText, "$35,700");
+  assert.equal(r.recordedText, "$37,200");
+  assert.equal(r.diffText, "$1,500");
+  assert.equal(r.direction, "below");
+  assert.ok(Math.abs(r.solidPct - (3570000 / 3720000) * 100) < 1e-9);
+  assert.ok(Math.abs(r.solidPct + r.diffPct - 100) < 1e-9);
+  const above = altered(WON, (doc, w) => (w.recorded_amount_cents = 3000000)).reconcile;
+  assert.equal(above.direction, "above");
+  assert.equal(above.diffText, "$5,700");
+  assert.ok(Math.abs(above.solidPct - (3000000 / 3570000) * 100) < 1e-9);
+  assert.equal(altered(WON, (doc, w) => (w.recorded_amount_cents = w.amount_cents)).reconcile, null);
+  assert.equal(altered(WON, (doc, w) => (w.recorded_amount_cents = null)).reconcile, null);
+  assert.equal(dealView(dl1, OPEN).reconcile, null);
+});
+
+test("record flags: each only when true", () => {
+  assert.deepEqual(dealView(dl1, WON).flags, ["No sourcing rep", "Booked differs from recorded"]);
+  assert.deepEqual(dealView(dl1, OPEN).flags, ["No sourcing rep"]);
+  const rep = (doc, o) => (o.sourcing_rep = "005SY0000000024");
+  assert.deepEqual(altered(OPEN, rep).flags, []);
+  assert.deepEqual(altered(OPEN, (doc, o) => { rep(doc, o); o.close_date = "2025-07-01"; o.expected_uses_lane_average_size = true; }).flags, ["Past close date", "No amount recorded"]);
+  assert.equal(altered(OPEN, (doc, o) => (o.sourcing_rep = "")).flags[0], "No sourcing rep");
+  assert.deepEqual(altered(WON, (doc, w) => { rep(doc, w); w.recorded_amount_cents = w.amount_cents; }).flags, []);
 });
