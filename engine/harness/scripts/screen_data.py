@@ -2995,6 +2995,7 @@ def assemble(
     sources: dict,
     explore: dict | None = None,
     sensitivity: BridgeSensitivity | None = None,
+    vintages: dict | None = None,
 ) -> dict:
     """The document from the computed bridge, the open book by lane, the focus item's cohort, the separate
     sources and the exploration inputs (monthly rows, composition, deals and every item's cohort)."""
@@ -3041,6 +3042,8 @@ def assemble(
         "deal_forecast": explore.get("deal_forecast")
         or unavailable("the run's per-deal expectation was not supplied"),
     }
+    if vintages is not None:  # off until the schema that carries it ships
+        doc["forecast_vintages"] = vintages
     attribute_deals(doc["deals"], (explore.get("funnel") or {}).get("facts"))
     if _usable(deals):
         attach_close_dates(
@@ -3360,11 +3363,15 @@ def _fiscal_months(b: GapBridge) -> list[str]:
     ]
 
 
-def _second_d_run(b: GapBridge, mid):
-    """The current forecast run again, apart from the bridge's own."""
-    return _Runs(
-        mid, rc.MID_YEAR, dict(b.runs)["D"].horizon_months, mid.known_at
-    ).forecast(mid.evidence, ForecastOptions())
+def _second_d_run(
+    b: GapBridge, mid, as_of: date = rc.MID_YEAR, horizon: int | None = None
+):
+    """The current forecast run again, apart from the bridge's own. A vintage runs it for its own date and
+    horizon (`as_of` and `horizon`); by default it is the bridge's."""
+    horizon = dict(b.runs)["D"].horizon_months if horizon is None else horizon
+    return _Runs(mid, as_of, horizon, mid.known_at).forecast(
+        mid.evidence, ForecastOptions()
+    )
 
 
 def _sources(b: GapBridge, mid, plan, book, fc) -> dict:
@@ -3458,7 +3465,7 @@ def _cell_split(fc, rows: list[int], p: int) -> dict[str, int]:
     return split
 
 
-def _composition(b: GapBridge, fc) -> dict:
+def _composition(b: GapBridge, fc, as_of: date = rc.MID_YEAR) -> dict:
     """Per segment: the forecast's bookings this year from open deals and from deals not yet created, from the run's two sources.
     Cents are allocated per lane and month as the bridge books them, so the parts sum to the bridge's cents exactly."""
     months = _fiscal_months(b)
@@ -3466,7 +3473,7 @@ def _composition(b: GapBridge, fc) -> dict:
     open_month = [
         i
         for i, m in enumerate(fc.actual_months)
-        if m in months and not month_closed_by(m, rc.MID_YEAR)
+        if m in months and not month_closed_by(m, as_of)
     ]
     out = {}
     for x in b.by_lane:
@@ -4086,10 +4093,16 @@ def _sensitivity(
 
 
 def build(
-    root: Path, variant: str, seed: int, sensitivity: bool = False, jobs: int = 1
+    root: Path,
+    variant: str,
+    seed: int,
+    sensitivity: bool = False,
+    jobs: int = 1,
+    vintages: bool = False,
 ) -> dict:
     """The screen document for the generated company at `root`. `sensitivity` adds the family-by-family runs
-    (several bridges and estimates more: minutes; `jobs` worker processes share them, the document is the same)."""
+    (several bridges and estimates more: minutes; `jobs` worker processes share them, the document is the same).
+    `vintages` adds the forecast-by-vintage block (one more state and forecast per extract date; off by default)."""
     fits: dict[str, dict] = {"freeze": {}, "today": {}}
     freeze, mid, plan = (
         rc.build_state(root, rc.PLAN_DATE, fits["freeze"]),
@@ -4152,7 +4165,14 @@ def build(
         _sources(b, mid, plan, book, fc),
         explore,
         _sensitivity(freeze, mid, plan, b, fits, jobs) if sensitivity else None,
+        _vintages(root, b) if vintages else None,
     )
+
+
+def _vintages(root: Path, b: GapBridge) -> dict:
+    from engine.harness.scripts import forecast_vintages  # it reads this module's helpers
+
+    return forecast_vintages.forecast_vintages_block(root, b)
 
 
 # the reruns number about a dozen, and each worker holds both states and a bridge
@@ -4185,6 +4205,11 @@ def parser() -> argparse.ArgumentParser:
         action="store_true",
         help="also run the bridge with each pooling family's strengths at the ends of their intervals (slow)",
     )
+    ap.add_argument(
+        "--vintages",
+        action="store_true",
+        help="also add the forecast-by-vintage block (a state and a forecast more per month end; off by default)",
+    )
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument(
         "--keep", action="store_true", help="keep the generated company's folder"
@@ -4212,7 +4237,12 @@ def main(argv=None) -> int:
     root = generate_company(args.variant, args.seed, args.workdir)
     try:
         doc = build(
-            root, args.variant, args.seed, sensitivity=args.sensitivity, jobs=jobs
+            root,
+            args.variant,
+            args.seed,
+            sensitivity=args.sensitivity,
+            jobs=jobs,
+            vintages=args.vintages,
         )
     finally:
         if not args.keep:

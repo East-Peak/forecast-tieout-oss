@@ -42,6 +42,7 @@ __all__ = [
     "build_state",
     "dollars",
     "drive",
+    "extract_dates",
     "generate_company",
     "read_plan",
 ]
@@ -52,12 +53,17 @@ def dollars(cents) -> int:
     return round(cents / 100)
 
 
+def extract_dates(root: Path) -> list[date]:
+    """The dates of the company's extracts, oldest first, as its manifest lists them."""
+    dates = json.loads((root / "truth" / "manifest.json").read_text())["extract_dates"]
+    return sorted(map(date.fromisoformat, dates))
+
+
 def _folders_through(root: Path, when: date) -> list[Path]:
     """The system folders of every extract made on or before `when`."""
-    dates = json.loads((root / "truth" / "manifest.json").read_text())["extract_dates"]
     return sorted(
         p
-        for d in map(date.fromisoformat, dates)
+        for d in extract_dates(root)
         if d <= when
         for p in extract_folder(root, d).iterdir()
         if p.is_dir()
