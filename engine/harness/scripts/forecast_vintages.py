@@ -6,6 +6,7 @@ runs the plain evidence forecast for the document's fiscal year and aggregates i
 Reads only: nothing here writes or generates (not a script to run itself)."""
 
 from datetime import date, timedelta
+from itertools import pairwise
 from pathlib import Path
 
 from engine.harness.planning.bridge import GapBridge
@@ -14,7 +15,12 @@ from engine.harness.planning.tieout import _cell_cents, _months_after
 from engine.harness.scripts import report_common as rc
 from engine.harness.scripts import screen_data as sd
 
-PARTS = ("booked_cents", "open_deals_cents", "lost_reopening_cents", "future_pipeline_cents")
+PARTS = (
+    "booked_cents",
+    "open_deals_cents",
+    "lost_reopening_cents",
+    "future_pipeline_cents",
+)
 BASIS = (
     "Each vintage is the forecast as it would have run on its date, from the state known then and estimates "
     "fitted then, so the change between vintages mixes new data with re-estimation, and the parts are "
@@ -97,7 +103,11 @@ def vintage_checks(block: dict, doc: dict, as_of: str | None = None) -> list[dic
     own grid and composition, and the dates. `as_of` defaults to the last vintage's date."""
     vintages = block["vintages"]
     if not vintages:
-        return [sd._check("vintages_present", 0, 0, compared=0, reason="no vintage was computed")]
+        return [
+            sd._check(
+                "vintages_present", 0, 0, compared=0, reason="no vintage was computed"
+            )
+        ]
     as_of = as_of or vintages[-1]["as_of"]
     checks = []
     for v in vintages:
@@ -141,12 +151,15 @@ def vintage_checks(block: dict, doc: dict, as_of: str | None = None) -> list[dic
     checks += [
         sd._check(
             "vintage_dates_strictly_increase",
-            sum(a >= b for a, b in zip(days, days[1:])),
+            sum(a >= b for a, b in pairwise(days)),
             0,
             unit="count",
         ),
         sd._check(
-            "vintage_dates_never_pass_as_of", sum(d > as_of for d in days), 0, unit="count"
+            "vintage_dates_never_pass_as_of",
+            sum(d > as_of for d in days),
+            0,
+            unit="count",
         ),
     ]
     return checks

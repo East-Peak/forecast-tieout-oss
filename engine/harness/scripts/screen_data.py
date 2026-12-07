@@ -2996,6 +2996,7 @@ def assemble(
     explore: dict | None = None,
     sensitivity: BridgeSensitivity | None = None,
     vintages: dict | None = None,
+    registry: dict | None = None,
 ) -> dict:
     """The document from the computed bridge, the open book by lane, the focus item's cohort, the separate
     sources and the exploration inputs (monthly rows, composition, deals and every item's cohort)."""
@@ -3044,6 +3045,8 @@ def assemble(
     }
     if vintages is not None:  # off until the schema that carries it ships
         doc["forecast_vintages"] = vintages
+    if registry is not None:  # off until the schema that carries it ships
+        doc["deal_registry"] = registry
     attribute_deals(doc["deals"], (explore.get("funnel") or {}).get("facts"))
     if _usable(deals):
         attach_close_dates(
@@ -4099,10 +4102,12 @@ def build(
     sensitivity: bool = False,
     jobs: int = 1,
     vintages: bool = False,
+    registry: bool = False,
 ) -> dict:
     """The screen document for the generated company at `root`. `sensitivity` adds the family-by-family runs
     (several bridges and estimates more: minutes; `jobs` worker processes share them, the document is the same).
-    `vintages` adds the forecast-by-vintage block (one more state and forecast per extract date; off by default)."""
+    `vintages` adds the forecast-by-vintage block (one more state and forecast per extract date; off by default).
+    `registry` adds the deal registry block (every deal once, with cohort fields, recorded history and events; off by default)."""
     fits: dict[str, dict] = {"freeze": {}, "today": {}}
     freeze, mid, plan = (
         rc.build_state(root, rc.PLAN_DATE, fits["freeze"]),
@@ -4166,13 +4171,26 @@ def build(
         explore,
         _sensitivity(freeze, mid, plan, b, fits, jobs) if sensitivity else None,
         _vintages(root, b) if vintages else None,
+        _registry(root, mid, observed) if registry else None,
     )
 
 
 def _vintages(root: Path, b: GapBridge) -> dict:
-    from engine.harness.scripts import forecast_vintages  # it reads this module's helpers
+    from engine.harness.scripts import (
+        forecast_vintages,  # it reads this module's helpers
+    )
 
     return forecast_vintages.forecast_vintages_block(root, b)
+
+
+def _registry(root: Path, mid, observed):
+    from engine.harness.scripts import deal_registry  # it reads this module's helpers
+
+    obs, options = observed
+    store = overview_data.load(overview_data.extract_folders(root, rc.MID_YEAR))
+    return deal_registry.deal_registry_block(
+        store, rc.MID_YEAR, mid.deals, obs, options
+    )
 
 
 # the reruns number about a dozen, and each worker holds both states and a bridge
@@ -4210,6 +4228,11 @@ def parser() -> argparse.ArgumentParser:
         action="store_true",
         help="also add the forecast-by-vintage block (a state and a forecast more per month end; off by default)",
     )
+    ap.add_argument(
+        "--registry",
+        action="store_true",
+        help="also add the deal registry block (every deal once, with cohort fields, recorded history and events; off by default)",
+    )
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument(
         "--keep", action="store_true", help="keep the generated company's folder"
@@ -4243,6 +4266,7 @@ def main(argv=None) -> int:
             sensitivity=args.sensitivity,
             jobs=jobs,
             vintages=args.vintages,
+            registry=args.registry,
         )
     finally:
         if not args.keep:
