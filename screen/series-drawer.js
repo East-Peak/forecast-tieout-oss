@@ -4,6 +4,7 @@ import { cellDrawer, opportunitiesTable } from "./model.js";
 import { figuresDrawer, rowScope, totalLabel } from "./funnel-model.js";
 import { seriesView } from "./series-model.js";
 import { emptyFilters } from "./deals-model.js";
+import { sourceVolume } from "./source-volume-model.js";
 import { recordScope, isFiltered, filterChips } from "./filter-model.js";
 
 const RECORD_OPTIONS = {
@@ -46,6 +47,8 @@ export function seriesDrawer(doc, grid, row, stage, period, opts = {}, known = n
     method: base.method,
     chart: seriesView(row.cells, stage, period, opts.mode ?? "monthly"),
     composition,
+    stageId: stage.id,
+    bySource: sourceVolume(doc.funnel, row, stage, period, filters),
     records: kinds ? { options: kinds.length > 1 ? kinds.map((k) => RECORD_OPTIONS[k]) : [], current, table: tableFor(current) } : null,
     evidenceId: cell.evidence_id && known?.evidence.has(cell.evidence_id) ? cell.evidence_id : null,
   };

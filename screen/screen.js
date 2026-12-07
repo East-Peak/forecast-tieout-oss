@@ -484,6 +484,7 @@ const actions = {
     const same = state.cell?.row === row && state.cell.stage === stage;
     ui.table = openingTable(stage, period);
     ui.records = null;
+    ui.laneDeals = null;
     ui.how = false;
     ui.support = false;
     go({ cell: same ? null : { row, stage } });
@@ -495,6 +496,7 @@ const actions = {
     const { row, hierarchy, stage } = el.dataset;
     ui.table = openingTable(stage, period);
     ui.records = null;
+    ui.laneDeals = null;
     ui.how = false;
     ui.support = false;
     go({ ...openTarget(state, funnel, { row, hierarchy }, stage), deal: null });
@@ -561,6 +563,12 @@ const actions = {
     go({ deals: switchTab(state.deals, el.dataset.value) });
   },
   chart: (el) => go({ chart: el.dataset.value }),
+  // the lane drawer's deals: Open, Won or Lost, held by the drawer and not the hash
+  lanedeals(el) {
+    ui.laneDeals = el.dataset.value;
+    render();
+    $app.querySelector(`[data-action="lanedeals"][data-value="${el.dataset.value}"]`)?.focus();
+  },
   segment(el) {
     ui.segment = el.dataset.value;
     render();

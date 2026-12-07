@@ -5,6 +5,8 @@ import { figuresDrawer } from "./funnel-model.js";
 import { nextSort } from "./deals-model.js";
 import { filterChips } from "./filter-model.js";
 import { rateView } from "./rate-grid-model.js";
+import { laneView } from "./lane-model.js";
+import { laneFiguresHtml, laneRatesHtml, laneDealsHtml, sourceVolumeHtml } from "./lane-volume-view.js";
 
 const CAP = 100; // rows painted before "show all"
 
@@ -12,7 +14,7 @@ const CAP = 100; // rows painted before "show all"
  * What the open drawer remembers between renders: its table's sort and filters, the what-if, the open "how".
  * `page` and `chart` mirror the URL hash (screen.js sets them before each render); `menu` is the open filter menu.
  */
-export const ui = { table: {}, how: false, support: false, active: null, small: false, unused: false, item: null, segment: null, page: null, chart: "monthly", records: null, month: null, menu: null, ov: null, from: null, dealOpener: null };
+export const ui = { table: {}, how: false, support: false, active: null, small: false, unused: false, item: null, segment: null, page: null, chart: "monthly", records: null, month: null, menu: null, ov: null, from: null, dealOpener: null, laneDeals: null };
 
 export const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -423,14 +425,21 @@ export const methodBlock = (inner) => (inner ? `<details class="method"${ui.how 
 
 const sentences = (list) => list.map((n) => `<div class="small">${esc(n.charAt(0).toUpperCase() + n.slice(1))}.</div>`).join("");
 
+/** A single lane's win rate: its own figures, the groups it sits in, and its deals, in place of the estimate and the one-row source table. */
+function renderLane(d) {
+  return `${head(d.title, `${d.crumb} · ${d.period.name}`)}${pageFilters(d.pageFilters)}${laneFiguresHtml(d.lane)}
+    ${d.rate?.resolution ? resolutionBar(d.rate.resolution, d.lane.caption) : ""}${laneRatesHtml(d.lane)}${laneDealsHtml(d.lane)}${methodBlock(sentences(d.method))}`;
+}
+
 function renderFigures(d) {
+  if (d.lane) return renderLane(d);
   const boxes = boxesHtml(d.boxes);
   return `${head(d.title, `${d.crumb} · ${d.period.name}`)}${pageFilters(d.pageFilters)}<div class="rates${d.boxes.length === 2 ? " two" : ""}">${boxes}</div>${scopeLine(d.scopeNotes)}${d.rate?.extremes ? extremesHtml(d.rate) : ""}
     ${d.rate?.resolution ? resolutionBar(d.rate.resolution) : ""}${d.rate?.grid ? rateGridHtml(d.rate) : ""}${sentences(d.notes)}${d.lanes && !d.rate?.grid ? laneList(d.lanes) : ""}${methodBlock(sentences(d.method))}`;
 }
 
 /** How the deals of the scope resolved: one bar of won, lost and unresolved (hatched), the counts under it. No list of those deals exists, so the parts are not controls. */
-const resolutionBar = (r) => `<div class="resolve"><h3>Deal outcomes</h3>
+const resolutionBar = (r, caption = "") => `<div class="resolve"><div class="lvhead"><h3>Deal outcomes</h3>${caption ? `<span class="small">${esc(caption)}</span>` : ""}</div>
   <div class="rbar" role="img" aria-label="${esc(r.parts.map((p) => `${p.label} ${p.count}`).join(", "))}">${r.parts.map((p) => `<i class="part ${p.key}" style="width:${p.share}%"></i>`).join("")}</div>
   <div class="counts">${r.parts.map((p) => `<span><i class="swatch ${p.key}"></i>${esc(p.label)} <b>${p.count.toLocaleString("en-US")}</b></span>`).join("")}</div></div>`;
 
@@ -448,6 +457,7 @@ function renderSeriesDrawer(d) {
     <div class="rates${d.boxes.length === 2 ? " two" : ""}">${boxes}</div>${scopeLine(d.scopeNotes)}
     ${d.composition ? renderComposition(d.composition) : ""}
     ${d.chart ? renderMonths(d.chart) : ""}
+    ${d.bySource ? sourceVolumeHtml(d.bySource, d.stageId) : ""}
     ${sentences(d.notes)}${link}
     ${tabs}${d.records ? renderTable(d.records.table, "drawer") : ""}${methodBlock(sentences(d.method))}`;
 }
@@ -460,7 +470,8 @@ export function drawerModel(doc, funnel, drawer, { row, stage, period, filters =
     return seriesDrawer(doc, funnel, row, stage, period, { mode: ui.chart, records: ui.records, filters }, known);
   }
   const rate = rateView(doc.funnel, row, stage, filters);
-  return { ...figuresDrawer(funnel, row, stage, period, { counts: !rate?.resolution }), rate, pageFilters: filterChips(filters).map((c) => c.label) };
+  const lane = stage.id === "win_rate" ? laneView(doc, funnel, row) : null;
+  return { ...figuresDrawer(funnel, row, stage, period, { counts: !rate?.resolution }), rate, lane, pageFilters: filterChips(filters).map((c) => c.label) };
 }
 
 export function drawerHtml(drawer, model) {
@@ -473,7 +484,7 @@ export function drawerHtml(drawer, model) {
 const GOOD_WORDS = { win_rate: ["above the overall rate", "below"], sales_cycle_median: ["under the overall cycle", "over"] };
 
 /** A button that opens the drawer of a lane, a source or a segment: the same rate, one row of the funnel. */
-const laneButton = (target, stage, cls, inner, title = "") =>
+export const laneButton = (target, stage, cls, inner, title = "") =>
   `<button type="button" class="${cls}" data-action="openlane" data-row="${esc(target.row)}" data-hierarchy="${esc(target.hierarchy)}" data-stage="${esc(stage)}" data-key="lane:${esc(target.hierarchy)}:${esc(target.row)}:${esc(stage)}"${title ? ` title="${esc(title)}"` : ""}>${inner}</button>`;
 
 function rateCell(c, tick, r) {

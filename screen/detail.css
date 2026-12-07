@@ -423,6 +423,51 @@ details.cfam[open] > summary::before { transform: rotate(45deg); top: 14px; }
 .rategrid .lv { font: 600 var(--text-label) var(--sans); font-variant-numeric: tabular-nums; text-align: right; }
 .rategrid .ls { grid-column: 1 / 3; font-size: var(--fs-caption); line-height: var(--lh-caption); color: var(--ink-2); }
 
+/* lane and volume drawers */
+.lvsec { display: flex; flex-direction: column; gap: 8px; }
+.lvhead { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.lvtabs { display: flex; }
+.rates .note .sub2 { display: block; }
+.laneaxis { display: flex; flex-direction: column; }
+.laneaxis .arow { display: grid; grid-template-columns: 132px minmax(0, 1fr) 48px; gap: 12px; align-items: center; width: 100%; padding: 6px 0; border: 0; border-radius: var(--radius-control); background: transparent; text-align: left; font: 400 var(--text-label) var(--sans); font-variant-numeric: tabular-nums; color: var(--ink); }
+.laneaxis button.arow { cursor: pointer; }
+.laneaxis button.arow:hover { background: var(--hover); }
+.laneaxis .arow.me { font-weight: 600; }
+.laneaxis .atrack { position: relative; display: block; height: 12px; }
+.laneaxis .atrack::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid var(--line); }
+.laneaxis .adot { position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--ink-3); }
+.laneaxis .arow.me .adot { background: var(--peak); }
+.laneaxis .apct { text-align: right; font-weight: 600; }
+.laneaxis .aaxis { display: grid; grid-template-columns: 132px minmax(0, 1fr) 48px; gap: 12px; }
+.laneaxis .ascale { position: relative; display: block; height: 18px; border-top: 1px solid var(--line-strong); }
+.laneaxis .atick { position: absolute; top: 2px; transform: translateX(-50%); font-size: var(--fs-caption); line-height: var(--lh-caption); color: var(--ink-2); }
+.laneaxis .atick:first-child { transform: none; }
+.laneaxis .atick:last-child { transform: translateX(-100%); }
+.deal .chance { display: flex; align-items: center; gap: 6px; }
+.deal .chance .ctrack { display: block; flex: none; width: 36px; height: 6px; overflow: hidden; border-radius: var(--radius-bar); background: var(--hover); }
+.deal .chance .ctrack i { display: block; height: 100%; background: var(--peak); }
+.srcvol .vhead, .srcvol .vrow { display: grid; grid-template-columns: 112px minmax(0, 1fr) 76px 44px; gap: 12px; align-items: center; width: 100%; }
+.srcvol .vhead { padding: 4px 0; border-bottom: 1px solid var(--line); font: 500 var(--text-caption) var(--sans); font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.srcvol .vhead span:nth-child(n+3), .srcvol .vnum, .srcvol .vpct { text-align: right; }
+.srcvol .vrow { padding: 7px 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; text-align: left; font: 400 var(--text-label) var(--sans); font-variant-numeric: tabular-nums; color: var(--ink); --fill: var(--ink-3); }
+.srcvol button.vrow { cursor: pointer; }
+.srcvol button.vrow:hover { background: var(--hover); }
+.srcvol .vrow.ahead { --fill: var(--ahead); }
+.srcvol .vrow.behind { --fill: var(--behind); }
+.srcvol .vname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srcvol .vbar { position: relative; display: block; height: 12px; border-radius: var(--radius-bar); background: var(--hover); }
+.srcvol .vfill { position: absolute; left: 0; top: 0; bottom: 0; display: block; min-width: 2px; overflow: hidden; border-radius: var(--radius-bar); background: repeating-linear-gradient(160deg, var(--fill) 0 2px, transparent 2px 4px); }
+.srcvol .vsolid { display: block; height: 100%; background: var(--fill); }
+.srcvol .vplan { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: var(--radius-mark); background: var(--ink); }
+.srcvol .vnum { font-weight: 600; }
+.srcvol .vpct { color: var(--ink-2); }
+.srcvol .vlegend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--fs-caption); line-height: var(--lh-caption); color: var(--ink-2); }
+.srcvol .vlegend span { display: inline-flex; align-items: center; gap: 5px; }
+.srcvol .vkey.solid { background: var(--ink-3); }
+.srcvol .vkey.hatch { background: repeating-linear-gradient(160deg, var(--ink-3) 0 2px, transparent 2px 4px); }
+.srcvol .vkey.behind { background: var(--behind); }
+.srcvol .vkey.plan { display: inline-block; width: 2px; height: 12px; border-radius: var(--radius-mark); background: var(--ink); }
+
 /* the strongest and weakest lane: a figure that is a button to its lane */
 .rates .lanefig { padding: 0; border: 0; background: transparent; font: inherit; color: inherit; text-align: left; cursor: pointer; text-decoration: underline transparent; text-underline-offset: 4px; text-decoration-thickness: 1px; }
 .rates .lanefig:hover { text-decoration-color: currentColor; }
