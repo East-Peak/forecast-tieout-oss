@@ -106,14 +106,9 @@ const KNOWN_DEAD_ENDS = [
   { kind: "overview wf:forecast", companies: "all", why: "a forecast-walk column that shows its figure and Method only: no deal list, no link to the deals or assumption behind it" },
   { kind: "overview wf:gap", companies: "all", why: "a forecast-walk column that shows its figure and Method only: no deal list, no link to the deals or assumption behind it" },
   { kind: "overview wf:plan", companies: "all", why: "a forecast-walk column that shows its figure and Method only: no deal list, no link to the deals or assumption behind it" },
-  { kind: "funnel total mql_to_opportunity (figures)", companies: "all", why: "the MQL-to-opportunity rate drawer is two figures and Method: no deals, lane grid or assumption to open" },
-  { kind: "funnel segment mql_to_opportunity (figures)", companies: "all", why: "the MQL-to-opportunity rate drawer is two figures and Method: no deals, lane grid or assumption to open" },
-  { kind: "funnel source_group mql_to_opportunity (figures)", companies: "all", why: "the MQL-to-opportunity rate drawer is two figures and Method: no deals, lane grid or assumption to open" },
-  { kind: "funnel source mql_to_opportunity (figures)", companies: "all", why: "the MQL-to-opportunity rate drawer is two figures and Method: no deals, lane grid or assumption to open" },
-  { kind: "funnel source with deals mql_to_opportunity (figures)", companies: "all", why: "the MQL-to-opportunity rate drawer is two figures and Method: no deals, lane grid or assumption to open" },
-  { kind: "funnel source sales_cycle_median (figures)", companies: "all", why: "the sales cycle drawer on a single source is figures and Method only: the lane grid and deal list exist only on rows above it" },
-  { kind: "funnel source with deals sales_cycle_median (figures)", companies: "all", why: "the sales cycle drawer on a single source is figures and Method only: the lane grid and deal list exist only on rows above it" },
-  { kind: "funnel source win_rate (figures)", companies: ["a", "b"], why: "the first source (Paid) has no deals in this document, so its win rate drawer has no lane grid and no deal list" },
+  { kind: "funnel source sales_cycle_median (figures)", companies: "all", why: "the first source (Paid) has no won deals in this document: its sales cycle drawer says No won deals and has nothing to open" },
+  { kind: "funnel source with deals sales_cycle_median (figures)", companies: ["c"], why: "the first source with deals has lost deals only in this document: its sales cycle drawer says No won deals and has nothing to open" },
+  { kind: "funnel source win_rate (figures)", companies: ["a", "b"], why: "the first source (Paid) has no deals in this document: its win rate drawer says No deals in window and has nothing to open" },
 ];
 
 const knownFor = (company, kind) => KNOWN_DEAD_ENDS.find((k) => k.kind === kind && (k.companies === "all" || k.companies.includes(company)));

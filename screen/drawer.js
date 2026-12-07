@@ -6,7 +6,9 @@ import { nextSort } from "./deals-model.js";
 import { filterChips } from "./filter-model.js";
 import { rateView } from "./rate-grid-model.js";
 import { laneView } from "./lane-model.js";
-import { laneFiguresHtml, laneRatesHtml, laneDealsHtml, sourceVolumeHtml } from "./lane-volume-view.js";
+import { laneFiguresHtml, laneRatesHtml, laneDealsHtml, sourceVolumeHtml, conversionHtml, cycleDealsHtml } from "./lane-volume-view.js";
+import { conversionBySource, conversionAssumption } from "./conversion-model.js";
+import { cycleDeals } from "./cycle-deals-model.js";
 
 const CAP = 100; // rows painted before "show all"
 
@@ -443,7 +445,8 @@ function renderFigures(d) {
   if (d.lane) return renderLane(d);
   const boxes = boxesHtml(d.boxes);
   return `${head(d.title, `${d.crumb} · ${d.period.name}`)}${pageFilters(d.pageFilters)}<div class="rates${d.boxes.length === 2 ? " two" : ""}">${boxes}</div>${scopeLine(d.scopeNotes)}${d.rate?.extremes ? extremesHtml(d.rate) : ""}
-    ${d.rate?.resolution ? resolutionBar(d.rate.resolution) : ""}${d.rate?.grid ? rateGridHtml(d.rate) : ""}${sentences(d.notes)}${d.lanes && !d.rate?.grid ? laneList(d.lanes) : ""}${methodBlock(sentences(d.method))}`;
+    ${d.rate?.resolution ? resolutionBar(d.rate.resolution) : ""}${d.rate?.grid ? rateGridHtml(d.rate) : ""}${sentences(d.notes)}${d.lanes && !d.rate?.grid ? laneList(d.lanes) : ""}
+    ${d.noDeals ? `<div class="small">No deals in window</div>` : ""}${d.conversion ? conversionHtml(d.conversion, "mql_to_opportunity") : ""}${assumptionLink(d.assumptionId)}${d.cycleDeals ? cycleDealsHtml(d.cycleDeals) : ""}${methodBlock(sentences(d.method))}`;
 }
 
 /** How the deals of the scope resolved: one bar of won, lost and unresolved (hatched), the counts under it. No list of those deals exists, so the parts are not controls. */
@@ -454,13 +457,16 @@ const resolutionBar = (r, caption = "") => `<div class="resolve"><div class="lvh
 /** The sources a figure was added up from: each with its deals and its own value. */
 const laneList = (l) => `<div class="lanelist" role="table" aria-label="${esc(l.title)}"><div class="lh" role="row">${l.head.map((h, i) => `<span role="columnheader"${i ? ` class="r"` : ""}>${esc(h)}</span>`).join("")}</div>${l.rows.map((r) => `<div role="row">${r.map((c, i) => `<span role="cell"${i ? ` class="r"` : ""}>${esc(c)}</span>`).join("")}</div>`).join("")}</div>`;
 
+/** The link to an assumption's drawer, or nothing where there is none. */
+const assumptionLink = (id) => (id ? `<button type="button" class="link" data-action="item" data-item-id="${esc(id)}" data-key="item:${esc(id)}">Plan assumption</button>` : "");
+
 /** The drawer behind a volume or money cell: the figures for the period, the chart, then the records. */
 function renderSeriesDrawer(d) {
   const boxes = boxesHtml(d.boxes);
   const tabs = d.records?.options.length
     ? `<div class="period rec-tabs" role="group" aria-label="Records">${d.records.options.map((o) => `<button type="button" data-action="records" data-value="${o.id}" data-key="rec:${o.id}" aria-pressed="${d.records.current === o.id}">${esc(o.label)}</button>`).join("")}</div>`
     : "";
-  const link = d.evidenceId ? `<button type="button" class="link" data-action="item" data-item-id="${esc(d.evidenceId)}" data-key="item:${esc(d.evidenceId)}">Plan assumption</button>` : "";
+  const link = assumptionLink(d.evidenceId);
   return `${head(d.title, `${d.subtitle ? `${d.subtitle} · ` : ""}${d.period.name}`)}${pageFilters(d.pageFilters)}
     <div class="rates${d.boxes.length === 2 ? " two" : ""}">${boxes}</div>${scopeLine(d.scopeNotes)}
     ${d.composition ? renderComposition(d.composition) : ""}
@@ -479,7 +485,17 @@ export function drawerModel(doc, funnel, drawer, { row, stage, period, filters =
   }
   const rate = rateView(doc.funnel, row, stage, filters);
   const lane = stage.id === "win_rate" ? laneView(doc, funnel, row) : null;
-  return { ...figuresDrawer(funnel, row, stage, period, { counts: !rate?.resolution }), rate, lane, pageFilters: filterChips(filters).map((c) => c.label) };
+  const rates = stage.id === "mql_to_opportunity";
+  return {
+    ...figuresDrawer(funnel, row, stage, period, { counts: !rate?.resolution }),
+    rate,
+    lane,
+    noDeals: stage.id === "win_rate" && !lane && row.cells.win_rate.aggregate?.single === true && row.cells.win_rate.aggregate.deals === 0,
+    conversion: rates ? conversionBySource(doc.funnel, row, stage, period, filters) : null,
+    assumptionId: rates ? conversionAssumption(doc, row, filters) : null,
+    cycleDeals: stage.id === "sales_cycle_median" ? cycleDeals(doc, doc.funnel, row, filters) : null,
+    pageFilters: filterChips(filters).map((c) => c.label),
+  };
 }
 
 export function drawerHtml(drawer, model) {

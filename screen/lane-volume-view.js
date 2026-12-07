@@ -7,6 +7,12 @@ const pc = (n) => `${Number(n.toFixed(2))}%`;
 export const laneFiguresHtml = (lane) =>
   `<div class="rates">${lane.figures.map((f) => figureBox({ label: esc(f.label), value: esc(f.text), note: f.subs.map((s, i) => (i ? `<span class="sub2">${esc(s)}</span>` : esc(s))).join("") })).join("")}</div>`;
 
+/** The axis under a set of rows: ticks once, aligned with the dots above; `lead` is the width of the columns before the track. */
+const axisHtml = (axis, lead = 1) => {
+  const ticks = axis.ticks.map((t) => `<span class="atick" style="left:${pc(t.at)}">${esc(t.text)}</span>`).join("");
+  return `<div class="aaxis">${"<span></span>".repeat(lead)}<span class="ascale">${ticks}</span><span></span></div>`;
+};
+
 /**
  * The lane against its parent groups: a dot on one axis that starts at 0%, a percent at the right, ticks once under the
  * rows. The lane's own row is emphasized; each group is a button to that group's win rate drawer, where it has one.
@@ -19,15 +25,31 @@ export function laneRatesHtml(lane) {
       return r.target ? laneButton(r.target, "win_rate", "arow", inner) : `<div class="arow">${inner}</div>`;
     })
     .join("");
-  const ticks = lane.axis.ticks.map((t) => `<span class="atick" style="left:${pc(t.at)}">${esc(t.text)}</span>`).join("");
   return `<div class="lvsec"><div class="lvhead"><h3>Win rate: lane and parent groups</h3></div>
-    <div class="laneaxis">${rows}<div class="aaxis"><span></span><span class="ascale">${ticks}</span><span></span></div></div></div>`;
+    <div class="laneaxis">${rows}${axisHtml(lane.axis)}</div></div>`;
+}
+
+/**
+ * MQL to opportunity by source: each source's MQLs, opportunities and their ratio as a dot on the lane drawer's axis
+ * (no dot where there are no MQLs). Each row is a button to that source's cell.
+ */
+export function conversionHtml(v, stageId) {
+  const rows = v.rows
+    .map((r) => {
+      const dot = r.at === null ? "" : `<i class="adot" style="left:${pc(r.at)}"></i>`;
+      const inner = `<span class="aname">${esc(r.name)}</span><span class="anum">${esc(r.mqlsText)}</span><span class="anum">${esc(r.opportunitiesText)}</span><span class="atrack">${dot}</span><span class="apct">${esc(r.text)}</span>`;
+      return r.target ? laneButton(r.target, stageId, "arow", inner) : `<div class="arow">${inner}</div>`;
+    })
+    .join("");
+  const head = `<div class="ahead"><span>${esc(v.headers[0])}</span><span>${esc(v.headers[1])}</span><span>${esc(v.headers[2])}</span><span>${esc(v.headers[3])}</span><span></span></div>`;
+  return `<div class="lvsec"><div class="lvhead"><h3>${esc(v.title)}</h3><span class="small">${esc(v.caption)}</span></div>
+    <div class="laneaxis conv">${head}${rows}${v.axis ? axisHtml(v.axis, 3) : ""}</div></div>`;
 }
 
 const TABS = [["open", "Open"], ["won", "Won"], ["lost", "Lost"]];
 const grid = (cols) => `style="grid-template-columns:${cols}"`;
 
-const dealRow = (r, cols, cells) =>
+export const dealRow = (r, cols, cells) =>
   `<div class="deal" data-deal-row="${esc(r.id)}" ${grid(cols)}><div class="id"><button type="button" class="idlink" data-action="deal" data-deal-id="${esc(r.id)}" data-key="deal:${esc(r.id)}">${esc(r.id)}</button></div>${cells}</div>`;
 
 const OPEN_COLS = "104px minmax(0,1fr) 44px 72px 92px 76px";
@@ -55,6 +77,20 @@ export function laneDealsHtml(lane) {
   const toggle = TABS.map(([id, label]) => `<button type="button" data-action="lanedeals" data-value="${id}" data-key="lanedeals:${id}" aria-pressed="${tab === id}">${label} ${lane.deals.counts[id]}</button>`).join("");
   return `<div class="lvsec"><div class="lvhead"><h3>Deals</h3><span class="small">${esc(lane.deals.caption)}</span></div>
     <div class="lvtabs"><span class="seg" role="group" aria-label="Deals">${toggle}</span></div>${dealsTable(tab, lane.deals.rows[tab])}</div>`;
+}
+
+const CYCLE_COLS = "104px minmax(0,1fr) minmax(0,1fr) 72px 80px";
+
+/** A lane's won deals, longest cycle first, in the closed deals' own markup with the cycle added. */
+export function cycleDealsHtml(v) {
+  const body = v.rows.length
+    ? (() => {
+        const head = ["Opportunity", "Created", "Closed", "Cycle days", "Bookings"].map((h, i) => `<div${i > 2 ? ' class="r"' : ""}>${h}</div>`).join("");
+        const rows = v.rows.map((r) => dealRow(r, CYCLE_COLS, `<div class="small">${esc(r.created)}</div><div class="small">${esc(r.closed)}</div><div class="r small">${esc(r.cycleText)}</div><div class="r small">${esc(r.amount)}</div>`)).join("");
+        return `<div class="dtable fit"><div class="deal h" ${grid(CYCLE_COLS)}>${head}</div>${rows}</div>`;
+      })()
+    : `<div class="small">No won deals</div>`;
+  return `<div class="lvsec"><div class="lvhead"><h3>${esc(v.title)}</h3>${v.rows.length ? `<span class="small">${esc(v.caption)}</span>` : ""}</div>${body}</div>`;
 }
 
 /**
