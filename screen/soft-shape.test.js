@@ -182,12 +182,13 @@ test("the burn-up: round joins and caps, a dotted forecast, white-outlined point
   assert.doesNotMatch(svg, /<path|[CcSsQqTt]\d/, "straight segments only");
 });
 
-test("the drawer floats: inset 12px, round, deep shadow, a dotted ground, no left border", () => {
+test("the drawer floats: inset 12px, round, deep shadow, a plain ground, no left border", () => {
   const b = rule("screen", ".drawer");
   assert.match(b, /top: 64px; right: 12px; bottom: 12px/);
   assert.match(b, /border-radius: var\(--radius-drawer\)/);
   assert.match(b, /box-shadow: var\(--shadow-drawer\)/);
-  assert.match(b, /background: var\(--ground-dots\), #f7f8f7/);
+  assert.match(b, /background: #f7f8f7;/); // plain: dots are the page ground, never a foreground surface
+  assert.doesNotMatch(b, /ground-dots/);
   assert.doesNotMatch(b, /border-left/);
 });
 
