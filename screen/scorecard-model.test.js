@@ -240,7 +240,11 @@ test("the three measures are defined once, for the column headings", () => {
   assert.match(measures[2].title, /65% to 95%/);
 });
 
-test("the one rule for red is stated from the limits in the data", () => {
-  const { rule } = buildScorecard(doc());
-  assert.equal(rule, "Red marks a miss: an average high or low past 3.0%, a range holding fewer than 65% or more than 95% of companies, or a company whose range leaves out its outcome.");
+test("the marks of a miss are labeled from the limits in the data", () => {
+  const { misses } = buildScorecard(doc());
+  assert.deepEqual(misses, [
+    { mark: "dot", text: "miss: average past 3.0%" },
+    { mark: "dot", text: "miss: inside under 65% or over 95%" },
+    { mark: "range", text: "miss: range excludes outcome" },
+  ]);
 });

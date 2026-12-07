@@ -80,9 +80,9 @@ export function assumptionsHtml(doc) {
   const unused = `<button type="button" class="link" data-action="unused" data-key="unused" aria-expanded="${ui.unused}">${esc(u.text)}</button>
     ${
       ui.unused
-        ? `<ul class="plainlist">${u.notes.map((n) => `<li>${esc(n)}</li>`).join("")}${u.items
-            .map((i) => `<li>${esc(i.metric)}${i.lane ? `, ${esc(i.lane)}` : ""} (${esc(i.when)}): ${esc(i.reason)}</li>`)
-            .join("")}</ul>`
+        ? `${u.notes.length ? `<ul class="plainlist">${u.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}<div class="unused-card"><table class="unused"><thead><tr>${["Input", "Segment", "Lane", "Unused at", "Reason"].map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${u.items
+            .map((i) => `<tr><td>${esc(i.metric)}</td><td>${esc(i.segment || "All")}</td><td>${esc(i.lane)}</td><td>${esc(i.when)}</td><td class="why">${esc(i.why)}</td></tr>`)
+            .join("")}</tbody></table></div>`
         : ""
     }`;
   const firm = v.firmnessLine ? `<p class="small">${esc(v.firmnessLine)}</p>` : "";

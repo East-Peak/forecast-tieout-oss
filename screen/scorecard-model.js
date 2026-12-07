@@ -205,7 +205,11 @@ export function buildScorecard(doc) {
     rows,
     axis: ctx.axis,
     measures: measuresFor(meta),
-    rule: `Red marks a miss: an average high or low past ${fmtPct(meta.bias_limit)}, a range holding fewer than ${pctWhole(meta.coverage_band[0])} or more than ${pctWhole(meta.coverage_band[1])} of companies, or a company whose range leaves out its outcome.`,
+    misses: [
+      { mark: "dot", text: `miss: average past ${fmtPct(meta.bias_limit)}` },
+      { mark: "dot", text: `miss: inside under ${pctWhole(meta.coverage_band[0])} or over ${pctWhole(meta.coverage_band[1])}` },
+      { mark: "range", text: "miss: range excludes outcome" },
+    ],
     segments: segmentTable(rows, columns, cells),
     limits: meta.limits?.length ? meta.limits : null,
   };

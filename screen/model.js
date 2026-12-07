@@ -295,6 +295,15 @@ export function checksView(doc) {
   };
 }
 
+/** The sentence templates the document's unused-input reasons come in, each as a short label. */
+const REASON_LABELS = [
+  [/^MQL-to-opportunity lag/, "No lag input"],
+  [/^cost per MQL|^spend/, "No spend response"],
+  [/^planned reductions/, "Reductions not modeled"],
+  [/^source mix/, "Mix derived"],
+];
+const reasonLabel = (reason) => REASON_LABELS.find(([re]) => re.test(reason))?.[1] ?? "Not modeled";
+
 export function unusedView(doc) {
   const byKey = new Map();
   for (const u of doc.unused_plan_inputs) {
@@ -303,6 +312,9 @@ export function unusedView(doc) {
       metric: metricLabel(u.metric),
       lane: laneLabel(u.lane ?? ""),
       reason: u.reason,
+      why: reasonLabel(u.reason),
+      segment: planSegment(u.lane ?? "") ?? "",
+      lines: u.lines,
       whens: [],
     };
     found.whens.push(u.when);
@@ -551,7 +563,7 @@ function partRows(doc, name) {
       isStatus(g.open_amount_cents) ? "amount unavailable" : `${fmtMillions(g.open_amount_cents)} listed`
     }.`,
     assumptions_not_holding: `${touching}.${largest ? ` ${metricLabel(largest.metric)} is the largest.` : ""}`,
-    evidence_refresh_of_unstated_inputs: "Updated estimates for inputs the plan does not state.",
+    evidence_refresh_of_unstated_inputs: "",
   };
   const titles = {
     plan_never_tied: "Plan mismatch",

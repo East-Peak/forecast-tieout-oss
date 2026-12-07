@@ -44,8 +44,10 @@
 
 .legend .key-bar.own { background: var(--peak); }
 .legend .key-bar.other { background: var(--line-strong); }
+.legend .key-range { width: 22px; height: 2px; }
 
 .sect { margin-top: 28px; }
+.sect summary { cursor: pointer; font: 600 var(--text-body) var(--sans); font-variant-numeric: tabular-nums; }
 .sect h2 { margin: 0 0 8px; font: 600 var(--text-body) var(--sans); font-variant-numeric: tabular-nums; }
 .stable { max-width: 560px; border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--paper); box-shadow: var(--shadow-lift); overflow: hidden; }
 .trow { display: grid; grid-template-columns: 168px repeat(2, minmax(0, 1fr)); gap: 0 12px; padding: 7px 12px; border-top: 1px solid var(--line); align-items: baseline; }
