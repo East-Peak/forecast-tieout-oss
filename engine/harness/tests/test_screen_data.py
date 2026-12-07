@@ -234,7 +234,7 @@ def test_a_month_is_closed_once_its_last_day_has_passed():
 
 def test_the_document_is_versioned_and_labeled_synthetic():
     doc = small_doc()
-    assert doc["schema_version"] == 10
+    assert doc["schema_version"] == 11
     assert doc["meta"]["synthetic"] is True
     assert doc["meta"]["as_of"] == "2025-07-31" and doc["meta"]["fiscal_year"] == 2025
     assert (
@@ -1054,7 +1054,7 @@ def test_a_passing_document_is_written(monkeypatch, tmp_path):
         )
         == 0
     )
-    assert json.loads(out.read_text())["schema_version"] == 10
+    assert json.loads(out.read_text())["schema_version"] == 11
 
 
 # ---- the sensitivity of the bridge to how much thin lanes borrow, one pooling family at a time -------------
@@ -2983,7 +2983,7 @@ def test_seed_one_carries_the_facts_their_owners_and_the_clocks(
 ):
     funnel = seed_one_light_document["funnel"]
     facts = funnel["facts"]
-    assert seed_one_light_document["schema_version"] == 10
+    assert seed_one_light_document["schema_version"] == 11
     assert facts["actual"]["columns"][:5] == [
         "segment",
         "source",

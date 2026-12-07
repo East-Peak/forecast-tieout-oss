@@ -19,6 +19,7 @@ source > segment, segment > source), so the page can split by any order of its d
 import argparse
 import json
 import os
+import re
 import shutil
 import statistics
 import subprocess
@@ -90,7 +91,7 @@ from engine.harness.scripts.backtest_dev import (
     generate_company,
 )
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 FISCAL_YEAR_START_MONTH = 2
 ROUNDING_TOLERANCE_CENTS = 100
 RATE_TOLERANCE = 1e-9
@@ -2864,8 +2865,35 @@ def _overview_checks(doc: dict) -> list[dict]:
     return checks
 
 
-def run_checks(doc: dict) -> list[dict]:
-    """Every reconciliation of the document: arithmetic within it, and its figures against separate sources."""
+def _block_checks(doc: dict, state_ids) -> list[dict]:
+    """The checks of the forecast-by-vintage and deal-registry blocks, for each block the document holds. The vintages are
+    checked against the document's own as-of date; the registry against `state_ids` (the as-of state's opportunity ids,
+    read apart from the block; none, its two state checks are skipped)."""
+    from engine.harness.scripts import (
+        deal_registry,
+        forecast_vintages,
+    )  # they read this module
+
+    out = []
+    if doc.get("forecast_vintages"):
+        out += forecast_vintages.vintage_checks(
+            doc["forecast_vintages"], doc, doc["meta"]["as_of"]
+        )
+    if doc.get("deal_registry"):
+        out += deal_registry.registry_checks(doc["deal_registry"], doc, state_ids)
+    return out
+
+
+def state_ids(explore: dict) -> list[str] | None:
+    """The ids of the as-of state's opportunities as the history's own read holds them (a read apart from the deal
+    registry's), sorted; none where the exploration inputs carry no such read."""
+    latest = (explore.get("history") or {}).get("latest")
+    return None if latest is None else sorted(r.opp for r in latest)
+
+
+def run_checks(doc: dict, state_ids=None) -> list[dict]:
+    """Every reconciliation of the document: arithmetic within it, and its figures against separate sources. `state_ids`
+    are the as-of state's opportunity ids, for the deal registry's check against the state."""
     grid, bridge, checks = doc["grid"], doc["bridge"], []
     segments = [s for s in grid if s != "Total"]
     for s, g in grid.items():
@@ -2923,6 +2951,7 @@ def run_checks(doc: dict) -> list[dict]:
         + _sensitivity_checks(doc)
         + _funnel_checks(doc)
         + _overview_checks(doc)
+        + _block_checks(doc, state_ids)
     )
 
 
@@ -3043,9 +3072,9 @@ def assemble(
         "deal_forecast": explore.get("deal_forecast")
         or unavailable("the run's per-deal expectation was not supplied"),
     }
-    if vintages is not None:  # off until the schema that carries it ships
+    if vintages is not None:
         doc["forecast_vintages"] = vintages
-    if registry is not None:  # off until the schema that carries it ships
+    if registry is not None:
         doc["deal_registry"] = registry
     attribute_deals(doc["deals"], (explore.get("funnel") or {}).get("facts"))
     if _usable(deals):
@@ -3054,7 +3083,7 @@ def assemble(
         )
     doc["funnel"] = funnel_blocks(explore.get("funnel"), b, doc["evidence_by_item"])
     _link_items(doc)
-    doc["checks"] = run_checks(doc)
+    doc["checks"] = run_checks(doc, state_ids(explore))
     doc["check_summary"] = {
         k: sum(c["status"] == k for c in doc["checks"])
         for k in ("ok", "skipped", "failed")
@@ -4101,13 +4130,13 @@ def build(
     seed: int,
     sensitivity: bool = False,
     jobs: int = 1,
-    vintages: bool = False,
-    registry: bool = False,
+    vintages: bool = True,
+    registry: bool = True,
 ) -> dict:
     """The screen document for the generated company at `root`. `sensitivity` adds the family-by-family runs
     (several bridges and estimates more: minutes; `jobs` worker processes share them, the document is the same).
-    `vintages` adds the forecast-by-vintage block (one more state and forecast per extract date; off by default).
-    `registry` adds the deal registry block (every deal once, with cohort fields, recorded history and events; off by default)."""
+    `vintages` adds the forecast-by-vintage block (one more state and forecast per extract date; on by default).
+    `registry` adds the deal registry block (every deal once, with cohort fields, recorded history and events; on by default)."""
     fits: dict[str, dict] = {"freeze": {}, "today": {}}
     freeze, mid, plan = (
         rc.build_state(root, rc.PLAN_DATE, fits["freeze"]),
@@ -4213,6 +4242,20 @@ def resolve_jobs(flag: int | None, environ, cpus: int | None) -> int:
     return flag
 
 
+def dumps_document(doc: dict) -> str:
+    """The document as the file holds it: indented one level per key, except that each deal row of the deal registry is
+    one line (a deal per line keeps the file a third smaller and a change to one deal a change to one line)."""
+    rows = (doc.get("deal_registry") or {}).get("deals")
+    if not rows:
+        return json.dumps(doc, indent=1)
+    marks = [f"\0deal-{i}\0" for i in range(len(rows))]
+    text = json.dumps(
+        {**doc, "deal_registry": {**doc["deal_registry"], "deals": marks}}, indent=1
+    )
+    one_line = lambda m: json.dumps(rows[int(m[1])], separators=(",", ":"))
+    return re.sub(r'"\\u0000deal-(\d+)\\u0000"', one_line, text)
+
+
 def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--variant", choices=VARIANTS, required=True)
@@ -4225,13 +4268,15 @@ def parser() -> argparse.ArgumentParser:
     )
     ap.add_argument(
         "--vintages",
-        action="store_true",
-        help="also add the forecast-by-vintage block (a state and a forecast more per month end; off by default)",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="the forecast-by-vintage block (a state and a forecast more per month end; on by default, --no-vintages leaves it out)",
     )
     ap.add_argument(
         "--registry",
-        action="store_true",
-        help="also add the deal registry block (every deal once, with cohort fields, recorded history and events; off by default)",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="the deal registry block (every deal once, with cohort fields, recorded history and events; on by default, --no-registry leaves it out)",
     )
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument(
@@ -4281,7 +4326,7 @@ def main(argv=None) -> int:
             f"!!! {len(failed)} of {len(doc['checks'])} checks failed; {args.out} not written !!!"
         )
         return 1
-    args.out.write_text(json.dumps(doc, indent=1))
+    args.out.write_text(dumps_document(doc))
     print(
         f"wrote {args.out}: {doc['check_summary']['ok']} checks ok, {doc['check_summary']['skipped']} skipped, "
         f"{len(doc['unavailable'])} unavailable cells"

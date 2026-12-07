@@ -393,16 +393,70 @@ def test_an_unavailable_deals_block_or_index_is_skipped_not_passed():
     assert by["registry_has_every_deal_index_deal"]["status"] == "skipped"
 
 
+def test_the_block_states_every_cohort_deal_per_lane_and_in_total_even_one_outside_the_state():
+    latest, deals, flow, images, cohort = hand_sources()
+    other = "segment=Z;source=Q"
+    cohort = {
+        **cohort,
+        "d9": (other, "lost", date(2025, 2, 2)),
+    }  # a cohort deal the state does not hold
+    window = {
+        "created_after": "2025-01-01",
+        "created_through": "2025-07-31",
+        "recency_months": 7,
+    }
+    block = dr.registry_block(AS_OF, latest, deals, flow, images, cohort, window)
+    assert block["cohort"]["deals"] == 3
+    assert block["cohort"]["deals_by_lane"] == {A: 2, other: 1}
+    assert {k: v for k, v in block["cohort"].items() if k in window} == window
+
+
+def test_every_cohort_deal_must_be_placed_on_a_registry_row():
+    block = copy.deepcopy(hand_block())
+    block["cohort"]["deals"] += 1
+    block["cohort"]["deals_by_lane"][A] += 1  # a cohort deal with no row
+    assert "registry_cohort_total_equals_rows" in failing(
+        dr.registry_checks(block, hand_doc(block), STATE)
+    )
+    block = copy.deepcopy(hand_block())
+    block["cohort"]["deals"] += 1  # the by-lane figures no longer add up to the total
+    assert "registry_cohort_by_lane_sums_to_total" in failing(
+        dr.registry_checks(block, hand_doc(block), STATE)
+    )
+
+
+def test_cohort_deals_in_a_lane_the_funnel_does_not_list_are_counted_explicitly():
+    block = copy.deepcopy(hand_block())
+    doc = hand_doc(block)
+    doc["funnel"]["lanes"] = []  # the funnel lists no lane at all
+    checks = {c["name"]: c for c in dr.registry_checks(block, doc, STATE)}
+    assert checks["registry_cohort_outside_listed_lanes_equals_rows"]["status"] == "ok"
+    assert not failing(checks.values()), failing(checks.values())
+    block["cohort"]["deals_by_lane"][A] += 1
+    block["cohort"]["deals"] += 1
+    assert "registry_cohort_outside_listed_lanes_equals_rows" in failing(
+        dr.registry_checks(block, doc, STATE)
+    )
+
+
+def test_a_listed_lane_is_not_double_counted_by_the_outside_check():
+    block = copy.deepcopy(hand_block())
+    doc = hand_doc(block)
+    names = failing(dr.registry_checks(block, doc, STATE))
+    assert names == []
+
+
 # ---- the flag -------------------------------------------------------------------------------------
 
 
-def test_the_block_is_off_by_default_everywhere():
+def test_the_block_is_built_by_default_and_can_be_switched_off():
     assert inspect.signature(sd.assemble).parameters["registry"].default is None
-    assert inspect.signature(sd.build).parameters["registry"].default is False
+    assert inspect.signature(sd.build).parameters["registry"].default is True
     parse = sd.parser().parse_args
     base = ["--variant", sd.VARIANTS[0], "--seed", "1", "--workdir", "w", "--out", "o"]
-    assert parse(base).registry is False
+    assert parse(base).registry is True
     assert parse([*base, "--registry"]).registry is True
+    assert parse([*base, "--no-registry"]).registry is False
 
 
 def test_assemble_adds_the_block_only_when_given_one():
@@ -410,7 +464,9 @@ def test_assemble_adds_the_block_only_when_given_one():
     from engine.harness.tests.test_screen_data import small_doc
 
     assert "deal_registry" not in small_doc()
-    block = {"basis": "x"}
+    from engine.harness.tests.test_document_blocks import registry_matching
+
+    block = registry_matching(small_doc())
     args = (
         t.meta(),
         t.small_bridge(),

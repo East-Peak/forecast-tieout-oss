@@ -144,7 +144,13 @@ def registry_block(
         "basis": BASIS,
         "definitions": DEFINITIONS,
         "as_of": as_of.isoformat(),
-        "cohort": window,
+        "cohort": {
+            **window,
+            "deals": len(cohort),
+            "deals_by_lane": dict(
+                sorted(Counter(c[0] for c in cohort.values()).items())
+            ),
+        },
         "lanes": lanes,
         "columns": list(COLUMNS),
         "deals": rows,
@@ -203,7 +209,7 @@ def deal_registry_block(store, as_of: date, deals, obs, options) -> dict:
     )
 
 
-# ---- the checks (they join `run_checks` when the block is turned on) -------------------------------
+# ---- the checks (`run_checks` runs them when the document holds the block) -------------------------------
 
 
 def _lane_counts(block: dict) -> dict[str, Counter]:
@@ -217,25 +223,67 @@ def _lane_counts(block: dict) -> dict[str, Counter]:
     return counted
 
 
-def registry_checks(block: dict, doc: dict, state_ids) -> list[dict]:
+def _cohort_checks(block: dict, rows: list[dict], listed: set) -> list[dict]:
+    """Every cohort deal is on a row and in a stated lane count, listed in the funnel or not: the block's own total and
+    by-lane counts of the cohort (read from the observations) against the rows' cohort lanes."""
+    cohort = block["cohort"]
+    placed = Counter(block["lanes"][r["cohort_lane"]]["lane"] for r in rows if r["cohort_lane"] is not None)  # fmt: skip
+    stated = cohort["deals_by_lane"]
+    outside = (set(stated) | set(placed)) - listed
+    return [
+        sd._check(
+            "registry_cohort_total_equals_rows",
+            cohort["deals"],
+            sum(placed.values()),
+            unit="count",
+            basis="the cohort's deals counted from the observations against the registry rows that carry a cohort lane",
+        ),
+        sd._check(
+            "registry_cohort_by_lane_sums_to_total",
+            sum(stated.values()),
+            cohort["deals"],
+            unit="count",
+        ),
+        sd._check(
+            "registry_cohort_outside_listed_lanes_equals_rows",
+            sum(abs(stated.get(lane, 0) - placed.get(lane, 0)) for lane in outside),
+            0,
+            unit="count",
+            basis="the stated cohort count of each lane the funnel does not list against the registry rows of that lane",
+            compared=len(outside),
+            reason="every cohort lane is one the funnel lists",
+        ),
+    ]
+
+
+def registry_checks(block: dict, doc: dict, state_ids=None) -> list[dict]:
     """The block's reconciliations: each state deal once, in order; every published lane's counts from the cohort rows
     alone; the last recorded image against the current stage, amount and close date (each apart from commercial
     status); history strictly ordered and not past the as-of date; every deal the deals block and the deal index name.
-    `state_ids` are the ids of the as-of state, read apart from the block."""
-    rows, state = deal_rows(block), sorted(state_ids)
+    `state_ids` are the ids of the as-of state, read apart from the block; none given, the two state checks are skipped."""
+    rows = deal_rows(block)
+    state = sorted(state_ids) if state_ids is not None else None
     ids, as_of = [r["id"] for r in rows], block["as_of"]
+    known = state if state is not None else ids
     checks = [
         sd._check(
             "registry_has_every_state_deal_once",
-            len(set(ids) ^ set(state)) + len(ids) - len(set(ids)),
+            len(set(ids) ^ set(known)) + len(ids) - len(set(ids)),
             0,
             unit="count",
             basis="the registry's ids against the ids of the state's opportunity query",
-            compared=len(state) or len(ids),
-            reason="the state has no deals",
+            compared=len(state) if state else 0,
+            reason="the state has no deals"
+            if state is not None
+            else "the state's ids were not supplied",
         ),
         sd._check(
-            "registry_count_equals_state_count", len(ids), len(state), unit="count"
+            "registry_count_equals_state_count",
+            len(ids),
+            len(known),
+            unit="count",
+            compared=None if state is not None else 0,
+            reason="the state's ids were not supplied",
         ),
         sd._check(
             "registry_deals_in_id_order",
@@ -259,6 +307,7 @@ def registry_checks(block: dict, doc: dict, state_ids) -> list[dict]:
                 basis="the lane's published deals, won, lost and unresolved counts against the cohort rows of the registry",
             )
         )
+    checks += _cohort_checks(block, rows, {x["lane"] for x in published or ()})
     last = {r["id"]: r["images"][-1] for r in rows if r["images"]}
     for column, at in (("stage", 2), ("amount_cents", 3), ("close_date", 4)):
         now = {r["id"]: r[column] for r in rows}

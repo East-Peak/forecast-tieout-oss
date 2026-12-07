@@ -72,7 +72,10 @@ def vintage_row(as_of, **seg):
         k: sum(s[k] for s in segments.values())
         for k in (*PARTS, "forecast_cents", "target_cents")
     }
-    return {"as_of": as_of, "total": total, "segments": segments}
+    for s in segments.values():
+        s["lanes_without_future"] = []
+    return {"as_of": as_of, "total": total, "segments": segments,
+            "lanes_without_future": [], "complete": True}  # fmt: skip
 
 
 def hand_doc():
@@ -151,23 +154,96 @@ def test_dates_must_increase_strictly_and_never_pass_the_as_of_date():
     assert "vintage_dates_never_pass_as_of" in names
 
 
+def test_the_last_vintage_must_be_dated_the_documents_as_of_date():
+    doc, block = hand_doc()
+    assert "last_vintage_is_as_of_date" not in failing(
+        fv.vintage_checks(block, doc, as_of="2025-07-31")
+    )
+    block["vintages"][-1]["as_of"] = "2025-06-30"
+    assert "last_vintage_is_as_of_date" in failing(
+        fv.vintage_checks(block, doc, as_of="2025-07-31")
+    )
+
+
+def test_a_completeness_flag_that_contradicts_the_lanes_fails():
+    doc, block = hand_doc()
+    block["vintages"][0]["complete"] = False
+    names = failing(fv.vintage_checks(block, doc))
+    assert "vintage_complete_matches_lanes:2025-01-24" in names
+    doc, block = hand_doc()
+    block["vintages"][0]["segments"]["A"]["lanes_without_future"] = [
+        "segment=A;source=X"
+    ]
+    assert "vintage_complete_matches_lanes:2025-01-24" in failing(
+        fv.vintage_checks(block, doc)
+    )
+
+
+def test_an_early_vintage_without_a_future_production_estimate_names_its_lanes_and_is_incomplete(
+    monkeypatch,
+):
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    lane_a, lane_b = "segment=A;source=Web", "segment=A;source=Paid"
+    b = SimpleNamespace(
+        fiscal_year=2025,
+        by_lane=[SimpleNamespace(lane="segment=A", target_cents=1000)],
+    )
+    zero = {"open_cents": 5, "lost_reopening_cents": 1, "not_yet_created_cents": 0}
+
+    def run(_b, _state, when, _horizon):
+        gone = {lane_b: "no estimate"} if when < date(2025, 3, 1) else {}
+        return SimpleNamespace(
+            actual_bookings_cents=np.zeros((2, 1), dtype=int), actual_months=["2025-01"],
+            lanes=[lane_b, lane_a], unavailable=gone,
+        )  # fmt: skip
+
+    def composition(_b, fc, _when):
+        return {
+            "A": {
+                **zero,
+                "lanes_without_future": [x for x in fc.lanes if x in fc.unavailable],
+            }
+        }
+
+    monkeypatch.setattr(sd, "_fiscal_months", lambda _b: ["2025-01"])
+    monkeypatch.setattr(sd, "_second_d_run", run)
+    monkeypatch.setattr(sd, "_composition", composition)
+    monkeypatch.setattr(sd, "_segment_rows", lambda lanes, lane: [0, 1])
+    monkeypatch.setattr(fv, "_cell_cents", lambda fc, rows, m: 6)
+    early = fv.vintage(None, date(2025, 1, 24), b, state=object())
+    late = fv.vintage(None, date(2025, 5, 31), b, state=object())
+    assert early["complete"] is False
+    assert early["segments"]["A"]["lanes_without_future"] == [lane_b]
+    assert early["lanes_without_future"] == [lane_b]
+    assert late["complete"] is True
+    assert late["segments"]["A"]["lanes_without_future"] == []
+    assert late["lanes_without_future"] == []
+    assert "missing from" in fv.BASIS
+
+
 # ---- the flag -------------------------------------------------------------------------------------
 
 
-def test_the_block_is_off_by_default_everywhere():
+def test_the_block_is_built_by_default_and_can_be_switched_off():
     assert inspect.signature(sd.assemble).parameters["vintages"].default is None
-    assert inspect.signature(sd.build).parameters["vintages"].default is False
+    assert inspect.signature(sd.build).parameters["vintages"].default is True
     parse = sd.parser().parse_args
     base = ["--variant", sd.VARIANTS[0], "--seed", "1", "--workdir", "w", "--out", "o"]
-    assert parse(base).vintages is False
+    assert parse(base).vintages is True
     assert parse([*base, "--vintages"]).vintages is True
+    assert parse([*base, "--no-vintages"]).vintages is False
 
 
 def test_assemble_adds_the_block_only_when_given_one():
     from engine.harness.tests.test_screen_data import small_doc
 
     assert "forecast_vintages" not in small_doc()
-    block = {"basis": "x", "fiscal_year": 2025, "vintages": []}
+    from engine.harness.tests.test_document_blocks import vintages_matching
+
+    block = vintages_matching(small_doc())
     doc = sd.assemble(*_small_args(), vintages=block)
     assert doc["forecast_vintages"] == block
 

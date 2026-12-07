@@ -24,7 +24,8 @@ PARTS = (
 BASIS = (
     "Each vintage is the forecast as it would have run on its date, from the state known then and estimates "
     "fitted then, so the change between vintages mixes new data with re-estimation, and the parts are "
-    "composition, not a cause."
+    "composition, not a cause. A vintage marked incomplete has lanes with no future-production estimate on its date, "
+    "named per segment: those lanes are missing from its totals."
 )
 
 
@@ -73,10 +74,18 @@ def vintage(root: Path, when: date, b: GapBridge, state=None) -> dict:
             "lost_reopening_cents": parts["lost_reopening_cents"],
             "future_pipeline_cents": parts["not_yet_created_cents"],
             "target_cents": x.target_cents,
+            "lanes_without_future": sorted(parts["lanes_without_future"]),
         }
     keys = ("forecast_cents", *PARTS, "target_cents")
     total = {k: sum(s[k] for s in segments.values()) for k in keys}
-    return {"as_of": str(when), "total": total, "segments": segments}
+    without = sorted(x for s in segments.values() for x in s["lanes_without_future"])
+    return {
+        "as_of": str(when),
+        "total": total,
+        "segments": segments,
+        "lanes_without_future": without,
+        "complete": not without,
+    }
 
 
 def forecast_vintages_block(root: Path, b: GapBridge) -> dict:
@@ -95,7 +104,7 @@ def forecast_vintages_block(root: Path, b: GapBridge) -> dict:
     }
 
 
-# ---- the checks (they join `run_checks` when the block is turned on) -------------------------------
+# ---- the checks (`run_checks` runs them when the document holds the block) -------------------------------
 
 
 def vintage_checks(block: dict, doc: dict, as_of: str | None = None) -> list[dict]:
@@ -119,6 +128,17 @@ def vintage_checks(block: dict, doc: dict, as_of: str | None = None) -> list[dic
                     row["forecast_cents"],
                 )
             )
+        listed = sorted(
+            x for s in v["segments"].values() for x in s["lanes_without_future"]
+        )
+        checks.append(
+            sd._check(
+                f"vintage_complete_matches_lanes:{v['as_of']}",
+                (v["complete"] != (not listed)) + (v["lanes_without_future"] != listed),
+                0,
+                unit="count",
+            )
+        )
         for k in ("forecast_cents", *PARTS, "target_cents"):
             checks.append(
                 sd._check(
@@ -128,7 +148,11 @@ def vintage_checks(block: dict, doc: dict, as_of: str | None = None) -> list[dic
                 )
             )
     last, grid, comp = vintages[-1], doc["grid"], doc["forecast_composition"]
-    for name, row in (*last["segments"].items(), ("Total", last["total"])):
+    rows = (*last["segments"].items(), ("Total", last["total"]))
+    if not sd._usable(comp):
+        checks.append(sd._skipped("last_vintage_equals_main_run", "the document has no forecast composition to compare", sd.INDEPENDENT))  # fmt: skip
+        rows = ()
+    for name, row in rows:
         c = comp[name]
         main = {
             "forecast_cents": grid[name]["forecast_cents"],
@@ -154,6 +178,9 @@ def vintage_checks(block: dict, doc: dict, as_of: str | None = None) -> list[dic
             sum(a >= b for a, b in pairwise(days)),
             0,
             unit="count",
+        ),
+        sd._check(
+            "last_vintage_is_as_of_date", int(days[-1] != as_of), 0, unit="count"
         ),
         sd._check(
             "vintage_dates_never_pass_as_of",
