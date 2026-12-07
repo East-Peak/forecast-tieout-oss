@@ -96,7 +96,7 @@ def hand_sources():
     deals = {
         "d1": deal("d1", A, [(date(2025, 1, 10), "admission")], [(date(2025, 1, 10), 50000, date(2025, 9, 30))]),
         "d2": deal("d2", B, [(date(2025, 2, 1), "admission"), (date(2025, 2, 13), "loss")], [(date(2025, 2, 1), None, date(2025, 3, 1))]),
-        "d3": deal("d3", B, [(date(2025, 3, 5), "admission"), (date(2025, 6, 3), "win")], [(date(2025, 3, 5), 100000, date(2025, 6, 1)), (date(2025, 6, 3), 120000, date(2025, 6, 1))]),
+        "d3": deal("d3", A, [(date(2025, 3, 5), "admission"), (date(2025, 6, 3), "win")], [(date(2025, 3, 5), 100000, date(2025, 6, 1)), (date(2025, 6, 3), 120000, date(2025, 6, 1))]),
     }  # fmt: skip
     flow = [
         ("d3", "win", date(2025, 6, 3), -1, at((6, 4), 9), []),
@@ -155,7 +155,9 @@ def test_current_attributes_are_the_record_at_the_as_of_date():
     assert d1["close_date"] == "2025-09-30" and d1["closed_on"] is None
     assert (d2["status"], d2["amount_cents"]) == ("lost", None)
     assert (
-        d4["status"] == "open" and d4["lane"] is None and d4["created"] is None
+        d4["status"] == "open"
+        and d4["lane_at_creation"] is None
+        and d4["created"] is None
     )  # no history of its own
 
 
@@ -181,17 +183,28 @@ def test_the_lane_table_names_each_lane_once_and_deals_point_at_it():
         and "source_group" in by_lane[A]
     )
     assert (
-        lanes[rows()["d1"]["lane"]]["lane"] == A
-        and lanes[rows()["d2"]["lane"]]["lane"] == B
+        lanes[rows()["d1"]["lane_at_creation"]]["lane"] == A
+        and lanes[rows()["d2"]["lane_at_creation"]]["lane"] == B
     )
+
+
+def test_the_lane_is_the_lane_at_creation_and_is_the_cohort_lane_for_a_cohort_deal():
+    block = hand_block()
+    assert "lane" not in block["columns"] and "lane_at_creation" in block["columns"]
+    assert "creation" in block["definitions"]["lane_at_creation"]
+    assert "cohort_lane" in block["definitions"]["lane_at_creation"]
+    assert "current lane" not in json.dumps(block["definitions"]) + block["basis"]
+    for r in rows().values():
+        if r["cohort_lane"] is not None:
+            assert r["lane_at_creation"] == r["cohort_lane"]
+    assert rows()["d2"]["lane_at_creation"] is not None
+    assert (
+        rows()["d2"]["cohort_lane"] is None
+    )  # a non-cohort deal keeps its creation lane
 
 
 def test_cohort_fields_are_apart_from_current_attributes():
     d3, d4 = rows()["d3"], rows()["d4"]
-    lanes = hand_block()["lanes"]
-    assert (
-        lanes[d3["lane"]]["lane"] == B and lanes[d3["cohort_lane"]]["lane"] == A
-    )  # current lane differs from the creation lane
     assert (d3["cohort_outcome"], d3["cohort_end"]) == ("won", "2025-06-01")
     assert (
         rows()["d1"]["cohort_outcome"] == "unresolved"
@@ -251,6 +264,22 @@ def test_the_block_is_plain_json_data_with_its_columns_named_once():
     assert block["as_of"] == "2025-07-31" and block["basis"] and block["definitions"]
 
 
+def test_closed_on_is_the_last_counted_closing_not_a_zero_delta_repeat():
+    latest, deals, _flow, _images, cohort = hand_sources()
+    deals["d3"] = deal(
+        "d3", A, [(date(2025, 3, 5), "admission"), (date(2025, 2, 1), "win")]
+    )
+    flow = [
+        ("d3", "win", date(2025, 2, 1), -1, at((2, 2), 9), []),
+        ("d3", "win", date(2025, 3, 1), 0, at((3, 2), 9), ["contradictory_boundary"]),
+    ]  # fmt: skip
+    block = dr.registry_block(AS_OF, latest, deals, flow, [], cohort, {})
+    d3 = {r["id"]: r for r in dr.deal_rows(block)}["d3"]
+    assert d3["status"] == "won" and d3["closed_on"] == "2025-02-01"
+    assert [e[:2] for e in d3["events"]] == [["close_won", "2025-02-01"], ["close_won", "2025-03-01"]]  # fmt: skip
+    assert d3["events"][1][4] == ["contradictory_boundary"]
+
+
 # ---- the checks -----------------------------------------------------------------------------------
 
 
@@ -266,6 +295,7 @@ def hand_doc(block=None):
             c["deals"] += 1
             c[r["cohort_outcome"]] += 1
     return {
+        "meta": {"as_of": block["as_of"]},
         "funnel": {"lanes": [{"lane": k, **v} for k, v in counts.items()]},
         "deals": {"closed_won": [{"id": "d3"}], "open": [{"id": "d1"}]},
         "history": {"deal_index": [{"id": "d2"}]},
@@ -446,6 +476,71 @@ def test_a_listed_lane_is_not_double_counted_by_the_outside_check():
     assert names == []
 
 
+def test_a_cohort_deal_whose_lane_at_creation_is_not_its_cohort_lane_fails():
+    block = copy.deepcopy(hand_block())
+    cols = {c: i for i, c in enumerate(block["columns"])}
+    d1 = next(r for r in block["deals"] if r[0] == "d1")
+    d1[cols["lane_at_creation"]] = 1 - d1[cols["cohort_lane"]]
+    assert failing(dr.registry_checks(block, hand_doc(block), STATE)) == [
+        "registry_lane_at_creation_equals_cohort_lane"
+    ]
+
+
+def edited(change):
+    block = copy.deepcopy(hand_block())
+    cols = {c: i for i, c in enumerate(block["columns"])}
+    change(next(r for r in block["deals"] if r[0] == "d1"), cols)
+    return failing(dr.registry_checks(block, hand_doc(hand_block()), STATE))
+
+
+def test_the_blocks_as_of_must_be_the_documents_own():
+    block = copy.deepcopy(hand_block())
+    block["as_of"] = "2025-07-30"
+    assert failing(dr.registry_checks(block, hand_doc(hand_block()), STATE)) == [
+        "registry_as_of_is_document_as_of"
+    ]
+
+
+def test_no_event_date_or_image_time_may_pass_the_documents_as_of_date():
+    def late_record(r, c):
+        r[c["events"]].append(
+            ["close_won", "2025-07-01", "2025-08-01T09:00:00", -1, []]
+        )
+
+    def late_business(r, c):
+        r[c["events"]].append(
+            ["close_won", "2025-08-01", "2025-07-01T09:00:00", -1, []]
+        )
+
+    def late_image(r, c):
+        r[c["images"]][-1][0] = "2025-08-01T00:00:00"
+
+    assert edited(late_record) == ["registry_events_never_pass_as_of"]
+    assert edited(late_business) == ["registry_events_never_pass_as_of"]
+    assert edited(late_image) == ["registry_history_never_passes_as_of"]
+    # the image check reads the document's date, not the block's own
+    block = copy.deepcopy(hand_block())
+    block["as_of"] = "2025-12-31"
+    assert "registry_history_never_passes_as_of" not in failing(
+        dr.registry_checks(block, hand_doc(hand_block()), STATE)
+    )
+
+
+def test_only_checks_against_separately_read_values_are_independent():
+    names = {
+        c["name"]: c["kind"]
+        for c in dr.registry_checks(hand_block(), hand_doc(), STATE)
+    }
+    independent = {n for n, k in names.items() if k == sd.INDEPENDENT}
+    assert independent == {
+        "registry_has_every_state_deal_once",
+        "registry_count_equals_state_count",
+        *(n for n in names if n.startswith("registry_cohort_equals_lane_count:")),
+    }
+    assert names["registry_cohort_total_equals_rows"] == sd.CONSISTENCY
+    assert names["registry_last_image_equals_current:stage"] == sd.CONSISTENCY
+
+
 # ---- the flag -------------------------------------------------------------------------------------
 
 
@@ -523,7 +618,10 @@ def test_the_real_registry_holds_every_state_deal_once_and_its_cohort_reproduces
     counts = sd._lane_cohorts(
         r.obs
     )  # the very read the funnel's lane counts are checked against
-    doc = {"funnel": {"lanes": [{"lane": k, **v} for k, v in counts.items()]}}
+    doc = {
+        "meta": {"as_of": str(r.when)},
+        "funnel": {"lanes": [{"lane": k, **v} for k, v in counts.items()]},
+    }
     checks = dr.registry_checks(r.block, doc, state)
     assert len(r.block["deals"]) == len(state) == len(set(state))
     assert not failing(checks), failing(checks)

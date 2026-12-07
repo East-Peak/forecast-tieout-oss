@@ -1,7 +1,8 @@
 """The deal registry: every deal of the as-of state once, with what a deal drawer and a lane's deal list need.
 
 Per deal, in columns named once at the top of the block:
-  current attributes (the record at the as-of date: lane, commercial status, CRM stage, amount, created, the
+  the lane at creation (the record names one lane per deal, so it is not a current attribute), and current attributes
+    (the record at the as-of date: commercial status, CRM stage, amount, created, the
     CloseDate field as recorded and, for a closed deal, the day the closing counts);
   cohort fields, apart from the current ones, read from the very observations the funnel's lane counts come from
     (`incidence.observe`: first spells created in the window, lane as of creation, outcome lag-censored);
@@ -22,24 +23,24 @@ from engine.harness.scripts import funnel_data, overview_data
 from engine.harness.scripts import screen_data as sd
 
 COLUMNS = (
-    "id", "lane", "status", "stage", "amount_cents", "created", "close_date", "closed_on",
+    "id", "lane_at_creation", "status", "stage", "amount_cents", "created", "close_date", "closed_on",
     "cohort_lane", "cohort_outcome", "cohort_end", "images", "events",
 )  # fmt: skip
 IMAGE_FIELDS = ("recorded_at", "row_id", "stage", "amount_cents", "close_date")
 EVENT_FIELDS = ("kind", "business_date", "recorded_at", "delta", "flags")
 EVENT_KINDS = ("close_won", "close_lost", "reopen", "delete", "restore")
 BASIS = (
-    "every new-business deal of the as-of state, once, in id order. Current attributes are the record at the as-of date. "
+    "every new-business deal of the as-of state, once, in id order. Status, stage, amount and close dates are the record at the as-of date; the lane is the lane at creation (the record names one lane per deal, none later). "
     "Cohort fields are separate: a deal is in a lane's counts when it has a cohort lane, and its cohort outcome (won, lost "
     "or unresolved) and end date are the ones those counts were made from, so a lane's list reconciles to its count from "
     "these rows alone. History is the recorded changes, not a business timeline: each row is dated by when it was recorded"
 )
 DEFINITIONS = {
-    "lane": "the deal's latest lane as the record names it, an index into `lanes`; null where the record names none",
+    "lane_at_creation": "the lane the deal was in when created, an index into `lanes`; the record holds one lane per deal, so this is not a current attribute and equals `cohort_lane` for every deal that has one (a deal created before the window keeps its creation lane while `cohort_lane` is null); null where the record names none",
     "status": "commercial status at the as-of date (open, won, lost or deleted) under the rule that gives the counts, not the CRM stage",
     "stage": "the CRM stage on record at the as-of date (the last recorded image's stage)",
     "close_date": "the CRM CloseDate field as recorded: a planned date while the deal is open, the recorded date once it is closed",
-    "closed_on": "for a won or lost deal, the effective day the closing counts (the day of its last closing event); null otherwise",
+    "closed_on": "for a won or lost deal, the effective day the closing counts (the day of its last counted closing event, one that changes the open stock: delta not 0); null otherwise",
     "cohort_lane": "the lane the deal was in when created, an index into `lanes`: the lane whose counts it is in; null if the deal is in no lane's counts",
     "cohort_outcome": "won, lost, or unresolved (still open, deleted, or closed after the censor date) within the observation window",
     "cohort_end": "the day the outcome counts for a won or lost deal; the censor date for an unresolved one",
@@ -133,7 +134,9 @@ def registry_block(
         now, latest_row = current[i], by_id[i]
         events = _events(flows[i])
         closing = f"close_{now['status']}"
-        closed = [e[1] for e in events if e[0] == closing]
+        closed = [
+            e[1] for e in events if e[0] == closing and e[3] != 0
+        ]  # the counted sequence that sets the status
         lane, outcome, end = cohort.get(i, (None, None, None))
         rows.append([
             i, index.get(now["source_lane"]), now["status"], latest_row.stage, latest_row.amount_cents,
@@ -236,7 +239,6 @@ def _cohort_checks(block: dict, rows: list[dict], listed: set) -> list[dict]:
             cohort["deals"],
             sum(placed.values()),
             unit="count",
-            basis="the cohort's deals counted from the observations against the registry rows that carry a cohort lane",
         ),
         sd._check(
             "registry_cohort_by_lane_sums_to_total",
@@ -249,7 +251,6 @@ def _cohort_checks(block: dict, rows: list[dict], listed: set) -> list[dict]:
             sum(abs(stated.get(lane, 0) - placed.get(lane, 0)) for lane in outside),
             0,
             unit="count",
-            basis="the stated cohort count of each lane the funnel does not list against the registry rows of that lane",
             compared=len(outside),
             reason="every cohort lane is one the funnel lists",
         ),
@@ -259,11 +260,15 @@ def _cohort_checks(block: dict, rows: list[dict], listed: set) -> list[dict]:
 def registry_checks(block: dict, doc: dict, state_ids=None) -> list[dict]:
     """The block's reconciliations: each state deal once, in order; every published lane's counts from the cohort rows
     alone; the last recorded image against the current stage, amount and close date (each apart from commercial
-    status); history strictly ordered and not past the as-of date; every deal the deals block and the deal index name.
+    status); history and events strictly ordered where they must be and none past the document's as-of date, which the block's own must equal; every deal the deals block and the deal index name.
     `state_ids` are the ids of the as-of state, read apart from the block; none given, the two state checks are skipped."""
     rows = deal_rows(block)
     state = sorted(state_ids) if state_ids is not None else None
-    ids, as_of = [r["id"] for r in rows], block["as_of"]
+    ids = [r["id"] for r in rows]
+    as_of = (doc.get("meta") or {}).get(
+        "as_of"
+    )  # the document's own date, not the block's claim of it
+    limit = as_of or "9999-12-31"  # with no date these checks are skipped below
     known = state if state is not None else ids
     checks = [
         sd._check(
@@ -282,6 +287,7 @@ def registry_checks(block: dict, doc: dict, state_ids=None) -> list[dict]:
             len(ids),
             len(known),
             unit="count",
+            basis="the registry's row count against the count of the state's opportunity query" if state is not None else None,
             compared=None if state is not None else 0,
             reason="the state's ids were not supplied",
         ),
@@ -291,7 +297,21 @@ def registry_checks(block: dict, doc: dict, state_ids=None) -> list[dict]:
             0,
             unit="count",
         ),
-    ]
+        sd._check(
+            "registry_as_of_is_document_as_of",
+            int(block["as_of"] != as_of),
+            0,
+            unit="count",
+            compared=None if as_of else 0,
+            reason="the document has no as-of date",
+        ),
+        sd._check(
+            "registry_lane_at_creation_equals_cohort_lane",
+            sum(r["cohort_lane"] is not None and r["lane_at_creation"] != r["cohort_lane"] for r in rows),
+            0,
+            unit="count",
+        ),
+    ]  # fmt: skip
     published = (doc.get("funnel") or {}).get("lanes")
     mine = _lane_counts(block)
     if published is None:
@@ -317,12 +337,14 @@ def registry_checks(block: dict, doc: dict, state_ids=None) -> list[dict]:
                 sum(image[at] != now[i] for i, image in last.items()),
                 0,
                 unit="count",
-                basis="the last recorded history row against the Opportunity record at the as-of date",
                 compared=len(last),
                 reason="no deal has recorded history",
             )
         )
     every = [image for r in rows for image in r["images"]]
+    events = [
+        e for r in rows for e in r["events"]
+    ]  # a business date is a day the event counts: none is planned
     pairs = [
         (r["images"][i - 1], r["images"][i])
         for r in rows
@@ -339,11 +361,23 @@ def registry_checks(block: dict, doc: dict, state_ids=None) -> list[dict]:
         ),
         sd._check(
             "registry_history_never_passes_as_of",
-            sum(image[0][:10] > as_of for image in every),
+            sum(image[0][:10] > limit for image in every),
             0,
             unit="count",
-            compared=len(every),
-            reason="no deal has recorded history",
+            compared=len(every) if as_of else 0,
+            reason="no deal has recorded history"
+            if as_of
+            else "the document has no as-of date",
+        ),
+        sd._check(
+            "registry_events_never_pass_as_of",
+            sum(e[1] > limit or e[2][:10] > limit for e in events),
+            0,
+            unit="count",
+            compared=len(events) if as_of else 0,
+            reason="no deal has an event"
+            if as_of
+            else "the document has no as-of date",
         ),
     ]
     present = set(ids)

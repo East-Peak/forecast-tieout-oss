@@ -71,6 +71,19 @@ def test_the_blocks_are_checked_only_when_present():
     )
 
 
+def test_the_vintage_checks_are_independent_only_against_the_main_run():
+    base = assembled()
+    kinds = {
+        c["name"]: c["kind"]
+        for c in assembled(vintages=vintages_matching(base))["checks"]
+        if c["name"].startswith(("vintage_", "last_vintage"))
+    }
+    independent = {n for n, k in kinds.items() if k == sd.INDEPENDENT}
+    assert independent and all(n.startswith("last_vintage_equals_main_run") for n in independent)  # fmt: skip
+    assert kinds["last_vintage_is_as_of_date"] == sd.CONSISTENCY
+    assert kinds["vintage_dates_never_pass_as_of"] == sd.CONSISTENCY
+
+
 def test_a_consistent_vintage_block_passes_through_assemble():
     base = assembled()
     doc = assembled(vintages=vintages_matching(base))
