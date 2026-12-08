@@ -14,6 +14,7 @@ import {
   barSegments,
   buildView,
   segmentDetail,
+  gapSteps,
   variance,
   evidenceView,
   checksView,
@@ -1649,9 +1650,45 @@ test("an evidence drawer's disclosure defines only what the drawer shows, in a s
   assert.ok(cycle.definitions.modeled_days.includes("first day from creation by which half of the win incidence"));
 });
 
-test("a segment heading is a label and a figure: Enterprise: $X below plan, with was when a scenario is on", () => {
+test("a segment heading is a label and a figure: Enterprise: $X below plan; a scenario that moves it adds was and now", () => {
   const gap = doc.grid.Enterprise.gap_cents;
   const state = gap > 0 ? "below plan" : "above plan";
   assert.equal(segmentDetail(doc, "Enterprise").heading, `Enterprise: ${fmtMillions(Math.abs(gap))} ${state}`);
-  assert.equal(segmentDetail(doc, "Enterprise", { active: "x" }).heading, `Enterprise: was ${fmtMillions(Math.abs(gap))} ${state}`);
+  assert.equal(segmentDetail(doc, "Enterprise", { active: "x" }).heading, segmentDetail(doc, "Enterprise").heading, "an unknown scenario changes nothing");
+});
+
+test("with a scenario on, the heading shows was and now, and they tie to the drawer's delta (company a, Enterprise win rate at plan)", () => {
+  const sc = SC(FOCUS);
+  const e = segmentDetail(doc, "Enterprise", { active: FOCUS });
+  assert.equal(e.heading, "Enterprise: was $3.11M, now $2.66M below plan");
+  assert.equal(e.scenario.was.cents, -doc.grid.Enterprise.gap_cents);
+  assert.equal(e.scenario.now.cents, -sc.gap_cents.Enterprise);
+  assert.equal(e.scenario.now.cents - e.scenario.was.cents, sc.add_back_cents, "the change is the drawer's add-back");
+  assert.equal(itemDrawer(doc, FOCUS, { active: FOCUS }).toggle.addBack.cents, sc.add_back_cents);
+  assert.equal(segmentDetail(doc, "Total", { active: FOCUS }).heading, "Overall: was $1.37M, now $0.93M below plan");
+});
+
+test("a segment the scenario does not move shows no was and no now", () => {
+  for (const name of ["Mid-Market", "SMB"]) {
+    const d = segmentDetail(doc, name, { active: FOCUS });
+    assert.equal(d.heading, segmentDetail(doc, name).heading, name);
+    assert.equal(d.scenario, null, name);
+  }
+});
+
+test("a scenario that flips the side says both sides", () => {
+  const d = clone();
+  d.scenario_by_item[FOCUS].gap_cents.Enterprise = -5_000_000;
+  assert.equal(segmentDetail(d, "Enterprise", { active: FOCUS }).heading, "Enterprise: was $3.11M below plan, now $0.05M above plan");
+});
+
+test("the bridge walk gains a scenario row for the same figure the heading shows, only where it moves", () => {
+  const sc = SC(FOCUS);
+  const g = gapSteps(doc, "Enterprise", { active: FOCUS });
+  assert.equal(g.scenario.cents, -sc.gap_cents.Enterprise);
+  assert.equal(g.scenario.text, fmtSignedMillions(-sc.gap_cents.Enterprise));
+  assert.ok(g.scenario.width >= 0 && g.scenario.left >= 0 && g.scenario.left + g.scenario.width <= 1.0001);
+  assert.equal(gapSteps(doc, "Mid-Market", { active: FOCUS }).scenario, null);
+  assert.equal(gapSteps(doc, "Enterprise").scenario, null);
+  assert.deepEqual(gapSteps(doc, "Enterprise", { active: FOCUS }).steps.map((s) => s.cents), gapSteps(doc, "Enterprise").steps.map((s) => s.cents), "the walk's own steps are the baseline's");
 });

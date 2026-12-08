@@ -625,8 +625,9 @@ export function labelSide({ cents, left, width, zero, chars }) {
  * zero parts left out, then the net as one bar from zero. Positions are fractions (0..1) of one shared dollar axis that
  * keeps room past the bar ends for the printed values: a step that widens the gap prints to its right, one that narrows it to its left.
  */
-export function gapSteps(doc, name) {
+export function gapSteps(doc, name, { active = null } = {}) {
   const gap = variance(doc.grid[name].gap_cents);
+  const moved = scenarioGap(doc, name, active);
   let run = 0;
   const steps = partRows(doc, name)
     .filter((p) => p.cents)
@@ -648,7 +649,10 @@ export function gapSteps(doc, name) {
       };
     });
   const total = { cents: gap, from: 0, to: gap, text: fmtSignedMillions(gap), tone: varianceTone(gap) };
-  const all = [...steps, total];
+  // the what-if's own gap for this name, drawn on the same scale as the walk; the walk's steps stay the baseline's
+  const rowCents = moved ? moved.now.cents : null;
+  const scenarioRow = moved ? { cents: rowCents, from: 0, to: rowCents, text: fmtSignedMillions(rowCents), tone: varianceTone(rowCents) } : null;
+  const all = [...steps, total, ...(scenarioRow ? [scenarioRow] : [])];
   const ends = [0, ...all.flatMap((s) => [s.from, s.to])];
   const lo = Math.min(...ends);
   const hi = Math.max(...ends);
@@ -661,7 +665,19 @@ export function gapSteps(doc, name) {
     const side = labelSide({ cents: s.cents, left: a, width, zero: at(0), chars: s.text.length + (s.substituted ? 1 : 0) });
     return { ...s, left: a, width, side, labelAt: side === "left" ? a - LABEL_GAP : a + width + LABEL_GAP };
   };
-  return { steps: steps.map(place), total: place(total), zero: at(0) };
+  return { steps: steps.map(place), total: place(total), scenario: scenarioRow ? place(scenarioRow) : null, zero: at(0) };
+}
+
+/** The gap to plan before and after the active what-if for one name, or null when no what-if is on or it leaves this name's shown figure unchanged. */
+export function scenarioGap(doc, name, active) {
+  const act = activeScenario(doc, active);
+  const after = act?.sc.gap_cents?.[name];
+  if (typeof after !== "number") return null;
+  const was = variance(doc.grid[name].gap_cents);
+  const now = variance(after);
+  if (fmtMillions(was) === fmtMillions(now) && was < 0 === now < 0) return null;
+  const mk = (c) => ({ cents: c, text: fmtMillions(c), state: c < 0 ? "below plan" : "above plan" });
+  return { was: mk(was), now: mk(now), item: act.item };
 }
 
 
@@ -767,10 +783,18 @@ export function segmentDetail(doc, name, { active = null, overall = null } = {})
     Math.max(a.removal_remainder_cents, a.add_back_remainder_cents),
   );
   const state = gap < 0 ? "below plan" : "above plan";
-  const verb = active ? "was " : "";
+  const moved = scenarioGap(doc, name, active);
+  const label = name === "Total" ? "Overall" : name;
+  const figure = (m) => `${fmtMillions(Math.abs(m.cents))}`;
+  const heading = moved
+    ? moved.was.state === moved.now.state
+      ? `${label}: was ${figure(moved.was)}, now ${figure(moved.now)} ${moved.now.state}`
+      : `${label}: was ${figure(moved.was)} ${moved.was.state}, now ${figure(moved.now)} ${moved.now.state}`
+    : `${label}: ${fmtMillions(Math.abs(gap))} ${state}`;
   return {
     name,
-    heading: `${name === "Total" ? "Overall" : name}: ${verb}${fmtMillions(Math.abs(gap))} ${state}`,
+    heading,
+    scenario: moved && { was: moved.was, now: moved.now },
     parts,
     total: { cents: gap, text: fmtSignedMillions(gap), tone: varianceTone(gap) },
     reconciles: sum(known) === gap,

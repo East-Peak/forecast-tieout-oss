@@ -570,3 +570,12 @@ details.cfam[open] > summary::before { transform: rotate(45deg); top: 14px; }
 .resolve .counts.seg button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 /* the total row closing a page's deal table: a strong rule, medium weight, no fill */
 .deal.total { border-top: 2px solid var(--ink); margin-top: 4px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--ink); }
+
+/* a bridge row that leads to its table */
+button.step.jump { width: 100%; background: transparent; border: 0; border-top: 1px solid var(--line); font: inherit; color: inherit; text-align: left; cursor: pointer; }
+button.step.jump:hover, button.step.jump:focus-visible { background: var(--mist); outline: none; }
+.step.scen { border-top-style: dashed; }
+.items[tabindex], .group[tabindex] { outline: none; }
+/* the smaller-items row is a disclosure: a chevron that turns when it is open */
+.smaller .chev { display: inline-block; width: 6px; height: 6px; margin: 0 10px 2px 2px; border-right: 1.4px solid var(--ink-3); border-bottom: 1.4px solid var(--ink-3); transform: rotate(-45deg); transition: transform 120ms ease; }
+.smaller[aria-expanded="true"] .chev { transform: rotate(45deg); }

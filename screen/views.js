@@ -37,7 +37,7 @@ function renderOverall(r) {
   const bar = rg.kind === "na" ? "" : `<span class="ibar"><i class="zero"></i><i class="rg ${rg.tone}" style="${pctStyle(rg.left, rg.width)}"></i></span>`;
   const unlike = r.notLikeForLike ? `<span class="pill" title="${esc(r.notLikeForLike.reason)}">${esc(r.notLikeForLike.text)}</span>` : "";
   const tone = r.impactTone === "neutral" ? "" : ` ${r.impactTone}`;
-  return `<button type="button" class="item cols${r.selected ? " sel" : ""}" data-action="overall" data-value="${esc(r.metric)}" data-key="overall:${esc(r.metric)}" aria-pressed="${r.selected}">
+  return `<button type="button" class="item cols${r.selected ? " sel" : ""}" data-action="overall" data-value="${esc(r.metric)}" data-key="overall:${esc(r.metric)}" aria-pressed="${r.selected}" aria-label="${r.selected ? `Show all lanes instead of ${esc(r.name)}` : `Show the lanes behind ${esc(r.name)}`}">
     <span class="iname"><span><span class="nm"${r.nameTip ? ` title="${esc(r.nameTip)}"` : ""}>${esc(r.name)}</span>${unlike}</span><span class="imeta">${esc(r.lane)}</span></span>
     <span class="r plan">${esc(r.plan.text)}</span>
     <span class="r"><b>${r.evidence.kind === "na" ? show(r.evidence) : esc(r.evidence.text)}</b><span class="imeta">${esc(r.evidenceSub)}</span></span>
@@ -47,22 +47,25 @@ function renderOverall(r) {
 
 function renderExpansion(doc, v, r, footer = "") {
   const d = segmentDetail(doc, r.name, { active: ui.active, overall: ui.overall });
-  const g = gapSteps(doc, r.name);
+  const g = gapSteps(doc, r.name, { active: ui.active });
   const pc = (n) => `${Number((n * 100).toFixed(2))}%`;
-  const row = (s, cls, name, toned) => {
+  const row = (s, cls, name, toned, jump = null) => {
     const edge = s.side === "left" ? `right:${pc(1 - s.labelAt)}` : `left:${pc(s.labelAt)}`;
     const tone = s.tone === "neutral" ? "" : ` ${s.tone}`;
-    return `<div class="${cls}"><span class="sl"${s.note ? ` title="${esc(s.note)}"` : ""}><span>${esc(name)}</span></span>
-      <span class="strack"><i class="szero" style="left:${pc(g.zero)}"></i><i class="sbar${toned ? tone : ""}" style="left:${pc(s.left)};width:${pc(s.width)}"></i><span class="sval${tone}" style="${edge}"${s.reason ? ` title="${esc(s.reason)}"` : ""}>${esc(s.text)}${s.substituted ? "*" : ""}</span></span></div>`;
+    const open = jump ? `<button type="button" class="${cls} jump" data-action="jump" data-target="${jump}" data-key="jump:${jump}" aria-label="Show the assumptions behind ${esc(name)}">` : `<div class="${cls}">`;
+    return `${open}<span class="sl"${s.note ? ` title="${esc(s.note)}"` : ""}><span>${esc(name)}</span></span>
+      <span class="strack"><i class="szero" style="left:${pc(g.zero)}"></i><i class="sbar${toned ? tone : ""}" style="left:${pc(s.left)};width:${pc(s.width)}"></i><span class="sval${tone}" style="${edge}"${s.reason ? ` title="${esc(s.reason)}"` : ""}>${esc(s.text)}${s.substituted ? "*" : ""}</span></span>${jump ? "</button>" : "</div>"}`;
   };
   const parts =
-    g.steps.map((s) => row(s, "step", s.label, true)).join("") + row(g.total, "step sum", "Gap to plan", false);
+    g.steps.map((s) => row(s, "step", s.label, true, s.id === "assumptions_not_holding" ? "assumption-items" : null)).join("") +
+    row(g.total, "step sum", "Gap to plan", false) +
+    (g.scenario ? row(g.scenario, "step scen", "Gap with scenario", true) : "");
   const reconcile = d.reconciles ? "" : `Unreconciled: ${esc(d.difference)} cents`;
-  const group = (label) => (d.laneGroup ? `<div class="group">${esc(label)}</div>` : "");
-  const overall = d.overall.length ? group("Overall") + d.overall.map(renderOverall).join("") + group(d.laneGroup) : "";
+  const group = (label, attrs = "") => (d.laneGroup ? `<div class="group"${attrs}>${esc(label)}</div>` : "");
+  const overall = d.overall.length ? group("Overall") + d.overall.map(renderOverall).join("") + group(d.laneGroup, ` id="by-lane" tabindex="-1"`) : "";
   const items = d.items.map((it) => renderItem(v, it, d)).join("");
   const smaller = d.smaller.count
-    ? `<button type="button" class="smaller" data-action="small" aria-expanded="${ui.small}"><span>${esc(d.smaller.text)}</span><span>${d.smaller.range ? show(d.smaller.range) : ""}</span></button>
+    ? `<button type="button" class="smaller" data-action="small" aria-expanded="${ui.small}"><span><i class="chev" aria-hidden="true"></i>${esc(d.smaller.text)}</span><span>${d.smaller.range ? show(d.smaller.range) : ""}</span></button>
        ${ui.small ? `<div class="smalllist">${d.smaller.items.map((it) => renderItem(v, it, d)).join("")}</div>` : ""}`
     : "";
   return `<div class="expand">
@@ -70,7 +73,7 @@ function renderExpansion(doc, v, r, footer = "") {
       <div class="xhead"><h3>${esc(d.heading)}</h3><span class="small">${reconcile}</span></div>
       <div class="steps">${parts}</div>
     </div>
-    <div class="items">
+    <div class="items" id="assumption-items" tabindex="-1">
       <div class="cols thead"><h3>Assumptions</h3><span class="r">Plan</span><span class="r">Evidence</span>
         <span class="rng"><span>Below plan</span><span>Above plan</span></span><span class="r" title="One input changed at a time. Ranges do not add up to the walk.">What-if impact</span></div>
       ${overall}${items}${smaller}

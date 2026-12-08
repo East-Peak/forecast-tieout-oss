@@ -36,7 +36,7 @@ test("every tab starts with the overall rows, in order, set apart by quiet group
     const html = render(doc, { segment });
     const rows = overallRowsOf(html);
     assert.deepEqual(rows.map((r) => r.match(/data-value="([^"]+)"/)[1]), ["win_rate", "average_deal", "mql_to_opportunity"], segment);
-    const labels = [...html.matchAll(/<div class="group">([^<]*)<\/div>/g)].map((m) => m[1]);
+    const labels = [...html.matchAll(/<div class="group"[^>]*>([^<]*)<\/div>/g)].map((m) => m[1]);
     assert.deepEqual(labels, ["Overall", "By lane"], segment);
     const at = (s) => html.indexOf(s);
     assert.ok(at(">Overall</div>") < at(rows[0]) && at(rows[2]) < at(">By lane</div>") && at(">By lane</div>") < at("data-item-id="), segment);
@@ -84,7 +84,7 @@ test("a pressed row filters the lanes to its items, wears the selected style, an
   assert.match(rows[0], /class="item cols sel"/);
   assert.match(rows[0], /aria-pressed="true"/);
   assert.match(rows[1], /aria-pressed="false"/);
-  assert.match(html, /<div class="group">By lane · Win rate<\/div>/);
+  assert.match(html, /<div class="group"[^>]*>By lane · Win rate<\/div>/);
   assert.deepEqual(laneRowsOf(html).sort(), [...doc.bridge.Enterprise.assumptions.overall[0].items].sort());
   const all = render(doc);
   assert.ok(laneRowsOf(all).length > laneRowsOf(html).length);
@@ -137,7 +137,7 @@ test("sign rule: a positive impact is never red and a negative one never green, 
 
 test("the overall rows add no prose: group labels and sublabels are terse labels", () => {
   const html = render(doc);
-  const labels = [...html.matchAll(/<div class="group">([^<]*)<\/div>/g)].map((m) => m[1]);
+  const labels = [...html.matchAll(/<div class="group"[^>]*>([^<]*)<\/div>/g)].map((m) => m[1]);
   const subs = overallRowsOf(html).flatMap((r) => [...r.matchAll(/<span class="imeta">([^<]*)<\/span>/g)].map((m) => m[1]));
   for (const t of [...labels, ...subs]) assert.ok(t.split(/\s+/).filter((w) => /^[A-Za-z]+$/.test(w)).length < 6, t);
 });

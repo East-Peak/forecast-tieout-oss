@@ -280,6 +280,14 @@ function go(change, { replace = false, keepMenu = false, entry = null } = {}) {
   return land(left);
 }
 
+/** Scroll a section of the page into view and focus it. */
+function landOn(id, { focus = true } = {}) {
+  const target = document.getElementById(id);
+  if (!target) return;
+  target.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  if (focus) target.focus({ preventScroll: true });
+}
+
 /** After a draw: pull the reader to the table their click narrowed, else to the top of a new page. True where pulled. */
 function land(left) {
   const card = document.getElementById(pullsTo(left, state));
@@ -632,7 +640,12 @@ const actions = {
   overall(el) {
     ui.overall = toggleOverall(ui.overall, el.dataset.value);
     render();
-    $app.querySelector(`[data-key="overall:${CSS.escape(el.dataset.value)}"]`)?.focus();
+    $app.querySelector(`[data-key="overall:${CSS.escape(el.dataset.value)}"]`)?.focus({ preventScroll: true }); // focus stays on the pressed row; the lanes it filters scroll into view
+    landOn("by-lane", { focus: false });
+  },
+  /** A bridge row of Plan assumptions: scroll to the section it summarizes and focus it. */
+  jump(el) {
+    landOn(el.dataset.target);
   },
   small() {
     ui.small = !ui.small;

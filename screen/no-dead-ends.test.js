@@ -58,6 +58,7 @@ const ACTIONS = {
   reset: [INERT, "clears the what-if; exists only beside one"],
   // controls of a page, not of a drawer
   segment: [PAGE, "Plan assumptions segment tab"],
+  jump: [PAGE, "Plan assumptions bridge row: scrolls to the table it summarizes"],
   overall: [PAGE, "Plan assumptions overall row filters the lanes"],
   deals: [PAGE, "Pipeline Build/Open/Closed tab"],
   flowmeasure: [PAGE, "Funnel Opportunity flow measure"],
