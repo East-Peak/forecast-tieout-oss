@@ -17,12 +17,14 @@
 .side .note { padding: 8px; font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-3); }
 .side .cta { margin: 0 8px 8px; padding-top: 12px; border-top: 1px solid var(--line); display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .cta-by { font-size: var(--fs-label); line-height: var(--lh-label); font-weight: 500; color: var(--ink-2); }
+.cta-by a { color: inherit; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+.cta-by a:hover { color: var(--ink); text-decoration-color: currentColor; }
 .cta-pitch { font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink); }
 .cta-links { display: flex; gap: 6px; margin: 8px 0; }
-.cta-button { display: inline-flex; align-items: center; height: 28px; text-decoration: none; }
+.side .cta-button { display: inline-flex; align-items: center; height: 32px; width: 32px; padding: 0; justify-content: center; text-decoration: none; }
 .cta-firm { display: flex; align-items: center; gap: 6px; font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-3); text-decoration: none; }
 .cta-firm:hover { color: var(--ink-2); text-decoration: underline; }
-.cta-firm img { flex: none; }
+.cta-firm img, .cta-button svg { flex: none; }
 
 /* the top bar */
 .main { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; background: var(--ground-dots), var(--ground); }

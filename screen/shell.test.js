@@ -44,7 +44,7 @@ test("both pages' sidebars end with the call to action under the note: LinkedIn 
   for (const current of ["funnel", "accuracy"]) {
     const html = sidebarHtml({ current, href: hrefs, note: "Synthetic company" });
     assert.match(html, /<div class="note">Synthetic company<\/div>\s*<div class="cta">[\s\S]*<\/div>\s*<\/nav>/);
-    assert.equal(html.match(/target="_blank" rel="noopener"/g).length, 2);
+    assert.equal(html.match(/target="_blank" rel="noopener"/g).length, 3);
     assert.doesNotMatch(html, /href="mailto:[^"]*"[^>]*target=/);
   }
 });
@@ -59,28 +59,33 @@ test("both pages name the author, and the call to action sits under a hairline a
 
 test("the sidebar ends with the call to action, rendered from one constant: an email and a LinkedIn button, and the firm's mark linking home", () => {
   const html = sidebarHtml({ current: "funnel", href: hrefs, note: "Synthetic company" });
-  for (const text of [CTA.byline, CTA.pitch, CTA.firm.label]) assert.ok(html.includes(text), text);
+  for (const text of [CTA.pitch, CTA.firm.label]) assert.ok(html.includes(text), text);
+  assert.ok(html.includes(`<div class="cta-by">Built by <a href="${CTA.author.url}" target="_blank" rel="noopener">${CTA.author.name}</a></div>`));
   const [email, linkedin] = CTA.links;
-  assert.ok(html.includes(`<a class="tool cta-button" href="${email.href}" aria-label="${email.name}">${email.label}</a>`));
-  assert.ok(html.includes(`<a class="tool cta-button" href="${linkedin.href}" aria-label="${linkedin.name}" target="_blank" rel="noopener">${linkedin.label}</a>`));
+  assert.match(html, new RegExp(`<a class="tool cta-button" href="${email.href}" aria-label="${email.name}" data-tip="${email.name}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor"[^>]*>.+?</svg></a>`));
+  assert.match(html, new RegExp(`<a class="tool cta-button" href="${linkedin.href}" aria-label="${linkedin.name}" data-tip="${linkedin.name}" target="_blank" rel="noopener"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M20.447[^"]+"></path></svg></a>`));
+  assert.ok(!/>\s*(Email|LinkedIn)\s*</.test(html));
   assert.ok(html.indexOf(email.href) < html.indexOf(linkedin.href));
   assert.ok(html.includes(`<a class="cta-firm" href="${CTA.firm.url}" target="_blank" rel="noopener"><img src="ep-icon.svg" alt="" width="14">${CTA.firm.label}</a>`));
-  assert.ok(html.indexOf("Synthetic company") < html.indexOf(CTA.byline));
+  assert.ok(html.indexOf("Synthetic company") < html.indexOf("Built by"));
   assert.ok(!html.includes("Contact Stuart"));
 });
 
 test("the call to action's words stay short enough for the 216px sidebar, and its links are the ones the firm's site publishes", () => {
   assert.ok(CTA.byline.length <= 28 && CTA.pitch.length <= 28);
-  assert.ok(CTA.links.map((l) => l.label).join("").length <= 16);
   assert.deepEqual([CTA.byline, CTA.pitch], ["Built by Stuart Watson", "Defeat your data spaghetti"]);
-  assert.deepEqual(CTA.links.map((l) => [l.label, l.name, l.href]), [["Email", "Email Stuart", "mailto:stuart@eastpeak.cc"], ["LinkedIn", "Stuart on LinkedIn", "https://www.linkedin.com/in/sdwatson/"]]);
+  assert.deepEqual(CTA.links.map((l) => [l.icon, l.name, l.href]), [["mail", "Email Stuart", "mailto:stuart@eastpeak.cc"], ["linkedin", "Stuart on LinkedIn", "https://www.linkedin.com/in/sdwatson/"]]);
+  assert.deepEqual(CTA.author, { name: "Stuart Watson", url: "https://eastpeak.cc/about" });
+  assert.ok(CTA.byline.includes(CTA.author.name));
   assert.deepEqual(CTA.firm, { label: "East Peak Advisors", url: "https://eastpeak.cc" });
 });
 
 test("the two contact buttons sit in one row, and the firm's link reads as text until hovered", () => {
   const css = readFileSync(new URL("./screen.css", import.meta.url), "utf8");
   assert.match(css, /\.cta-links \{[^}]*display: flex[^}]*gap: 6px/);
+  assert.match(css, /\.cta-button \{[^}]*height: 32px[^}]*width: 32px[^}]*padding: 0[^}]*justify-content: center/);
   assert.match(css, /\.cta-firm \{[^}]*text-decoration: none/);
+  assert.match(css, /\.cta-by a \{[^}]*color: inherit[^}]*text-decoration: underline/);
   assert.match(css, /\.cta-firm:hover \{[^}]*color: var\(--ink-2\)/);
 });
 
