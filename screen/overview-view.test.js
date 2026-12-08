@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { overviewHtml, overviewDrawerHtml } from "./overview-view.js";
 import { drawerFor } from "./overview-model.js";
 import { buildView } from "./model.js";
+import { createdSummary } from "./pipeline-created-model.js";
 
 const doc = JSON.parse(readFileSync(new URL("./data/demand_limited_1.json", import.meta.url)));
 const html = overviewHtml(doc);
@@ -98,4 +99,19 @@ test("the Pipeline created card: the Build tab's two figures, a sparkline of its
   assert.ok(/class="ov-spark"/.test(card) && /class="ov-spark-bar cut"/.test(card));
   assert.ok(!/<button/.test(card), "nothing in it opens a drawer");
   assert.ok(!html.includes("Pipeline build by week") && !html.includes("Open pipeline by week end"));
+});
+
+test("the Pipeline created card's bars and tiles are links into the Build tab", () => {
+  const c = createdSummary(doc, {});
+  const bars = [...html.matchAll(/<a class="ov-spark-bar[^"]*" href="#([^"]*)" title="([^"]*)" aria-label="([^"]*)">/g)];
+  assert.equal(bars.length, c.bars.length);
+  bars.forEach((m, n) => {
+    assert.equal(m[1], c.bars[n].href);
+    assert.equal(m[2], c.bars[n].tip);
+    assert.equal(m[3], c.bars[n].tip);
+  });
+  assert.ok(bars.some((m) => m[3].includes("partial week")));
+  const tiles = [...html.matchAll(/<a class="ov-tile" href="#([^"]*)">/g)];
+  assert.equal(tiles.length, 2);
+  for (const m of tiles) assert.equal(m[1], c.href);
 });

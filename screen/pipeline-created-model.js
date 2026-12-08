@@ -9,15 +9,16 @@ import { encodeRoute } from "./route.js";
 export function createdSummary(doc, filters = {}) {
   if (!registryIndex(doc).byId.size || !doc.history?.weeks?.length) return null;
   const b = pipelineBuild(doc, { filters });
+  const to = (deals) => encodeRoute({ view: "deals", period: "full", lanes: [], deals, filters }, doc.funnel);
   const top = Math.max(1, ...b.columns.map((c) => c.cents));
   return {
     title: b.title,
     sub: [`Amount at creation, last ${SHOWN_WEEKS} weeks`, subjectOf(filters)].filter(Boolean).join(" · "),
     tiles: b.tiles.slice(0, 2),
-    bars: b.columns.map((c) => ({ cents: c.cents, height: Number(((c.cents / top) * 100).toFixed(2)), partial: c.partial, tip: c.aria })),
+    bars: b.columns.map((c) => ({ cents: c.cents, height: Number(((c.cents / top) * 100).toFixed(2)), partial: c.partial, tip: c.aria, week: c.week, href: to({ ...emptyDeals(), week: c.week }) })),
     first: b.columns[0].label,
     last: b.columns.at(-1).label,
-    href: encodeRoute({ view: "deals", period: "full", lanes: [], deals: emptyDeals(), filters }, doc.funnel),
+    href: to(emptyDeals()),
     aria: `${b.title}, ${b.columns.length} weeks, ${b.columns[0].label} to ${b.columns.at(-1).label}`,
   };
 }

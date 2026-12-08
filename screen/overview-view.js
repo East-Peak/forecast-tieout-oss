@@ -81,10 +81,10 @@ function forecastWalkHtml(doc, scope) {
 function createdHtml(doc, filters) {
   const c = createdSummary(doc, filters);
   if (!c) return "";
-  const bars = c.bars.map((x) => `<i class="ov-spark-bar${x.partial ? " cut" : ""}" style="height:${pct(x.height)}" data-tip="${esc(x.tip)}"></i>`).join("");
+  const bars = c.bars.map((x) => `<a class="ov-spark-bar${x.partial ? " cut" : ""}" href="#${esc(x.href)}" title="${esc(x.tip)}" aria-label="${esc(x.tip)}"><i style="height:${pct(x.height)}"></i></a>`).join("");
   return `<section class="ov-card ov-created"><div class="ov-head"><h2>${esc(c.title)}</h2><span class="ov-sub">${esc(c.sub)}</span><a class="tool" href="#${esc(c.href)}">Pipeline build</a></div>
-    <div class="ov-created-body"><div class="ov-tiles">${c.tiles.map(tile).join("")}</div>
-    <div class="ov-spark-wrap"><div class="ov-spark" role="img" aria-label="${esc(c.aria)}">${bars}</div><div class="ov-spark-ends"><span>${esc(c.first)}</span><span>${esc(c.last)}</span></div></div></div></section>`;
+    <div class="ov-created-body"><div class="ov-tiles">${c.tiles.map((t) => tile(t, c.href)).join("")}</div>
+    <div class="ov-spark-wrap"><div class="ov-spark" role="group" aria-label="${esc(c.aria)}">${bars}</div><div class="ov-spark-ends"><span>${esc(c.first)}</span><span>${esc(c.last)}</span></div></div></div></section>`;
 }
 
 function walksHtml(doc, narrow = null) {

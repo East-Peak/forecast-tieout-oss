@@ -10,9 +10,9 @@ import { esc, ui, renderTable, methodBlock } from "./drawer.js";
 const pct = (n) => `${Number(n.toFixed(2))}%`;
 
 /** A figure: the Overview's tile, as plain text (nothing here opens a drawer). The value stays plain ink; the delta beside it carries the gain or shortfall tone. */
-export const tile = (t) => `<div class="ov-tile"><span class="ov-tlabel">${esc(t.label)}</span>
+export const tile = (t, href = "") => `<${href ? `a class="ov-tile" href="#${esc(href)}"` : 'div class="ov-tile"'}><span class="ov-tlabel">${esc(t.label)}</span>
   <span class="ov-tvalue"><b>${esc(t.value)}</b>${t.delta ? `<span class="ov-delta ${t.tone ?? "neutral"}">${esc(t.delta)}</span>` : ""}</span>
-  <span class="ov-tnote">${esc(t.note)}</span></div>`;
+  <span class="ov-tnote">${esc(t.note)}</span></${href ? "a" : "div"}>`;
 
 /** Where a figure with an `act` goes: its action's attributes and the words an assistive reader hears for it. */
 const GOES = {
