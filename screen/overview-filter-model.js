@@ -1,8 +1,9 @@
 // The Overview under a filter: the headline and the tiles of the selection, and which cards can say nothing about it.
 // Pure: no DOM, no I/O. Figures are the engine's own rows (or their sums), picked by the Funnel's selection logic.
 import { fmtMillions } from "./model.js";
-import { standing, standWords, delta, TONE } from "./overview-model.js";
-import { FILTER_DIMS, selectionCells, filterChips, valueLabel, NOTHING_MATCHES } from "./filter-model.js";
+import { standing, standWords, delta, TONE, pipelineTile } from "./overview-model.js";
+import { FILTER_DIMS, selectionCells, filterChips, valueLabel, laneKept, NOTHING_MATCHES } from "./filter-model.js";
+import { dealLane } from "./registry-model.js";
 
 /** What a filter leaves out of the page is said once, in one card that names the cards. */
 export const HELD_TITLE = "Company-wide only";
@@ -33,10 +34,55 @@ function contribution(filters) {
 }
 
 /** A plan is a stated target only for segments; a plan at any source grain is the model's, whatever its basis says. */
-function planKind(filters, cell) {
+export function planKind(filters, cell) {
   if (!isNumber(cell.plan) || cell.plan_basis === "absent") return "none";
   const bySource = Boolean(filters.source_group || filters.source);
   return !bySource && (cell.plan_basis === "stated" || cell.plan_basis === "derived") ? "stated" : "modeled";
+}
+
+const sum = (xs) => xs.reduce((a, b) => a + b, 0);
+const segmentsOnly = (filters) => Boolean(filters.segment) && !filters.source_group && !filters.source;
+
+// ---- the cards a filter brings back: each figure a sum over the selection's own deals or segments -------------------
+
+/** The cards no filter can honor, in page order: the burn-up and the weeks stand on company-wide months; the forecast's parts and vintages exist by segment only. */
+export const heldTitles = (doc, filters) => ["Bookings burn-up", ...(segmentsOnly(filters) ? [] : ["Forecast composition", "Forecast by vintage"]), "Pipeline build by week"];
+
+/** A quarter bridge cut to the deals whose lane the filters keep: counts and cents re-added from the listed deals. */
+export function bridgeNarrower(doc, filters) {
+  const cut = (items, cents) => {
+    const kept = items.filter((i) => laneKept(dealLane(doc, i.id), filters));
+    return { items: kept, count: kept.length, [cents]: sum(kept.map((i) => i[cents] ?? 0)), noAmount: kept.filter((i) => i[cents] == null).length };
+  };
+  const side = (s) => { const { noAmount, ...rest } = cut(s.items, "face_cents"); return [{ ...s, ...rest }, noAmount]; };
+  const cause = (c) => { const { items, count, cents } = cut(c.items, "cents"); return { ...c, items, deals: count, cents, amount_differs: null }; };
+  return (b) => {
+    const [opening, o] = side(b.opening);
+    const [closing, c] = side(b.closing);
+    return { ...b, opening, closing, causes: b.causes.map(cause), unexplained: b.unexplained && cause(b.unexplained), without_amount: { opening: o, closing: c } };
+  };
+}
+
+const COMPOSED = ["closed_to_date_cents", "from_open_deals_cents", "from_future_pipeline_not_yet_created_cents", "from_lost_deals_reopening_cents"];
+
+/** What the forecast walk stands on for chosen segments (the composition's parts added, their open deals, their cell); null where a source is named, as the parts are by segment only. */
+export function forecastScope(doc, filters) {
+  const names = filters.segment;
+  if (!segmentsOnly(filters) || !names.every((n) => doc.forecast_composition[n])) return null;
+  const b = selectionCells(doc.funnel, filters).bookings;
+  const open = doc.deals.open.filter((d) => names.includes(d.segment));
+  return { c: Object.fromEntries(COMPOSED.map((k) => [k, sum(names.map((n) => doc.forecast_composition[n][k]))])), b, open: { count: open.length, face_cents: sum(open.map((d) => d.amount_cents ?? 0)) }, segments: names, stated: planKind(filters, b) === "stated" };
+}
+
+const VINTAGE_SUMS = ["forecast_cents", "booked_cents", "open_deals_cents", "lost_reopening_cents", "future_pipeline_cents", "target_cents"];
+
+/** The document with each forecast vintage cut to the chosen segments (their parts added); null where a source is named or there are no vintages. */
+export function vintageDoc(doc, filters) {
+  const v = doc.forecast_vintages;
+  const names = filters.segment;
+  if (!segmentsOnly(filters) || !v?.vintages?.length || !v.vintages.every((x) => names.every((n) => x.segments[n]))) return null;
+  const vintages = v.vintages.map((x) => ({ ...x, total: Object.fromEntries(VINTAGE_SUMS.map((k) => [k, sum(names.map((n) => x.segments[n][k]))])), complete: names.every((n) => !x.segments[n].lanes_without_future?.length) }));
+  return { ...doc, forecast_vintages: { ...v, vintages } };
 }
 
 const oneLine = (t) => ({ ...t, tip: `${t.label}: ${t.value}, ${t.delta || t.note}` });
@@ -71,6 +117,6 @@ export function filteredOverview(doc, filters) {
     headline: { text, explanation: contribution(filters) },
     plan: { kind },
     figures: { booked: b.actual, forecast: b.forecast, plan: b.plan, won: won.actual },
-    tiles: out.map(oneLine),
+    tiles: [...out, pipelineTile(doc, bridgeNarrower(doc, filters))].filter(Boolean).map(oneLine),
   };
 }

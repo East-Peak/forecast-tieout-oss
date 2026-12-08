@@ -2,7 +2,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { filteredOverview, HELD_TITLE, HELD_SUB } from "./overview-filter-model.js";
+import { filteredOverview, heldTitles, bridgeNarrower, forecastScope, vintageDoc, HELD_TITLE, HELD_SUB } from "./overview-filter-model.js";
+import { walks, forecastWalk, pipelineTile } from "./overview-model.js";
+import { vintageSeries } from "./vintage-model.js";
 import { universe, normalizeFilters, filterWords, readFilter } from "./filter-model.js";
 import { decodeRoute, encodeRoute } from "./route.js";
 
@@ -21,7 +23,7 @@ test("a segment: the stated target applies, and the forecast is the segment's co
   assert.equal(o.headline.text, "Enterprise: $2.37M forecast vs $5.48M plan, 57% behind");
   assert.equal(o.headline.explanation, "Enterprise's contribution to the company forecast · full year");
   assert.equal(o.plan.kind, "stated");
-  assert.deepEqual(o.tiles.map((t) => t.id), ["booked", "forecast", "plan", "won"]);
+  assert.deepEqual(o.tiles.map((t) => t.id), ["booked", "forecast", "plan", "won", "pipeline"]);
   assert.deepEqual([tile(o, "booked").value, tile(o, "booked").note], ["$1.12M", "47% of forecast"]);
   assert.deepEqual([tile(o, "forecast").value, tile(o, "forecast").delta, tile(o, "forecast").tone], ["$2.37M", "−57% vs plan", "behind"]);
   assert.deepEqual([tile(o, "plan").label, tile(o, "plan").value, tile(o, "plan").note], ["Plan", "$5.48M", "Stated target"]);
@@ -140,3 +142,78 @@ test("a plan to date of less than one deal is said as that, with no percent agai
   assert.equal(won.delta, "");
   assert.equal(won.tone, "neutral");
 });
+
+// ---- the cards a filter brings back: every figure a sum of the selection's own parts --------------------------------
+
+const sumBy = (rows, f) => rows.reduce((a, r) => a + f(r), 0);
+const dealsIn = (col) => Number(col.sub.match(/^(\d+) deal/)[1]);
+const signed = (c) => (c.signed < 0 ? -c.cents : c.cents);
+
+test("what stays held under a filter: segments bring back the forecast's parts, no other grain does", () => {
+  assert.deepEqual(heldTitles(doc, { segment: ["Enterprise"] }), ["Bookings burn-up", "Pipeline build by week"]);
+  assert.deepEqual(heldTitles(doc, { source_group: ["Marketing"] }), ["Bookings burn-up", "Forecast composition", "Forecast by vintage", "Pipeline build by week"]);
+  assert.deepEqual(heldTitles(doc, { segment: ["Enterprise"], source: ["Paid"] }), ["Bookings burn-up", "Forecast composition", "Forecast by vintage", "Pipeline build by week"]);
+  assert.equal(forecastScope(doc, { source: ["Paid"] }), null);
+  assert.equal(vintageDoc(doc, { source_group: ["Sales"] }), null);
+});
+
+test("Hasty Hare, Enterprise: the quarter walks and the open pipeline are the segment's own deals", () => {
+  const narrow = bridgeNarrower(doc, { segment: ["Enterprise"] });
+  const [now, next] = walks(doc, narrow);
+  assert.equal(now.title, "This quarter: May 1 to Jul 31");
+  assert.ok(now.ties && next.ties);
+  assert.ok(now.columns[0].cents < walks(doc)[0].columns[0].cents);
+  const t = pipelineTile(doc, narrow);
+  assert.equal(t.id, "pipeline");
+  assert.equal(t.value, `$${(next.columns.at(-1).cents / 1e8).toFixed(2)}M`);
+  assert.equal(t.note, "", "no plan left by lane: nothing stands for it");
+  assert.ok(!next.foot.some((f) => /^Plan|forecast/.test(f)), "the quarter's company plan is not the selection's");
+});
+
+for (const name of NAMES) {
+  const d = load(name);
+  const u = universe(d.funnel);
+  const whole = walks(d);
+
+  for (const [dim, values] of PARTS) {
+    test(`${name}: the quarter walks of every ${dim} add up to the company's walks, to the cent and to the deal`, () => {
+      const parts = values(u).map((v) => walks(d, bridgeNarrower(d, { [dim]: [v] })));
+      whole.forEach((w, q) => {
+        assert.deepEqual(w.columns.map((c) => c.id), parts[0][q].columns.map((c) => c.id));
+        w.columns.forEach((c, i) => {
+          assert.equal(sumBy(parts, (p) => signed(p[q].columns[i])), signed(c), `${w.title} ${c.id}`);
+          assert.equal(sumBy(parts, (p) => dealsIn(p[q].columns[i])), dealsIn(c), `${w.title} ${c.id} deals`);
+        });
+        assert.ok(parts.every((p) => p[q].ties), `${w.title} ties`);
+      });
+    });
+
+    test(`${name}: the open pipeline of every ${dim} adds up to the company's`, () => {
+      const tiles = values(u).map((v) => pipelineTile(d, bridgeNarrower(d, { [dim]: [v] })));
+      const deals = (t) => Number(t.delta.match(/^\d+/)[0]);
+      assert.equal(sumBy(tiles, deals), deals(pipelineTile(d)));
+    });
+  }
+
+  test(`${name}: the forecast's parts of every segment add up to the company's, with the gap steps and the plan`, () => {
+    const company = forecastWalk(d);
+    const parts = u.segments.map((v) => forecastWalk(d, forecastScope(d, { segment: [v] })));
+    for (const id of ["booked", "open", "new", "reopen", "forecast", "plan"]) {
+      assert.equal(sumBy(parts, (p) => p.columns.find((c) => c.id === id).cents), company.columns.find((c) => c.id === id).cents, id);
+    }
+    const open = (w) => Number(w.columns.find((c) => c.id === "open").sub.match(/^\d+/)[0]);
+    assert.equal(sumBy(parts, open), open(company), "open deals");
+    assert.deepEqual(parts.map((p) => p.columns.filter((c) => c.kind === "gap").map((c) => c.label)), u.segments.map((v) => [v]));
+    assert.ok(parts.every((p) => p.reconciled));
+  });
+
+  test(`${name}: the forecast by vintage of every segment adds up to the company's, vintage by vintage`, () => {
+    const company = vintageSeries(d);
+    const parts = u.segments.map((v) => vintageSeries(vintageDoc(d, { segment: [v] })));
+    company.columns.forEach((col, i) => {
+      col.parts.forEach((p, k) => assert.equal(sumBy(parts, (s) => s.columns[i].parts[k].cents), p.cents, `${col.label} ${p.label}`));
+      assert.equal(sumBy(parts, (s) => s.columns[i].cents), col.cents, `${col.label} forecast`);
+    });
+    assert.equal(sumBy(parts, (s) => s.plan.cents), company.plan.cents, "plan");
+  });
+}

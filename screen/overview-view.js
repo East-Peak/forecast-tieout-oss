@@ -4,7 +4,7 @@ import { esc, head, renderTable, methodBlock } from "./drawer.js";
 import { vintageHtml } from "./vintage-view.js";
 import { vintageDrawerHtml } from "./vintage-drawer-view.js";
 import { filterBarHtml } from "./filter-bar-view.js";
-import { filteredOverview, HELD_TITLE, HELD_SUB } from "./overview-filter-model.js";
+import { filteredOverview, heldTitles, bridgeNarrower, forecastScope, vintageDoc, HELD_TITLE, HELD_SUB } from "./overview-filter-model.js";
 import { monthDrawerHtml, openWeekDrawerHtml, forecastDrawerHtml, partDrawerHtml, gapDrawerHtml } from "./overview-drawers-view.js";
 
 /** A mark: a button that shows its tip on hover and focus, and opens its drawer. `data-key` brings focus back on close. */
@@ -53,23 +53,26 @@ function burnUpHtml(doc, accuracyHref) {
 const segmentStep = (c, body) =>
   `<button type="button" class="ov-col" data-action="assump" data-value="${esc(c.segment)}" data-key="wfgap:${esc(c.segment)}" data-tip="${esc(c.tip)}" aria-label="${esc(c.aria)}">${body}</button>`;
 
-/** A column waterfall: bars floating between running levels, each a button; a column's connector runs to the next. */
-function walkColumns(w, height, idOf, cls = "") {
+/** A column that is a figure, not a button: under a filter the drawers behind the company's columns are the company's. */
+const still = (tip, style, inner) => `<div class="ov-col static" style="${style}" data-tip="${esc(tip)}">${inner}</div>`;
+
+/** A column waterfall: bars floating between running levels, each a button (a figure when `scoped`); a column's connector runs to the next. */
+function walkColumns(w, height, idOf, cls = "", scoped = false) {
   const cols = w.columns
     .map((c) => {
       const bar = `<i class="ov-bar${c.bottom > 0 ? "" : " base"}" style="bottom:${pct(c.bottom)};height:${pct(c.height)};background:${c.color};${c.outline ? `box-shadow:inset 0 0 0 1px ${c.outline}` : ""}"></i>
         <i class="ov-conn" style="bottom:${pct(c.conn)};opacity:${c.connOn}"></i><span class="ov-val${c.weight >= 600 ? " strong" : ""}${c.kind === "gap" && c.tone !== "neutral" ? ` ${c.tone}` : ""}" style="bottom:${pct(c.labelBottom)}">${esc(c.text)}</span>`;
       const body = `<span class="ov-box" style="height:${height}px">${w.zero ? `<i class="ov-zero" style="bottom:${pct(w.zero)}"></i>` : ""}${bar}</span><span class="ov-cl${c.weight >= 600 ? " strong" : ""}">${esc(c.label)}</span><span class="ov-cs">${esc(c.sub)}</span>`;
-      return c.segment ? segmentStep(c, body) : mark(idOf(c), c.tip, c.aria, "ov-col", "", body);
+      return c.segment ? segmentStep(c, body) : scoped ? still(c.tip, "", body) : mark(idOf(c), c.tip, c.aria, "ov-col", "", body);
     })
     .join("");
   return `<div class="ov-cols ${cls}" style="--n:${w.columns.length}">${cols}</div>`;
 }
 
-function forecastWalkHtml(doc) {
-  const w = forecastWalk(doc);
+function forecastWalkHtml(doc, scope) {
+  const w = forecastWalk(doc, scope);
   return `<section class="ov-card"><div class="ov-head"><h2>Forecast composition</h2><span class="ov-sub">Booked to plan, full year</span></div>
-    <div role="group" aria-label="Forecast composition, booked to plan">${walkColumns(w, 170, (c) => `wf:${c.id}`, "long")}</div>${w.note ? `<div class="ov-sub warn">${esc(w.note)}</div>` : ""}</section>`;
+    <div role="group" aria-label="Forecast composition, booked to plan">${walkColumns(w, 170, (c) => `wf:${c.id}`, "long", Boolean(scope))}</div>${w.note ? `<div class="ov-sub warn">${esc(w.note)}</div>` : ""}</section>`;
 }
 
 function weeklyHtml(doc) {
@@ -91,11 +94,11 @@ function weeklyHtml(doc) {
     <div class="ov-ends">${l.labels.map((x) => `<span style="${align(x.x)}">${esc(x.text)}</span>`).join("")}</div></section>`;
 }
 
-function walksHtml(doc) {
-  return `<div class="ov-pair">${walks(doc)
+function walksHtml(doc, narrow = null) {
+  return `<div class="ov-pair">${walks(doc, narrow)
     .map(
       (w) => `<section class="ov-card"><h2>${esc(w.title)}</h2><div class="ov-sub">${esc(w.sub)}</div>
-      <div role="group" aria-label="${esc(w.title)}, from opening to closing balance">${walkColumns(w, 160, (c) => c.drawerId)}</div>
+      <div role="group" aria-label="${esc(w.title)}, from opening to closing balance">${walkColumns(w, 160, (c) => c.drawerId, "", Boolean(narrow))}</div>
       <div class="ov-notes">${w.foot.map((f) => `<div class="ov-sub">${esc(f)}</div>`).join("")}${w.ties ? "" : `<div class="ov-sub warn">Closing balance unreconciled</div>`}</div></section>`,
     )
     .join("")}</div>`;
@@ -106,6 +109,13 @@ const filterCard = (doc, { filters, menu, search }) => `<section class="ov-card 
 
 /** What a filter leaves out, in one card: the cards' names and the way back. */
 const heldCard = (titles) => `<section class="ov-card ov-held-card"><div class="ov-head"><h2>${esc(HELD_TITLE)}</h2><span class="ov-sub">${esc(HELD_SUB)}</span><button type="button" class="tool" data-action="clearfilters" data-key="ovclear:held">Clear filter</button></div><ul class="ov-held">${titles.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></section>`;
+
+/** The cards of a selection that can honor it, then the one card that names those that cannot, then the quarter walks. */
+function scopedCards(doc, filters) {
+  const scope = forecastScope(doc, filters);
+  const vintages = vintageDoc(doc, filters);
+  return `${scope ? forecastWalkHtml(doc, scope) : ""}${vintages ? vintageHtml(vintages, { scoped: true }) : ""}${heldCard(heldTitles(doc, filters))}${walksHtml(doc, bridgeNarrower(doc, filters))}`;
+}
 
 /** The tiles of a selection: figures, not buttons (the drawers behind the company's tiles are company figures). */
 function filteredTilesHtml(o) {
@@ -120,9 +130,8 @@ function filteredTilesHtml(o) {
 }
 
 function filteredOverviewHtml(doc, o, options) {
-  const held = ["Bookings burn-up", "Forecast composition", "Forecast by vintage", "Pipeline build by week", ...walks(doc).map((w) => w.title), "Open pipeline"];
   return `<main class="page overview"><h1>${esc(o.headline.text)}</h1>${o.headline.explanation ? `<p class="ov-why">${esc(o.headline.explanation)}</p>` : ""}
-    ${filterCard(doc, options)}${filteredTilesHtml(o)}${heldCard(held)}</main>`;
+    ${filterCard(doc, options)}${filteredTilesHtml(o)}${o.figures ? scopedCards(doc, options.filters) : heldCard(heldTitles(doc, {}))}</main>`;
 }
 
 /** The page: the company's, or (with a filter) the selection's headline and tiles and the cards that cannot honor it. */

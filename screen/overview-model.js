@@ -130,20 +130,26 @@ export function tiles(doc) {
       more: ["Deals closed won this fiscal year through the as-of date, by effective close date.", "Plan to date is the planned deal count for the months closed."],
     },
   ];
+  const pipeline = pipelineTile(doc);
+  return (pipeline ? [...out, pipeline] : out).map(oneLine);
+}
+
+/** Next quarter's open pipeline as a tile. `narrow` (a bridge to the selection's own deals) drops the plan left: the plan is the company's. Null with no next quarter. */
+export function pipelineTile(doc, narrow = null) {
   const next = quarters(doc)[quarterRoles(doc).next];
-  if (!next) return out.map(oneLine);
+  if (!next) return null;
+  const closing = (narrow ? narrow(next.bridge) : next.bridge).closing;
   const q = quarterPlan(doc, next.quarter);
-  const left = q.left === null ? "No plan" : q.left <= 0 ? "Plan met" : `Plan left ${fmtMillions(q.left)}`;
-  out.push({
+  const left = narrow ? "" : q.left === null ? "No plan" : q.left <= 0 ? "Plan met" : `Plan left ${fmtMillions(q.left)}`;
+  return {
     id: "pipeline",
     label: `Open, CRM close date ${fmtDate(next.quarter.start)} to ${fmtDate(next.quarter.end)}`,
-    value: fmtMillions(next.bridge.closing.face_cents),
-    delta: `${next.bridge.closing.count} deals`,
+    value: fmtMillions(closing.face_cents),
+    delta: `${closing.count} deals`,
     tone: "neutral",
     note: left,
     more: [`Full, unweighted value of every open deal with a CRM close date in ${next.quarter.label}, as of ${fmtDate(next.bridge.window.closing_date, true)}.`],
-  });
-  return out.map(oneLine);
+  };
 }
 
 // ---- burn-up -----------------------------------------------------------------------------------------
@@ -293,8 +299,8 @@ export const PART = {
 };
 
 /** Each segment's gap to plan as the document states it, signed forecast minus plan; null unless the segments add up to the company-wide gap. */
-function segmentGaps(doc, b) {
-  const names = Object.keys(doc.grid ?? {}).filter((k) => k !== "Total");
+function segmentGaps(doc, b, only = null) {
+  const names = Object.keys(doc.grid ?? {}).filter((k) => k !== "Total" && (!only || only.includes(k)));
   const gaps = names.map((name) => ({ id: `gap:${name}`, label: name, segment: name, signed: variance(doc.grid[name].gap_cents), forecast: doc.grid[name].forecast_cents, plan: doc.grid[name].target_cents }));
   const whole = gaps.length && gaps.every((g) => isNumber(g.signed) && isNumber(g.plan));
   return whole && sum(gaps.map((g) => g.signed)) === b.forecast - b.plan ? gaps : null;
@@ -328,11 +334,12 @@ function gapStep(g, level, b) {
   };
 }
 
-/** The booked-to-plan walk of the full-year forecast, and the gap to plan, from the forecast's own composition. */
-export function forecastWalk(doc) {
-  const c = doc.forecast_composition.Total;
-  const b = bookings(doc);
-  const open = doc.history?.open_balance?.as_of ?? { count: doc.deals.open.length, face_cents: sum(doc.deals.open.map((d) => d.amount_cents ?? 0)) };
+/** What the company's walk stands on: the composition's total, the bookings cell, the open deals, every segment, and a plan where the cell has one. */
+const companyScope = (doc) => ({ c: doc.forecast_composition.Total, b: bookings(doc), open: doc.history?.open_balance?.as_of ?? { count: doc.deals.open.length, face_cents: sum(doc.deals.open.map((d) => d.amount_cents ?? 0)) }, segments: null, stated: isNumber(bookings(doc).plan) });
+
+/** The booked-to-plan walk of the full-year forecast, and the gap to plan, from the forecast's own composition (or a `scope` of chosen segments). */
+export function forecastWalk(doc, scope = companyScope(doc)) {
+  const { c, b, open } = scope;
   const steps = [
     { id: "booked", label: PART.booked.label, cents: c.closed_to_date_cents, total: true, color: PART.booked.color, sub: `Closed won by ${fmtDate(doc.funnel.window.as_of)}` },
     { id: "open", label: PART.open.label, cents: c.from_open_deals_cents, color: PART.open.color, sub: `${open.count} open deals, ${fmtMillions(open.face_cents)} face value` },
@@ -350,8 +357,8 @@ export function forecastWalk(doc) {
     run += s.cents;
   }
   cols.push({ id: "forecast", label: "Forecast", cents: b.forecast, from: 0, to: b.forecast, total: true, kind: "total", color: PART.booked.color, text: fmtMillions(b.forecast), sub: "Full year", tone: "neutral", tip: rest === 0 ? "Booked to date plus the three expected parts" : `The parts before it leave ${fmtMillions(Math.abs(rest))} unexplained.` });
-  if (isNumber(b.plan)) {
-    const segments = segmentGaps(doc, b);
+  if (scope.stated) {
+    const segments = segmentGaps(doc, b, scope.segments);
     let level = b.forecast;
     for (const g of segments ?? [{ id: "gap", label: null, signed: b.forecast - b.plan }]) {
       const step = gapStep(g, level, b);
@@ -478,11 +485,11 @@ function causeRule(doc, c) {
 const differs = (c) => (c.amount_differs?.deals ? `${plural(c.amount_differs.deals, "deal", "deals")} of this move also changed amount (${fmtMillions(c.amount_differs.cents)}), counted beside the walk.` : "");
 
 /** The quarter pipeline walks: opening balance, each cause the document lists in its order, closing balance. */
-export function walks(doc) {
+export function walks(doc, narrow = null) {
   const as = doc.funnel.window.as_of;
   const roles = quarterRoles(doc);
   return quarters(doc).map((q, i) => {
-    const b = q.bridge;
+    const b = narrow ? narrow(q.bridge) : q.bridge;
     const day = (iso) => fmtDate(iso);
     const causes = [...b.causes];
     if (b.unexplained?.cents) causes.push({ cause: "unexplained", label: "Unexplained", deals: b.unexplained.deals, cents: b.unexplained.cents });
@@ -511,7 +518,7 @@ export function walks(doc) {
     cols.push({ id: "closing", label: `At ${day(b.window.closing_date)}`, cents: b.closing.face_cents, from: 0, to: b.closing.face_cents, total: true, kind: "total", color: late ? MISS : GRAY, text: fmtMillions(b.closing.face_cents), sub: late ? `${plural(b.closing.count, "deal", "deals")}, past close date` : plural(b.closing.count, "deal", "deals"), tip: `At ${day(b.window.closing_date)}: ${plural(b.closing.count, "deal", "deals")}, ${fmtMillions(b.closing.face_cents)}` });
     const plan = quarterPlan(doc, q.quarter);
     const foot = [];
-    if (q.quarter.start > as) foot.push(`${plan.plan === null ? "No plan" : `Plan ${fmtMillions(plan.plan)}`} · forecast ${fmtMillions(plan.forecast)}`);
+    if (!narrow && q.quarter.start > as) foot.push(`${plan.plan === null ? "No plan" : `Plan ${fmtMillions(plan.plan)}`} · forecast ${fmtMillions(plan.forecast)}`);
     const noAmount = (b.without_amount?.opening ?? 0) + (b.without_amount?.closing ?? 0);
     if (noAmount) foot.push(`${plural(Math.max(b.without_amount.opening, b.without_amount.closing), "deal", "deals")} have no amount and are left out of the dollar figures.`);
     const { columns, zero } = walkGeometry(cols);

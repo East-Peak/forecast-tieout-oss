@@ -35,16 +35,40 @@ test("the cards that cannot honor the filter are named once, in one card, with a
   assert.equal(held.length, 1);
   const [card] = held;
   assert.ok(card.includes(">Company-wide only</h2>") && card.includes("Not shown under a filter"));
-  for (const title of [...CARDS, "Open pipeline"]) assert.ok(card.includes(`<li>${title}</li>`), title);
+  const HELD = ["Bookings burn-up", "Forecast composition", "Forecast by vintage", "Pipeline build by week"];
+  assert.deepEqual([...card.matchAll(/<li>([^<]*)<\/li>/g)].map((m) => m[1]), HELD);
+  const cards = sections(html).map((x) => x.match(/<h2>([^<]*)<\/h2>/)?.[1]);
+  for (const title of ["This quarter: May 1 to Jul 31", "Next quarter: Aug 1 to Oct 31"]) assert.ok(cards.includes(title), `${title} is back`);
+  for (const title of HELD) assert.ok(!cards.includes(title), `${title} stays out`);
   assert.equal(card.match(/data-action="clearfilters"/g).length, 1);
   assert.ok(/<button type="button" class="tool" data-action="clearfilters" data-key="ovclear:held">Clear filter<\/button>/.test(card));
   assert.ok(!html.includes("<svg") || !card.includes("<svg"));
   assert.ok(!card.includes("ov-cols") && !card.includes("ov-weeks"));
-  assert.equal(html.match(/class="ov-tile static"/g).length, 4, "four figures, and no tile that only says it is missing");
+  assert.equal(html.match(/class="ov-tile static"/g).length, 5, "five figures, and no tile that only says it is missing");
+  assert.ok(html.includes("Open, CRM close date Aug 1 to Oct 31"));
   assert.ok(html.includes("Marketing-sourced: $8.60M forecast vs $8.88M modeled plan, 3% behind") && html.includes("Modeled plan") && html.includes("No stated target by source"));
 });
 
 test("a filter menu is the Funnel's own, open on the Overview", () => {
   const html = overviewHtml(doc, { filters: {}, menu: "addfilter" });
   assert.ok(html.includes('role="menu" aria-label="Add filter"') && html.includes("<b>Source group</b>"));
+});
+
+test("a segment brings back the forecast's parts and vintages, as figures: no mark opens a company drawer", () => {
+  const html = overviewHtml(doc, { filters: { segment: ["Enterprise"] } });
+  const cards = sections(html).map((x) => x.match(/<h2>([^<]*)<\/h2>/)?.[1]);
+  for (const title of ["Forecast composition", "Forecast by vintage", "This quarter: May 1 to Jul 31"]) assert.ok(cards.includes(title), title);
+  const held = sections(html).find((s) => s.startsWith('<section class="ov-card ov-held-card">'));
+  assert.deepEqual([...held.matchAll(/<li>([^<]*)<\/li>/g)].map((m) => m[1]), ["Bookings burn-up", "Pipeline build by week"]);
+  assert.ok(!/data-action="ov"|data-ov=/.test(html));
+  assert.ok(html.includes('class="ov-col static"') && html.includes('class="vt-col static"'));
+  const walk = sections(html).find((s) => s.includes("<h2>Forecast composition</h2>"));
+  assert.ok(walk.includes('data-action="assump" data-value="Enterprise"'), "the segment's gap step still goes to its assumptions");
+  for (const company of ["$12.20M", "$13.57M", "$5.82M"]) assert.ok(!html.includes(company), company);
+});
+
+test("the company's page is unchanged: every column still opens its drawer", () => {
+  const html = overviewHtml(doc);
+  assert.ok(!html.includes("static"), "no static mark on the company's page");
+  assert.ok(html.includes('class="vt-col"') && html.includes('data-action="ov"'));
 });
