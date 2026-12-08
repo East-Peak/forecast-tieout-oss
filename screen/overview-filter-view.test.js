@@ -3,9 +3,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { overviewHtml } from "./overview-view.js";
+import { createdSummary } from "./pipeline-created-model.js";
 
 const doc = JSON.parse(readFileSync(new URL("./data/demand_limited_1.json", import.meta.url)));
-const CARDS = ["Bookings burn-up", "Forecast composition", "Forecast by vintage", "Pipeline build by week", "This quarter: May 1 to Jul 31", "Next quarter: Aug 1 to Oct 31"];
+const CARDS = ["Bookings burn-up", "Forecast composition", "Forecast by vintage", "Pipeline created", "This quarter: May 1 to Jul 31", "Next quarter: Aug 1 to Oct 31"];
 const sections = (html) => html.split(/(?=<section class="ov-card)/).slice(1);
 
 test("with no filter the page is as it was, plus the bar, in a card and not on the dots", () => {
@@ -35,7 +36,7 @@ test("the cards that cannot honor the filter are named once, in one card, with a
   assert.equal(held.length, 1);
   const [card] = held;
   assert.ok(card.includes(">Company-wide only</h2>") && card.includes("Not shown under a filter"));
-  const HELD = ["Bookings burn-up", "Forecast composition", "Forecast by vintage", "Pipeline build by week"];
+  const HELD = ["Bookings burn-up", "Forecast composition", "Forecast by vintage"];
   assert.deepEqual([...card.matchAll(/<li>([^<]*)<\/li>/g)].map((m) => m[1]), HELD);
   const cards = sections(html).map((x) => x.match(/<h2>([^<]*)<\/h2>/)?.[1]);
   for (const title of ["This quarter: May 1 to Jul 31", "Next quarter: Aug 1 to Oct 31"]) assert.ok(cards.includes(title), `${title} is back`);
@@ -43,7 +44,7 @@ test("the cards that cannot honor the filter are named once, in one card, with a
   assert.equal(card.match(/data-action="clearfilters"/g).length, 1);
   assert.ok(/<button type="button" class="tool" data-action="clearfilters" data-key="ovclear:held">Clear filter<\/button>/.test(card));
   assert.ok(!html.includes("<svg") || !card.includes("<svg"));
-  assert.ok(!card.includes("ov-cols") && !card.includes("ov-weeks"));
+  assert.ok(!card.includes("ov-cols") && !card.includes("ov-spark"));
   assert.equal(html.match(/class="ov-tile static"/g).length, 5, "five figures, and no tile that only says it is missing");
   assert.ok(html.includes("Open, CRM close date Aug 1 to Oct 31"));
   assert.ok(html.includes("Marketing-sourced: $8.60M forecast vs $8.88M modeled plan, 3% behind") && html.includes("Modeled plan") && html.includes("No stated target by source"));
@@ -59,7 +60,7 @@ test("a segment brings back the forecast's parts and vintages, as figures: no ma
   const cards = sections(html).map((x) => x.match(/<h2>([^<]*)<\/h2>/)?.[1]);
   for (const title of ["Forecast composition", "Forecast by vintage", "This quarter: May 1 to Jul 31"]) assert.ok(cards.includes(title), title);
   const held = sections(html).find((s) => s.startsWith('<section class="ov-card ov-held-card">'));
-  assert.deepEqual([...held.matchAll(/<li>([^<]*)<\/li>/g)].map((m) => m[1]), ["Bookings burn-up", "Pipeline build by week"]);
+  assert.deepEqual([...held.matchAll(/<li>([^<]*)<\/li>/g)].map((m) => m[1]), ["Bookings burn-up"]);
   assert.ok(!/data-action="ov"|data-ov=/.test(html));
   assert.ok(html.includes('class="ov-col static"') && html.includes('class="vt-col static"'));
   const walk = sections(html).find((s) => s.includes("<h2>Forecast composition</h2>"));
@@ -71,4 +72,15 @@ test("the company's page is unchanged: every column still opens its drawer", () 
   const html = overviewHtml(doc);
   assert.ok(!html.includes("static"), "no static mark on the company's page");
   assert.ok(html.includes('class="vt-col"') && html.includes('data-action="ov"'));
+});
+
+test("the Pipeline created card is shown under a filter, for the selection, and is not among the held cards", () => {
+  const html = overviewHtml(doc, { filters: { segment: ["Enterprise"] } });
+  const card = sections(html).find((s) => s.includes("<h2>Pipeline created</h2>"));
+  assert.ok(card, "the card is there");
+  assert.ok(card.includes("Amount at creation, last 13 weeks · Enterprise"));
+  assert.ok(/<a class="tool" href="#deals-[^"]*">Pipeline build<\/a>/.test(card), "a real link to the Build tab, with the filter");
+  const created = createdSummary(doc, { segment: ["Enterprise"] });
+  for (const t of created.tiles) assert.ok(card.includes(`<b>${t.value}</b>`) && card.includes(t.label), t.label);
+  assert.ok(!html.includes("Pipeline build by week"));
 });

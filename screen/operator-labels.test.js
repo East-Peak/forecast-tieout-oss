@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { docs } from "./drawer-sweep.js";
 import { overviewHtml, overviewDrawerHtml } from "./overview-view.js";
-import { drawerFor } from "./overview-model.js";
+import { drawerFor, weekly } from "./overview-model.js";
 import { renderTable, ui, drawerModel, drawerHtml } from "./drawer.js";
 import { drawerFor as funnelDrawerFor } from "./funnel-model.js";
 import { resolvePeriod, hierarchyView } from "./period-model.js";
@@ -47,7 +47,7 @@ test("the forecast composition names the booked part Booked", () => {
 test("drawer chart captions do not instruct the reader to click", () => {
   const month = overviewDrawerHtml(drawerFor(doc, "month:2025-03"));
   assert.ok(month.includes("$M vs plan") && !/Click a month/i.test(month));
-  const week = overviewDrawerHtml(drawerFor(doc, [...overviewHtml(doc).matchAll(/data-ov="(open:[^"]+)"/g)][0][1]));
+  const week = overviewDrawerHtml(drawerFor(doc, weekly(doc).line.points[0].id));
   assert.ok(!/click any week|click a bar/i.test(week));
   const fc = overviewDrawerHtml(drawerFor(doc, "tile:forecast"));
   assert.ok(fc.includes("Tick: plan") && !/click to open|Click a dot/i.test(fc));

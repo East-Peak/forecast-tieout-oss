@@ -151,9 +151,9 @@ const dealsIn = (col) => Number(col.sub.match(/^(\d+) deal/)[1]);
 const signed = (c) => (c.signed < 0 ? -c.cents : c.cents);
 
 test("what stays held under a filter: segments bring back the forecast's parts, no other grain does", () => {
-  assert.deepEqual(heldTitles(doc, { segment: ["Enterprise"] }), ["Bookings burn-up", "Pipeline build by week"]);
-  assert.deepEqual(heldTitles(doc, { source_group: ["Marketing"] }), ["Bookings burn-up", "Forecast composition", "Forecast by vintage", "Pipeline build by week"]);
-  assert.deepEqual(heldTitles(doc, { segment: ["Enterprise"], source: ["Paid"] }), ["Bookings burn-up", "Forecast composition", "Forecast by vintage", "Pipeline build by week"]);
+  assert.deepEqual(heldTitles(doc, { segment: ["Enterprise"] }), ["Bookings burn-up"]);
+  assert.deepEqual(heldTitles(doc, { source_group: ["Marketing"] }), ["Bookings burn-up", "Forecast composition", "Forecast by vintage"]);
+  assert.deepEqual(heldTitles(doc, { segment: ["Enterprise"], source: ["Paid"] }), ["Bookings burn-up", "Forecast composition", "Forecast by vintage"]);
   assert.equal(forecastScope(doc, { source: ["Paid"] }), null);
   assert.equal(vintageDoc(doc, { source_group: ["Sales"] }), null);
 });

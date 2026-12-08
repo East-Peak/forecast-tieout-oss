@@ -11,15 +11,15 @@ const html = overviewHtml(doc);
 const marks = [...html.matchAll(/<button type="button" class="[^"]*"[^>]*data-ov="([^"]+)"[^>]*>/g)].map((m) => ({ tag: m[0], id: m[1] }));
 
 test("the page has every section, and no figure is missing or malformed", () => {
-  for (const heading of ["Bookings burn-up", "Forecast composition", "Pipeline build by week", "Open pipeline by week end", "This quarter: May 1 to Jul 31", "Next quarter: Aug 1 to Oct 31"]) assert.ok(html.includes(heading), heading);
+  for (const heading of ["Bookings burn-up", "Forecast composition", "Pipeline created", "This quarter: May 1 to Jul 31", "Next quarter: Aug 1 to Oct 31"]) assert.ok(html.includes(heading), heading);
   assert.ok(html.startsWith('<main class="page overview"><h1>New-business bookings: $12.20M forecast'));
   assert.ok(!/undefined|NaN|null/.test(html.replace(/aria-modal="false"/g, "")), "no stray values");
   assert.match(html, /role="img" aria-label="Cumulative bookings: booked \$5\.82M at Jul 31/);
 });
 
 test("every mark has a tip and a name, and every mark opens a drawer with something in it", () => {
-  // 4 tiles, 12 months, 6 + 7 + 5 walk columns (the composition's three segment steps open Plan assumptions instead), 27 weeks once, 27 open-pipeline points, 7 forecast vintages
-  assert.equal(marks.length, 4 + 12 + 6 + 7 + 5 + 27 + 27 + 7);
+  // 4 tiles, 12 months, 6 + 7 + 5 walk columns (the composition's three segment steps open Plan assumptions instead), 7 forecast vintages
+  assert.equal(marks.length, 4 + 12 + 6 + 7 + 5 + 7);
   for (const m of marks) {
     assert.match(m.tag, /data-tip="[^"]{10,}"/, m.id);
     assert.match(m.tag, /aria-label="[^"]+"/, m.id);
@@ -61,9 +61,9 @@ test("a drawer's method is one closed disclosure after the tables; a list that d
   assert.ok(!none.includes("<details"), "no prose, no disclosure");
 });
 
-test("each burn-up month and each open-pipeline week is a full-height band, so hovering anywhere over it shows the crosshair", () => {
-  const bands = [...html.matchAll(/<button type="button" class="ov-band[^"]*" style="([^"]*)"[^>]*data-ov="(month|open):/g)];
-  assert.equal(bands.length, 12 + 27);
+test("each burn-up month is a full-height band, so hovering anywhere over it shows the crosshair", () => {
+  const bands = [...html.matchAll(/<button type="button" class="ov-band[^"]*" style="([^"]*)"[^>]*data-ov="(month):/g)];
+  assert.equal(bands.length, 12);
   for (const b of bands) assert.match(b[1], /^left:-?[\d.]+%;width:[\d.]+%;--y:[\d.]+%$/);
   const widths = bands.slice(0, 12).map((b) => Number(b[1].match(/width:([\d.]+)%/)[1]));
   assert.ok(widths.every((w) => Math.abs(w - widths[0]) < 0.02) && widths[0] > 5, "months tile the plot");
@@ -87,4 +87,15 @@ test("each segment's gap step in the Forecast composition opens that segment's t
     assert.ok(!s.includes("data-ov="));
   }
   assert.ok(html.includes("−$3.11M") && html.includes("+$1.28M") && html.includes("+$0.45M"));
+});
+
+test("the Pipeline created card: the Build tab's two figures, a sparkline of its weeks, one real link with no filter", () => {
+  const card = html.split(/(?=<section class="ov-card)/).find((s) => s.includes("<h2>Pipeline created</h2>"));
+  assert.ok(card.includes("Amount at creation, last 13 weeks"));
+  assert.ok(card.includes('<a class="tool" href="#deals">Pipeline build</a>'));
+  assert.ok(card.includes("Last 4 complete weeks") && card.includes("Against prior 4 weeks"));
+  assert.equal([...card.matchAll(/class="ov-tile"/g)].length, 2);
+  assert.ok(/class="ov-spark"/.test(card) && /class="ov-spark-bar cut"/.test(card));
+  assert.ok(!/<button/.test(card), "nothing in it opens a drawer");
+  assert.ok(!html.includes("Pipeline build by week") && !html.includes("Open pipeline by week end"));
 });

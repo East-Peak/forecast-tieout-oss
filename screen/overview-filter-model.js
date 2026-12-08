@@ -38,8 +38,8 @@ const segmentsOnly = (filters) => Boolean(filters.segment) && !filters.source_gr
 
 // ---- the cards a filter brings back: each figure a sum over the selection's own deals or segments -------------------
 
-/** The cards no filter can honor, in page order: the burn-up and the weeks stand on company-wide months; the forecast's parts and vintages exist by segment only. */
-export const heldTitles = (doc, filters) => ["Bookings burn-up", ...(segmentsOnly(filters) ? [] : ["Forecast composition", "Forecast by vintage"]), "Pipeline build by week"];
+/** The cards no filter can honor, in page order: the burn-up stands on company-wide months; the forecast's parts and vintages exist by segment only. */
+export const heldTitles = (doc, filters) => ["Bookings burn-up", ...(segmentsOnly(filters) ? [] : ["Forecast composition", "Forecast by vintage"])];
 
 /** A quarter bridge cut to the deals whose lane the filters keep: counts and cents re-added from the listed deals. */
 export function bridgeNarrower(doc, filters) {

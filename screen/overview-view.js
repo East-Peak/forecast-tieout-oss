@@ -1,8 +1,10 @@
 // The Overview page and its drawer, laid out. Every figure, label and tip comes from overview-model.js.
-import { headline, tiles, burnUp, forecastWalk, weekly, walks } from "./overview-model.js";
+import { headline, tiles, burnUp, forecastWalk, walks } from "./overview-model.js";
 import { esc, head, renderTable, methodBlock } from "./drawer.js";
 import { vintageHtml } from "./vintage-view.js";
 import { vintageDrawerHtml } from "./vintage-drawer-view.js";
+import { createdSummary } from "./pipeline-created-model.js";
+import { tile } from "./pipeline-build-view.js";
 import { filterBarHtml } from "./filter-bar-view.js";
 import { filteredOverview, heldTitles, bridgeNarrower, forecastScope, vintageDoc, HELD_TITLE, HELD_SUB } from "./overview-filter-model.js";
 import { monthDrawerHtml, openWeekDrawerHtml, forecastDrawerHtml, partDrawerHtml, gapDrawerHtml } from "./overview-drawers-view.js";
@@ -75,23 +77,14 @@ function forecastWalkHtml(doc, scope) {
     <div role="group" aria-label="Forecast composition, booked to plan">${walkColumns(w, 170, (c) => `wf:${c.id}`, "long", Boolean(scope))}</div>${w.note ? `<div class="ov-sub warn">${esc(w.note)}</div>` : ""}</section>`;
 }
 
-function weeklyHtml(doc) {
-  const w = weekly(doc);
-  const cols = w.weeks
-    .map((x) => mark(x.id, x.tip, x.label, `ov-wk${x.cut ? " cut" : ""}`, "", `<span class="up"><i style="height:${x.createdPx.toFixed(1)}px;background:var(--series-2)"></i></span><span class="dn"><i style="height:${x.wonPx.toFixed(1)}px;background:var(--peak)"></i><i style="height:${x.lostPx.toFixed(1)}px;background:var(--line-strong)"></i></span>`))
-    .join("");
-  const l = w.line;
-  const pts = l.points.map((p) => `${(p.x * 7.6).toFixed(1)},${(p.y * 0.8).toFixed(1)}`).join(" ");
-  const gap = l.points.length > 1 ? l.points[1].x - l.points[0].x : 100;
-  const dots = l.points.map((p) => mark(p.id, p.tip, p.label, `ov-band ahead${p.peak ? " peak" : ""}`, `left:${pct(p.x - gap / 2)};width:${pct(gap)};--y:${pct(p.y)}`)).join("");
-  const align = (x) => (x < 12 ? "left:0" : x > 88 ? "right:0" : `left:${pct(x)};transform:translateX(-50%)`);
-  return `<section class="ov-card"><div class="ov-head"><h2>Pipeline build by week</h2><span class="ov-sub">Deals per week</span>
-    <span class="ov-key"><span><i class="ov-sw" style="background:var(--series-2)"></i>Created</span><span><i class="ov-sw" style="background:var(--peak)"></i>Won</span><span><i class="ov-sw" style="background:var(--line-strong)"></i>Lost</span></span></div>
-    <div role="group" aria-label="${esc(w.aria)}"><div class="ov-weeks">${cols}</div></div>
-    <div class="ov-months">${w.months.map((m) => `<span style="left:${pct(m.x)}">${esc(m.text)}</span>`).join("")}</div>
-    <div class="ov-head"><h3>Open pipeline by week end</h3><span class="ov-sub">Unweighted face value</span><span class="ov-now">${esc(l.now)}</span></div>
-    <div class="ov-plot line" role="group" aria-label="${esc(l.aria)}"><svg viewBox="0 0 760 80" preserveAspectRatio="none" aria-hidden="true"><polyline class="ov-act" vector-effect="non-scaling-stroke" points="${pts}"/></svg>${dots}</div>
-    <div class="ov-ends">${l.labels.map((x) => `<span style="${align(x.x)}">${esc(x.text)}</span>`).join("")}</div></section>`;
+/** Pipeline created: the Build tab's first two figures, a plain column per shown week (partial weeks hatched), and the way to the Build tab. */
+function createdHtml(doc, filters) {
+  const c = createdSummary(doc, filters);
+  if (!c) return "";
+  const bars = c.bars.map((x) => `<i class="ov-spark-bar${x.partial ? " cut" : ""}" style="height:${pct(x.height)}" data-tip="${esc(x.tip)}"></i>`).join("");
+  return `<section class="ov-card ov-created"><div class="ov-head"><h2>${esc(c.title)}</h2><span class="ov-sub">${esc(c.sub)}</span><a class="tool" href="#${esc(c.href)}">Pipeline build</a></div>
+    <div class="ov-created-body"><div class="ov-tiles">${c.tiles.map(tile).join("")}</div>
+    <div class="ov-spark-wrap"><div class="ov-spark" role="img" aria-label="${esc(c.aria)}">${bars}</div><div class="ov-spark-ends"><span>${esc(c.first)}</span><span>${esc(c.last)}</span></div></div></div></section>`;
 }
 
 function walksHtml(doc, narrow = null) {
@@ -114,7 +107,7 @@ const heldCard = (titles) => `<section class="ov-card ov-held-card"><div class="
 function scopedCards(doc, filters) {
   const scope = forecastScope(doc, filters);
   const vintages = vintageDoc(doc, filters);
-  return `${scope ? forecastWalkHtml(doc, scope) : ""}${vintages ? vintageHtml(vintages, { scoped: true }) : ""}${heldCard(heldTitles(doc, filters))}${walksHtml(doc, bridgeNarrower(doc, filters))}`;
+  return `${scope ? forecastWalkHtml(doc, scope) : ""}${vintages ? vintageHtml(vintages, { scoped: true }) : ""}${createdHtml(doc, filters)}${heldCard(heldTitles(doc, filters))}${walksHtml(doc, bridgeNarrower(doc, filters))}`;
 }
 
 /** The tiles of a selection: figures, not buttons (the drawers behind the company's tiles are company figures). */
@@ -141,7 +134,7 @@ export function overviewHtml(doc, { accuracyHref = "scorecard.html", filters = {
   if (filtered) return filteredOverviewHtml(doc, filtered, options);
   const h = headline(doc);
   return `<main class="page overview"><h1>${esc(h.text)}</h1>${h.explanation ? `<p class="ov-why">${esc(h.explanation)}</p>` : ""}
-    ${filterCard(doc, options)}${tilesHtml(doc)}${burnUpHtml(doc, accuracyHref)}${forecastWalkHtml(doc)}${vintageHtml(doc)}${weeklyHtml(doc)}${walksHtml(doc)}</main>`;
+    ${filterCard(doc, options)}${tilesHtml(doc)}${burnUpHtml(doc, accuracyHref)}${forecastWalkHtml(doc)}${vintageHtml(doc)}${createdHtml(doc, {})}${walksHtml(doc)}</main>`;
 }
 
 /** One list of deals: its title, a line only where the table needs one (a mismatch, deals with no amount), then the table (or None). */
