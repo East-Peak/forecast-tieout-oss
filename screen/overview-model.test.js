@@ -5,7 +5,8 @@ import { readFileSync } from "node:fs";
 import { headline, tiles, burnUp, forecastWalk, weekly, walks, drawerFor, openDealsTie, plain, SHORT_CAUSE, dealResolver } from "./overview-model.js";
 
 const doc = JSON.parse(readFileSync(new URL("./data/demand_limited_1.json", import.meta.url)));
-import { fmtMillions as fmtM, fmtDate } from "./model.js";
+import { fmtMillions as fmtM, fmtSignedMillions, fmtDate, variance } from "./model.js";
+import { docs } from "./drawer-sweep.js";
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 
 /** The real document with the funnel's company-wide bookings and won-deal cells replaced, for the other signs. */
@@ -135,23 +136,73 @@ const forecastOf = (d) => d.funnel.rows.find((r) => r.level === "total").cells.b
 const planOf = (d) => d.funnel.rows.find((r) => r.level === "total").cells.bookings.plan;
 const slimDoc = () => ({ ...doc, funnel: { ...doc.funnel, rows: structuredClone(doc.funnel.rows.filter((r) => r.level === "total")) }, forecast_composition: structuredClone(doc.forecast_composition) });
 
-test("the forecast walk lists booked, open, not yet created, reopening, forecast, the gap and plan", () => {
+test("the forecast walk lists booked, open, not yet created, reopening, forecast, one gap step per segment and plan", () => {
   const w = forecastWalk(doc);
-  assert.deepEqual(w.columns.map((c) => c.id), ["booked", "open", "new", "reopen", "forecast", "gap", "plan"]);
-  assert.deepEqual(w.columns.map((c) => c.label), ["Booked", "Open deals", "Future pipeline", "Lost deals reopening", "Forecast", "Short of plan", "Plan"]);
-  assert.deepEqual(w.columns.map((c) => c.text), ["$5.82M", "+$2.84M", "+$3.50M", "+$0.03M", "$12.20M", "$1.37M", "$13.57M"]);
+  assert.deepEqual(w.columns.map((c) => c.id), ["booked", "open", "new", "reopen", "forecast", "gap:Enterprise", "gap:Mid-Market", "gap:SMB", "plan"]);
+  assert.deepEqual(w.columns.map((c) => c.label), ["Booked", "Open deals", "Future pipeline", "Lost deals reopening", "Forecast", "Enterprise", "Mid-Market", "SMB", "Plan"]);
+  assert.deepEqual(w.columns.map((c) => c.text), ["$5.82M", "+$2.84M", "+$3.50M", "+$0.03M", "$12.20M", "−$3.11M", "+$1.28M", "+$0.45M", "$13.57M"]);
+  assert.deepEqual(w.columns.slice(5, 8).map((c) => [c.sub, c.tone]), [["Below plan", "behind"], ["Above plan", "ahead"], ["Above plan", "ahead"]]);
   assert.equal(w.columns[1].sub, "151 open deals, $7.50M face value");
   for (const c of w.columns) assert.ok(c.tip.length > 10 && c.aria.includes(c.label), c.id);
 });
 
-test("ties: the steps add up to the forecast, and the forecast plus the gap is the plan", () => {
+test("ties: the steps add up to the forecast, and the forecast less the segments' signed gaps is the plan", () => {
   const w = forecastWalk(doc);
   const by = Object.fromEntries(w.columns.map((c) => [c.id, c]));
   assert.equal(by.booked.cents + by.open.cents + by.new.cents + by.reopen.cents, by.forecast.cents);
   assert.equal(by.forecast.cents, forecastOf(doc));
-  assert.equal(by.forecast.cents + by.gap.signed, by.plan.cents);
+  assert.equal(by.forecast.cents - sum(w.columns.filter((c) => c.kind === "gap").map((c) => c.signed)), by.plan.cents);
   assert.equal(by.plan.cents, planOf(doc));
   assert.equal(w.columns.filter((c) => c.id === "unitemized").length, 0);
+});
+
+for (const { label, doc: d } of docs) {
+  test(`${label}: each segment step is that segment's own forecast less its plan, and the steps land the forecast on the plan to the cent`, () => {
+    const w = forecastWalk(d);
+    const steps = w.columns.filter((c) => c.kind === "gap");
+    const names = Object.keys(d.grid).filter((k) => k !== "Total");
+    assert.deepEqual(steps.map((c) => c.label), names);
+    for (const s of steps) {
+      const g = d.grid[s.label];
+      assert.equal(s.signed, g.forecast_cents - g.target_cents, s.label);
+      assert.equal(s.signed, variance(g.gap_cents), "the document's own gap, in the screen's sign");
+      assert.equal(s.text, fmtSignedMillions(s.signed));
+      assert.equal(s.tone, s.signed < 0 ? "behind" : s.signed > 0 ? "ahead" : "neutral");
+      assert.equal(s.segment, s.label);
+    }
+    const by = Object.fromEntries(w.columns.map((c) => [c.id, c]));
+    assert.equal(sum(steps.map((s) => s.signed)), by.forecast.cents - by.plan.cents, "reconciles to the total gap");
+    assert.equal(sum(steps.map((s) => s.signed)), variance(d.grid.Total.gap_cents));
+    // the bars walk from the forecast to the plan: each starts where the one before ended
+    let level = by.forecast.cents;
+    for (const s of steps) {
+      assert.equal(s.from, level, s.label);
+      level -= s.signed;
+      assert.equal(s.to, level, s.label);
+    }
+    assert.equal(level, by.plan.cents);
+  });
+}
+
+test("a segment above plan and another below: the steps go up and down, each bar between its two levels, inside the box", () => {
+  const w = forecastWalk(doc);
+  const [ent, mm] = w.columns.filter((c) => c.kind === "gap");
+  assert.ok(ent.to > ent.from, "a shortfall climbs toward the plan");
+  assert.ok(mm.to < mm.from, "a lead steps back down");
+  for (const c of [ent, mm]) {
+    assert.ok(c.bottom >= 0 && c.bottom + c.height <= 100, c.id);
+    assert.ok(c.labelBottom <= 100);
+  }
+  assert.ok(Math.abs(mm.bottom + mm.height - (ent.bottom + ent.height)) < 0.01, "the lead starts where the shortfall ended");
+  assert.ok(ent.color !== mm.color, "short and ahead are drawn apart");
+});
+
+test("segments that do not add up to the total gap fall back to the one gap step, so the walk still lands on the plan", () => {
+  const d = structuredClone(slimDoc());
+  d.grid = structuredClone(doc.grid);
+  d.grid.Enterprise.gap_cents += 1;
+  const w = forecastWalk(d);
+  assert.deepEqual(w.columns.slice(4).map((c) => c.id), ["forecast", "gap", "plan"]);
 });
 
 test("a forecast above plan reads Ahead of plan, drawn between plan and forecast", () => {
@@ -160,8 +211,8 @@ test("a forecast above plan reads Ahead of plan, drawn between plan and forecast
   const w = forecastWalk(d);
   const gap = w.columns.find((c) => c.id === "gap");
   assert.equal(gap.label, "Ahead of plan");
-  assert.equal(gap.text, fmtM(forecastOf(d) - 1100e6));
-  assert.equal(gap.signed, 1100e6 - forecastOf(d));
+  assert.equal(gap.text, fmtSignedMillions(forecastOf(d) - 1100e6));
+  assert.equal(gap.signed, forecastOf(d) - 1100e6);
   const forecast = w.columns.find((c) => c.id === "forecast");
   assert.ok(Math.abs(gap.bottom + gap.height - forecast.height) < 0.01, "the gap's top is the forecast");
   assert.equal(gap.tone, "ahead");
@@ -455,15 +506,24 @@ test("a walk column's drawer has its cause, deals, dollars, the basis, the prece
 test("the other columns give their figures and the document's definition; a column with no deals says why", () => {
   const c = doc.forecast_composition.Total;
   const created = drawerFor(doc, "wf:new");
-  assert.equal(box(created, "Expected bookings"), "$3.50M");
+  assert.equal(box(created, "Future pipeline"), "$3.50M");
   assert.ok(created.method.includes(plain(c.definitions.from_future_pipeline_not_yet_created_cents)));
   assert.ok(!created.notes.includes(NO_LIST));
   assert.ok(drawerFor(doc, "wf:reopen").method.includes(plain(c.definitions.from_lost_deals_reopening_cents)));
   assert.ok(drawerFor(doc, "wf:reopen").method.includes("Deals open today are counted separately."), "the tip's second sentence moved here");
-  const gap = drawerFor(doc, "wf:gap");
-  assert.deepEqual([box(gap, "Plan"), box(gap, "Forecast"), box(gap, "Short of plan")], ["$13.57M", "$12.20M", "$1.37M"]);
-  const plan = drawerFor(doc, "wf:plan");
-  assert.ok(plan.method.some((n) => n.includes("Sum of the stated bookings lines")));
+  assert.equal(drawerFor(doc, "wf:new").kind, "part");
+  assert.equal(drawerFor(doc, "wf:reopen").kind, "part");
+  for (const id of ["wf:gap", "wf:plan"]) {
+    const gap = drawerFor(doc, id);
+    assert.equal(gap.kind, "gap", id);
+    assert.equal(gap.title, "Gap to plan");
+    assert.deepEqual([box(gap, "Forecast"), box(gap, "Plan"), box(gap, "Gap")], ["$12.20M", "$13.57M", "−$1.37M"]);
+    assert.ok(gap.method.some((n) => n.includes("Sum of the stated bookings lines")), "the plan's basis");
+  }
+  assert.equal(drawerFor(doc, "wf:forecast").kind, "forecast", "the Forecast column opens the Forecast drawer");
+  assert.equal(drawerFor(doc, "wf:gap:Enterprise"), null, "a segment step goes to Plan assumptions, not to a drawer");
+  const noPlan = withFigures({ actual: 1, forecast: 2, plan: null, planToDate: null });
+  assert.equal(drawerFor(noPlan, "wf:plan"), null);
   assert.equal(drawerFor(doc, "wf:nonsense"), null);
   assert.equal(drawerFor(doc, "week:1999-01-01"), null);
 });
@@ -506,7 +566,7 @@ test("no drawer prints a backtick or a field name", () => {
   const ids = [
     ...tiles(doc).map((t) => `tile:${t.id}`),
     ...burnUp(doc).marks.map((m) => m.id),
-    ...forecastWalk(doc).columns.map((c) => `wf:${c.id}`),
+    ...forecastWalk(doc).columns.filter((c) => !c.segment).map((c) => `wf:${c.id}`),
     ...weekly(doc).weeks.map((w) => w.id),
     ...weekly(doc).line.points.map((p) => p.id),
     ...walks(doc).flatMap((w) => w.columns.map((c) => c.drawerId)),

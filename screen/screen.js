@@ -406,6 +406,18 @@ function leaveOverviewDrawer() {
   ui.from = null;
 }
 
+/** Leave the open Overview drawer for the Funnel, open on one row's cell for a stage over a period. */
+function openFunnelCell(row, stage, periodId) {
+  const period = resolvePeriod(funnel.window, periodId);
+  leaveOverviewDrawer();
+  ui.table = openingTable(stage, period);
+  ui.records = null;
+  ui.how = false;
+  ui.support = false;
+  go({ view: "funnel", hierarchy: "segment", dims: [...DEFAULT_DIMS], lanes: [], order: [], filters: {}, deal: null, period: period.id, cell: { row, stage } });
+  $app.querySelector(".close")?.focus();
+}
+
 /** Leave the open deal drawer for the Funnel: the entry left remembers the deal's drawer and what it was opened from, so Back brings it back. */
 function leaveDeal() {
   history.replaceState({ item: ui.item, ov: ui.ov, from: ui.from }, "");
@@ -520,16 +532,9 @@ const actions = {
     $app.querySelector(".close")?.focus();
   },
   /** A segment's row in the month drawer: the Funnel, open on that segment's bookings for the month. Back returns to the drawer. */
-  segmonth(el) {
-    const period = resolvePeriod(funnel.window, el.dataset.period);
-    leaveOverviewDrawer();
-    ui.table = openingTable("bookings", period);
-    ui.records = null;
-    ui.how = false;
-    ui.support = false;
-    go({ view: "funnel", hierarchy: "segment", dims: [...DEFAULT_DIMS], lanes: [], order: [], filters: {}, deal: null, period: period.id, cell: { row: el.dataset.row, stage: "bookings" } });
-    $app.querySelector(".close")?.focus();
-  },
+  segmonth: (el) => openFunnelCell(el.dataset.row, "bookings", el.dataset.period),
+  /** An input of a forecast part: the Funnel, full year, open on that row's cell for the stage. Back returns to the drawer. */
+  funnelcell: (el) => openFunnelCell(el.dataset.row, el.dataset.stage, "full"),
   /** A segment's row in the forecast drawer: Plan assumptions, on that segment's tab. Back returns to the drawer. */
   assump(el) {
     leaveOverviewDrawer();

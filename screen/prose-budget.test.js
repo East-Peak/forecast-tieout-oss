@@ -165,3 +165,27 @@ test("Forecast accuracy draws its aims as marks: a lean band and average on each
   assert.equal((html.match(/<i class="avg( off)?"/g) ?? []).length, cells);
   assert.equal((html.match(/<span class="meter"/g) ?? []).length, cells);
 });
+
+/** The markup of the first `<div class="...">` opened by `open`, to its matching close. */
+const divOf = (html, open) => {
+  const start = html.indexOf(open);
+  if (start < 0) return "";
+  let depth = 0;
+  for (const m of html.slice(start).matchAll(/<div\b|<\/div>/g)) {
+    depth += m[0] === "</div>" ? -1 : 1;
+    if (depth === 0) return html.slice(start, start + m.index + 6);
+  }
+  return "";
+};
+
+test("Plan assumptions: the unused-inputs link sits inside the card, never on the dotted page ground", () => {
+  for (const { label, doc } of docs) {
+    for (const open of [false, true]) {
+      const html = assumptions(doc, open);
+      const card = divOf(html, '<div class="expand">');
+      assert.ok(card.includes('data-action="unused"'), `${label}: the link is in the expand card`);
+      assert.ok(!html.includes('<div class="foot">'), `${label}: nothing is left on the page ground below the card`);
+      assert.match(card, /<div class="cfoot">[\s\S]*data-action="unused"/, `${label}: a quiet footer row`);
+    }
+  }
+});

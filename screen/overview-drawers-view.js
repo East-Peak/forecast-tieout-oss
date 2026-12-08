@@ -176,3 +176,38 @@ export function forecastDrawerHtml(model, tableHtml) {
     ${v.scatter ? sectionHtml("Open deals: days past due vs expected value", stages, scatterHtml(v.scatter)) : ""}
     ${model.warnings.map((n) => `<p class="ov-note warn">${esc(n)}</p>`).join("")}${sectionHtml("Open deals", "", tableHtml)}${methodBlock(model.method.map((n) => `<p class="ov-note">${esc(n)}</p>`).join(""))}</aside>`;
 }
+
+// ---- the part and gap drawers ------------------------------------------------------------------------
+
+const rowsHtml = (rows) => `<div class="od-rows">${rows.join("")}</div>`;
+
+/** A chip that goes somewhere real: a cell of the Funnel, or Plan assumptions. */
+const chipHtml = (i) => {
+  const where = i.action === "funnelcell" ? `data-row="${esc(i.row)}" data-stage="${esc(i.stage)}"` : `data-value="${esc(i.value)}"`;
+  return `<button type="button" class="chip link" data-action="${i.action}" ${where} data-key="in:${esc(i.label)}">${esc(i.label)}</button>`;
+};
+
+/** Future pipeline and Lost deals reopening: the amount and months ahead, each segment's share of its own forecast, the inputs behind it. */
+export function partDrawerHtml(model) {
+  const v = model.part;
+  const rows = v.segments.map(
+    (s) => `<button type="button" class="od-row" data-action="assump" data-value="${esc(s.name)}" data-key="odp:${esc(s.name)}" data-tip="${esc(s.tip)}" aria-label="${esc(s.tip)}"><span class="od-name">${esc(s.name)}</span>${trackHtml(s.pct, null, `fc ${s.color}`)}<b class="od-val">${esc(s.text)}</b><span class="od-diff">${esc(s.shareText)}</span></button>`,
+  );
+  return `<aside class="drawer od" role="dialog" aria-modal="false" aria-labelledby="dtitle">${head(model.title, model.subtitle)}
+    ${figuresHtml(model.boxes)}${model.notes.map((n) => `<p class="ov-note">${esc(n)}</p>`).join("")}
+    ${sectionHtml("By segment", "", rowsHtml(rows))}
+    ${sectionHtml("Inputs", "", `<div class="dchips">${v.inputs.map(chipHtml).join("")}</div>`)}
+    ${methodBlock(model.method.map((n) => `<p class="ov-note">${esc(n)}</p>`).join(""))}</aside>`;
+}
+
+/** Gap to plan: forecast, plan and the signed gap, then a row per segment, each going to that segment's Plan assumptions tab. */
+export function gapDrawerHtml(model) {
+  const v = model.gap;
+  const rows = v.segments.map(
+    (s) => `<button type="button" class="od-row" data-action="assump" data-value="${esc(s.name)}" data-key="odg:${esc(s.name)}" aria-label="${esc(s.aria)}"><span class="od-name">${esc(s.name)}</span>${trackHtml(s.pct, s.planPct, s.tone === "behind" ? "behind" : s.tone === "ahead" ? "ahead" : "peak")}<b class="od-val">${esc(s.text)}</b><span class="od-diff ${tone(s.tone)}">${esc(s.gapText)}</span></button>`,
+  );
+  return `<aside class="drawer od" role="dialog" aria-modal="false" aria-labelledby="dtitle">${head(model.title, model.subtitle)}
+    ${figuresHtml(model.boxes)}
+    ${sectionHtml("By segment", "Tick: plan", rowsHtml(rows))}
+    ${methodBlock(model.method.map((n) => `<p class="ov-note">${esc(n)}</p>`).join(""))}</aside>`;
+}

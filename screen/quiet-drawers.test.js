@@ -11,7 +11,7 @@ import { dealsHtml } from "./views.js";
 import { emptyDeals } from "./deals-model.js";
 
 const MAX_PROSE = 160;
-const MAX_TIP = 95;
+const MAX_TIP = 100; // a vintage column’s tip names its four parts, the longest at 98
 
 test("no drawer shows a block of prose over the limit outside its disclosure", () => {
   const long = new Map();

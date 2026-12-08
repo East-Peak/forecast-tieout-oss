@@ -44,7 +44,7 @@ function renderOverall(r) {
     <span class="rangetext${tone}">${rg.kind === "na" ? show(rg) : esc(rg.text)}<span class="imeta">${esc(r.impactSub)}</span></span></button>`;
 }
 
-function renderExpansion(doc, v, r) {
+function renderExpansion(doc, v, r, footer = "") {
   const d = segmentDetail(doc, r.name, { active: ui.active, overall: ui.overall });
   const g = gapSteps(doc, r.name);
   const pc = (n) => `${Number((n * 100).toFixed(2))}%`;
@@ -74,6 +74,7 @@ function renderExpansion(doc, v, r) {
         <span class="rng"><span>Below plan</span><span>Above plan</span></span><span class="r">Annual impact</span></div>
       ${overall}${items}${smaller}
     </div>
+    ${footer ? `<div class="cfoot">${footer}</div>` : ""}
   </div>`;
 }
 
@@ -104,7 +105,7 @@ export function assumptionsHtml(doc) {
   const firm = v.firmnessLine ? `<p class="small">${esc(v.firmnessLine)}</p>` : "";
   return `<main class="page"><h1>Plan assumptions</h1>
     <div class="path"><div class="period" role="group" aria-label="Segment">${names.map(tab).join("")}</div></div>
-    <div class="panel">${renderExpansion(doc, v, row)}</div><div class="foot">${unused}${firm}</div></main>`;
+    <div class="panel">${renderExpansion(doc, v, row, unused + firm)}</div></main>`;
 }
 
 const CHECK_WORD = { ok: "Passed", failed: "Failed", skipped: "Skipped" };

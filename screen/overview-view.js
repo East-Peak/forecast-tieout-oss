@@ -1,7 +1,8 @@
 // The Overview page and its drawer, laid out. Every figure, label and tip comes from overview-model.js.
 import { headline, tiles, burnUp, forecastWalk, weekly, walks } from "./overview-model.js";
 import { esc, head, renderTable, methodBlock } from "./drawer.js";
-import { monthDrawerHtml, openWeekDrawerHtml, forecastDrawerHtml } from "./overview-drawers-view.js";
+import { vintageHtml } from "./vintage-view.js";
+import { monthDrawerHtml, openWeekDrawerHtml, forecastDrawerHtml, partDrawerHtml, gapDrawerHtml } from "./overview-drawers-view.js";
 
 /** A mark: a button that shows its tip on hover and focus, and opens its drawer. `data-key` brings focus back on close. */
 const mark = (id, tip, label, cls, style, inner = "") =>
@@ -45,14 +46,18 @@ function burnUpHtml(doc, accuracyHref) {
     <div class="ov-sub">No forecast range shown · Past misses: <a href="${esc(accuracyHref)}">Forecast accuracy</a></div></section>`;
 }
 
+/** A segment's gap step: it goes to that segment's tab on Plan assumptions, where its inputs are. */
+const segmentStep = (c, body) =>
+  `<button type="button" class="ov-col" data-action="assump" data-value="${esc(c.segment)}" data-key="wfgap:${esc(c.segment)}" data-tip="${esc(c.tip)}" aria-label="${esc(c.aria)}">${body}</button>`;
+
 /** A column waterfall: bars floating between running levels, each a button; a column's connector runs to the next. */
 function walkColumns(w, height, idOf, cls = "") {
   const cols = w.columns
     .map((c) => {
       const bar = `<i class="ov-bar${c.bottom > 0 ? "" : " base"}" style="bottom:${pct(c.bottom)};height:${pct(c.height)};background:${c.color};${c.outline ? `box-shadow:inset 0 0 0 1px ${c.outline}` : ""}"></i>
-        <i class="ov-conn" style="bottom:${pct(c.conn)};opacity:${c.connOn}"></i><span class="ov-val${c.weight >= 600 ? " strong" : ""}" style="bottom:${pct(c.labelBottom)}">${esc(c.text)}</span>`;
+        <i class="ov-conn" style="bottom:${pct(c.conn)};opacity:${c.connOn}"></i><span class="ov-val${c.weight >= 600 ? " strong" : ""}${c.kind === "gap" && c.tone !== "neutral" ? ` ${c.tone}` : ""}" style="bottom:${pct(c.labelBottom)}">${esc(c.text)}</span>`;
       const body = `<span class="ov-box" style="height:${height}px">${w.zero ? `<i class="ov-zero" style="bottom:${pct(w.zero)}"></i>` : ""}${bar}</span><span class="ov-cl${c.weight >= 600 ? " strong" : ""}">${esc(c.label)}</span><span class="ov-cs">${esc(c.sub)}</span>`;
-      return mark(idOf(c), c.tip, c.aria, "ov-col", "", body);
+      return c.segment ? segmentStep(c, body) : mark(idOf(c), c.tip, c.aria, "ov-col", "", body);
     })
     .join("");
   return `<div class="ov-cols ${cls}" style="--n:${w.columns.length}">${cols}</div>`;
@@ -96,7 +101,7 @@ function walksHtml(doc) {
 export function overviewHtml(doc, { accuracyHref = "scorecard.html" } = {}) {
   const h = headline(doc);
   return `<main class="page overview"><h1>${esc(h.text)}</h1>${h.explanation ? `<p class="ov-why">${esc(h.explanation)}</p>` : ""}
-    ${tilesHtml(doc)}${burnUpHtml(doc, accuracyHref)}${forecastWalkHtml(doc)}${weeklyHtml(doc)}${walksHtml(doc)}</main>`;
+    ${tilesHtml(doc)}${burnUpHtml(doc, accuracyHref)}${forecastWalkHtml(doc)}${vintageHtml(doc)}${weeklyHtml(doc)}${walksHtml(doc)}</main>`;
 }
 
 /** One list of deals: its title, a line only where the table needs one (a mismatch, deals with no amount), then the table (or None). */
@@ -107,6 +112,8 @@ const listHtml = (l) =>
 export function overviewDrawerHtml(m) {
   if (m.kind === "month") return monthDrawerHtml(m);
   if (m.kind === "openweek") return openWeekDrawerHtml(m);
+  if (m.kind === "part") return partDrawerHtml(m);
+  if (m.kind === "gap") return gapDrawerHtml(m);
   if (m.kind === "forecast") return forecastDrawerHtml(m, renderTable(m.table.table, "drawer"));
   const list = m.list
     ? `<div><h3>${esc(m.list.title)}</h3><ol class="ov-order">${m.list.items.map((i) => `<li${i.cause === m.list.current ? ' class="ov-here" aria-current="true"' : ""}>${esc(i.label)}</li>`).join("")}</ol></div>`

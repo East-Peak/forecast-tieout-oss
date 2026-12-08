@@ -1,7 +1,7 @@
 // The Overview page's view model: the headline, the tiles, the charts' geometry and the drawers' figures.
 // Pure: no DOM, no I/O. Every number comes from the document; money is integer cents.
-import { fmtMillions, fmtSignedMillions, fmtDate, cellDrawer, listedDealsTable } from "./model.js";
-import { monthView, openWeekView, forecastView } from "./overview-drawers-model.js";
+import { fmtMillions, fmtSignedMillions, fmtDate, cellDrawer, listedDealsTable, variance } from "./model.js";
+import { monthView, openWeekView, forecastView, partView, gapView } from "./overview-drawers-model.js";
 
 const MINUS = "−";
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -283,16 +283,60 @@ function walkGeometry(cols) {
   };
 }
 
+/** The forecast's four parts: the name and color every chart of them shares. */
+export const PART = {
+  booked: { label: "Booked", color: "#123d2b" },
+  open: { label: "Open deals", color: "#4fa5c6" },
+  new: { label: "Future pipeline", color: "#f48d2f" },
+  reopen: { label: "Lost deals reopening", color: "#c16bc6" },
+};
+
+/** Each segment's gap to plan as the document states it, signed forecast minus plan; null unless the segments add up to the company-wide gap. */
+function segmentGaps(doc, b) {
+  const names = Object.keys(doc.grid ?? {}).filter((k) => k !== "Total");
+  const gaps = names.map((name) => ({ id: `gap:${name}`, label: name, segment: name, signed: variance(doc.grid[name].gap_cents), forecast: doc.grid[name].forecast_cents, plan: doc.grid[name].target_cents }));
+  const whole = gaps.length && gaps.every((g) => isNumber(g.signed) && isNumber(g.plan));
+  return whole && sum(gaps.map((g) => g.signed)) === b.forecast - b.plan ? gaps : null;
+}
+
+const SHORT = { color: "#fdecea", outline: "#e23b37" };
+const AHEAD = { color: "#e9f7ef", outline: "#42c17e" };
+/** One step from the running level toward the plan: a signed gap (forecast less plan), its bar between the level it starts and ends at. */
+function gapStep(g, level, b) {
+  const signed = g.signed;
+  const tone = signed < 0 ? "behind" : signed > 0 ? "ahead" : "neutral";
+  const word = signed < 0 ? "below plan" : signed > 0 ? "above plan" : "on plan";
+  const whole = g.label === null;
+  const label = whole ? (signed < 0 ? "Short of plan" : signed > 0 ? "Ahead of plan" : "On plan") : g.label;
+  const text = fmtSignedMillions(signed);
+  const detail = whole ? `Forecast ${fmtMillions(b.forecast)}, plan ${fmtMillions(b.plan)}` : `Forecast ${fmtMillions(g.forecast)}, plan ${fmtMillions(g.plan)}`;
+  return {
+    id: g.id,
+    label,
+    segment: g.segment ?? null,
+    cents: Math.abs(signed),
+    signed,
+    from: level,
+    to: level - signed,
+    kind: "gap",
+    ...(signed < 0 ? SHORT : signed > 0 ? AHEAD : { color: GRAY }),
+    tone,
+    text,
+    sub: whole ? "Forecast less plan" : `${word.charAt(0).toUpperCase()}${word.slice(1)}`,
+    tip: whole ? `Forecast vs plan: ${text}. ${detail}` : `${label}: ${text} vs plan. ${detail}`,
+  };
+}
+
 /** The booked-to-plan walk of the full-year forecast, and the gap to plan, from the forecast's own composition. */
 export function forecastWalk(doc) {
   const c = doc.forecast_composition.Total;
   const b = bookings(doc);
   const open = doc.history?.open_balance?.as_of ?? { count: doc.deals.open.length, face_cents: sum(doc.deals.open.map((d) => d.amount_cents ?? 0)) };
   const steps = [
-    { id: "booked", label: "Booked", cents: c.closed_to_date_cents, total: true, color: "#123d2b", sub: `Closed won by ${fmtDate(doc.funnel.window.as_of)}` },
-    { id: "open", label: "Open deals", cents: c.from_open_deals_cents, color: "#4fa5c6", sub: `${open.count} open deals, ${fmtMillions(open.face_cents)} face value` },
-    { id: "new", label: "Future pipeline", cents: c.from_future_pipeline_not_yet_created_cents, color: "#f48d2f", sub: "Not yet created" },
-    { id: "reopen", label: "Lost deals reopening", cents: c.from_lost_deals_reopening_cents, color: "#c16bc6", sub: "Lost, then reopened and won", more: ["Deals open today are counted separately."] },
+    { id: "booked", label: PART.booked.label, cents: c.closed_to_date_cents, total: true, color: PART.booked.color, sub: `Closed won by ${fmtDate(doc.funnel.window.as_of)}` },
+    { id: "open", label: PART.open.label, cents: c.from_open_deals_cents, color: PART.open.color, sub: `${open.count} open deals, ${fmtMillions(open.face_cents)} face value` },
+    { id: "new", label: PART.new.label, cents: c.from_future_pipeline_not_yet_created_cents, color: PART.new.color, sub: "Not yet created" },
+    { id: "reopen", label: PART.reopen.label, cents: c.from_lost_deals_reopening_cents, color: PART.reopen.color, sub: "Lost, then reopened and won", more: ["Deals open today are counted separately."] },
   ];
   const itemized = sum(steps.map((s) => s.cents));
   const rest = b.forecast - itemized;
@@ -304,25 +348,15 @@ export function forecastWalk(doc) {
     cols.push({ ...s, from: s.total ? 0 : run, to: run + s.cents, kind: s.total ? "total" : "step", text, tone: "neutral", tip: s.tip ?? `${s.label}: ${text}` });
     run += s.cents;
   }
-  const signed = isNumber(b.plan) ? b.plan - b.forecast : null;
-  cols.push({ id: "forecast", label: "Forecast", cents: b.forecast, from: 0, to: b.forecast, total: true, kind: "total", color: "#123d2b", text: fmtMillions(b.forecast), sub: "Full year", tone: "neutral", tip: rest === 0 ? "Booked to date plus the three expected parts" : `The parts before it leave ${fmtMillions(Math.abs(rest))} unexplained.` });
-  if (signed !== null) {
-    const short = signed > 0;
-    cols.push({
-      id: "gap",
-      label: signed === 0 ? "On plan" : short ? "Short of plan" : "Ahead of plan",
-      cents: Math.abs(signed),
-      signed,
-      from: b.forecast,
-      to: b.plan,
-      kind: "gap",
-      color: short ? "#fdecea" : "#e9f7ef",
-      outline: short ? "#e23b37" : "#42c17e",
-      tone: short ? "behind" : signed === 0 ? "neutral" : "ahead",
-      text: fmtMillions(Math.abs(signed)),
-      sub: short ? "Plan less forecast" : "Forecast less plan",
-      tip: `${short ? "The plan exceeds the forecast" : signed === 0 ? "The forecast equals the plan" : "The forecast exceeds the plan"} by ${fmtMillions(Math.abs(signed))}. Plan ${fmtMillions(b.plan)}, forecast ${fmtMillions(b.forecast)}.`,
-    });
+  cols.push({ id: "forecast", label: "Forecast", cents: b.forecast, from: 0, to: b.forecast, total: true, kind: "total", color: PART.booked.color, text: fmtMillions(b.forecast), sub: "Full year", tone: "neutral", tip: rest === 0 ? "Booked to date plus the three expected parts" : `The parts before it leave ${fmtMillions(Math.abs(rest))} unexplained.` });
+  if (isNumber(b.plan)) {
+    const segments = segmentGaps(doc, b);
+    let level = b.forecast;
+    for (const g of segments ?? [{ id: "gap", label: null, signed: b.forecast - b.plan }]) {
+      const step = gapStep(g, level, b);
+      cols.push(step);
+      level = step.to;
+    }
     cols.push({ id: "plan", label: "Plan", cents: b.plan, from: 0, to: b.plan, total: true, kind: "total", color: GRAY, text: fmtMillions(b.plan), sub: "Full year", tone: "neutral", tip: `Plan: ${fmtMillions(b.plan)}` });
   }
   const { columns, zero } = walkGeometry(cols);
@@ -735,24 +769,49 @@ function walkDrawer(doc, index, cause) {
   });
 }
 
+/** The drawer of the forecast's amount that no breakdown explains: the figure and what it is. */
 function figuresDrawer(doc, id) {
-  const w = forecastWalk(doc);
-  const col = w.columns.find((c) => c.id === id);
-  if (!col) return null;
-  const c = doc.forecast_composition.Total;
+  const col = forecastWalk(doc).columns.find((c) => c.id === id);
+  return col && id === "unitemized"
+    ? base({ title: col.label, subtitle: "Full-year new-business bookings", boxes: [box("Not itemized", col.text)], method: ["The forecast less the listed parts. This is the amount the breakdown does not explain."] })
+    : null;
+}
+
+/** Future pipeline or lost deals reopening: amounts the forecast books without deal rows behind them. */
+function partDrawer(doc, id) {
+  const view = partView(doc, id);
+  const defs = doc.forecast_composition.Total.definitions ?? {};
+  const col = forecastWalk(doc).columns.find((c) => c.id === id);
+  return base({
+    kind: "part",
+    title: view.label,
+    subtitle: `Full year, as of ${fmtDate(doc.funnel.window.as_of, true)}`,
+    boxes: view.figures,
+    part: view,
+    notes: [id === "new" ? "No records: deals not yet created" : "Group estimate: no deal rows"],
+    method: [id === "new" ? defs.from_future_pipeline_not_yet_created_cents : defs.from_lost_deals_reopening_cents, ...(col.more ?? [])],
+  });
+}
+
+function gapDrawer(doc) {
   const b = bookings(doc);
-  const defs = c.definitions ?? {};
-  const gapFigures = [box("Plan", planBox(b.plan)), box("Forecast", fmtMillions(b.forecast)), box(col.label, col.text)];
-  const expected = [box("Expected bookings", fmtMillions(col.cents))];
-  const figures = {
-    new: { boxes: expected, notes: ["No records: deals not yet created"], method: [defs.from_future_pipeline_not_yet_created_cents] },
-    reopen: { boxes: expected, notes: ["Group estimate: no deal rows"], method: [defs.from_lost_deals_reopening_cents] },
-    unitemized: { boxes: [box("Not itemized", col.text)], method: ["The forecast less the listed parts. This is the amount the breakdown does not explain."] },
-    forecast: { boxes: w.columns.filter((x) => x.kind !== "gap" && x.id !== "plan" && x.id !== "forecast").map((x) => box(x.label, x.text)).concat(box("Forecast", fmtMillions(b.forecast))), notes: w.reconciled ? [] : [w.note], method: w.reconciled ? ["The forecast is booked to date plus the expected bookings from the parts before it. Each part is defined in its own column."] : [] },
-    gap: { boxes: gapFigures, method: [b.plan_note ? `Plan basis: ${b.plan_note}.` : "", `The gap is the plan less the forecast, ${planBox(b.plan)} less ${fmtMillions(b.forecast)}.`] },
-    plan: { boxes: [box("Plan", planBox(b.plan)), box("Plan to date", planBox(b.plan_to_date)), box("Plan basis", b.plan_basis ?? "not stated")], method: [b.plan_note, "The plan is the sum of the monthly plans. Plan to date covers the months closed by the as-of date."] },
-  }[id];
-  return figures ? base({ title: col.label, subtitle: "Full-year new-business bookings", boxes: figures.boxes, notes: (figures.notes ?? []).filter(Boolean), method: [...(figures.method ?? []), ...(col.more ?? [])] }) : null;
+  if (!isNumber(b.plan)) return null;
+  const view = gapView(doc);
+  return base({
+    kind: "gap",
+    title: "Gap to plan",
+    subtitle: `Full year, as of ${fmtDate(doc.funnel.window.as_of, true)}`,
+    boxes: view.figures,
+    gap: view,
+    method: [b.plan_note, "The plan is the sum of the monthly plans.", "The gap is the forecast less the plan, so a shortfall is negative."],
+  });
+}
+
+/** The Forecast column opens the Forecast drawer, with a warning where the parts before it leave something unexplained. */
+function forecastColumnDrawer(doc) {
+  const w = forecastWalk(doc);
+  const d = forecastDrawer(doc, tiles(doc).find((t) => t.id === "forecast").more);
+  return w.reconciled ? d : { ...d, notes: [...d.notes, plain(w.note)] };
 }
 
 function pipelineTileDrawer(doc, tile) {
@@ -797,7 +856,10 @@ export function drawerFor(doc, id) {
       return key === "pipeline" ? pipelineTileDrawer(doc, tile) : null;
     case "wf":
       if (key === "booked") return closedWonDrawer(doc, "Booked: closed-won deals", [box("Booked", tile("booked").value), box("Plan to date", planBox(bookings(doc).plan_to_date))]);
-      return key === "open" ? openDealsDrawer(doc, "Open deals", []) : figuresDrawer(doc, key);
+      if (key === "open") return openDealsDrawer(doc, "Open deals", []);
+      if (key === "new" || key === "reopen") return partDrawer(doc, key);
+      if (key === "gap" || key === "plan") return gapDrawer(doc);
+      return key === "forecast" ? forecastColumnDrawer(doc) : figuresDrawer(doc, key);
     case "month":
       return monthDrawer(doc, key);
     case "week":

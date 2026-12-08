@@ -20,6 +20,7 @@
 .ov-key { margin-left: auto; display: flex; gap: 14px; font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-2); }
 .ov-key .ov-ln { display: inline-block; width: 16px; border-top: 3px solid var(--peak); vertical-align: middle; }
 .ov-key .ov-ln.dash { border-top-style: dashed; }
+.ov-key .ov-ln.plan { margin-right: 5px; border-top: 1.5px dashed var(--ink-3); }
 .ov-key .ov-ln.thin { border-top: 2px solid var(--ink-3); }
 .ov-key .ov-sw { display: inline-block; width: 10px; height: 10px; margin-right: 4px; border-radius: var(--radius-mark); }
 .ov-now { margin-left: auto; font: 600 var(--text-body) var(--display); font-variant-numeric: tabular-nums; }
@@ -61,6 +62,28 @@
 .ov-col .ov-cl { margin-top: 2px; padding: 0 4px; font-size: var(--fs-label); line-height: var(--lh-label); overflow-wrap: anywhere; }
 .ov-col .ov-cs { padding: 0 4px; font-size: var(--fs-caption); line-height: var(--lh-caption); color: var(--ink-3); text-align: center; }
 .ov-col .strong { font-weight: 600; }
+.ov-col .ov-val.behind { color: var(--behind-text); font-weight: 600; }
+.ov-col .ov-val.ahead { color: var(--ahead-text); font-weight: 600; }
+/* forecast by vintage: a stacked column per vintage on one scale, the plan's dashed line across, the Revision row under the as-of labels; a column only shows its tip */
+.vt-cols { display: grid; grid-template-columns: 64px repeat(var(--n), minmax(0, 1fr)); grid-template-rows: auto auto auto; padding-top: 4px; }
+.vt-col { grid-row: 1 / span 3; min-width: 0; display: grid; grid-template-rows: subgrid; row-gap: 4px; text-align: center; border-radius: var(--radius-control); }
+.vt-col:hover { background: var(--mist); }
+.vt-col:hover .vt-total { background: var(--mist); }
+.vt-box { position: relative; display: block; height: 170px; border-bottom: 1px solid var(--line-strong); }
+.vt-stack { position: absolute; left: 16%; right: 16%; top: 0; bottom: 0; }
+.vt-part { position: absolute; left: 0; right: 0; display: block; }
+.vt-part:last-child { border-radius: var(--radius-mark) var(--radius-mark) 0 0; }
+.vt-plan { position: absolute; left: 0; right: 0; border-top: 1.5px dashed var(--ink-3); pointer-events: none; }
+.vt-total { position: absolute; left: 50%; transform: translateX(-50%); padding: 0 5px; border-radius: var(--radius-mark); background: var(--paper); bottom: var(--top); margin-bottom: 3px; font-size: var(--fs-label); line-height: var(--lh-label); font-weight: 600; white-space: nowrap; }
+.vt-asof { margin-top: 2px; font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-2); }
+.vt-rev { font-size: var(--fs-label); line-height: var(--lh-label); font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.vt-rev.ahead { color: var(--ahead-text); }
+.vt-rev.behind { color: var(--behind-text); }
+.vt-rev.none { font-weight: 400; color: var(--ink-3); }
+.vt-rlabel { grid-column: 1; grid-row: 3; align-self: end; font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-3); text-align: left; }
+/* a vintage with lanes missing is not comparable: the same colors, hatched and quiet, as a cut week is */
+.vt-col.muted .vt-part { background-image: repeating-linear-gradient(135deg, var(--paper) 0 2px, transparent 2px 5px); outline: 1px dashed var(--ink-3); outline-offset: -1px; }
+.vt-col.muted .vt-total, .vt-col.muted .vt-asof { color: var(--ink-3); }
 /* the paired quarter walks share rows: title, subtitle, chart, notes */
 .ov-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 12px; row-gap: 12px; }
 .ov-pair > .ov-card { display: grid; grid-row: span 4; grid-template-rows: subgrid; align-content: start; }
@@ -92,7 +115,7 @@
 @container ov (max-width: 820px) { .ov-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container ov (max-width: 940px) { .ov-pair { grid-template-columns: minmax(0, 1fr); } }
 @container ov (max-width: 760px) { .ov-cols.long .ov-cs { display: none; } }
-@container ov (max-width: 560px) { .ov-col .ov-val { font-size: var(--fs-caption); line-height: var(--lh-caption); } .ov-col .ov-cl { font-size: var(--fs-caption); line-height: var(--lh-caption); padding: 0 1px; } }
+@container ov (max-width: 560px) { .vt-cols { grid-template-columns: 0 repeat(var(--n), minmax(0, 1fr)); } .vt-rlabel { display: none; } .vt-total, .vt-asof, .vt-rev { font-size: var(--fs-caption); line-height: var(--lh-caption); } .ov-col .ov-val { font-size: var(--fs-caption); line-height: var(--lh-caption); } .ov-col .ov-cl { font-size: var(--fs-caption); line-height: var(--lh-caption); padding: 0 1px; } }
 /* the Month, Open-pipeline-week and Forecast drawers: wider than the cell drawers, marks on a shared scale; hatching means not real yet */
 .drawer.od { width: 760px; gap: 20px; }
 .drawer.od.wide { width: 820px; }
@@ -111,6 +134,7 @@
 .od .blue { --c: var(--series-2); }
 .od .orange { --c: var(--series-3); }
 .od .grey { --c: var(--ink-3); }
+.od .violet { --c: var(--series-4); }
 /* twelve months against plan: a column per month above or below the zero line */
 .od-mchart { position: relative; display: flex; gap: 2px; }
 .od-mcol { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 4px; border-radius: var(--radius-control); }
@@ -136,7 +160,7 @@ button.od-row:hover, button.od-row:focus-visible { background: var(--hover); }
 .od-diff.behind { color: var(--behind-text); }
 .od-track { position: relative; display: flex; height: 10px; background: var(--mist); border-radius: var(--radius-bar); }
 .od-fill { display: block; height: 10px; background: var(--c, var(--peak)); border-radius: var(--radius-bar); }
-.od-tick { position: absolute; top: -3px; bottom: -3px; border-left: 2px solid var(--ink); }
+.od-tick { position: absolute; top: -3px; bottom: -3px; border-left: 2px solid var(--ink); box-shadow: 0 0 0 1px var(--paper); }
 /* deal tables: the deal table's own rows, with a win-chance bar in its cell */
 .od-table { overflow-x: visible; }
 .od-win { display: flex; align-items: center; gap: 8px; }
@@ -181,3 +205,6 @@ button.od-row:hover, button.od-row:focus-visible { background: var(--hover); }
 .od .st-other { --c: var(--ink-3); }
 /* a deal table cell for a date already past */
 .deal > div[title="Past its close date"] { color: var(--behind-text); }
+/* the part drawers' inputs: chips that go to the Funnel or Plan assumptions (the drawer's own button reset would flatten them) */
+.od .dchips { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; }
+.od .dchips .chip.link { padding: 0 10px; border: 1px solid var(--line-strong); background: var(--paper); }

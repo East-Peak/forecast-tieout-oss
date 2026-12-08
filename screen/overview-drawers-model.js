@@ -204,7 +204,7 @@ const PARTS = [
   { id: "wf:booked", key: "closed_to_date_cents", label: "Booked", color: "peak", hatched: false },
   { id: "wf:open", key: "from_open_deals_cents", label: "Open deals", color: "blue", hatched: false },
   { id: "wf:new", key: "from_future_pipeline_not_yet_created_cents", label: "Future pipeline", color: "orange", hatched: true },
-  { id: "wf:reopen", key: "from_lost_deals_reopening_cents", label: "Lost deals reopening", color: "grey", hatched: true },
+  { id: "wf:reopen", key: "from_lost_deals_reopening_cents", label: "Lost deals reopening", color: "violet", hatched: true },
 ];
 const wholePct = (part, whole) => (whole ? Math.round((part / whole) * 100) : 0);
 
@@ -283,4 +283,80 @@ export function forecastView(doc) {
   });
   const plan = doc.grid.Total.target_cents;
   return { figures, composition, segments, scatter: scatterView(doc), heading: isNumber(plan) ? `Forecast ${fmtMillions(doc.grid.Total.forecast_cents)} vs plan ${fmtMillions(plan)}` : `Forecast ${fmtMillions(doc.grid.Total.forecast_cents)}` };
+}
+
+// ---- the future pipeline and lost deals reopening drawers --------------------------------------------
+
+const PART_KEYS = {
+  new: { key: "from_future_pipeline_not_yet_created_cents", label: "Future pipeline", color: "orange" },
+  reopen: { key: "from_lost_deals_reopening_cents", label: "Lost deals reopening", color: "violet" },
+};
+/** A whole percent, "<1%" for a part that is something but under half a percent. */
+const wholeOrLess = (part, whole) => {
+  const n = wholePct(part, whole);
+  return part > 0 && n === 0 ? "<1%" : `${n}%`;
+};
+const monthShort = (month) => monthName(month).slice(0, 3);
+/** A part's amount: thousands under $100K, so a small part never reads $0.00M. */
+const fmtPart = (cents) => (Math.abs(cents) < 1e7 ? fmtThousands(cents) : fmtMillions(cents));
+
+/** What the drawer of a part the forecast books but has no deals for shows: its amount, the months it covers, each segment's share, where its inputs live. Null for any other id. */
+export function partView(doc, id) {
+  const p = PART_KEYS[id];
+  if (!p) return null;
+  const total = doc.forecast_composition.Total[p.key];
+  const forecast = doc.grid.Total.forecast_cents;
+  const names = Object.keys(doc.grid).filter((n) => n !== "Total");
+  const open = doc.monthly.Total.filter((r) => !r.closed);
+  const largest = Math.max(0, ...names.map((n) => doc.forecast_composition[n][p.key]));
+  const figures = [
+    { label: p.label, text: fmtPart(total), note: `${wholeOrLess(total, forecast)} of the ${fmtMillions(forecast)} forecast`, tone: "", cents: total },
+    ...(open.length ? [{ label: "Months ahead", text: String(open.length), note: `${monthShort(open[0].month)} to ${monthShort(open.at(-1).month)}`, tone: "", cents: null }] : []),
+  ];
+  const segments = names.map((name) => {
+    const cents = doc.forecast_composition[name][p.key];
+    const own = doc.grid[name].forecast_cents;
+    return { name, cents, text: fmtPart(cents), pct: share(cents, largest), shareText: `${wholeOrLess(cents, own)} of its forecast`, color: p.color, tip: `${name}: ${fmtPart(cents)}, ${wholeOrLess(cents, own)} of its forecast` };
+  });
+  const funnel = (label, stage) => ({ label, action: "funnelcell", row: "total", stage });
+  const inputs = [...(id === "new" ? [funnel("Opportunities created", "opportunities_created")] : []), funnel("Win rate", "win_rate"), { label: "Plan assumptions", action: "assump", value: "Total" }];
+  return { id, label: p.label, color: p.color, figures, segments, inputs };
+}
+
+// ---- the gap to plan drawer --------------------------------------------------------------------------
+
+/** What the Gap to plan drawer shows: forecast, plan and the signed gap, then each segment's forecast against its plan. */
+export function gapView(doc) {
+  const g = doc.grid.Total;
+  const gap = isNumber(g.target_cents) ? g.forecast_cents - g.target_cents : null;
+  const figures = [
+    { label: "Forecast", text: fmtMillions(g.forecast_cents), note: "", tone: "", cents: g.forecast_cents },
+    { label: "Plan", text: isNumber(g.target_cents) ? fmtMillions(g.target_cents) : "No plan", note: "", tone: "", cents: g.target_cents ?? null },
+    {
+      label: "Gap",
+      text: gap === null ? "No plan" : fmtSignedMillions(gap),
+      note: gap === null ? "" : gap === 0 ? "On plan" : `${wholeOrLess(Math.abs(gap), g.target_cents)} ${gap < 0 ? "below" : "above"} plan`,
+      tone: gap === null ? "" : toneOf(gap),
+      cents: gap,
+    },
+  ];
+  const names = Object.keys(doc.grid).filter((n) => n !== "Total");
+  const scale = Math.max(0, ...names.flatMap((n) => [doc.grid[n].forecast_cents, doc.grid[n].target_cents ?? 0]));
+  const segments = names.map((name) => {
+    const s = doc.grid[name];
+    const d = isNumber(s.target_cents) ? s.forecast_cents - s.target_cents : null;
+    return {
+      name,
+      cents: s.forecast_cents,
+      text: fmtMillions(s.forecast_cents),
+      planCents: s.target_cents ?? null,
+      gapCents: d,
+      gapText: d === null ? "No plan" : fmtSignedMillions(d),
+      tone: d === null ? "on" : toneOf(d),
+      pct: share(s.forecast_cents, scale),
+      planPct: isNumber(s.target_cents) ? share(s.target_cents, scale) : null,
+      aria: `${name}: forecast ${fmtMillions(s.forecast_cents)}, ${d === null ? "no plan" : `plan ${fmtMillions(s.target_cents)}, ${fmtSignedMillions(d)}`}`,
+    };
+  });
+  return { figures, segments };
 }

@@ -28,6 +28,7 @@ const ACTIONS = {
   dealsegment: [ONWARD, "a deal's segment: the Funnel on that row"],
   ov: [ONWARD, "opens an Overview drawer"],
   segmonth: [ONWARD, "a segment's month: the Funnel on its bookings"],
+  funnelcell: [ONWARD, "an input of a forecast part: the Funnel's cell for it"],
   assump: [ONWARD, "a segment's forecast: Plan assumptions on its tab"],
   item: [ONWARD, "opens an assumption drawer"],
   deal: [ONWARD, "opens a deal drawer"],
@@ -102,11 +103,6 @@ test("every action in the screen's actions table is classified, and nothing clas
 
 /** Drawers that are dead ends today. A kind listed here must be a dead end in every instance, or the test says to take it off. */
 const KNOWN_DEAD_ENDS = [
-  { kind: "overview wf:new", companies: "all", why: "a forecast-walk column that shows its figure and Method only: no deal list, no link to the deals or assumption behind it" },
-  { kind: "overview wf:reopen", companies: "all", why: "a forecast-walk column that shows its figure and Method only: no deal list, no link to the deals or assumption behind it" },
-  { kind: "overview wf:forecast", companies: "all", why: "a forecast-walk column that shows its figure and Method only: no deal list, no link to the deals or assumption behind it" },
-  { kind: "overview wf:gap", companies: "all", why: "a forecast-walk column that shows its figure and Method only: no deal list, no link to the deals or assumption behind it" },
-  { kind: "overview wf:plan", companies: "all", why: "a forecast-walk column that shows its figure and Method only: no deal list, no link to the deals or assumption behind it" },
   { kind: "funnel source sales_cycle_median (figures)", companies: "all", why: "the first source (Paid) has no won deals in this document: its sales cycle drawer says No won deals and has nothing to open" },
   { kind: "funnel source with deals sales_cycle_median (figures)", companies: ["c"], why: "the first source with deals has lost deals only in this document: its sales cycle drawer says No won deals and has nothing to open" },
   { kind: "funnel source win_rate (figures)", companies: ["a", "b"], why: "the first source (Paid) has no deals in this document: its win rate drawer says No deals in window and has nothing to open" },

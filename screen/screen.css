@@ -118,6 +118,7 @@ button.lane[aria-expanded="true"] .chev { transform: rotate(90deg); color: var(-
 .panel.sheet { padding: 6px 18px 12px; border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--paper); box-shadow: var(--shadow-lift); }
 .panel .expand { border: 1px solid var(--line); border-radius: var(--radius-panel); padding: 16px; background: var(--paper); box-shadow: var(--shadow-lift); }
 .foot { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.cfoot { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; padding-top: 12px; border-top: 1px solid var(--line); }
 
 /* the period control: a button that says what it covers, and its menu */
 .pwrap { position: relative; }
@@ -209,8 +210,8 @@ div.lane[data-lane]:focus-visible { outline: 2px solid var(--link); outline-offs
 .promote span { position: absolute; top: -26px; left: 50%; transform: translateX(-50%); padding: 0 8px; border-radius: var(--radius-pill); background: var(--paper); border: 1px solid var(--line-strong); color: var(--ink-2); font-size: var(--fs-label); font-weight: 500; line-height: 22px; white-space: nowrap; }
 .promote.on { border: 2px solid var(--peak); }
 .promote.on span { background: var(--peak); color: var(--on-peak); }
-.foot .unused-card { display: inline-block; margin-top: 10px; padding: 10px 18px 12px; border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--paper); box-shadow: var(--shadow-lift); }
-.foot table.unused { border-collapse: collapse; font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-2); }
-.foot table.unused th { text-align: left; font-weight: 500; color: var(--ink-3); padding: 4px 16px 4px 0; border-bottom: 1px solid var(--line); }
-.foot table.unused td { padding: 3px 16px 3px 0; }
-.foot table.unused .r { text-align: right; padding-right: 0; font-variant-numeric: tabular-nums; }
+.cfoot .unused-card { display: inline-block; margin-top: 10px; padding: 10px 18px 12px; border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--paper); box-shadow: var(--shadow-lift); }
+.cfoot table.unused { border-collapse: collapse; font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-2); }
+.cfoot table.unused th { text-align: left; font-weight: 500; color: var(--ink-3); padding: 4px 16px 4px 0; border-bottom: 1px solid var(--line); }
+.cfoot table.unused td { padding: 3px 16px 3px 0; }
+.cfoot table.unused .r { text-align: right; padding-right: 0; font-variant-numeric: tabular-nums; }

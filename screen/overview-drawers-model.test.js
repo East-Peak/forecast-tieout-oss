@@ -5,7 +5,7 @@ import { fmtMillions, fmtSignedMillions, fmtDollars, fmtThousands } from "./mode
 import { decodeRoute, encodeRoute } from "./route.js";
 import { DEFAULT_DIMS } from "./orders.js";
 import { docs } from "./drawer-sweep.js";
-import { monthView, openWeekView, forecastView } from "./overview-drawers-model.js";
+import { monthView, openWeekView, forecastView, partView, gapView } from "./overview-drawers-model.js";
 
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 const value = (r) => (r.closed ? r.actual_closed_cents : r.forecast_cents);
@@ -347,4 +347,101 @@ test("the forecast's four parts carry one name each: Booked, Open deals, Future 
   const { doc } = docs[0];
   assert.deepEqual(forecastView(doc).composition.parts.map((p) => p.label), ["Booked", "Open deals", "Future pipeline", "Lost deals reopening"]);
   assert.equal(forecastView(doc).heading, forecastView(doc).heading.replace(" against a plan of ", " vs plan "));
+});
+
+// ---- the future pipeline and lost deals reopening drawers -----------------------------------------------
+
+const PART_KEY = { new: "from_future_pipeline_not_yet_created_cents", reopen: "from_lost_deals_reopening_cents" };
+const segs = (doc) => Object.keys(doc.grid).filter((n) => n !== "Total");
+
+test("a part's drawer: its amount against the forecast, its segments add up to it, each against its own forecast", () => {
+  for (const { label, doc } of docs) {
+    for (const id of ["new", "reopen"]) {
+      const v = partView(doc, id);
+      const total = doc.forecast_composition.Total[PART_KEY[id]];
+      const forecast = doc.grid.Total.forecast_cents;
+      assert.equal(v.figures[0].cents, total, `${label} ${id}`);
+      assert.equal(v.figures[0].text, total < 1e7 ? fmtThousands(total) : fmtMillions(total), "under $100K reads in thousands, never $0.00M");
+      for (const x of v.segments) assert.equal(x.text, x.cents < 1e7 ? fmtThousands(x.cents) : fmtMillions(x.cents));
+      const share = total > 0 && Math.round((total / forecast) * 100) === 0 ? "<1%" : `${Math.round((total / forecast) * 100)}%`;
+      assert.equal(v.figures[0].note, `${share} of the ${fmtMillions(forecast)} forecast`);
+      assert.deepEqual(v.segments.map((s) => s.name), segs(doc));
+      assert.equal(sum(v.segments.map((s) => s.cents)), total, "the segments add up to the part, to the cent");
+      for (const s of v.segments) {
+        assert.equal(s.cents, doc.forecast_composition[s.name][PART_KEY[id]]);
+        const own = Math.round((s.cents / doc.grid[s.name].forecast_cents) * 100);
+        assert.equal(s.shareText, `${s.cents > 0 && own === 0 ? "<1%" : `${own}%`} of its forecast`, s.name);
+        assert.equal(s.text, (s.cents < 1e7 ? fmtThousands(s.cents) : fmtMillions(s.cents)));
+      }
+      assert.equal(Math.max(...v.segments.map((s) => s.pct)), total > 0 ? 100 : 0, "the largest segment fills its track");
+    }
+  }
+});
+
+test("months ahead are the forecast's open months, counted from the document's own monthly rows", () => {
+  for (const { label, doc } of docs) {
+    const open = doc.monthly.Total.filter((r) => !r.closed);
+    const v = partView(doc, "new");
+    assert.equal(v.figures[1].label, "Months ahead");
+    assert.equal(v.figures[1].text, String(open.length), label);
+    assert.match(v.figures[1].note, /^[A-Z][a-z]{2} to [A-Z][a-z]{2}$/);
+    assert.deepEqual(v.figures.map((f) => f.label).filter((l) => /month$/i.test(l) && l !== "Months ahead"), [], "no largest-month tile: the document has no figure by month");
+  }
+});
+
+test("a part's inputs are real places: the Funnel's cells and Plan assumptions", () => {
+  const { doc } = docs[0];
+  assert.deepEqual(partView(doc, "new").inputs, [
+    { label: "Opportunities created", action: "funnelcell", row: "total", stage: "opportunities_created" },
+    { label: "Win rate", action: "funnelcell", row: "total", stage: "win_rate" },
+    { label: "Plan assumptions", action: "assump", value: "Total" },
+  ]);
+  assert.deepEqual(partView(doc, "reopen").inputs.map((i) => i.label), ["Win rate", "Plan assumptions"]);
+  for (const { doc: d } of docs) for (const i of partView(d, "new").inputs.filter((x) => x.action === "funnelcell")) {
+    assert.ok(d.funnel.rows.some((r) => r.id === i.row), i.row);
+    assert.ok(d.funnel.stages.some((s) => s.id === i.stage), i.stage);
+  }
+  assert.equal(partView(doc, "nonsense"), null);
+});
+
+// ---- the gap to plan drawer ------------------------------------------------------------------------------
+
+test("gap to plan: forecast, plan and the signed gap with its percent, to the cent", () => {
+  for (const { label, doc } of docs) {
+    const g = doc.grid.Total;
+    const v = gapView(doc);
+    assert.deepEqual(v.figures.map((f) => f.label), ["Forecast", "Plan", "Gap"], label);
+    assert.deepEqual(v.figures.slice(0, 2).map((f) => f.cents), [g.forecast_cents, g.target_cents]);
+    const gap = g.forecast_cents - g.target_cents;
+    assert.equal(v.figures[2].cents, gap);
+    assert.equal(v.figures[2].text, fmtSignedMillions(gap));
+    assert.equal(v.figures[2].note, `${Math.round((Math.abs(gap) / g.target_cents) * 100)}% ${gap < 0 ? "below" : "above"} plan`);
+    assert.equal(v.figures[2].tone, gap < 0 ? "behind" : "ahead");
+  }
+});
+
+test("gap to plan by segment: forecast bar, plan tick, signed gap; the segments' gaps add up to the total gap", () => {
+  for (const { label, doc } of docs) {
+    const v = gapView(doc);
+    assert.deepEqual(v.segments.map((s) => s.name), segs(doc));
+    assert.equal(sum(v.segments.map((s) => s.gapCents)), doc.grid.Total.forecast_cents - doc.grid.Total.target_cents, label);
+    const scale = Math.max(...segs(doc).flatMap((n) => [doc.grid[n].forecast_cents, doc.grid[n].target_cents]));
+    for (const s of v.segments) {
+      const g = doc.grid[s.name];
+      assert.equal(s.cents, g.forecast_cents);
+      assert.equal(s.gapCents, g.forecast_cents - g.target_cents);
+      assert.equal(s.gapText, fmtSignedMillions(s.gapCents), s.name);
+      assert.ok(Math.abs(s.pct - (g.forecast_cents / scale) * 100) < 1e-9 && Math.abs(s.planPct - (g.target_cents / scale) * 100) < 1e-9);
+      assert.equal(s.tone, s.gapCents < 0 ? "behind" : s.gapCents > 0 ? "ahead" : "on");
+    }
+  }
+});
+
+test("a segment with no plan says No plan and has no tick; a company with no plan has no gap drawer", () => {
+  const doc = clone(docs[0].doc);
+  doc.grid.SMB.target_cents = null;
+  const s = gapView(doc).segments.find((x) => x.name === "SMB");
+  assert.equal(s.gapText, "No plan");
+  assert.equal(s.planPct, null);
+  assert.equal(s.gapCents, null);
 });

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { overviewHtml, overviewDrawerHtml } from "./overview-view.js";
 import { drawerFor } from "./overview-model.js";
+import { buildView } from "./model.js";
 
 const doc = JSON.parse(readFileSync(new URL("./data/demand_limited_1.json", import.meta.url)));
 const html = overviewHtml(doc);
@@ -17,8 +18,8 @@ test("the page has every section, and no figure is missing or malformed", () => 
 });
 
 test("every mark has a tip and a name, and every mark opens a drawer with something in it", () => {
-  // 4 tiles, 12 months, 7 + 7 + 5 walk columns, 27 weeks once, 27 open-pipeline points
-  assert.equal(marks.length, 4 + 12 + 7 + 7 + 5 + 27 + 27);
+  // 4 tiles, 12 months, 6 + 7 + 5 walk columns (the composition's three segment steps open Plan assumptions instead), 27 weeks once, 27 open-pipeline points
+  assert.equal(marks.length, 4 + 12 + 6 + 7 + 5 + 27 + 27);
   for (const m of marks) {
     assert.match(m.tag, /data-tip="[^"]{10,}"/, m.id);
     assert.match(m.tag, /aria-label="[^"]+"/, m.id);
@@ -73,4 +74,17 @@ test("each burn-up month and each open-pipeline week is a full-height band, so h
 test("the link to Forecast accuracy carries the address it is given", () => {
   assert.ok(html.includes('href="scorecard.html"'));
   assert.ok(overviewHtml(doc, { accuracyHref: "scorecard.html?co=b" }).includes('href="scorecard.html?co=b"'));
+});
+
+test("each segment's gap step in the Forecast composition opens that segment's tab on Plan assumptions", () => {
+  const steps = [...html.matchAll(/<button type="button" class="ov-col"[^>]*data-action="assump"[^>]*>/g)].map((m) => m[0]);
+  assert.deepEqual(steps.map((s) => s.match(/data-value="([^"]+)"/)[1]), ["Enterprise", "Mid-Market", "SMB"]);
+  const tabs = buildView(doc, {}).rows.map((r) => r.name);
+  for (const s of steps) {
+    assert.ok(tabs.includes(s.match(/data-value="([^"]+)"/)[1]), "a real tab");
+    assert.match(s, /data-tip="[^"]{10,}"/);
+    assert.match(s, /aria-label="(Enterprise|Mid-Market|SMB) [^"]*(Below|Above) plan"/);
+    assert.ok(!s.includes("data-ov="));
+  }
+  assert.ok(html.includes("−$3.11M") && html.includes("+$1.28M") && html.includes("+$0.45M"));
 });
