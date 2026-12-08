@@ -596,7 +596,25 @@ function partRows(doc, name) {
 }
 
 const STEP_NOTE_MAX = 60;
-const LABEL_ROOM = 0.22; // share of the axis kept free past a bar end that carries its printed value
+export const LABEL_CHAR = 0.03; // share of the track one printed character takes
+export const LABEL_GAP = 0.02; // share of the track kept between a label and its bar or the axis
+const LABEL_ROOM = 0.27; // share of the axis kept free past a bar end that carries its printed value: eight characters and a gap
+
+/**
+ * Which end of its bar a walk row's value goes on, from geometry as fractions of the track. The outer end (away from where the bar
+ * starts: left for a shortfall, right for a surplus) unless a label there would meet the axis or leave the track, then the other end.
+ */
+export function labelSide({ cents, left, width, zero, chars }) {
+  const w = chars * LABEL_CHAR;
+  const box = (side) => (side === "left" ? [left - LABEL_GAP - w, left - LABEL_GAP] : [left + width + LABEL_GAP, left + width + LABEL_GAP + w]);
+  const fits = (side) => {
+    const [a, b] = box(side);
+    return a >= 0 && b <= 1 && (zero <= a - LABEL_GAP || zero >= b + LABEL_GAP);
+  };
+  const outer = cents < 0 ? "left" : "right";
+  const other = outer === "left" ? "right" : "left";
+  return fits(outer) || !fits(other) ? outer : other;
+}
 
 /**
  * The gap bridge as signed steps: each part floats from the running total before it to the running total after it,
@@ -635,7 +653,9 @@ export function gapSteps(doc, name) {
   const at = (c) => left + ((c - lo) / ((hi - lo) || 1)) * (1 - left - right);
   const place = (s) => {
     const a = at(Math.min(s.from, s.to));
-    return { ...s, left: a, width: at(Math.max(s.from, s.to)) - a, side: s.cents < 0 ? "left" : "right" };
+    const width = at(Math.max(s.from, s.to)) - a;
+    const side = labelSide({ cents: s.cents, left: a, width, zero: at(0), chars: s.text.length + (s.substituted ? 1 : 0) });
+    return { ...s, left: a, width, side, labelAt: side === "left" ? a - LABEL_GAP : a + width + LABEL_GAP };
   };
   return { steps: steps.map(place), total: place(total), zero: at(0) };
 }

@@ -49,7 +49,7 @@ function renderExpansion(doc, v, r) {
   const g = gapSteps(doc, r.name);
   const pc = (n) => `${Number((n * 100).toFixed(2))}%`;
   const row = (s, cls, name, swatch) => {
-    const edge = s.side === "left" ? `right:${pc(1 - s.left)};margin-right:6px` : `left:${pc(s.left + s.width)};margin-left:6px`;
+    const edge = s.side === "left" ? `right:${pc(1 - s.labelAt)}` : `left:${pc(s.labelAt)}`;
     const tone = s.tone === "neutral" ? "" : ` ${s.tone}`;
     return `<div class="${cls}"><span class="sl"${s.note ? ` title="${esc(s.note)}"` : ""}>${swatch}<span>${esc(name)}</span></span>
       <span class="strack"><i class="szero" style="left:${pc(g.zero)}"></i><i class="sbar" style="left:${pc(s.left)};width:${pc(s.width)};background:${swatch ? s.color : "var(--ink)"}"></i><span class="sval${tone}" style="${edge}"${s.reason ? ` title="${esc(s.reason)}"` : ""}>${esc(s.text)}${s.substituted ? "*" : ""}</span></span></div>`;

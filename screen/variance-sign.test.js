@@ -35,10 +35,10 @@ test("the bridge's net bar is the signed variance, and every step and tone agree
       const g = gapSteps(doc, name);
       assert.equal(g.total.cents, -gap, `${label} ${name}`);
       assert.equal(g.total.tone, varianceTone(-gap));
-      assert.equal(g.total.side, gap > 0 ? "left" : "right", "a shortfall extends left");
+      assert.ok(["left", "right"].includes(g.total.side), "the label side is chosen by the label rule (walk-labels.test.js)");
       for (const s of g.steps) {
         assert.equal(s.tone, s.cents < 0 ? "bad" : "good", `${label} ${name} ${s.id}`);
-        assert.equal(s.side, s.cents < 0 ? "left" : "right");
+        assert.ok(["left", "right"].includes(s.side));
         if (s.text !== "$0.00M") assert.ok(s.text.startsWith(s.cents < 0 ? "−" : "+"), s.text); // a step under $5K prints as zero
       }
       assert.equal(g.steps.at(-1)?.to ?? g.total.to, g.total.cents);
