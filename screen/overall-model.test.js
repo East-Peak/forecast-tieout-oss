@@ -160,3 +160,51 @@ test("a filtered set that fits the shown rows has no footer", () => {
   const f = segmentDetail(doc, "Enterprise", { overall: "win_rate" });
   assert.equal(f.smaller.count, 0);
 });
+
+// ---- sales cycle: a shorter cycle than plan is the favorable side ----------------------------------------
+
+const cycleEntry = (b, over = {}) => ({
+  metric: "sales_cycle_median", unit: "days", label: "Sales cycle", basis: "median of the lanes' win-time curves at plan mix, weighted by expected wins",
+  plan_value: 250, plan_value_matched: 250, evidence_value: 165, comparable: true, comparable_reason: null, coverage: { members: 5, of: 5 }, evidence_coverage: { members: 5, of: 5 },
+  items: b.assumptions.items.filter((i) => i.metric === "sales_cycle_median").map((i) => i.item_id),
+  removal_sum_cents: 100_000_00, add_back_sum_cents: 150_000_00, impact_basis: "sum of isolated lane what-ifs, not additive", ...over,
+});
+const withCycle = (over = {}) => {
+  const d = overallDoc();
+  for (const b of Object.values(d.bridge)) b.assumptions.overall.splice(1, 0, cycleEntry(b, over));
+  return d;
+};
+
+test("sales cycle sits after win rate, in days, at plan mix", () => {
+  const d = withCycle();
+  assert.deepEqual(rows(d).map((r) => r.metric), ["win_rate", "sales_cycle_median", "average_deal", "mql_to_opportunity"]);
+  const r = row("sales_cycle_median", d);
+  assert.equal(r.name, "Sales cycle");
+  assert.equal(r.plan.text, "250 d");
+  assert.equal(r.evidence.text, "165 d");
+  assert.equal(r.lane, "at plan mix");
+  assert.equal(r.notLikeForLike, null);
+});
+
+test("a shorter cycle than plan is above plan and good; a longer one is below and bad", () => {
+  const short = row("sales_cycle_median", withCycle());
+  assert.equal(short.direction, "above");
+  assert.equal(short.tone, "good");
+  const long = row("sales_cycle_median", withCycle({ evidence_value: 300 }));
+  assert.equal(long.direction, "below");
+  assert.equal(long.tone, "bad");
+  assert.equal(row("sales_cycle_median", withCycle({ evidence_value: 250 })).direction, "at");
+});
+
+test("choosing sales cycle keeps only its lane items", () => {
+  const d = withCycle();
+  const f = segmentDetail(d, "Enterprise", { overall: "sales_cycle_median" });
+  const shown = [...f.items, ...f.smaller.items].map((i) => i.itemId ?? i.id);
+  assert.ok(shown.length > 0 && shown.length === d.bridge.Enterprise.assumptions.overall[1].items.length);
+  assert.deepEqual(f.overall.map((r) => r.selected), [false, true, false, false]);
+});
+
+test("an entry's method note rides on the row, for the name's hover", () => {
+  assert.equal(row("sales_cycle_median", withCycle({ method_note: "Both figures are medians." })).methodNote, "Both figures are medians.");
+  assert.equal(row("win_rate").methodNote, null);
+});

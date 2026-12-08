@@ -141,3 +141,10 @@ test("the overall rows add no prose: group labels and sublabels are terse labels
   const subs = overallRowsOf(html).flatMap((r) => [...r.matchAll(/<span class="imeta">([^<]*)<\/span>/g)].map((m) => m[1]));
   for (const t of [...labels, ...subs]) assert.ok(t.split(/\s+/).filter((w) => /^[A-Za-z]+$/.test(w)).length < 6, t);
 });
+
+test("a row with a method note carries it on the name's hover", () => {
+  const d = overallDoc((name) => ({ win_rate: { method_note: "Lane rates at one mix." } }));
+  const [first] = overallRowsOf(render(d));
+  assert.match(first, /<span class="nm" title="Lane rates at one mix\.">Win rate<\/span>/);
+  assert.ok(!overallRowsOf(render(doc))[0].includes("title="));
+});

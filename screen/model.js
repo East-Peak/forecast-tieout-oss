@@ -664,14 +664,16 @@ const MONTH_FULL = ["January", "February", "March", "April", "May", "June", "Jul
 
 // ---- overall rows: the plan's own targets for a name, above the lane rows -------------------------------
 
-const OVERALL_ORDER = ["win_rate", "average_deal", "mql_to_opportunity"];
+const OVERALL_ORDER = ["win_rate", "sales_cycle_median", "average_deal", "mql_to_opportunity"];
+const LOWER_IS_BETTER = new Set(["sales_cycle_median"]);
 const AT_PLAN_MIX = "at plan mix";
 
-/** Which way the evidence sits against the plan it is compared with (the matched plan when there is one). Higher is above plan for every overall metric. */
+/** Which way the evidence sits against the plan it is compared with (the matched plan when there is one): "above" is the favorable side, so a shorter sales cycle is above plan. */
 function overallDirection(e) {
   const ref = e.plan_value_matched ?? e.plan_value;
   if (e.evidence_value === null || e.evidence_value === undefined || ref === null || ref === undefined) return null;
-  return e.evidence_value > ref ? "above" : e.evidence_value < ref ? "below" : "at";
+  const d = (e.evidence_value - ref) * (LOWER_IS_BETTER.has(e.metric) ? -1 : 1);
+  return d > 0 ? "above" : d < 0 ? "below" : "at";
 }
 
 const DIRECTION_TONE = { above: "good", below: "bad", at: "neutral" };
@@ -691,7 +693,7 @@ function overallRange(e) {
 /** The state of the overall filter after a click on an entry: that entry, or none when it was already the one. */
 export const toggleOverall = (current, metric) => (current === metric ? null : metric);
 
-/** The overall rows of a name, display-ready, in the order win rate, average deal, MQL to opportunity. Empty when the document has none. */
+/** The overall rows of a name, display-ready, in the order win rate, sales cycle, average deal, MQL to opportunity. Empty when the document has none. */
 export function overallRows(doc, name, { selected = null } = {}) {
   const list = (doc.bridge[name].assumptions.overall ?? []).filter((e) => OVERALL_ORDER.includes(e.metric));
   const entries = [...list].sort((a, b) => OVERALL_ORDER.indexOf(a.metric) - OVERALL_ORDER.indexOf(b.metric));
@@ -710,6 +712,7 @@ export function overallRows(doc, name, { selected = null } = {}) {
       evidence: text === null ? { kind: "na", text: NA, reason: e.evidence_note ?? "no evidence value" } : { kind: "value", text },
       evidenceSub: todate === null ? "" : `${todate} to date`,
       notLikeForLike: notLikeOf(e),
+      methodNote: e.method_note ?? null,
       direction,
       impactTone: range.tone, // the figure's own sign, as on a lane row; the mark takes the evidence's direction
       tone: direction && range.kind === "value" ? DIRECTION_TONE[direction] : range.tone,

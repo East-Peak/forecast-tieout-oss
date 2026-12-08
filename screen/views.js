@@ -37,7 +37,7 @@ function renderOverall(r) {
   const unlike = r.notLikeForLike ? `<span class="pill" title="${esc(r.notLikeForLike.reason)}">${esc(r.notLikeForLike.text)}</span>` : "";
   const tone = r.impactTone === "neutral" ? "" : ` ${r.impactTone}`;
   return `<button type="button" class="item cols${r.selected ? " sel" : ""}" data-action="overall" data-value="${esc(r.metric)}" data-key="overall:${esc(r.metric)}" aria-pressed="${r.selected}">
-    <span class="iname"><span><span class="nm">${esc(r.name)}</span>${unlike}</span><span class="imeta">${esc(r.lane)}</span></span>
+    <span class="iname"><span><span class="nm"${r.methodNote ? ` title="${esc(r.methodNote)}"` : ""}>${esc(r.name)}</span>${unlike}</span><span class="imeta">${esc(r.lane)}</span></span>
     <span class="r plan">${esc(r.plan.text)}</span>
     <span class="r"><b>${r.evidence.kind === "na" ? show(r.evidence) : esc(r.evidence.text)}</b><span class="imeta">${esc(r.evidenceSub)}</span></span>
     <span class="ibarcell">${bar}</span>
