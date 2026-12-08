@@ -6,7 +6,7 @@ dollars, by segment, with the evidence behind every number.
 
 ![The Plan assumptions page for Enterprise: the gap split into four parts that add up exactly, with the evidence behind the win-rate assumption open beside it](docs/screenshots/tieout-bridge.png)
 
-Live demo: https://revenue-trajectory.vercel.app/ (the screen) and https://revenue-trajectory.vercel.app/scorecard (how accurate the forecast is).
+Live demo: https://tieout.eastpeak.cc/ (the screen) and https://tieout.eastpeak.cc/scorecard (how accurate the forecast is).
 
 **Every company shown here is synthetic.** The data comes from this repo's own seeded
 generator. No real business is in the repo, and the numbers say nothing about any real one.
