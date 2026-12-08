@@ -32,28 +32,89 @@ const DIMENSIONS = {
 };
 const compactDate = (iso) => iso.replaceAll("-", "");
 
-/**
- * Every week of the document with the deals created in it, each read through the registry: its lane at creation gives the
- * segment, source group and source. A deal with no lane there (or none in the registry at all) is kept, as No lane recorded.
- */
-export function createdWeeks(doc) {
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const calendarDays = (ym) => new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).getUTCDate();
+const monthKey = (iso) => iso.slice(0, 7).replace("-", "");
+
+/** What a grain's columns are called and counted by: the week (Monday to Sunday) or the calendar month. */
+export const GRAINS = {
+  week: {
+    n: 4, shown: 13, action: "buildweek", noun: "week", average: "Four-week average", last: "Last 4 complete weeks", against: "Against prior 4 weeks", short: "No prior 4 weeks",
+    key: (p) => compactDate(p.start), label: (p) => fmtDate(p.start), head: (p) => `Week of ${fmtDate(p.start)}`,
+  },
+  month: {
+    n: 3, shown: 12, action: "buildmonth", noun: "month", average: "Three-month average", last: "Last 3 complete months", against: "Against prior 3 months", short: "Not enough history",
+    key: (p) => monthKey(p.start), label: (p) => `${MONTH_NAMES[Number(p.start.slice(5, 7)) - 1].slice(0, 3)} ${p.start.slice(0, 4)}`, head: (p) => `${MONTH_NAMES[Number(p.start.slice(5, 7)) - 1]} ${p.start.slice(0, 4)}`,
+  },
+};
+
+/** The documents's deals as items: each read through the registry, whose lane at creation gives the segment, source group and source. A deal with no lane there (or none in the registry at all) is kept, as No lane recorded. */
+function itemMaker(doc) {
   const { byId, lanes, columns } = registryIndex(doc);
-  const at = { lane: columns.indexOf("lane_at_creation") };
-  return doc.history.weeks.map((w) => ({
-    start: w.start,
-    end: w.end,
-    days: w.days,
-    complete: w.days === 7,
-    count: w.admissions,
-    cents: w.admissions_cents,
-    unpriced: w.admissions_without_amount,
-    items: w.deals.admissions.map((a) => {
-      const row = byId.get(slug(a.id));
-      const lane = row && row[at.lane] !== null && row[at.lane] !== undefined ? lanes[row[at.lane]] : null;
-      const pick = (dim) => (lane ? DIMENSIONS[dim](lane) : NO_LANE);
-      return { id: a.id, cents: a.cents ?? null, lane, sourcegroup: pick("sourcegroup"), segment: pick("segment"), source: pick("source"), group: pick("sourcegroup") };
-    }),
+  const at = columns.indexOf("lane_at_creation");
+  return (id, cents) => {
+    const row = byId.get(slug(id));
+    const lane = row && row[at] !== null && row[at] !== undefined ? lanes[row[at]] : null;
+    const pick = (dim) => (lane ? DIMENSIONS[dim](lane) : NO_LANE);
+    return { id, cents: cents ?? null, lane, sourcegroup: pick("sourcegroup"), segment: pick("segment"), source: pick("source"), group: pick("sourcegroup") };
+  };
+}
+
+/**
+ * Every week (or month) of the document with the deals created in it. A week's own figures are the document's; a month's
+ * deals are grouped by the month of their registry creation date, and its figures are those deals' (history.monthly agrees).
+ */
+export function createdPeriods(doc, grain = "week", basis = "created") {
+  if (basis === "evaluation") return evaluationPeriods(doc, grain);
+  const make = itemMaker(doc);
+  const items = (w) => w.deals.admissions.map((a) => make(a.id, a.cents));
+  if (grain === "week") {
+    return doc.history.weeks.map((w) => ({
+      start: w.start, end: w.end, days: w.days, complete: w.days === 7, count: w.admissions, cents: w.admissions_cents, unpriced: w.admissions_without_amount, items: items(w),
+    }));
+  }
+  const { byId, columns } = registryIndex(doc);
+  const created = columns.indexOf("created");
+  const months = doc.history.monthly.map((m) => ({ start: m.start, end: m.end, days: m.days, complete: m.days === calendarDays(m.month), month: m.month, items: [] }));
+  const of = (ym) => months.find((m) => m.month === ym);
+  for (const w of doc.history.weeks) {
+    for (const item of items(w)) {
+      const ym = byId.get(slug(item.id))?.[created]?.slice(0, 7);
+      (of(ym) ?? of(w.start.slice(0, 7)) ?? of(w.end.slice(0, 7)))?.items.push(item);
+    }
+  }
+  return months.map(({ month, ...m }) => ({ ...m, count: m.items.length, cents: sum(m.items.map((i) => i.cents ?? 0)), unpriced: m.items.filter((i) => i.cents === null).length }));
+}
+
+export const createdWeeks = (doc) => createdPeriods(doc, "week");
+
+/**
+ * The same periods, each with the deals that first reached Evaluation in it. A deal's recorded history (its registry images)
+ * dates the first image in Evaluation, and that image's amount is the deal's amount then. A deal that never got there is in no period.
+ */
+function evaluationPeriods(doc, grain) {
+  const make = itemMaker(doc);
+  const { byId, columns } = registryIndex(doc);
+  const images = columns.indexOf("images");
+  const [AT, STAGE, AMOUNT] = [0, 2, 3]; // the columns of an image
+  const spans = (grain === "week" ? doc.history.weeks : doc.history.monthly).map((p) => ({
+    start: p.start, end: p.end, days: p.days, complete: grain === "week" ? p.days === 7 : p.days === calendarDays(p.start.slice(0, 7)), items: [],
   }));
+  for (const row of byId.values()) {
+    const image = (row[images] ?? []).find((i) => i[STAGE] === "Evaluation");
+    const day = image?.[AT].slice(0, 10);
+    spans.find((s) => day >= s.start && day <= s.end)?.items.push(make(row[0], image[AMOUNT]));
+  }
+  return spans.map((s) => ({ ...s, count: s.items.length, cents: sum(s.items.map((i) => i.cents ?? 0)), unpriced: s.items.filter((i) => i.cents === null).length }));
+}
+
+/** The periods a chart shows: the latest complete ones, the partial one after them, and the partial one before them where the history is short enough to reach it. */
+export function shownPeriods(all, grain) {
+  const done = all.filter((p) => p.complete);
+  const kept = done.slice(-GRAINS[grain].shown);
+  const edge = (p, on) => (p && !p.complete && on ? [p] : []);
+  const trailing = [...edge(all[0], all.length > 1 && kept.length === done.length), ...edge(all.at(-1), true)]; // the partial periods shown, either end
+  return { done, trailing, shown: [...trailing.filter((p) => p === all[0]), ...kept, ...trailing.filter((p) => p !== all[0])] };
 }
 
 /** The stack's values, largest first across `weeks`; the ones nobody recorded last. With more than the palette holds, the smallest become Other. */
@@ -71,19 +132,13 @@ function legendFor(weeks, stack, measure) {
   return { legend, home };
 }
 
-/** The weeks the card shows: the latest complete ones, the partial week after them, and the partial week before them where the history is short enough to reach it. */
-export function shownWeeks(all) {
-  const done = all.filter((w) => w.complete);
-  const kept = done.slice(-SHOWN_WEEKS);
-  const edge = (w, on) => (w && !w.complete && on ? [w] : []);
-  return [...edge(all[0], all.length > 1 && kept.length === done.length), ...kept, ...edge(all.at(-1), true)];
-}
-
-/** The Pipeline created card: columns, legend, average marks, figures and words. `week` is the compact start date of the selected column. */
-export function pipelineBuild(doc, { measure = "dollars", stack = "sourcegroup", week = null } = {}) {
-  const all = createdWeeks(doc);
-  const done = all.filter((w) => w.complete);
-  const shown = shownWeeks(all);
+/** The Pipeline created card: columns, legend, average marks, figures and words. `week` (compact start date) or `month` (YYYYMM) is the selected column. */
+export function pipelineBuild(doc, { measure = "dollars", stack = "sourcegroup", basis = "created", grain = "week", week = null, month = null } = {}) {
+  const g = GRAINS[grain];
+  const reached = basis === "evaluation";
+  const all = createdPeriods(doc, grain, basis);
+  const { done, shown } = shownPeriods(all, grain);
+  const pick = grain === "month" ? month : week;
   const of = (w) => (measure === "count" ? w.count : w.cents);
   const { legend, home } = legendFor(shown, stack, measure);
 
@@ -97,10 +152,10 @@ export function pipelineBuild(doc, { measure = "dollars", stack = "sourcegroup",
   };
   const average = (w) => {
     const at = done.indexOf(w);
-    const four = at >= 3 ? done.slice(at - 3, at + 1) : [];
-    // the four must be consecutive weeks: a partial week between them is no week at all
-    const run = four.length === 4 && four.every((x, n) => n === 0 || x.start === all[all.indexOf(four[n - 1]) + 1]?.start);
-    return w.complete && run ? sum(four.map(of)) / 4 : null;
+    const span = at >= g.n - 1 ? done.slice(at - g.n + 1, at + 1) : [];
+    // the span must be consecutive: a partial period between them is no period at all
+    const run = span.length === g.n && span.every((x, n) => n === 0 || x.start === all[all.indexOf(span[n - 1]) + 1]?.start);
+    return w.complete && run ? sum(span.map(of)) / g.n : null;
   };
   const marks = shown.map(average);
   const top = Math.max(1, ...shown.map(of), ...marks.map((m) => m ?? 0));
@@ -117,15 +172,17 @@ export function pipelineBuild(doc, { measure = "dollars", stack = "sourcegroup",
       return part;
     });
     const noAmount = w.unpriced ? `${plural(w.unpriced, "deal", "deals")} without an amount` : "";
-    const head = [`Week of ${fmtDate(w.start)}`, money(w.cents), plural(w.count, "deal", "deals"), noAmount].filter(Boolean).join(" · ");
+    const head = [g.head(w), money(w.cents), plural(w.count, "deal", "deals"), noAmount].filter(Boolean).join(" · ");
     const lines = [
       head,
-      w.complete ? "" : `Partial week, ${w.days} days, left out of averages`,
+      w.complete ? "" : `Partial ${g.noun}, ${w.days} days, left out of averages`,
       ...parts.filter((p) => p.value > 0).map((p) => `${p.label} ${p.text}`),
-      marks[n] === null ? "" : `Four-week average ${text(Math.round(marks[n]))}`,
+      marks[n] === null ? "" : `${g.average} ${text(Math.round(marks[n]))}`,
     ].filter(Boolean);
     return {
-      id: `build:${compactDate(w.start)}`,
+      id: `build:${g.key(w)}`,
+      key: g.key(w),
+      action: g.action,
       week: compactDate(w.start),
       start: w.start,
       end: w.end,
@@ -136,60 +193,66 @@ export function pipelineBuild(doc, { measure = "dollars", stack = "sourcegroup",
       unpriced: w.unpriced,
       total: of(w),
       text: text(of(w)),
-      label: fmtDate(w.start),
+      label: g.label(w),
       sub: measure === "count" ? money(w.cents) : plural(w.count, "deal", "deals"),
       top: at(of(w)),
       parts,
       avg: marks[n] === null ? null : { value: marks[n], bottom: at(marks[n]) },
-      selected: compactDate(w.start) === week,
+      selected: g.key(w) === pick,
       tip: lines.join("\n"),
-      aria: `${head}${w.complete ? "" : `, partial week, ${w.days} days`}`,
+      aria: `${head}${w.complete ? "" : `, partial ${g.noun}, ${w.days} days`}`,
     };
   });
 
   return {
-    title: "Pipeline created",
-    sub: "Amount at creation, by week created",
+    title: reached ? "Pipeline reaching Evaluation" : "Pipeline created",
+    sub: reached ? `Amount at Evaluation, by ${g.noun} reached Evaluation` : `Amount at creation, by ${g.noun} created`,
+    basis,
     measure,
     stack,
+    grain,
+    noun: g.noun,
     legend,
-    average: "Four-week average",
+    average: g.average,
     columns,
     rowLabel: measure === "count" ? "Dollars" : "Deals",
     selected: columns.find((c) => c.selected) ?? null,
-    tiles: tilesFor(done, stack, measure, home),
-    noPlan: "No weekly or dollar creation plan exists.",
-    method: [`${doc.history.series.admissions}.`, "Amounts are those on record at creation. Partial weeks are shown muted and left out of averages."],
-    aria: `Deals created per week, ${shown.length} weeks`,
+    tiles: tilesFor(done, stack, measure, home, g),
+    noPlan: reached ? "No plan models Evaluation." : "No weekly or dollar creation plan exists.",
+    method: [
+      reached ? "Deals counted in the period they first reached Evaluation, by their recorded stage history." : `${doc.history.series.admissions}.`,
+      `Amounts are those on record ${reached ? "when each deal first reached Evaluation" : "at creation"}. Partial ${g.noun}s are shown muted and left out of averages.`,
+    ],
+    aria: `Deals created per ${g.noun}, ${shown.length} ${g.noun}s`,
   };
 }
 
-/** The four figures over the last four complete weeks, against the four before. A figure's value is plain; its `delta` (the percent, or the mover's name) carries the gain or shortfall tone. */
-function tilesFor(done, stack, measure, home) {
-  const [last, prior] = [done.slice(-4), done.slice(-8, -4)];
+/** The four figures over the last complete periods (four weeks, three months), against the same number before. A figure's value is plain; its `delta` (the percent, or the mover's name) carries the gain or shortfall tone. */
+function tilesFor(done, stack, measure, home, g) {
+  const [last, prior] = [done.slice(-g.n), done.slice(-2 * g.n, -g.n)];
   const [cents, count] = [(ws) => sum(ws.map((w) => w.cents)), (ws) => sum(ws.map((w) => w.count))];
-  const compared = prior.length === 4 && last.length === 4;
+  const compared = prior.length === g.n && last.length === g.n;
   const dealsOf = (ws) => ws.flatMap((w) => w.items);
 
   const deals = measure === "count";
   const first = {
     id: "last4",
-    label: last.length === 1 ? "Last complete week" : `Last ${last.length} complete weeks`,
+    label: last.length === g.n ? g.last : last.length === 1 ? `Last complete ${g.noun}` : `Last ${last.length} complete ${g.noun}s`,
     value: deals ? plural(count(last), "deal", "deals") : money(cents(last)),
     note: deals ? money(cents(last)) : plural(count(last), "deal", "deals"),
     cents: cents(last),
     tone: "neutral",
   };
 
-  const none = (id, label) => ({ id, label, value: "–", note: "No prior 4 weeks", tone: "neutral" });
+  const none = (id, label) => ({ id, label, value: "–", note: g.short, tone: "neutral" });
   const dc = cents(last) - cents(prior);
   const dn = count(last) - count(prior);
   const share = (change, base) => (base ? `${signedPct(Math.round((change / base) * 100))}` : "");
   const against = !compared
-    ? none("against", "Against prior 4 weeks")
+    ? none("against", g.against)
     : {
         id: "against",
-        label: "Against prior 4 weeks",
+        label: g.against,
         value: deals ? `${signedCount(dn)} deals` : signedMoney(dc),
         delta: share(deals ? dn : dc, deals ? count(prior) : cents(prior)),
         note: deals ? signedMoney(dc) : `${signedCount(dn)} deals`,

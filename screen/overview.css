@@ -236,3 +236,8 @@ button.od-row:hover, button.od-row:focus-visible { background: var(--hover); }
 .ov-held { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 0; padding: 0; list-style: none; }
 .ov-held li { padding: 2px 10px; border: 1px dashed var(--line-strong); border-radius: var(--radius-pill); font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-3); }
 .overview .ov-held-card .tool { margin-left: auto; height: 28px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-pill); background: var(--paper); }
+/* Creation pace: the Overview's one-bar rows with the plan's tick, a wider last cell for the difference and modeled creation; a partial month and the total read quieter */
+.od-row.cp { grid-template-columns: 110px minmax(0, 1fr) 48px 168px; }
+.od-row.cp.muted .od-name, .od-row.cp.muted .od-val { color: var(--ink-3); }
+.od-row.cp.total { border-top: 1px solid var(--line); border-radius: 0; }
+.od-row.cp.total .od-name { font-weight: 600; }

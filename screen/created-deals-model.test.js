@@ -104,3 +104,40 @@ test("an unknown week is the whole range", () => {
   const doc = docs[0].doc;
   assert.equal(createdDeals(doc, { week: "20000101" }).table.rows.length, createdDeals(doc, {}).table.rows.length);
 });
+
+for (const { label, doc } of docs) {
+  test(`${label}: in Month grain a selected month's rows are that column, and with none the rows are the shown months`, () => {
+    const build = pipelineBuild(doc, { grain: "month" });
+    for (const col of build.columns) {
+      const c = createdDeals(doc, { grain: "month", month: col.key });
+      assert.equal(c.table.rows.length, col.count, col.start);
+      assert.equal(sum(c.table.rows.map((r) => r.cents ?? 0)), col.cents, col.start);
+      assert.equal(c.heading, `${col.tip.split(" · ")[0]}${col.partial ? ` (${col.days} days)` : ""} · every outcome`);
+      assert.equal(c.month, col.key);
+    }
+    const all = createdDeals(doc, { grain: "month" });
+    assert.equal(all.table.rows.length, sum(build.columns.map((x) => x.count)));
+    assert.equal(all.heading, `Last ${build.columns.length} months · every outcome`);
+    assert.equal(createdDeals(doc, { grain: "month", week: build.columns[0].week }).month, null);
+  });
+}
+
+for (const { label, doc } of docs) {
+  test(`${label}: on the Evaluation basis the rows are the deals that reached Evaluation, at their amount then, beside the amount today`, () => {
+    for (const grain of ["week", "month"]) {
+      const build = pipelineBuild(doc, { basis: "evaluation", grain });
+      for (const col of build.columns) {
+        const c = createdDeals(doc, { basis: "evaluation", grain, [grain]: col.key });
+        assert.equal(c.table.rows.length, col.count, col.start);
+        assert.equal(sum(c.table.rows.map((r) => r.cents ?? 0)), col.cents, col.start);
+      }
+    }
+    const c = createdDeals(doc, { basis: "evaluation" });
+    assert.equal(c.title, "Deals reaching Evaluation");
+    assert.deepEqual(c.table.columns.map((x) => x.label), ["Opportunity", "Created", "Segment", "Source", "Amount at Evaluation", "Amount today", "Status today"]);
+    assert.equal(c.figures[0].label, "Reached Evaluation");
+    assert.match(c.figures[0].note, /at Evaluation$/);
+    assert.equal(createdDeals(doc, {}).title, "Created deals");
+    assert.equal(createdDeals(doc, {}).figures[0].label, "Created");
+  });
+}

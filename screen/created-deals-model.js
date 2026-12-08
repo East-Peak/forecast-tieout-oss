@@ -3,7 +3,7 @@
 import { makeTable, amountCell, fmtDate, BAND_FIELD } from "./model.js";
 import { bandOf, filterRows, normalizeFilters, emptyFilters, slug } from "./deals-model.js";
 import { registryIndex } from "./registry-model.js";
-import { createdWeeks, money, shownWeeks } from "./pipeline-build-model.js";
+import { createdPeriods, shownPeriods, GRAINS, money } from "./pipeline-build-model.js";
 
 const STATUS = { open: "Open", won: "Closed won", lost: "Closed lost", deleted: "Deleted" };
 const STATUS_ORDER = Object.values(STATUS);
@@ -22,12 +22,15 @@ const COLUMNS = [
   { key: "status", label: "Status today" },
 ];
 
-/** The deals created in the selected week (its compact start date), else in the weeks the chart shows; the filters only shape the figures. */
-export function createdDeals(doc, { week = null, filters = emptyFilters() } = {}) {
+/** The deals created in the selected week (its compact start date) or month (YYYYMM), else in the periods the chart shows; the filters only shape the figures. */
+export function createdDeals(doc, { basis = "created", grain = "week", week = null, month = null, filters = emptyFilters() } = {}) {
+  const reached = basis === "evaluation";
   const { byId, deal } = registryIndex(doc);
-  const all = createdWeeks(doc);
-  const range = shownWeeks(all);
-  const picked = range.find((w) => w.start.replaceAll("-", "") === week) ?? null;
+  const g = GRAINS[grain];
+  const { done: complete, trailing, shown: range } = shownPeriods(createdPeriods(doc, grain, basis), grain);
+  const done = complete.slice(-g.shown);
+  const key = grain === "month" ? month : week;
+  const picked = range.find((w) => g.key(w) === key) ?? null;
   const weeks = picked ? [picked] : range;
 
   const rows = weeks.flatMap((w) =>
@@ -57,7 +60,7 @@ export function createdDeals(doc, { week = null, filters = emptyFilters() } = {}
   );
 
   const table = makeTable({
-    columns: COLUMNS,
+    columns: COLUMNS.map((c) => (reached && c.key === "amount" ? { ...c, label: "Amount at Evaluation" } : c)),
     rows,
     defaultSort: { key: "amount", dir: "desc" },
     filterField: "status",
@@ -67,21 +70,22 @@ export function createdDeals(doc, { week = null, filters = emptyFilters() } = {}
   const partial = range.filter((w) => !w.complete).length;
   const plural = (n) => (n === 1 ? "week" : `${n} weeks`);
   const heading = picked
-    ? `Week of ${fmtDate(picked.start)}${picked.complete ? "" : ` (${picked.days} days)`} · every outcome`
-    : `Last ${plural(range.filter((w) => w.complete).length)}${partial ? ` and ${partial === 1 ? "a partial week" : "two partial weeks"}` : ""} · every outcome`;
-  return { heading, table, figures: figuresOf(filterRows(rows, normalizeFilters(table, filters))), week: picked ? picked.start.replaceAll("-", "") : null };
+    ? `${g.head(picked)}${picked.complete ? "" : ` (${picked.days} days)`} · every outcome`
+    : `Last ${done.length} ${g.noun}s${trailing.length ? ` and ${trailing.length === 1 ? `a partial ${g.noun}` : `two partial ${g.noun}s`}` : ""} · every outcome`;
+  const figures = figuresOf(filterRows(rows, normalizeFilters(table, filters)), reached);
+  return { title: reached ? "Deals reaching Evaluation" : "Created deals", heading, table, figures, grain, noun: g.noun, week: picked && grain === "week" ? g.key(picked) : null, month: picked && grain === "month" ? g.key(picked) : null };
 }
 
 /** Created, Largest deal, Top three and Status today, over the rows the filters leave. */
-function figuresOf(rows) {
+function figuresOf(rows, reached) {
   const cents = rows.map((r) => r.cents ?? 0).sort((a, b) => b - a);
   const total = sum(cents);
   const [largest, top3] = [cents[0] ?? 0, sum(cents.slice(0, 3))];
-  const share = (c) => `${total ? Math.round((c / total) * 100) : 0}% of dollars created`;
+  const share = (c) => `${total ? Math.round((c / total) * 100) : 0}% of dollars ${reached ? "at Evaluation" : "created"}`;
   const count = (s) => rows.filter((r) => r.tags.status === s).length;
   const deleted = count("Deleted");
   return [
-    { label: "Created", value: plural(rows.length, "deal", "deals"), note: `${money(total)} at creation`, cents: total },
+    { label: reached ? "Reached Evaluation" : "Created", value: plural(rows.length, "deal", "deals"), note: `${money(total)} at ${reached ? "Evaluation" : "creation"}`, cents: total },
     { label: "Largest deal", value: money(largest), note: share(largest), cents: largest },
     { label: "Top three", value: money(top3), note: share(top3), cents: top3 },
     { label: "Status today", value: `${count("Open")} open`, note: [`${count("Closed won")} won`, `${count("Closed lost")} lost`, ...(deleted ? [`${deleted} deleted`] : [])].join(" · ") },

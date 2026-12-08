@@ -82,3 +82,10 @@ test("the Overview carries the filter in the same words the Funnel uses, so a li
   assert.equal(encodeRoute({ ...onOverview, filters: {} }, funnel), "", "no filter: the empty address, as before");
   assert.deepEqual(decodeRoute("#overview-filter-segment-nobody", funnel).filters, {}, "an unknown value is ignored");
 });
+
+test("Month grain links round-trip, and a month word alone opens Build in months", () => {
+  for (const hash of ["deals-build-grain-month", "deals-build-measure-count-grain-month-month-202504", "deals-build-grain-month-month-202504-segment-smb"]) {
+    assert.equal(encodeRoute(decodeRoute(`#${hash}`, funnel), funnel), hash, hash);
+  }
+  assert.equal(encodeRoute(decodeRoute("#deals-month-202504", funnel), funnel), "deals-build-grain-month-month-202504");
+});

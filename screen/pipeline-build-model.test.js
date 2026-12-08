@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { docs } from "./drawer-sweep.js";
-import { pipelineBuild, createdWeeks, NO_LANE } from "./pipeline-build-model.js";
+import { pipelineBuild, createdWeeks, createdPeriods, NO_LANE } from "./pipeline-build-model.js";
 
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 const STACKS = ["sourcegroup", "segment", "source"];
@@ -220,4 +220,154 @@ test("a change that rounds to zero percent carries no sign", () => {
   assert.equal(against.delta, "0%");
   assert.match(against.value, /1 deals?$/);
   assert.ok(b0);
+});
+
+// ---- Month grain ---------------------------------------------------------------------------------
+
+const monthsOf = (doc) => doc.history.monthly;
+const daysIn = (m) => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).getUTCDate();
+
+for (const { label, doc } of docs) {
+  test(`${label}: month columns come from history.monthly and the deals group by their created month, with every part adding up to the month`, () => {
+    for (const stack of STACKS) {
+      for (const measure of ["dollars", "count"]) {
+        const b = pipelineBuild(doc, { grain: "month", stack, measure });
+        assert.deepEqual(b.columns.map((c) => c.start), monthsOf(doc).map((m) => m.start));
+        for (const c of b.columns) {
+          const raw = monthsOf(doc).find((m) => m.start === c.start);
+          assert.equal(c.count, raw.admissions, c.start);
+          assert.equal(c.cents, raw.admissions_cents, c.start);
+          assert.equal(c.unpriced, raw.admissions_without_amount, c.start);
+          assert.equal(sum(c.parts.map((p) => p.value)), measure === "count" ? raw.admissions : raw.admissions_cents, `${c.start} ${stack} ${measure}`);
+        }
+      }
+    }
+  });
+
+  test(`${label}: the months add up to the weeks, deal for deal`, () => {
+    const all = pipelineBuild(doc, { grain: "month" }).columns;
+    assert.equal(sum(all.map((c) => c.count)), sum(doc.history.weeks.map((w) => w.admissions)));
+    assert.equal(sum(all.map((c) => c.cents)), sum(doc.history.weeks.map((w) => w.admissions_cents)));
+  });
+
+  test(`${label}: the three-month average, and the figures over the last three complete months against the three before`, () => {
+    const b = pipelineBuild(doc, { grain: "month" });
+    const done = monthsOf(doc).filter((m) => m.days === daysIn(m.month));
+    assert.equal(b.average, "Three-month average");
+    for (const c of b.columns.filter((x) => !x.partial)) {
+      const at = done.findIndex((m) => m.start === c.start);
+      if (at < 2) assert.equal(c.avg, null);
+      else assert.equal(c.avg.value, sum(done.slice(at - 2, at + 1).map((m) => m.admissions_cents)) / 3);
+    }
+    const [last, prior] = [done.slice(-3), done.slice(-6, -3)];
+    assert.deepEqual(b.tiles.map((t) => t.label).slice(0, 2), ["Last 3 complete months", "Against prior 3 months"]);
+    assert.equal(b.tiles[0].cents, sum(last.map((m) => m.admissions_cents)));
+    assert.equal(b.tiles[1].cents, sum(last.map((m) => m.admissions_cents)) - sum(prior.map((m) => m.admissions_cents)));
+  });
+}
+
+const partialJuly = () => {
+  const doc = structuredClone(docs[0].doc);
+  const last = doc.history.monthly.at(-1);
+  Object.assign(last, { days: 20, end: "2025-07-20" });
+  return doc;
+};
+
+test("the current month is partial: muted, no average, and out of the figures", () => {
+  const doc = partialJuly();
+  const b = pipelineBuild(doc, { grain: "month" });
+  const last = b.columns.at(-1);
+  assert.deepEqual([last.partial, last.avg, last.days], [true, null, 20]);
+  assert.match(last.tip, /Partial month, 20 days, left out of averages/);
+  const done = doc.history.monthly.slice(0, -1);
+  assert.equal(b.tiles[0].cents, sum(done.slice(-3).map((m) => m.admissions_cents)));
+  assert.ok(b.columns.slice(0, -1).every((c) => !c.partial));
+});
+
+test("fewer than six complete months: the comparison is an en dash and says there is not enough history", () => {
+  const doc = partialJuly(); // five complete months
+  const t = pipelineBuild(doc, { grain: "month" }).tiles;
+  assert.deepEqual([t[1].value, t[1].note], ["–", "Not enough history"]);
+  const six = pipelineBuild(docs[0].doc, { grain: "month" }).tiles;
+  assert.notEqual(six[1].value, "–");
+});
+
+test("a selected month is marked by YYYYMM; the week choice does not reach month columns", () => {
+  const b = pipelineBuild(docs[0].doc, { grain: "month", month: "202504" });
+  assert.deepEqual(b.columns.filter((c) => c.selected).map((c) => c.start), ["2025-04-01"]);
+  assert.equal(b.selected.key, "202504");
+  assert.equal(b.columns[0].key, "202502");
+  assert.equal(b.columns[0].action, "buildmonth");
+  assert.equal(pipelineBuild(docs[0].doc, { grain: "month", week: "20250630" }).selected, null);
+  assert.equal(pipelineBuild(docs[0].doc, {}).columns[0].action, "buildweek");
+  assert.equal(b.columns[0].label, "Feb 2025");
+  assert.match(b.columns[0].tip, /^February 2025 ·/);
+  assert.equal(b.sub, "Amount at creation, by month created");
+});
+
+// ---- Basis: Reached Evaluation -------------------------------------------------------------------
+
+/** Each deal's first image in Evaluation, by hand: [id, day, amount]. */
+const firstEvaluations = (doc) => {
+  const cols = doc.deal_registry.columns;
+  const im = cols.indexOf("images");
+  return doc.deal_registry.deals.flatMap((r) => {
+    const e = r[im].find((i) => i[2] === "Evaluation");
+    return e ? [[r[0], e[0].slice(0, 10), e[3]]] : [];
+  });
+};
+
+for (const { label, doc } of docs) {
+  for (const grain of ["week", "month"]) {
+    test(`${label}: by ${grain} reached Evaluation, a column counts the deals whose first Evaluation image falls in it, at the amount that image records`, () => {
+      const evals = firstEvaluations(doc);
+      for (const stack of STACKS) {
+        for (const measure of ["dollars", "count"]) {
+          const b = pipelineBuild(doc, { grain, basis: "evaluation", stack, measure });
+          let seen = 0;
+          for (const c of b.columns) {
+            const mine = evals.filter(([, day]) => day >= c.start && day <= c.end);
+            seen += mine.length;
+            assert.equal(c.count, mine.length, c.start);
+            assert.equal(c.cents, sum(mine.map((e) => e[2] ?? 0)), c.start);
+            assert.equal(sum(c.parts.map((p) => p.value)), measure === "count" ? c.count : c.cents, `${c.start} ${stack} ${measure}`);
+          }
+          assert.ok(seen > 0);
+        }
+      }
+    });
+  }
+
+  test(`${label}: every deal that reached Evaluation in the window is counted once, and every deal in Evaluation history has a dated image with an amount`, () => {
+    const evals = firstEvaluations(doc);
+    assert.ok(evals.every(([, day, amount]) => /^\d{4}-\d{2}-\d{2}$/.test(day) && typeof amount === "number"));
+    const inWindow = evals.filter(([, day]) => day >= doc.history.window.start && day <= doc.history.window.as_of);
+    const weeks = createdPeriods(doc, "week", "evaluation");
+    assert.equal(sum(weeks.map((w) => w.count)), inWindow.length);
+    assert.equal(sum(createdPeriods(doc, "month", "evaluation").map((m) => m.count)), inWindow.length);
+  });
+
+  test(`${label}: the Evaluation basis says so, and is not compared with the plan`, () => {
+    const b = pipelineBuild(doc, { basis: "evaluation" });
+    assert.equal(b.basis, "evaluation");
+    assert.equal(b.title, "Pipeline reaching Evaluation");
+    assert.equal(b.sub, "Amount at Evaluation, by week reached Evaluation");
+    assert.equal(pipelineBuild(doc, { basis: "evaluation", grain: "month" }).sub, "Amount at Evaluation, by month reached Evaluation");
+    assert.equal(b.noPlan, "No plan models Evaluation.");
+    assert.match(b.method.join(" "), /first reached Evaluation/);
+    assert.equal(pipelineBuild(doc, {}).basis, "created");
+  });
+}
+
+test("a deal that never reached Evaluation is in no column; a missing amount counts as a deal without one", () => {
+  const doc = structuredClone(docs[0].doc);
+  const im = doc.deal_registry.columns.indexOf("images");
+  const row = doc.deal_registry.deals.find((r) => r[im].some((i) => i[2] === "Evaluation") && r[im].find((i) => i[2] === "Evaluation")[0].slice(0, 10) >= "2025-03-03");
+  const before = createdPeriods(doc, "week", "evaluation");
+  row[im].find((i) => i[2] === "Evaluation")[3] = null;
+  const after = createdPeriods(doc, "week", "evaluation");
+  assert.equal(sum(after.map((w) => w.unpriced)), sum(before.map((w) => w.unpriced)) + 1);
+  assert.equal(sum(after.map((w) => w.count)), sum(before.map((w) => w.count)));
+  row[im] = row[im].filter((i) => i[2] === "Discovery");
+  assert.equal(sum(createdPeriods(doc, "week", "evaluation").map((w) => w.count)), sum(before.map((w) => w.count)) - 1);
 });

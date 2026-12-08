@@ -95,13 +95,15 @@ export function nextSort(current, key) {
 /** What the Build tab's chart can be asked: the measure it plots and the dimension it stacks by. */
 export const MEASURES = ["dollars", "count"];
 export const STACKS = ["sourcegroup", "segment", "source"];
+export const GRAIN_NAMES = ["week", "month"];
+export const BASES = ["created", "evaluation"];
 
-export const emptyDeals = () => ({ tab: "build", filters: emptyFilters(), sort: null, measure: MEASURES[0], stack: STACKS[0], week: null });
+export const emptyDeals = () => ({ tab: "build", filters: emptyFilters(), sort: null, measure: MEASURES[0], stack: STACKS[0], basis: BASES[0], grain: GRAIN_NAMES[0], week: null, month: null });
 
 /** Months belong to the closed-won table, stages to the open one, the chart's choices to Build; Build's table has neither months nor stages. */
 function forTab(deals) {
   const filters = { ...deals.filters, ...(deals.tab === "open" ? { month: [] } : deals.tab === "closed" ? { stage: [] } : { month: [], stage: [] }) };
-  const build = deals.tab === "build" ? {} : { measure: MEASURES[0], stack: STACKS[0], week: null };
+  const build = deals.tab === "build" ? {} : { measure: MEASURES[0], stack: STACKS[0], basis: BASES[0], grain: GRAIN_NAMES[0], week: null, month: null };
   return { ...deals, ...build, filters };
 }
 
@@ -118,7 +120,7 @@ export function switchTab(deals, tab) {
 // and no tab word: it is the Open table, as it was then.
 
 const WORD = { segment: "segment", source: "source", stage: "stage", status: "status", month: "closed", band: "amount" };
-export const DEAL_WORDS = new Set(["build", "open", "won", "measure", "stack", "week", "find", "sort", ...Object.values(WORD)]);
+export const DEAL_WORDS = new Set(["build", "open", "won", "measure", "stack", "basis", "grain", "week", "month", "find", "sort", ...Object.values(WORD)]);
 
 export function encodeDeals(deals) {
   const f = deals.filters;
@@ -133,11 +135,24 @@ export function encodeDeals(deals) {
   const build = [
     ...(deals.measure !== MEASURES[0] ? ["measure", deals.measure] : []),
     ...(deals.stack !== STACKS[0] ? ["stack", deals.stack] : []),
-    ...(deals.week ? ["week", deals.week] : []),
+    ...(deals.basis !== BASES[0] ? ["basis", deals.basis] : []),
+    ...(deals.grain !== GRAIN_NAMES[0] ? ["grain", deals.grain] : []),
+    ...(deals.grain === "week" && deals.week ? ["week", deals.week] : []),
+    ...(deals.grain === "month" && deals.month ? ["month", deals.month] : []),
     ...rest,
   ];
   return build.length ? ["build", ...build] : [];
 }
+
+/** The Build words that take a value, and what a value may be. */
+const BUILD_VALUES = {
+  measure: (v) => MEASURES.includes(v),
+  stack: (v) => STACKS.includes(v),
+  basis: (v) => BASES.includes(v),
+  grain: (v) => GRAIN_NAMES.includes(v),
+  week: (v) => /^\d{8}$/.test(v),
+  month: (v) => /^\d{6}$/.test(v),
+};
 
 /** Read the deals word at `i` into `deals`; returns how many tokens after it were used, or -1 for a word that is not ours. */
 export function readDealsToken(deals, tokens, i, stop = DEAL_WORDS) {
@@ -148,14 +163,14 @@ export function readDealsToken(deals, tokens, i, stop = DEAL_WORDS) {
     tabNamed.add(deals);
     return 0;
   }
-  if (word === "measure" || word === "stack" || word === "week") {
-    // these belong to Build, so naming one names the tab
-    const [field, ok] = word === "measure" ? ["measure", MEASURES] : word === "stack" ? ["stack", STACKS] : ["week", null];
+  if (word in BUILD_VALUES) {
+    // these belong to Build, so naming one names the tab (a month names the grain, too)
     const value = tokens[i + 1];
     deals.tab = "build";
     tabNamed.add(deals);
-    if (!(ok ? ok.includes(value) : /^\d{8}$/.test(value ?? ""))) return 0;
-    deals[field] = value;
+    if (!BUILD_VALUES[word](value ?? "")) return 0;
+    deals[word] = value;
+    if (word === "month") deals.grain = "month";
     return 1;
   }
   touched.add(deals);

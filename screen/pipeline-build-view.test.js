@@ -6,6 +6,7 @@ import { ui } from "./drawer.js";
 import { dealsHtml } from "./views.js";
 import { pipelineBuildHtml } from "./pipeline-build-view.js";
 import { pipelineBuild } from "./pipeline-build-model.js";
+import { creationPace } from "./creation-pace-model.js";
 import { createdDeals } from "./created-deals-model.js";
 import { emptyDeals, switchTab } from "./deals-model.js";
 
@@ -15,10 +16,11 @@ const page = (doc, over = {}) => {
   return pipelineBuildHtml(doc);
 };
 const cards = (html) => [...html.matchAll(/<section class="ov-card[^"]*">[\s\S]*?<\/section>/g)].map((m) => m[0]);
+const [CHART, PACE, DEALS] = [0, 1, 2]; // the Build tab's three cards, top to bottom
 
 for (const { label, doc } of docs) {
   test(`${label}: two cards, the chart's first, in the Overview's card markup`, () => {
-    const [chart, deals] = cards(page(doc));
+    const [chart, , deals] = cards(page(doc));
     assert.match(chart, /<h2>Pipeline created<\/h2><span class="ov-sub">Amount at creation, by week created<\/span>/);
     assert.match(deals, /<h2>Created deals<\/h2><span class="ov-sub">Last 13 weeks and a partial week · every outcome<\/span>/);
   });
@@ -85,15 +87,15 @@ for (const { label, doc } of docs) {
     const html = page(doc, { week: pick.week });
     assert.equal([...html.matchAll(/class="vt-col[^"]*"[^>]*aria-pressed="true"/g)].length, 1);
     assert.ok(html.includes(`data-value="${pick.week}" data-key="buildweek:${pick.week}" aria-pressed="true"`));
-    const [, deals] = cards(html);
+    const deals = cards(html)[DEALS];
     assert.ok(deals.includes(`Week of ${pick.label} · every outcome`));
     assert.match(deals, /<button type="button" class="tool dashed" data-action="buildweek" data-value="" data-key="buildweek:clear">Clear week<\/button>/);
     assert.equal([...deals.matchAll(/data-deal-row="/g)].length, Math.min(pick.count, 100));
-    assert.ok(!cards(page(doc))[1].includes("Clear week"));
+    assert.ok(!cards(page(doc))[DEALS].includes("Clear week"));
   });
 
   test(`${label}: the deals table has the Open tab's filter bar and sortable headers, and caps its rows`, () => {
-    const [, deals] = cards(page(doc));
+    const deals = cards(page(doc))[DEALS];
     assert.match(deals, /<div class="fbar">/);
     for (const f of ["Segment", "Source", "Status", "Amount"]) assert.ok(deals.includes(`data-field="${f.toLowerCase() === "amount" ? "band" : f.toLowerCase()}"`), f);
     const heads = [...deals.matchAll(/<button type="button" class="th[^"]*" data-action="sort"[^>]*>([^<]+)<\/button>/g)].map((m) => m[1].replace(/ [↑↓]$/, ""));
@@ -107,7 +109,7 @@ for (const { label, doc } of docs) {
   test(`${label}: Closed won and Closed lost are toned, and No source recorded is named`, () => {
     ui.table = { all: true };
     ui.page = emptyDeals();
-    const deals = cards(pipelineBuildHtml(doc))[1];
+    const deals = cards(pipelineBuildHtml(doc))[DEALS];
     assert.match(deals, /<div class="small ahead">Closed won<\/div>/);
     assert.match(deals, /<div class="small behind">Closed lost<\/div>/);
     assert.ok(deals.includes("No source recorded"));
@@ -135,3 +137,94 @@ test("a figure's value is plain ink; the percent or the mover's name carries the
   assert.ok(html.includes(`<span class="ov-delta ${b.tiles[1].tone}">${b.tiles[1].delta}</span>`));
   assert.ok(html.includes(`<span class="ov-delta ${b.tiles[2].tone}">${b.tiles[2].delta}</span>`));
 });
+
+for (const { label, doc } of docs) {
+  test(`${label}: the Grain toggle sits beside Measure and Stack, Week pressed unless the state says Month`, () => {
+    const group = (html) => html.match(/<div class="period mc-mode" role="group" aria-label="Grain">([\s\S]*?)<\/div>/)[1];
+    assert.match(group(page(doc)), /^<button type="button" data-action="buildgrain" data-value="week" data-key="buildgrain:week" aria-pressed="true">Week<\/button><button type="button" data-action="buildgrain" data-value="month" data-key="buildgrain:month" aria-pressed="false">Month<\/button>$/);
+    assert.match(group(page(doc, { grain: "month" })), /data-value="week"[^>]*aria-pressed="false">Week<[\s\S]*data-value="month"[^>]*aria-pressed="true">Month</);
+    assert.ok(page(doc).indexOf('aria-label="Stack"') < page(doc).indexOf('aria-label="Grain"'));
+  });
+
+  test(`${label}: Month grain: a button per month, the three-month key, a partial key only when there is a partial month`, () => {
+    const html = page(doc, { grain: "month" });
+    const b = pipelineBuild(doc, { grain: "month" });
+    const cols = [...html.matchAll(/<button type="button" class="vt-col[^"]*"[^>]*>/g)].map((m) => m[0]);
+    assert.equal(cols.length, b.columns.length);
+    assert.ok(cols.every((c) => c.includes('data-action="buildmonth"')));
+    const [chart] = cards(html);
+    assert.ok(chart.includes("Three-month average") && !chart.includes("Four-week average") && !chart.includes("ov-sw cut"));
+    assert.ok(chart.includes("Last 3 complete months") && chart.includes("Against prior 3 months"));
+    assert.ok(chart.includes('<span class="vt-asof">Feb 2025</span>'));
+  });
+
+  test(`${label}: a selected month presses its column, narrows the deals, and can be cleared`, () => {
+    const pick = pipelineBuild(doc, { grain: "month" }).columns[2];
+    const html = page(doc, { grain: "month", month: pick.key });
+    assert.equal([...html.matchAll(/class="vt-col[^"]*"[^>]*aria-pressed="true"/g)].length, 1);
+    assert.ok(html.includes(`data-value="${pick.key}" data-key="buildmonth:${pick.key}" aria-pressed="true"`));
+    const deals = cards(html)[DEALS];
+    assert.ok(deals.includes("April 2025 · every outcome"));
+    assert.match(deals, /<button type="button" class="tool dashed" data-action="buildmonth" data-value="" data-key="buildmonth:clear">Clear month<\/button>/);
+    assert.equal([...deals.matchAll(/data-deal-row="/g)].length, Math.min(pick.count, 100));
+  });
+}
+
+test("a partial month is keyed in the legend and its column is muted", () => {
+  const doc = structuredClone(docs[0].doc);
+  Object.assign(doc.history.monthly.at(-1), { days: 20, end: "2025-07-20" });
+  const chart = cards(page(doc, { grain: "month" }))[0];
+  assert.ok(chart.includes("<i class=\"ov-sw cut\"></i>Partial month"));
+  assert.equal([...chart.matchAll(/class="vt-col muted"/g)].length, 1);
+});
+
+for (const { label, doc } of docs) {
+  test(`${label}: the Creation pace card sits under the chart: a row per month, modeled creation by that name, counts only`, () => {
+    const html = page(doc);
+    const [, pace] = cards(html);
+    const p = creationPace(doc);
+    assert.match(pace, /<h2>Creation pace<\/h2><span class="ov-sub">Opportunities created by month against modeled creation<\/span>/);
+    assert.equal([...pace.matchAll(/<div class="od-row cp/g)].length, p.rows.length + 1);
+    assert.ok(pace.includes("Modeled creation") && !/\b(Plan|Target)\b/.test(pace.replace(/<[^>]+>/g, " ")));
+    assert.ok(pace.includes('<div class="ov-sub">Counts only. The plan models no creation dollars.</div>'));
+    const first = p.rows[0];
+    assert.ok(pace.includes(`<b class="od-val">${first.created}</b><span class="od-diff ${first.tone === "neutral" ? "" : first.tone}">${first.diffText} · ${first.modeledText}</span>`));
+    assert.ok(pace.includes(p.total.label));
+    assert.ok(html.indexOf("<h2>Pipeline created</h2>") < html.indexOf("<h2>Creation pace</h2>") && html.indexOf("<h2>Creation pace</h2>") < html.indexOf("<h2>Created deals</h2>"));
+  });
+
+  test(`${label}: the Creation pace card is the same in both grains`, () => {
+    assert.equal(cards(page(doc))[PACE], cards(page(doc, { grain: "month" }))[PACE]);
+  });
+}
+
+test("a partial month's pace row is muted, hatched and has no difference; a document with no Funnel has no card", () => {
+  const doc = structuredClone(docs[0].doc);
+  Object.assign(doc.history.monthly.at(-1), { days: 20, end: "2025-07-20" });
+  const pace = cards(page(doc))[PACE];
+  assert.equal([...pace.matchAll(/class="od-row cp muted"/g)].length, 1);
+  assert.match(pace, /<i class="od-fill fc"/);
+  assert.ok(!cards(page({ ...docs[0].doc, funnel: undefined })).some((c) => c.includes("Creation pace")));
+});
+
+for (const { label, doc } of docs) {
+  test(`${label}: the Basis toggle is Created | Reached Evaluation, Created pressed at rest`, () => {
+    const group = (html) => html.match(/<div class="period mc-mode" role="group" aria-label="Basis">([\s\S]*?)<\/div>/)[1];
+    assert.match(group(page(doc)), /^<button type="button" data-action="buildbasis" data-value="created" data-key="buildbasis:created" aria-pressed="true">Created<\/button><button type="button" data-action="buildbasis" data-value="evaluation" data-key="buildbasis:evaluation" aria-pressed="false">Reached Evaluation<\/button>$/);
+    assert.match(group(page(doc, { basis: "evaluation" })), /data-value="evaluation"[^>]*aria-pressed="true"/);
+  });
+
+  test(`${label}: Reached Evaluation: the chart and the deals card say so, and no plan is mentioned`, () => {
+    const html = page(doc, { basis: "evaluation" });
+    const [chart, , deals] = cards(html);
+    assert.match(chart, /<h2>Pipeline reaching Evaluation<\/h2><span class="ov-sub">Amount at Evaluation, by week reached Evaluation<\/span>/);
+    assert.ok(chart.includes("No plan models Evaluation."));
+    assert.match(deals, /<h2>Deals reaching Evaluation<\/h2>/);
+    assert.ok(deals.includes("Amount at Evaluation"));
+    const b = pipelineBuild(doc, { basis: "evaluation" });
+    assert.equal([...chart.matchAll(/<button type="button" class="vt-col/g)].length, b.columns.length);
+    const pick = b.columns[3];
+    const sel = cards(page(doc, { basis: "evaluation", week: pick.week }))[2];
+    assert.equal([...sel.matchAll(/data-deal-row="/g)].length, Math.min(pick.count, 100));
+  });
+}

@@ -310,3 +310,38 @@ test("Build keeps segment, source, status and amount filters, and drops months a
   const open = switchTab({ ...build, measure: "count", week: "20250630" }, "open");
   assert.deepEqual([open.measure, open.week], ["dollars", null]); // build state belongs to the tab: the hash would not keep it
 });
+
+test("Month grain: grain-month is a word, a selected month is month-YYYYMM, and week is the default and writes nothing", () => {
+  const b = emptyDeals();
+  assert.deepEqual([b.grain, b.month], ["week", null]);
+  assert.deepEqual(encodeDeals({ ...b, grain: "month" }), ["build", "grain", "month"]);
+  assert.deepEqual(encodeDeals({ ...b, grain: "month", month: "202504" }), ["build", "grain", "month", "month", "202504"]);
+  assert.deepEqual(encodeDeals({ ...b, grain: "week", week: "20250630" }), ["build", "week", "20250630"]);
+  const all = { ...b, measure: "count", grain: "month", month: "202504", filters: withF({ source: ["paid"] }) };
+  assert.equal(encodeDeals(all).join("-"), "build-measure-count-grain-month-month-202504-source-paid");
+  assert.deepEqual(decodeDeals(encodeDeals(all)), all);
+});
+
+test("Month grain: a month word names the Build tab and the grain; junk falls back; a week does not travel into months", () => {
+  const m = decodeDeals(["month", "202504"]);
+  assert.deepEqual([m.tab, m.grain, m.month], ["build", "month", "202504"]);
+  const junk = decodeDeals("grain-yearly-month-xx".split("-"));
+  assert.deepEqual([junk.tab, junk.grain, junk.month], ["build", "week", null]);
+  const both = decodeDeals("grain-month-week-20250630".split("-"));
+  assert.deepEqual(encodeDeals(both), ["build", "grain", "month"]);
+  assert.deepEqual(decodeDeals("grain-month-source-paid".split("-")).filters.source, ["paid"]);
+  assert.deepEqual(encodeDeals(switchTab({ ...emptyDeals(), grain: "month", month: "202504" }, "open")), ["open"]);
+});
+
+test("Basis: basis-evaluation is a word, created is the default and writes nothing", () => {
+  const b = emptyDeals();
+  assert.equal(b.basis, "created");
+  assert.deepEqual(encodeDeals({ ...b, basis: "evaluation" }), ["build", "basis", "evaluation"]);
+  const all = { ...b, measure: "count", stack: "source", basis: "evaluation", grain: "month", month: "202504" };
+  assert.equal(encodeDeals(all).join("-"), "build-measure-count-stack-source-basis-evaluation-grain-month-month-202504");
+  assert.deepEqual(decodeDeals(encodeDeals(all)), all);
+  const m = decodeDeals(["basis", "evaluation"]);
+  assert.deepEqual([m.tab, m.basis], ["build", "evaluation"]);
+  assert.equal(decodeDeals("basis-nope".split("-")).basis, "created");
+  assert.equal(switchTab({ ...b, basis: "evaluation" }, "open").basis, "created");
+});

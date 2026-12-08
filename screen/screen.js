@@ -399,6 +399,15 @@ function leaveDeal() {
   ui.from = null;
 }
 
+/** A click on a Build column (again, or Clear, lists the whole range): select its week or month, and keep the focus on it. */
+function pickPeriod(el, field) {
+  const was = state.deals[field];
+  const value = el.dataset.value && el.dataset.value !== was ? el.dataset.value : null;
+  ui.table = { ...ui.table, all: false };
+  go({ deals: { ...state.deals, [field]: value } });
+  $app.querySelector(`[data-key="build${field}:${value ?? was}"]`)?.focus();
+}
+
 const actions = {
   lane: (el) => go({ lanes: toggleLane(grid, state.lanes, el.dataset.id) }),
   expandall: () => go({ lanes: expandAll(grid) }),
@@ -551,13 +560,10 @@ const actions = {
   // the Build tab: what the chart plots, what it stacks by, and the week whose deals the table below lists (again, or Clear week, lists the whole range)
   buildmeasure: (el) => go({ deals: { ...state.deals, measure: el.dataset.value } }),
   buildstack: (el) => go({ deals: { ...state.deals, stack: el.dataset.value } }),
-  buildweek(el) {
-    const was = state.deals.week;
-    const week = el.dataset.value && el.dataset.value !== was ? el.dataset.value : null;
-    ui.table = { ...ui.table, all: false };
-    go({ deals: { ...state.deals, week } });
-    $app.querySelector(`[data-key="buildweek:${week ?? was}"]`)?.focus();
-  },
+  buildbasis: (el) => go({ deals: { ...state.deals, basis: el.dataset.value, week: null, month: null } }),
+  buildgrain: (el) => go({ deals: { ...state.deals, grain: el.dataset.value, week: null, month: null } }), // another grain's columns are not the selected one's
+  buildweek: (el) => pickPeriod(el, "week"),
+  buildmonth: (el) => pickPeriod(el, "month"),
   // the lane drawer's deals: Open, Won or Lost, held by the drawer and not the hash
   lanedeals(el) {
     ui.laneDeals = el.dataset.value;
