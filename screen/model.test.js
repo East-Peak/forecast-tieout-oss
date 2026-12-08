@@ -221,15 +221,15 @@ test("barSegments drops a part that is not available and flags it", () => {
 
 // ---- segment detail ---------------------------------------------------------------------------
 
-test("segment detail: four parts in the design's order with the gap total", () => {
+test("segment detail: four parts in calculation order with the gap total", () => {
   const d = segmentDetail(doc, "Enterprise");
   assert.deepEqual(
     d.parts.map((p) => p.key),
     [
       "plan_never_tied",
       "state_against_phasing",
-      "assumptions_not_holding",
       "evidence_refresh_of_unstated_inputs",
+      "assumptions_not_holding",
     ],
   );
   assert.deepEqual([...PARTS].sort(), d.parts.map((p) => p.key).sort());
@@ -530,22 +530,32 @@ test("a plan that does not tie says by how much, in total and in the focus segme
   d.grid.Enterprise.plan_implied_cents = 291_000_000;
   assert.equal(
     buildView(d).title,
-    "Implied plan is $0.26M below plan overall, and $2.09M short in Enterprise.",
+    "Modeled plan is $0.26M below target overall, and $2.09M short in Enterprise.",
   );
   d.grid.Enterprise.plan_implied_cents = 520_000_000;
   assert.equal(
     buildView(d).title,
-    "Implied plan is $0.26M below plan overall, and run $0.20M above it in Enterprise.",
+    "Modeled plan is $0.26M below target overall, and run $0.20M above it in Enterprise.",
   );
   d.grid.Total.plan_implied_cents = 1_050_000_000;
   delete d.meta.focus_segment;
-  assert.equal(buildView(d).title, "Implied plan is $0.50M above plan overall.");
+  assert.equal(buildView(d).title, "Modeled plan is $0.50M above target overall.");
+});
+
+test("the headline sentence for a plan that does not tie speaks of the target and the modeled plan", () => {
+  const d = clone();
+  const whyOf = (parts) => {
+    d.bridge.Enterprise.parts = { plan_never_tied: 0, state_against_phasing: 0, evidence_refresh_of_unstated_inputs: 0, assumptions_not_holding: 0, ...parts };
+    return row(buildView(d), "Enterprise").why;
+  };
+  assert.equal(whyOf({ plan_never_tied: 100_000_00 }), "Target exceeded modeled plan by $0.10M at freeze");
+  assert.equal(whyOf({ plan_never_tied: -100_000_00 }), "Target was $0.10M below modeled plan at freeze");
 });
 
 test("the demo company's title", () => {
   assert.equal(
     buildView(doc).title,
-    "Implied plan is $0.26M below plan overall, and $2.09M short in Enterprise.",
+    "Modeled plan is $0.26M below target overall, and $2.09M short in Enterprise.",
   );
 });
 

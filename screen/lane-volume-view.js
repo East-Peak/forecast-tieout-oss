@@ -106,7 +106,7 @@ export function sourceVolumeHtml(v, stageId) {
       return r.target ? laneButton(r.target, stageId, `vrow ${r.tone}`, inner) : `<div class="vrow ${r.tone}">${inner}</div>`;
     })
     .join("");
-  const legend = `<div class="vlegend"><span><i class="sw vkey solid"></i>actual</span><span><i class="sw vkey hatch"></i>remaining forecast</span><span><i class="sw vkey behind"></i>5% or more below plan</span><span><i class="vkey plan"></i>${v.implied ? "implied plan" : "plan"}</span></div>`;
+  const legend = `<div class="vlegend"><span><i class="sw vkey solid"></i>actual</span><span><i class="sw vkey hatch"></i>remaining forecast</span><span><i class="sw vkey behind"></i>5% or more below plan</span><span><i class="vkey plan"></i>${v.implied ? "modeled plan" : "plan"}</span></div>`;
   return `<div class="lvsec srcvol"><div class="lvhead"><h3>${esc(v.title)}</h3></div>
     <div class="vhead"><span></span><span></span><span>${esc(v.headers[0])}</span><span>${esc(v.headers[1])}</span></div>${rows}${legend}</div>`;
 }

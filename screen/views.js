@@ -71,7 +71,7 @@ function renderExpansion(doc, v, r, footer = "") {
     </div>
     <div class="items">
       <div class="cols thead"><h3>Assumptions</h3><span class="r">Plan</span><span class="r">Evidence</span>
-        <span class="rng"><span>Below plan</span><span>Above plan</span></span><span class="r">Annual impact</span></div>
+        <span class="rng"><span>Below plan</span><span>Above plan</span></span><span class="r" title="One input changed at a time. Ranges do not add up to the walk.">What-if impact</span></div>
       ${overall}${items}${smaller}
     </div>
     ${footer ? `<div class="cfoot">${footer}</div>` : ""}

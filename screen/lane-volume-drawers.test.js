@@ -183,7 +183,7 @@ const todate = resolvePeriod(funnel.window, "todate");
 test("bookings on the total row: a row per source, the biggest forecast first, each on one shared scale", () => {
   const v = sourceVolume(funnel, rowIn("segment", "total"), BOOKINGS, full);
   assert.equal(v.title, "Bookings by source");
-  assert.deepEqual(v.headers, ["Full-year forecast", "vs implied plan"]);
+  assert.deepEqual(v.headers, ["Full-year forecast", "vs modeled plan"]);
   assert.equal(v.implied, true);
   assert.deepEqual(v.rows.map((r) => r.name), ["Paid", "Events", "BDR Outbound", "Inbound", "ABM", "AE Self-Sourced", "Partner", "No source recorded"]);
   const src = funnel.rows.filter((r) => r.hierarchy === "source-segment" && r.level === "source");
@@ -231,7 +231,7 @@ test("a segment row's sources come from the segment-first hierarchy", () => {
 
 test("year to date: the actual against the plan to date, nothing hatched, the header says so", () => {
   const v = sourceVolume(funnel, rowIn("segment", "total"), BOOKINGS, todate);
-  assert.deepEqual(v.headers, ["Actual to date", "vs implied plan"]);
+  assert.deepEqual(v.headers, ["Actual to date", "vs modeled plan"]);
   for (const r of v.rows) {
     assert.equal(r.bar.hatch, 0);
     assert.equal(r.forecast, r.actual);
@@ -271,8 +271,8 @@ test("the bookings drawer for the total row shows the section: bars as one clipp
   assert.ok(model.bySource);
   const text = visibleBlocks(html).join(" | ");
   assert.match(text, /Bookings by source/);
-  assert.match(text, /Full-year forecast \| vs implied plan/);
-  assert.match(text, /actual \| remaining forecast \| 5% or more below plan \| implied plan/);
+  assert.match(text, /Full-year forecast \| vs modeled plan/);
+  assert.match(text, /actual \| remaining forecast \| 5% or more below plan \| modeled plan/);
   assert.equal([...html.matchAll(/class="vrow /g)].length, 8);
   assert.equal([...html.matchAll(/class="vfill"/g)].length, 8);
   assert.equal([...html.matchAll(/class="vplan"/g)].length, 8);
@@ -330,7 +330,7 @@ test("a plan that is not implied is called a plan, and the legend says which", (
   assert.equal(v.implied, false);
   assert.deepEqual(v.headers, ["Full-year forecast", "vs plan"]);
   assert.match(sourceVolumeHtml(v, "bookings"), /<\/i>plan<\/span>/);
-  assert.match(sourceVolumeHtml(sourceVolume(funnel, rowIn("segment", "total"), BOOKINGS, full), "bookings"), /<\/i>implied plan<\/span>/);
+  assert.match(sourceVolumeHtml(sourceVolume(funnel, rowIn("segment", "total"), BOOKINGS, full), "bookings"), /<\/i>modeled plan<\/span>/);
 });
 
 test("under page filters the source rows are the selection's own: they add up to the drawer's figures", () => {

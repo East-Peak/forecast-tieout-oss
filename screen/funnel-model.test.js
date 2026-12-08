@@ -228,7 +228,7 @@ test("a plain cell's drawer: its path, its figures, what the plan's own inputs i
   assert.deepEqual(d.boxes, [
     { label: "Actual to date", text: "$773K" },
     { label: "Annual forecast", text: "$1.46M" },
-    { label: "Implied plan", text: "$1.86M" },
+    { label: "Modeled plan", text: "$1.86M" },
   ]);
   assert.deepEqual(d.notes, []);
   assert.equal(d.line, undefined);

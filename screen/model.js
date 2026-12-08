@@ -4,18 +4,12 @@ import { BANDS, bandOf, slug, normalizeFilters, filterRows, filterBar } from "./
 const MINUS = "−";
 const NA = "not available";
 
-// The bar's stacking order, outward from zero. The list below the bar reads in LIST_ORDER.
+// The calculation order of the four parts: the bar stacks them outward from zero in this order, and the walk below it reads the same way.
 export const PARTS = [
   "plan_never_tied",
   "state_against_phasing",
   "evidence_refresh_of_unstated_inputs",
   "assumptions_not_holding",
-];
-const LIST_ORDER = [
-  "plan_never_tied",
-  "state_against_phasing",
-  "assumptions_not_holding",
-  "evidence_refresh_of_unstated_inputs",
 ];
 export const PART_COLORS = {
   plan_never_tied: "#1f2328",
@@ -565,20 +559,20 @@ function partRows(doc, name) {
   const largest = [...items].sort((x, y) => extent(rangeView(y)) - extent(rangeView(x)))[0];
   const touching = `${items.length} touch ${name === "Total" ? "the plan" : first}`;
   const notes = {
-    plan_never_tied: `Plan ${fmtMillions(b.runs.A)}; implied plan ${fmtMillions(b.runs.B)}.`,
+    plan_never_tied: `Target ${fmtMillions(b.runs.A)}; modeled plan ${fmtMillions(b.runs.B)} at freeze.`,
     state_against_phasing: `${fmtMillions(g.closed_to_date_cents)} bookings; ${g.open_deal_count} open deals, ${
       isStatus(g.open_amount_cents) ? "amount unavailable" : `${fmtMillions(g.open_amount_cents)} listed`
     }.`,
     assumptions_not_holding: `${touching}.${largest ? ` ${metricLabel(largest.metric)} is the largest.` : ""}`,
-    evidence_refresh_of_unstated_inputs: "",
+    evidence_refresh_of_unstated_inputs: "Inputs the plan left open, updated to today's evidence.",
   };
   const titles = {
-    plan_never_tied: "Plan mismatch",
-    state_against_phasing: "Deal performance",
-    assumptions_not_holding: "Assumption changes",
-    evidence_refresh_of_unstated_inputs: `Refresh since ${MONTH_FULL[Number(doc.meta.freeze_date.slice(5, 7)) - 1]}`,
+    plan_never_tied: "Modeled plan vs target",
+    state_against_phasing: "Results & pipeline",
+    assumptions_not_holding: "Plan assumptions vs evidence",
+    evidence_refresh_of_unstated_inputs: "Estimates outside the plan",
   };
-  return LIST_ORDER.map((key) => {
+  return PARTS.map((key) => {
     const part = b.parts[key];
     const cents = centsOf(part) === null ? null : variance(centsOf(part));
     return {
@@ -660,7 +654,6 @@ export function gapSteps(doc, name) {
   return { steps: steps.map(place), total: place(total), zero: at(0) };
 }
 
-const MONTH_FULL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 // ---- overall rows: the plan's own targets for a name, above the lane rows -------------------------------
 
@@ -1163,7 +1156,7 @@ function compositionView(doc, name) {
   return { parts, total: { cents: total, text: fmtMillions(total) }, forecast: { cents: f, text: fmtMillions(f) } };
 }
 
-const CELL_TITLES = { target: "Plan", plan: "Implied plan", closed: "Bookings to date", forecast: "Forecast" };
+const CELL_TITLES = { target: "Plan", plan: "Modeled plan", closed: "Bookings to date", forecast: "Forecast" };
 
 /** What opens behind a grid cell, or null for the gap cell, which opens the row instead. */
 export function cellDrawer(doc, name, cell, { active = null, segmentColumn = false, sources = null, segments = null, crumb = null } = {}) {
@@ -1180,8 +1173,8 @@ export function cellDrawer(doc, name, cell, { active = null, segmentColumn = fal
   const what = cell === "forecast" ? activeScenario(doc, active) : null;
   const forecast = what ? fig("Forecast", what.sc.forecast_cents[name], g.forecast_cents) : fig("Forecast", g.forecast_cents);
   const totals = {
-    target: [fig("Plan", g.target_cents), fig("Implied plan", g.plan_implied_cents)],
-    plan: [fig("Plan", g.target_cents), fig("Implied plan", g.plan_implied_cents)],
+    target: [fig("Plan", g.target_cents), fig("Modeled plan", g.plan_implied_cents)],
+    plan: [fig("Plan", g.target_cents), fig("Modeled plan", g.plan_implied_cents)],
     closed: [fig("Bookings to date", g.closed_to_date_cents), fig("Plan to date", closedTarget)],
     forecast: [forecast, fig("Plan", g.target_cents)],
   }[cell];
@@ -1901,7 +1894,7 @@ function whySentence(parts) {
   const x = fmtMillions(Math.abs(cents));
   const up = cents > 0;
   return {
-    plan_never_tied: up ? `Plan exceeded implied plan by ${x} at freeze` : `Plan was ${x} below implied plan at freeze`,
+    plan_never_tied: up ? `Target exceeded modeled plan by ${x} at freeze` : `Target was ${x} below modeled plan at freeze`,
     state_against_phasing: `Mostly deals: ${x} ${up ? "behind" : "ahead"} on closed and open business`,
     assumptions_not_holding: `Mostly assumptions: ${x} ${up ? "not holding" : "holding better than planned"}`,
     evidence_refresh_of_unstated_inputs: `Mostly the model refresh: ${x} ${up ? "against" : "in favor of"} the plan`,
@@ -1917,8 +1910,8 @@ function titleOf(doc) {
   const x = (row) => fmtMillions(Math.abs(short(row)));
   const whole =
     short(total) > 0
-      ? `Implied plan is ${x(total)} below plan overall`
-      : `Implied plan is ${x(total)} above plan overall`;
+      ? `Modeled plan is ${x(total)} below target overall`
+      : `Modeled plan is ${x(total)} above target overall`;
   if (!focus) return `${whole}.`;
   const seg = doc.grid[focus];
   const under = short(seg) > 0;

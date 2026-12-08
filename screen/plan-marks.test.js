@@ -69,6 +69,73 @@ test("gap bridge page: one row per step and the net row, no sentences under the 
   assert.match(html, /Gap to plan/);
 });
 
+// ---- the walk's labels, order and notes -------------------------------------------------------------
+
+const CALC_ORDER = ["plan_never_tied", "state_against_phasing", "evidence_refresh_of_unstated_inputs", "assumptions_not_holding"];
+const TITLES = {
+  plan_never_tied: "Modeled plan vs target",
+  state_against_phasing: "Results & pipeline",
+  evidence_refresh_of_unstated_inputs: "Estimates outside the plan",
+  assumptions_not_holding: "Plan assumptions vs evidence",
+};
+
+test("walk rows: calculation order and the operator titles, in the detail card and in the gap steps", () => {
+  for (const { doc } of docs) {
+    for (const name of Object.keys(doc.grid)) {
+      const d = segmentDetail(doc, name);
+      assert.deepEqual(d.parts.map((p) => p.key), CALC_ORDER);
+      assert.deepEqual(d.parts.map((p) => p.title), CALC_ORDER.map((k) => TITLES[k]));
+      for (const s of gapSteps(doc, name).steps) assert.equal(s.label, TITLES[s.id]);
+    }
+  }
+});
+
+test("walk rows: the running totals follow the calculation order", () => {
+  const doc = docs[0].doc;
+  const d = segmentDetail(doc, "Enterprise");
+  const g = gapSteps(doc, "Enterprise");
+  const expected = CALC_ORDER.filter((k) => d.parts.find((p) => p.key === k).cents);
+  assert.deepEqual(g.steps.map((s) => s.id), expected);
+  let run = 0;
+  for (const s of g.steps) {
+    assert.equal(s.from, run);
+    run += d.parts.find((p) => p.key === s.id).cents;
+    assert.equal(s.to, run);
+  }
+});
+
+test("walk rows: the target-versus-modeled-plan note, the refresh note, both within 60 characters on every company", () => {
+  for (const { label, doc } of docs) {
+    for (const name of Object.keys(doc.grid)) {
+      const d = segmentDetail(doc, name);
+      const note = (k) => d.parts.find((p) => p.key === k).note;
+      assert.match(note("plan_never_tied"), /^Target \$[\d.,]+[MK]?; modeled plan \$[\d.,]+[MK]? at freeze\.$/, `${label} ${name}`);
+      assert.equal(note("evidence_refresh_of_unstated_inputs"), "Inputs the plan left open, updated to today's evidence.");
+      for (const k of ["plan_never_tied", "evidence_refresh_of_unstated_inputs"]) assert.ok(note(k).length <= 60, `${label} ${name} ${k}: ${note(k)}`);
+    }
+  }
+});
+
+test("walk rows: the rendered row labels escape the ampersand, and the refresh row no longer names a month", () => {
+  const doc = docs[0].doc;
+  ui.segment = "Enterprise";
+  ui.active = null;
+  const html = assumptionsHtml(doc);
+  assert.match(html, /Results &amp; pipeline/);
+  assert.doesNotMatch(html, /Results & pipeline/);
+  assert.match(html, /Estimates outside the plan/);
+  assert.doesNotMatch(html, /Refresh since/);
+});
+
+test("assumptions table: the impact column is the what-if impact, and says it is one input at a time", () => {
+  const doc = docs[0].doc;
+  ui.segment = "Enterprise";
+  ui.active = null;
+  const html = assumptionsHtml(doc);
+  assert.match(html, /<span class="r" title="One input changed at a time\. Ranges do not add up to the walk\.">What-if impact<\/span>/);
+  assert.doesNotMatch(html, /Annual impact/);
+});
+
 // ---- scenario sensitivity as three dots ------------------------------------------------------------
 
 const dotsOf = (best, least, most) => firmnessDots(firmnessTriple({ best, borrow_least: least, borrow_most: most }).rows);

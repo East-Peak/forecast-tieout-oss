@@ -77,7 +77,7 @@ export function sourceVolume(funnel, row, stage, period, filters = {}) {
   return {
     title: `${stage.label} by source`,
     implied,
-    headers: [headerFor(period), implied ? "vs implied plan" : "vs plan"],
+    headers: [headerFor(period), implied ? "vs modeled plan" : "vs plan"],
     scale,
     rows,
     tie: {

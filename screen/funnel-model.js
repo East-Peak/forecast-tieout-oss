@@ -553,7 +553,7 @@ export function figuresDrawer(funnel, row, stage, period, { counts = true } = {}
   const plan = pv.plan;
   const implied = cell.plan_basis === "implied" && plan !== null;
   const when = sub ? ` ${p.short}` : "";
-  const planLabel = implied ? (toDate ? "Implied plan YTD" : "Implied plan") : toDate ? "Plan to date" : sub ? "Plan" : "Annual plan";
+  const planLabel = implied ? (toDate ? "Modeled plan YTD" : "Modeled plan") : toDate ? "Plan to date" : sub ? "Plan" : "Annual plan";
   const value = isModeled(stage) ? figureOf(cell, stage) : pv.value;
   const forecast = pv.forecast ?? (sub ? null : cell.forecast);
   const boxes = [
