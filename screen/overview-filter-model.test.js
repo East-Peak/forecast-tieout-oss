@@ -132,3 +132,11 @@ for (const name of NAMES) {
     }
   });
 }
+
+test("a plan to date of less than one deal is said as that, with no percent against it", () => {
+  const o = filteredOverview(doc, { segment: ["Enterprise"], source: ["AE Self-Sourced"] });
+  const won = tile(o, "won");
+  assert.equal(won.note, "Modeled plan to date under 1");
+  assert.equal(won.delta, "");
+  assert.equal(won.tone, "neutral");
+});

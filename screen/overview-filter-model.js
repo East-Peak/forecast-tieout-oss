@@ -55,7 +55,8 @@ export function filteredOverview(doc, filters) {
   const text = kind === "none" ? `${lead}. ${NO_PLAN}` : `${lead} vs ${fmtMillions(b.plan)} ${word}, ${standWords(vsPlan)}`;
   const ofForecast = open && b.forecast > 0 ? `${Math.round((b.actual / b.forecast) * 100)}% of forecast` : "";
   const won = cells.won_deals;
-  const wonStanding = kind === "none" || !isNumber(won.actual) ? null : standing(won.actual, won.plan_to_date);
+  const sliver = isNumber(won.plan_to_date) && won.plan_to_date > 0 && Math.round(won.plan_to_date) === 0; // a plan of less than one deal: no percent stands on it
+  const wonStanding = kind === "none" || !isNumber(won.actual) || sliver ? null : standing(won.actual, won.plan_to_date);
   const planTile =
     kind === "none"
       ? { value: "None", note: NO_PLAN, label: "Plan" }
@@ -64,7 +65,7 @@ export function filteredOverview(doc, filters) {
     { id: "booked", label: "Booked to date", value: fmtMillions(b.actual), delta: "", tone: "neutral", note: ofForecast },
     { id: "forecast", label: "Forecast, full year", value: open ? fmtMillions(b.forecast) : "None", delta: kind !== "none" && open ? delta(vsPlan, `vs ${word}`) : "", tone: kind !== "none" && open ? TONE[vsPlan.dir] : "neutral", note: kind === "none" ? NO_PLAN : `${kind === "modeled" ? "Modeled plan" : "Plan"} ${fmtMillions(b.plan)}` },
     { id: "plan", tone: "neutral", delta: "", ...planTile },
-    { id: "won", label: "Won deals to date", value: isNumber(won.actual) ? String(won.actual) : "None", delta: wonStanding ? delta(wonStanding, `vs ${kind === "modeled" ? "modeled plan" : "plan"} to date`, (n) => `${n > 0 ? "+" : "−"}${Math.abs(n)}`) : "", tone: wonStanding ? TONE[wonStanding.dir] : "neutral", note: isNumber(won.plan_to_date) && kind !== "none" ? `${kind === "modeled" ? "Modeled plan" : "Plan"} to date ${Math.round(won.plan_to_date)}` : "No plan to date" },
+    { id: "won", label: "Won deals to date", value: isNumber(won.actual) ? String(won.actual) : "None", delta: wonStanding ? delta(wonStanding, `vs ${kind === "modeled" ? "modeled plan" : "plan"} to date`, (n) => `${n > 0 ? "+" : "−"}${Math.abs(n)}`) : "", tone: wonStanding ? TONE[wonStanding.dir] : "neutral", note: isNumber(won.plan_to_date) && kind !== "none" ? `${kind === "modeled" ? "Modeled plan" : "Plan"} to date ${sliver ? "under 1" : Math.round(won.plan_to_date)}` : "No plan to date" },
   ];
   return {
     headline: { text, explanation: contribution(filters) },
