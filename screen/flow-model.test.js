@@ -3,6 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { docs } from "./drawer-sweep.js";
 import { opportunityFlow } from "./flow-model.js";
+import { laneKept } from "./filter-model.js";
+import { registryIndex } from "./registry-model.js";
 
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 const STAGES = ["Discovery", "Evaluation", "Proposal", "Negotiation"];
@@ -42,10 +44,48 @@ test("the first demo company's flow, figure by figure", () => {
   assert.deepEqual([f.won.count, f.lost.count, f.open.count, f.deleted.count], [153, 500, 151, 0]);
 });
 
-test("a deleted deal is its own exit at the stage it reached", () => {
+test("a deleted deal is its own exit at the stage it left from (here reopened to Evaluation, then deleted)", () => {
   const f = opportunityFlow(docs.find((d) => d.doc.deal_registry.deals.some((r) => r[2] === "deleted")).doc);
   assert.equal(f.deleted.count, 1);
-  assert.deepEqual(f.stages.map((s) => s.deleted.count), [0, 0, 1, 0]);
+  assert.deepEqual(f.stages.map((s) => s.deleted.count), [0, 1, 0, 0]);
+});
+
+// A deal sits at the stage it left from, worked out here straight from the registry rows, apart from the model.
+function expectedStages(doc) {
+  const r = doc.deal_registry;
+  const c = Object.fromEntries(r.columns.map((x, i) => [x, i]));
+  const { start, as_of: end } = doc.history.window;
+  const fig = STAGES.map(() => ({ reached: 0, open: 0, lost: 0, deleted: 0 }));
+  for (const row of r.deals) {
+    if (row[c.created] < start || row[c.created] > end) continue;
+    const status = row[c.status];
+    const openImages = [...row[c.images]].sort((a, b) => (a[0] < b[0] ? -1 : 1)).filter((i) => STAGES.includes(i[2]));
+    const at = status === "won" ? 3 : status === "open" ? STAGES.indexOf(row[c.stage]) : openImages.length ? STAGES.indexOf(openImages.at(-1)[2]) : 0;
+    for (let i = 0; i <= at; i++) fig[i].reached++;
+    if (status !== "won") fig[at][status]++;
+  }
+  return fig.map((s) => [s.reached, s.open, s.lost, s.deleted]);
+}
+
+for (const { label, doc } of docs) {
+  test(`${label}: each stage's figures match an independent count from the registry, deals at the stage they left from`, () => {
+    const f = opportunityFlow(doc);
+    assert.deepEqual(f.stages.map((s) => [s.reached.count, s.open.count, s.lost.count, s.deleted.count]), expectedStages(doc));
+  });
+}
+
+test("a deal that went Discovery, Negotiation, back to Discovery, then lost, is lost in Discovery", () => {
+  const doc = structuredClone(docs[0].doc);
+  const c = Object.fromEntries(doc.deal_registry.columns.map((x, i) => [x, i]));
+  const { start, as_of: end } = doc.history.window;
+  const row = doc.deal_registry.deals.find((r) => r[c.status] === "lost" && r[c.created] >= start && r[c.created] <= end && r[c.images].length === 2);
+  const [first, last] = row[c.images];
+  const at = (stage, day) => [`2025-03-${day}T10:00:00`, first[1], stage, first[3], first[4]];
+  row[c.images] = [at("Discovery", "01"), at("Evaluation", "02"), at("Proposal", "03"), at("Negotiation", "04"), at("Discovery", "05"), [`2025-03-06T10:00:00`, last[1], "Closed Lost", last[3], last[4]]];
+  const before = opportunityFlow(docs[0].doc);
+  const after = opportunityFlow(doc);
+  assert.deepEqual(after.stages.map((s) => [s.reached.count, s.open.count, s.lost.count, s.deleted.count]), expectedStages(doc));
+  assert.deepEqual(after.stages.map((s) => s.lost.count), before.stages.map((s) => s.lost.count));
 });
 
 // ---- the picture: nodes, ribbons, labels, figures and words ------------------------------------------------------
@@ -90,21 +130,27 @@ for (const { label, doc } of docs) {
     test(`${label}: ${measure}: every node and ribbon carries a tip with its count, dollars and share`, () => {
       const f = opportunityFlow(doc, { measure });
       for (const part of [...f.nodes.filter((n) => n.kind !== "stub"), ...f.ribbons]) {
-        assert.match(part.tip, /\d.* deals? · \$[\d.,]+[KM]? · \d+(\.\d)?% of /, part.id);
+        assert.match(part.tip, /\d.* deals? · \$[\d.,]+[KM]?( at creation)? · \d+(\.\d)?% of /, part.id);
       }
     });
   }
 }
 
-test("MQLs: the period's count, what became opportunities, and the rest as a dashed stub", () => {
+test("MQLs: the period's count beside the opportunities as a period ratio, and a dashed stub that names the count only", () => {
   const f = opportunityFlow(docs[0].doc);
-  assert.deepEqual(f.mql, { total: 2231, opportunities: 528, percent: 24, notConverted: 1703 });
+  assert.deepEqual(f.mql, { total: 2231, opportunities: 528, percent: 24 });
   const node = f.nodes.find((n) => n.id === "source:Marketing");
   assert.equal(node.kind, "mql");
   assert.ok(f.nodes.some((n) => n.kind === "stub"));
   const text = f.labels.filter((l) => l.column === 0).map((l) => l.text).join(" ");
-  assert.match(text, /MQLs 2,231 · 528 became opportunities \(24%\)/);
-  assert.match(text, /1,703 MQLs not converted not drawn to scale/);
+  assert.match(text, /MQLs 528 opportunities 24% of 2,231 in period/);
+  assert.match(text, /2,231 MQLs in period not drawn to scale/);
+  assert.deepEqual(f.labels.filter((l) => l.column === 0).map((l) => l.text).filter((t) => /MQL|opportunities|period|scale/.test(t)), ["2,231 MQLs in period", "not drawn to scale", "MQLs", "528 opportunities", "24% of 2,231 in period"]);
+  for (const measure of MODES) {
+    const g = opportunityFlow(docs[0].doc, { measure });
+    const words = [g.aria, ...g.method, ...g.labels.map((l) => l.text), ...g.nodes.map((n) => n.tip), ...g.ribbons.map((r) => r.tip)].join("\n");
+    assert.ok(!/became|converted|1,703/i.test(words), measure);
+  }
   assert.equal(f.sources[0].mql, true);
 });
 
@@ -162,6 +208,7 @@ test("the method says what an MQL figure is and is not", () => {
   assert.match(text, /MQL figure is the period's count/);
   assert.match(text, /marketing-sourced opportunities created over MQLs in the same window/);
   assert.match(text, /not linked/);
+  assert.match(text, /period ratio/);
 });
 
 test("open segments go to the open deals of that stage, the won node to won deals; lost and moved go nowhere", () => {
@@ -179,4 +226,47 @@ test("the links carry the page filter, so the Pipeline tab lists the deals the s
   const href = (id) => f.nodes.find((n) => n.id === id).href;
   assert.equal(href("stage:Proposal:open"), "deals-stage-proposal-filter-segment-smb");
   assert.equal(href("won"), "deals-won-filter-segment-smb");
+});
+
+// ---- the Pipeline link lists every open deal of the stage, including those created before the window ----------------
+
+const openInStage = (doc, stage, filters = {}) => {
+  const { byId, columns, lanes } = registryIndex(doc);
+  const at = Object.fromEntries(columns.map((c, i) => [c, i]));
+  return [...byId.values()].filter((r) => r[at.status] === "open" && r[at.stage] === stage && laneKept(r[at.lane_at_creation] == null ? null : lanes[r[at.lane_at_creation]], filters)).length;
+};
+
+for (const { label, doc } of docs) {
+  for (const filters of [{}, { segment: ["SMB"] }]) {
+    test(`${label}: ${JSON.stringify(filters)}: an open segment's count plus the deals created earlier is what the Pipeline tab lists, and the tip says so only when there are some`, () => {
+      const f = opportunityFlow(doc, { filters });
+      for (const s of f.stages) {
+        assert.equal(s.open.count + s.earlier, openInStage(doc, s.id, filters), s.id);
+        const node = f.nodes.find((n) => n.id === `stage:${s.id}:open`);
+        if (!s.open.count) continue;
+        const line = `Pipeline also lists ${s.earlier} created earlier`;
+        assert.equal(node.tip.endsWith(`\n${line}`), s.earlier > 0, s.id);
+        assert.equal(node.tip.includes("Pipeline also lists"), s.earlier > 0, s.id);
+      }
+    });
+  }
+}
+
+test("the deals created before the window that the Pipeline link also lists: none in the first document, one and two in the others", () => {
+  assert.deepEqual(docs.map((d) => sum(opportunityFlow(d.doc).stages.map((s) => s.earlier))), [0, 1, 2]);
+});
+
+test("the earlier deals' line is in the open segment's tip and aria text, and nowhere else", () => {
+  const f = opportunityFlow(docs[2].doc);
+  const tips = f.nodes.filter((n) => n.tip.includes("Pipeline also lists"));
+  assert.deepEqual(tips.map((n) => n.part), tips.map(() => "open"));
+});
+
+test("dollars: the subtitle says the amounts are at creation, and every dollar tip says so after the figure", () => {
+  const { doc } = docs[0];
+  assert.equal(opportunityFlow(doc).sub, "Opportunities created Feb 1 to Jul 31, 2025, by where they are today");
+  const d = opportunityFlow(doc, { measure: "dollars" });
+  assert.equal(d.sub, "Opportunities created Feb 1 to Jul 31, 2025, by where they are today \u00b7 amounts at creation");
+  for (const part of [...d.nodes.filter((n) => n.kind !== "stub"), ...d.ribbons]) assert.match(part.tip, /\$[\d.,]+[KM]? at creation/, part.id);
+  assert.ok(!opportunityFlow(doc).nodes.some((n) => /at creation/.test(n.tip)));
 });

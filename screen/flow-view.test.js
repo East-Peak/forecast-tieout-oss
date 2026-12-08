@@ -9,7 +9,8 @@ for (const { label, doc } of docs) {
   for (const measure of ["count", "dollars"]) {
     test(`${label}: ${measure}: one card, one labelled picture, only tokens for color`, () => {
       const html = flowHtml(doc, { measure, filters: {} });
-      assert.match(html, /^<div class="pb fl"><section class="ov-card pb-card fl-card"><div class="ov-head"><h2>Opportunity flow<\/h2><span class="ov-sub">Opportunities created Feb 1 to Jul 31, 2025, by where they are today<\/span>/);
+      const sub = `Opportunities created Feb 1 to Jul 31, 2025, by where they are today${measure === "dollars" ? " \u00b7 amounts at creation" : ""}`;
+      assert.ok(html.startsWith(`<div class="pb fl"><section class="ov-card pb-card fl-card"><div class="ov-head"><h2>Opportunity flow</h2><span class="ov-sub">${sub}</span>`));
       assert.equal(html.match(/<svg/g).length, 1);
       assert.match(html, /<svg[^>]*role="img" aria-label="Opportunity flow of [^"]+"/);
       assert.ok(!/#[0-9a-f]{3,8}\b/i.test(html.replace(/&#39;|&#\d+;/g, "")), "no hex colors");
@@ -59,4 +60,13 @@ test("a selection with no opportunities says so, and keeps the switch", () => {
   assert.ok(!html.includes("<svg"));
   assert.ok(html.includes("No opportunities created for this selection"));
   assert.ok(html.includes('data-action="flowmeasure"'));
+});
+
+test("an open segment's link reads its whole tip aloud, including the deals the Pipeline lists from before the window", () => {
+  const { doc } = docs[2];
+  const f = opportunityFlow(doc);
+  const html = unescape(flowHtml(doc, { measure: "count", filters: {} }));
+  const open = f.nodes.filter((n) => n.part === "open" && n.tip.includes("Pipeline also lists"));
+  assert.ok(open.length > 0);
+  for (const n of open) assert.ok(html.includes(`aria-label="${n.tip.replaceAll("\n", ". ")}"`), n.id);
 });

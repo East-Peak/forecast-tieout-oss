@@ -8,7 +8,6 @@ import { emptyDeals, emptyFilters, slug } from "./deals-model.js";
 import { encodeRoute } from "./route.js";
 
 export const STAGES = ["Discovery", "Evaluation", "Proposal", "Negotiation"];
-const WON_STAGE = "Closed Won";
 const NO_SOURCE = "No source recorded";
 
 const zero = () => ({ count: 0, cents: 0 });
@@ -17,30 +16,42 @@ const add = (cell, deal) => {
   cell.cents += deal.cents;
 };
 
-/** The furthest step a deal's images reach: 0..3 for the open stages, 4 for Closed Won. */
-const reach = (images) => images.reduce((far, i) => Math.max(far, [...STAGES, WON_STAGE].indexOf(i[2])), 0);
+/** The stage a deal left from: 4 (past Negotiation) if won, its stage today if open, else the last open stage in its time-ordered images (Discovery if none). */
+function leftFrom(status, stage, images) {
+  if (status === "won") return STAGES.length;
+  if (status === "open") return Math.max(0, STAGES.indexOf(stage));
+  const open = images.filter((i) => STAGES.includes(i[2])).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  return open.length ? STAGES.indexOf(open.at(-1)[2]) : 0;
+}
 
-/** The window's deals, each with its lane, the furthest step it reached, where it is today and its amount at creation. */
+/** The window's deals, each with its lane, the stage it left from (step), its status and its amount at creation; and the open deals created before the window, which the flow leaves out. */
 function cohort(doc) {
   const { columns, byId, lanes } = registryIndex(doc);
   const at = Object.fromEntries(columns.map((c, i) => [c, i]));
   const { start, as_of: end } = doc.history.window;
   const deals = [];
+  const earlier = [];
   for (const row of byId.values()) {
     const created = row[at.created];
-    if (created < start || created > end) continue;
+    if (created > end) continue;
     const images = row[at.images] ?? [];
     const lane = row[at.lane_at_creation] === null || row[at.lane_at_creation] === undefined ? null : lanes[row[at.lane_at_creation]];
-    deals.push({ id: row[0], lane, step: reach(images), status: row[at.status], cents: images[0]?.[3] ?? 0 });
+    if (created < start) {
+      if (row[at.status] === "open") earlier.push({ lane, step: leftFrom("open", row[at.stage], images) });
+      continue;
+    }
+    deals.push({ id: row[0], lane, step: leftFrom(row[at.status], row[at.stage], images), status: row[at.status], cents: images[0]?.[3] ?? 0 });
   }
-  return deals;
+  return { deals, earlier };
 }
 
 
 /** The window's counts: the sources in, each stage's split, and the outcomes, narrowed by the page's filters. */
 function tally(doc, filters) {
-  const deals = cohort(doc).filter((d) => laneKept(d.lane, filters));
-  const stages = STAGES.map((id) => ({ id, reached: zero(), moved: zero(), open: zero(), lost: zero(), deleted: zero() }));
+  const { deals: all, earlier } = cohort(doc);
+  const deals = all.filter((d) => laneKept(d.lane, filters));
+  const stages = STAGES.map((id) => ({ id, reached: zero(), moved: zero(), open: zero(), lost: zero(), deleted: zero(), earlier: 0 }));
+  for (const d of earlier) if (laneKept(d.lane, filters)) stages[d.step].earlier += 1;
   const out = { created: zero(), won: zero(), lost: zero(), open: zero(), deleted: zero() };
   const bySource = new Map();
   for (const d of deals) {
@@ -118,7 +129,7 @@ export function opportunityFlow(doc, { measure = "count", filters = {} } = {}) {
   const value = (cell) => cell[key];
   const show = (cell) => (dollars ? money(cell.cents) : int(cell.count));
   const tally1 = (cell) => (dollars ? money(cell.cents) : `${int(cell.count)} ${cell.count === 1 ? "deal" : "deals"}`);
-  const both = (cell) => `${int(cell.count)} ${cell.count === 1 ? "deal" : "deals"} · ${money(cell.cents)}`;
+  const both = (cell) => `${int(cell.count)} ${cell.count === 1 ? "deal" : "deals"} · ${money(cell.cents)}${dollars ? " at creation" : ""}`;
   const total = value(flow.created);
   const scale = total ? FULL / total : 0;
   const share = (cell, of) => `${pct(value(cell), value(of))}% of ${of.name}`;
@@ -131,7 +142,7 @@ export function opportunityFlow(doc, { measure = "count", filters = {} } = {}) {
     ? selectionCells(funnel, normalizeFilters(funnel, { ...have, source_group: ["Marketing"] })).mqls?.actual
     : null;
   const mql = marketing && typeof mqls === "number" && mqls > 0
-    ? { total: mqls, opportunities: marketing.count, percent: pct(marketing.count, mqls), notConverted: Math.max(0, mqls - marketing.count) }
+    ? { total: mqls, opportunities: marketing.count, percent: pct(marketing.count, mqls) }
     : null;
 
   const nodes = [];
@@ -152,14 +163,14 @@ export function opportunityFlow(doc, { measure = "count", filters = {} } = {}) {
     ribbons.push(ribbon(`ribbon:${id}`, { x: NODE, y0: y, y1: y + h }, { x: COLUMNS[0], y0: into, y1: into + h }, tone, tip));
     const lines = s.mql
       ? mql
-        ? [line("MQLs", "name"), line(`${int(mql.total)} · ${int(mql.opportunities)} became`), line(`opportunities (${mql.percent}%)`)]
+        ? [line("MQLs", "name"), line(`${int(mql.opportunities)} opportunities`), line(`${mql.percent}% of ${int(mql.total)} in period`)]
         : [line(`MQLs · ${show(s)} ${dollars ? "" : "opportunities"}`.trim(), "name")]
       : [line(`${name} · ${show(s)}`)];
     const centre = y + h / 2;
     blocks.push({ column: 0, x: 20, y: centre + 4 - ((lines.length - 1) * PITCH) / 2, lines });
-    if (s.mql && mql?.notConverted) {
+    if (s.mql && mql && mql.total > mql.opportunities) {
       nodes.push({ id: "stub:mqls", kind: "stub", x: 0, y: STUB.y, w: NODE, h: STUB.h, tone: "mkt", tip: "", href: null });
-      blocks.push({ column: 0, x: 20, y: 42, lines: [line(`${int(mql.notConverted)} MQLs not converted`, "muted"), line("not drawn to scale", "muted")] });
+      blocks.push({ column: 0, x: 20, y: 42, lines: [line(`${int(mql.total)} MQLs in period`, "muted"), line("not drawn to scale", "muted")] });
     }
     y += h + SOURCE_GAP;
     into += h;
@@ -182,7 +193,8 @@ export function opportunityFlow(doc, { measure = "count", filters = {} } = {}) {
       const h = value(cell) * scale;
       const inset = h > 2 && top > TOP ? SEGMENT_GAP : 0;
       const title = part === "moved" ? `Moved on from ${stage.id}` : text;
-      nodes.push({ id: `stage:${stage.id}:${part}`, kind: "segment", part, x, y: r2(top + inset), w: NODE, h: r2(h - inset), tone, tip: tipOf(title, cell, { ...at, name: `${int(at.count)} reached ${stage.id}` }), href: route ? encodeRoute({ view: "deals", period: "full", lanes: [], deals: { ...emptyDeals(), tab: "open", filters: { ...emptyFilters(), stage: [slug(stage.id)] } }, filters: have }, funnel) : null });
+      const pipeline = part === "open" && stage.earlier ? `\nPipeline also lists ${int(stage.earlier)} created earlier` : "";
+      nodes.push({ id: `stage:${stage.id}:${part}`, kind: "segment", part, x, y: r2(top + inset), w: NODE, h: r2(h - inset), tone, tip: tipOf(title, cell, { ...at, name: `${int(at.count)} reached ${stage.id}` }) + pipeline, href: route ? encodeRoute({ view: "deals", period: "full", lanes: [], deals: { ...emptyDeals(), tab: "open", filters: { ...emptyFilters(), stage: [slug(stage.id)] } }, filters: have }, funnel) : null });
       if (text) blocks.push({ column, x: x + 20, y: top + h / 2 + 4, lines: [line(`${text} · ${show(cell)}`, part === "open" ? "detail" : "muted")] });
       top += h;
     }
@@ -225,8 +237,8 @@ export function opportunityFlow(doc, { measure = "count", filters = {} } = {}) {
   const { start, as_of: end } = doc.history.window;
   const range = `${fmtDate(start)} to ${fmtDate(end, true)}`;
   const method = [
-    `Every opportunity created ${range}, from the deal registry. A deal's furthest stage is the highest in its recorded history, and it counts as having moved on from every stage before it. Amounts are those on each deal's first record.`,
-    `The MQL figure is the period's count and is not linked to opportunities lead by lead. The percent is marketing-sourced opportunities created over MQLs in the same window.`,
+    `Every opportunity created ${range}, from the deal registry. A deal sits at the stage it left from: its stage today if open, its last stage before closing if lost. It counts as having moved on from every stage before that. Amounts are those on each deal's first record.`,
+    `The MQL figure is the period's count and is not linked to opportunities lead by lead. The percent is a period ratio: marketing-sourced opportunities created over MQLs in the same window.`,
     ...(flow.deleted.count ? [`${int(flow.deleted.count)} deleted ${flow.deleted.count === 1 ? "deal is" : "deals are"} shown as their own exit at the stage reached.`] : []),
     "The page filters narrow the cohort before anything is counted.",
   ];
@@ -235,7 +247,7 @@ export function opportunityFlow(doc, { measure = "count", filters = {} } = {}) {
   return {
     ...flow, measure, key, scale, mql, nodes, ribbons, labels, tiles, takeaway, takeLead: lead, takeRest: rest, winsNote, method, aria,
     title: "Opportunity flow",
-    sub: `Opportunities created ${range}, by where they are today`,
+    sub: `Opportunities created ${range}, by where they are today${dollars ? " · amounts at creation" : ""}`,
     width: WIDTH, height,
     empty: flow.created.count === 0,
     legend: [

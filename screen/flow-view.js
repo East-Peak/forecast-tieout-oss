@@ -11,7 +11,7 @@ function nodeHtml(n) {
   const h = Math.max(n.h, SEEN);
   if (n.kind === "stub") return `<rect class="fl-stub" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="2"/>`;
   const rect = `<rect class="fl-n fl-${n.tone}" x="${n.x}" y="${n.y}" width="${n.w}" height="${h}"${n.tone === "open" ? "" : ' rx="2"'} data-tip="${esc(n.tip)}"/>`;
-  return n.href ? `<a class="fl-link" href="#${esc(n.href)}" aria-label="${esc(n.tip.replace("\n", ". "))}">${rect}</a>` : rect;
+  return n.href ? `<a class="fl-link" href="#${esc(n.href)}" aria-label="${esc(n.tip.replaceAll("\n", ". "))}">${rect}</a>` : rect;
 }
 
 const labelHtml = (l) => `<text class="fl-t fl-t-${l.tone}" x="${l.x}" y="${l.y}">${esc(l.text)}</text>`;
