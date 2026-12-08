@@ -55,3 +55,14 @@ test("a deal word does not swallow, or get swallowed by, the words around it", (
   assert.equal(state.deal, "006sy0000003244");
   assert.ok(!decodeRoute("#deals-deal", funnel).deal);
 });
+
+test("the Pipeline page opens on Build; its links, and every older one, keep their tab", () => {
+  const tab = (hash) => decodeRoute(hash, funnel).deals.tab;
+  assert.deepEqual(["#deals", "#deals-lanes-enterprise", "#deals-build"].map(tab), ["build", "build", "build"]);
+  assert.deepEqual(["#deals-open", "#deals-segment-smb", "#deals-stage-proposal", "#deals-find-0062", "#deals-open-find-0062-stage-proposal"].map(tab), Array(5).fill("open"));
+  assert.deepEqual(["#deals-won", "#deals-closed-202502", "#deals-won-sort-closed-desc"].map(tab), Array(3).fill("closed"));
+  for (const hash of ["deals", "deals-open", "deals-won", "deals-build-measure-count-stack-source-week-20250630-segment-smb", "deals-segment-smb-sort-age-desc", "deals-build-segment-smb"]) {
+    assert.equal(encodeRoute(decodeRoute(`#${hash}`, funnel), funnel), hash, hash);
+  }
+  assert.equal(encodeRoute(decodeRoute("#deals-measure-count", funnel), funnel), "deals-build-measure-count");
+});

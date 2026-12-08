@@ -211,3 +211,20 @@ button.od-row:hover, button.od-row:focus-visible { background: var(--hover); }
 /* the part drawers' inputs: chips that go to the Funnel or Plan assumptions (the drawer's own button reset would flatten them) */
 .od .dchips { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; }
 .od .dchips .chip.link { padding: 0 10px; border: 1px solid var(--line-strong); background: var(--paper); }
+/* the Pipeline page's Build tab: the Overview's cards, figures and stacked columns, as buttons that choose a week */
+.pb { container: ov / inline-size; display: flex; flex-direction: column; gap: 22px; max-width: 1148px; margin-top: 12px; }
+/* not under .overview: that page resets every button, which the filter bar and table headers of the deals card must not lose */
+.pb .ov-tile { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 4px; align-content: start; border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--paper); box-shadow: var(--shadow-lift); padding: 16px; }
+.pb .vt-col { cursor: pointer; background: none; border: 0; padding: 0; }
+.pb .vt-col:hover, .pb .vt-col:focus-visible { background: var(--mist); }
+.pb .vt-col[aria-pressed="true"] { background: var(--highlighter-wash); box-shadow: inset 0 -3px 0 var(--highlighter); }
+.pb .vt-col[aria-pressed="true"] .vt-total { background: var(--highlighter-wash); }
+.pb div.ov-tile:hover { background: var(--paper); }
+/* the four-week average steps across the columns, in front of the bars: paper shows through its dashes so it reads on a dark bar as on the ground */
+.pb .vt-plan { z-index: 1; border-top: 2px dashed var(--ink); background: var(--paper); box-shadow: 0 0 0 1px var(--paper); }
+.pb .vt-total { z-index: 2; }
+.pb-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.pb-controls .period + .ov-sub { margin-left: 12px; }
+.ov-key.pb-key { margin-left: 0; flex-wrap: wrap; gap: 6px 14px; }
+.ov-key .ov-sw.cut { background-image: repeating-linear-gradient(135deg, var(--paper) 0 2px, transparent 2px 5px); outline: 1px dashed var(--ink-3); outline-offset: -1px; }
+.ov-head .tool { margin-left: auto; }

@@ -214,11 +214,11 @@ test("deals state at rest is no tokens", () => {
 });
 
 test("filters, tab and sort are plain words, and round-trip", () => {
-  const deals = { tab: "open", filters: withF({ segment: ["smb", "enterprise"], source: ["bdroutbound"], stage: ["proposal", "negotiation"], band: ["10to50k"], q: "006sy" }), sort: { key: "age", dir: "desc" } };
+  const deals = { ...emptyDeals(), tab: "open", filters: withF({ segment: ["smb", "enterprise"], source: ["bdroutbound"], stage: ["proposal", "negotiation"], band: ["10to50k"], q: "006sy" }), sort: { key: "age", dir: "desc" } };
   const tokens = encodeDeals(deals);
   assert.equal(tokens.join("-"), "segment-smb-enterprise-source-bdroutbound-stage-proposal-negotiation-amount-10to50k-find-006sy-sort-age-desc");
   assert.deepEqual(decodeDeals(tokens), deals);
-  const c = { tab: "closed", filters: withF({ month: ["202502", "202503"] }), sort: { key: "id", dir: "asc" } };
+  const c = { ...emptyDeals(), tab: "closed", filters: withF({ month: ["202502", "202503"] }), sort: { key: "id", dir: "asc" } };
   assert.equal(encodeDeals(c).join("-"), "won-closed-202502-202503-sort-id-asc");
   assert.deepEqual(decodeDeals(encodeDeals(c)), c);
 });
@@ -231,7 +231,7 @@ test("the tab's own filters only: months belong to closed won, stages to open", 
 test("junk in the hash gives a usable state", () => {
   for (const junk of ["sort", "sort-nope-up", "sort-closed", "find", "segment", "source-source-segment", "closed-x-y", "amount-nope", "open-open", "sort-closed-desc-sort-id-asc"]) {
     const d = decodeDeals(junk.split("-"));
-    assert.ok(["closed", "open"].includes(d.tab), junk);
+    assert.ok(["closed", "open", "build"].includes(d.tab), junk);
     assert.ok(Array.isArray(d.filters.source) && typeof d.filters.q === "string", junk);
     assert.ok(d.sort === null || ["asc", "desc"].includes(d.sort.dir), junk);
   }
@@ -240,7 +240,7 @@ test("junk in the hash gives a usable state", () => {
 });
 
 test("switching tabs keeps what both tables share and drops the rest", () => {
-  const deals = { tab: "closed", filters: withF({ segment: ["smb"], source: ["paid"], month: ["202502"], band: ["10to50k"], q: "x" }), sort: { key: "closed", dir: "asc" } };
+  const deals = { ...emptyDeals(), tab: "closed", filters: withF({ segment: ["smb"], source: ["paid"], month: ["202502"], band: ["10to50k"], q: "x" }), sort: { key: "closed", dir: "asc" } };
   const open = switchTab(deals, "open");
   assert.equal(open.tab, "open");
   assert.deepEqual(open.filters, withF({ segment: ["smb"], source: ["paid"], band: ["10to50k"], q: "x" }));
@@ -253,13 +253,60 @@ test("slugs are letters and digits in lower case", () => {
   assert.equal(slug("2025-02"), "202502");
 });
 
-test("the Deals page opens on open deals; closed won is named in the hash", () => {
-  assert.equal(emptyDeals().tab, "open");
+test("the Pipeline page opens on Build; open and closed won are named in the hash", () => {
+  assert.equal(emptyDeals().tab, "build");
   assert.deepEqual(encodeDeals(emptyDeals()), []);
   const won = switchTab(emptyDeals(), "closed");
   assert.deepEqual(encodeDeals(won), ["won"]);
   assert.equal(decodeDeals(["won"]).tab, "closed");
-  assert.equal(decodeDeals(["open"]).tab, "open"); // links made before the default changed
+  assert.equal(decodeDeals(["open"]).tab, "open");
+  assert.deepEqual(encodeDeals(switchTab(emptyDeals(), "open")), ["open"]); // the tab at rest is Build now, so Open says so
   assert.equal(decodeDeals("closed-202502".split("-")).tab, "closed"); // a close month only exists on the closed-won table
   assert.deepEqual(decodeDeals("closed-202502".split("-")).filters.month, ["202502"]);
+});
+
+test("links made before Build keep their tab: filters or a sort with no tab word mean Open", () => {
+  for (const old of ["segment-smb", "stage-proposal", "source-paid-amount-10to50k", "find-0062", "sort-age-desc"]) {
+    assert.equal(decodeDeals(old.split("-")).tab, "open", old);
+  }
+  assert.equal(decodeDeals("stage-proposal".split("-")).filters.stage.join(), "proposal");
+  assert.deepEqual(encodeDeals(decodeDeals("segment-smb-sort-age-desc".split("-"))), ["segment", "smb", "sort", "age", "desc"]);
+  assert.equal(decodeDeals([]).tab, "build");
+});
+
+// ---- the Build tab ------------------------------------------------------------------------------
+
+test("Build state: measure, stack and week are words, and only when they are not the defaults", () => {
+  const b = emptyDeals();
+  assert.deepEqual([b.measure, b.stack, b.week], ["dollars", "sourcegroup", null]);
+  assert.deepEqual(encodeDeals({ ...b, measure: "count" }), ["build", "measure", "count"]);
+  assert.deepEqual(encodeDeals({ ...b, stack: "source" }), ["build", "stack", "source"]);
+  assert.deepEqual(encodeDeals({ ...b, week: "20250630" }), ["build", "week", "20250630"]);
+  const all = { ...b, measure: "count", stack: "segment", week: "20250630", filters: withF({ source: ["paid"], band: ["10to50k"] }), sort: { key: "today", dir: "desc" } };
+  const tokens = encodeDeals(all);
+  assert.equal(tokens.join("-"), "build-measure-count-stack-segment-week-20250630-source-paid-amount-10to50k-sort-today-desc");
+  assert.deepEqual(decodeDeals(tokens), all);
+});
+
+test("Build filters with no other state still name the tab, so they do not read as Open", () => {
+  const b = { ...emptyDeals(), filters: withF({ segment: ["smb"] }) };
+  assert.deepEqual(encodeDeals(b), ["build", "segment", "smb"]);
+  assert.deepEqual(decodeDeals(encodeDeals(b)), b);
+});
+
+test("Build words alone name the Build tab; junk values fall back to the defaults", () => {
+  assert.equal(decodeDeals(["measure", "count"]).tab, "build");
+  const junk = decodeDeals("build-measure-euros-stack-nope-week-xx".split("-"));
+  assert.deepEqual([junk.tab, junk.measure, junk.stack, junk.week], ["build", "dollars", "sourcegroup", null]);
+  assert.equal(decodeDeals("stack-source".split("-")).stack, "source"); // a value that is also a filter word
+  assert.deepEqual(decodeDeals("stack-source-source-paid".split("-")).filters.source, ["paid"]);
+});
+
+test("Build keeps segment, source, status and amount filters, and drops months and stages", () => {
+  const closedState = { ...emptyDeals(), tab: "closed", filters: withF({ segment: ["smb"], status: ["won"], month: ["202502"], band: ["10to50k"] }) };
+  const build = switchTab(closedState, "build");
+  assert.deepEqual(build.filters, withF({ segment: ["smb"], status: ["won"], band: ["10to50k"] }));
+  assert.equal(build.sort, null);
+  const open = switchTab({ ...build, measure: "count", week: "20250630" }, "open");
+  assert.deepEqual([open.measure, open.week], ["dollars", null]); // build state belongs to the tab: the hash would not keep it
 });

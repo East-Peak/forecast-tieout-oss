@@ -527,7 +527,7 @@ test("deals filters, tab and sort sit in the hash beside the rest, and round-tri
 });
 
 test("a segment filter is its own word, and the lanes list stops where it starts", () => {
-  const state = { ...rest, view: "deals", lanes: ["Enterprise"], deals: dealsState({ filters: filt({ segment: ["enterprise"] }) }) };
+  const state = { ...rest, view: "deals", lanes: ["Enterprise"], deals: dealsState({ tab: "open", filters: filt({ segment: ["enterprise"] }) }) };
   const hash = encodeHash(state, fixture);
   assert.equal(hash, "deals-lanes-enterprise-segment-enterprise");
   assert.deepEqual(decodeHash(hash, fixture), state);
@@ -562,7 +562,7 @@ test("every hash that worked before still reads the same", () => {
 test("deals words in a hash that has no deals view are still read, and junk stays harmless", () => {
   for (const junk of ["sort-closed", "open-sort-zzz-up", "segment", "find", "deals-source", "lanes-source-paid", "cumulative-cumulative"]) {
     const s = decodeHash(junk, fixture);
-    assert.ok(["monthly", "cumulative"].includes(s.chart) && ["closed", "open"].includes(s.deals.tab), junk);
+    assert.ok(["monthly", "cumulative"].includes(s.chart) && ["closed", "open", "build"].includes(s.deals.tab), junk);
   }
 });
 

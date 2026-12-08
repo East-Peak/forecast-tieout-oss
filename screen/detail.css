@@ -89,6 +89,8 @@ button.item:hover, button.item:focus-visible { background: var(--mist); outline:
 .deal .id { font-family: ui-monospace, Menlo, monospace; font-size: var(--fs-caption); line-height: var(--lh-caption); }
 .deal .r { text-align: right; }
 .deal .amt { font-weight: 600; }
+.deal .ahead { color: var(--ahead-text); }
+.deal .behind { color: var(--behind-text); }
 .mdl { margin: 6px 0 0; font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-2); }
 .mdl dt { font-weight: 500; color: var(--ink); margin-top: 6px; }
 .mdl dd { margin: 0; }

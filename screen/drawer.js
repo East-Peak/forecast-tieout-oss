@@ -35,7 +35,7 @@ const COL_WIDTH = { id: "106px", segment: "92px", source: "minmax(0,1.3fr)", sta
 Object.assign(COL_WIDTH, {
   month: "72px", ramped: "64px", open: "64px", load: "44px", admissions: "72px", exits: "64px", used: "60px",
   start: "92px", months: "74px", tenured: "86px", opps: "56px", sourced: "70px", employment: "88px", assignment: "100px",
-  opportunities: "88px", role: "44px", segment: "minmax(0,1fr)", planned: "88px", slip: "84px", employed: "64px", short: "88px",
+  today: "96px", status: "132px", opportunities: "88px", role: "44px", segment: "minmax(0,1fr)", planned: "88px", slip: "84px", employed: "64px", short: "88px",
 });
 // the deal table in the drawer has 420px, not a page: these widths leave the amount in view
 // on the Deals page the segment is a short label, not the column that takes the slack
@@ -161,7 +161,7 @@ export function renderTable(table, scope = "drawer") {
         .map((c) => {
           const cell = r.cells[c.key];
           if (opens && c.key === "id") return `<div class="id"><button type="button" class="idlink" data-action="deal" data-deal-id="${esc(r.id)}" data-key="deal:${esc(r.id)}">${esc(cell.text)}</button></div>`;
-          const cls = `${c.align ? "r " : ""}${c.key === "id" ? "id" : c.key === "amount" || c.key === "expected" ? "amt" : "small"}`;
+          const cls = `${c.align ? "r " : ""}${c.key === "id" ? "id" : c.key === "amount" || c.key === "expected" ? "amt" : "small"}${cell.tone ? ` ${cell.tone}` : ""}`;
           if (c.key === "expected") {
             const mark = cell.imputed ? `<span title="${esc(cell.reason)}">*</span>` : "";
             return `<div class="${cls} exp"${cell.detail ? ` title="${esc(cell.detail)}"` : ""}><i class="ebar" style="width:${r.bar ?? 0}%"></i><span>${esc(cell.text)}${mark}</span></div>`;

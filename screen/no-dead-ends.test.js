@@ -58,7 +58,10 @@ const ACTIONS = {
   // controls of a page, not of a drawer
   segment: [PAGE, "Plan assumptions segment tab"],
   overall: [PAGE, "Plan assumptions overall row filters the lanes"],
-  deals: [PAGE, "Pipeline Closed/Open tab"],
+  deals: [PAGE, "Pipeline Build/Open/Closed tab"],
+  buildmeasure: [PAGE, "Pipeline Build measure"],
+  buildstack: [PAGE, "Pipeline Build stack"],
+  buildweek: [PAGE, "Pipeline Build week: lists that week's deals below"],
   lane: [PAGE, "expands a Funnel row's split"],
   expandall: [PAGE, "Funnel"],
   collapse: [PAGE, "Funnel"],

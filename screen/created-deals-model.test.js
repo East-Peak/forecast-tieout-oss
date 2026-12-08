@@ -1,0 +1,106 @@
+// The Created deals card: every deal created in the chosen week (or the whole shown range), whatever became of it. Pure.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { docs } from "./drawer-sweep.js";
+import { pipelineBuild, createdWeeks } from "./pipeline-build-model.js";
+import { createdDeals } from "./created-deals-model.js";
+import { arrangeTable } from "./model.js";
+import { emptyFilters } from "./deals-model.js";
+
+const sum = (xs) => xs.reduce((a, b) => a + b, 0);
+const rowsOf = (c) => arrangeTable(c.table, { filters: emptyFilters() }).rows;
+
+for (const { label, doc } of docs) {
+  const build = pipelineBuild(doc, {});
+
+  test(`${label}: a selected week's rows are that column, in deals and in dollars`, () => {
+    for (const col of build.columns) {
+      const c = createdDeals(doc, { week: col.week });
+      assert.equal(c.table.rows.length, col.count, col.start);
+      assert.equal(sum(c.table.rows.map((r) => r.cents ?? 0)), col.cents, col.start);
+      assert.equal(c.heading, `Week of ${col.label}${col.partial ? ` (${col.days} days)` : ""} · every outcome`);
+    }
+  });
+
+  test(`${label}: with no week, the rows are the whole shown range`, () => {
+    const c = createdDeals(doc, {});
+    assert.equal(c.table.rows.length, sum(build.columns.map((x) => x.count)));
+    assert.equal(sum(c.table.rows.map((r) => r.cents ?? 0)), sum(build.columns.map((x) => x.cents)));
+    assert.equal(c.heading, "Last 13 weeks and a partial week · every outcome");
+  });
+
+  test(`${label}: every outcome is listed, each as the registry has it`, () => {
+    const c = createdDeals(doc, {});
+    const seen = new Set(c.table.rows.map((r) => r.tags.status));
+    for (const s of ["Open", "Closed won", "Closed lost"]) assert.ok(seen.has(s), s);
+    for (const r of c.table.rows) {
+      if (r.tags.status === "Open") assert.match(r.cells.status.text, /^Open · (Discovery|Evaluation|Proposal|Negotiation)$/);
+      else assert.ok(["Closed won", "Closed lost", "Deleted"].includes(r.cells.status.text));
+      assert.equal(r.cells.status.tone, { "Closed won": "ahead", "Closed lost": "behind" }[r.tags.status] ?? "");
+    }
+  });
+
+  test(`${label}: amount at creation is the week's, amount today the registry's; the table opens a deal by its id and sorts by creation amount`, () => {
+    const c = createdDeals(doc, {});
+    assert.deepEqual(c.table.columns.map((x) => x.key), ["id", "created", "segment", "source", "amount", "today", "status"]);
+    assert.deepEqual(c.table.columns.map((x) => x.label), ["Opportunity", "Created", "Segment", "Source", "Amount at creation", "Amount today", "Status today"]);
+    assert.equal(c.table.columns[0].deal, true);
+    assert.deepEqual(c.table.columns.filter((x) => x.align).map((x) => x.key), ["amount", "today"]);
+    assert.deepEqual(c.table.defaultSort, { key: "amount", dir: "desc" });
+    const created = new Map(createdWeeks(doc).flatMap((w) => w.items).map((i) => [i.id, i.cents]));
+    const today = new Map(doc.deal_registry.deals.map((r) => [r[0], r[doc.deal_registry.columns.indexOf("amount_cents")]]));
+    for (const r of c.table.rows) {
+      assert.equal(r.cents, created.get(r.id));
+      assert.equal(r.sort.today, today.get(r.id));
+    }
+    const sorted = rowsOf(c).map((r) => r.cents ?? -1);
+    assert.deepEqual(sorted, [...sorted].sort((a, b) => b - a));
+  });
+
+  test(`${label}: the filters are Segment, Source, Status and Amount, and No source recorded is named as such`, () => {
+    const c = createdDeals(doc, {});
+    assert.deepEqual(c.table.fields.map((f) => f.label), ["Segment", "Source", "Status", "Amount"]);
+    const source = c.table.fields.find((f) => f.id === "source");
+    assert.ok(source.values.some((v) => v.label === "No source recorded"));
+    assert.ok(!c.table.rows.some((r) => r.cells.source.text === "Unknown"));
+    assert.deepEqual(c.table.fields.find((f) => f.id === "status").values.map((v) => v.label).slice(0, 3), ["Open", "Closed won", "Closed lost"]);
+  });
+
+  test(`${label}: the figures follow the filtered rows`, () => {
+    const all = createdDeals(doc, {});
+    const [created, largest, top3, status] = all.figures;
+    assert.deepEqual(all.figures.map((f) => f.label), ["Created", "Largest deal", "Top three", "Status today"]);
+    const cents = all.table.rows.map((r) => r.cents ?? 0).sort((a, b) => b - a);
+    assert.equal(created.value, `${all.table.rows.length} deals`);
+    assert.equal(largest.cents, cents[0]);
+    assert.equal(top3.cents, sum(cents.slice(0, 3)));
+    assert.match(largest.note, /^\d+% of dollars created$/);
+    const count = (s) => all.table.rows.filter((r) => r.tags.status === s).length;
+    assert.equal(status.value, `${count("Open")} open`);
+    assert.equal(status.note.startsWith(`${count("Closed won")} won · ${count("Closed lost")} lost`), true);
+
+    const filtered = createdDeals(doc, { filters: { ...emptyFilters(), status: ["closedwon"] } });
+    assert.equal(filtered.figures[0].value, `${count("Closed won")} deals`);
+    assert.equal(filtered.figures[3].value, "0 open");
+    assert.equal(filtered.figures[3].note, `${count("Closed won")} won · 0 lost`);
+  });
+}
+
+test("a deal whose lane is gone is kept under No lane recorded, and a deal with no amount today shows none", () => {
+  const doc = structuredClone(docs[0].doc);
+  const week = doc.history.weeks.at(-2);
+  const id = week.deals.admissions[0].id;
+  const row = doc.deal_registry.deals.find((r) => r[0] === id);
+  row[1] = null;
+  row[doc.deal_registry.columns.indexOf("amount_cents")] = null;
+  const c = createdDeals(doc, { week: week.start.replaceAll("-", "") });
+  assert.equal(c.table.rows.length, week.admissions);
+  const r = c.table.rows.find((x) => x.id === id);
+  assert.deepEqual([r.cells.segment.text, r.cells.source.text], ["No lane recorded", "No lane recorded"]);
+  assert.equal(r.cells.today.kind, "na");
+});
+
+test("an unknown week is the whole range", () => {
+  const doc = docs[0].doc;
+  assert.equal(createdDeals(doc, { week: "20000101" }).table.rows.length, createdDeals(doc, {}).table.rows.length);
+});

@@ -82,7 +82,7 @@ export const setQuery = (filters, text) => ({ ...filters, q: slug(text) });
 // ---- sorting ------------------------------------------------------------------------------------
 
 const TEXT_FIRST = new Set(["id", "segment", "source", "stage", "status", "month", "start", "planned", "employment", "assignment", "role"]); // the rest start with the biggest or latest
-export const SORT_KEYS = new Set(["id", "segment", "source", "stage", "status", "created", "closed", "cycle", "age", "amount", "prob", "expected"]);
+export const SORT_KEYS = new Set(["id", "segment", "source", "stage", "status", "created", "closed", "cycle", "age", "amount", "today", "prob", "expected"]);
 
 /** A click on a header: the sorted column reverses; another starts with its natural direction. */
 export function nextSort(current, key) {
@@ -92,12 +92,17 @@ export function nextSort(current, key) {
 
 // ---- the page's state: tab, filters, sort -------------------------------------------------------
 
-export const emptyDeals = () => ({ tab: "open", filters: emptyFilters(), sort: null });
+/** What the Build tab's chart can be asked: the measure it plots and the dimension it stacks by. */
+export const MEASURES = ["dollars", "count"];
+export const STACKS = ["sourcegroup", "segment", "source"];
 
-/** Months belong to the closed-won table, stages to the open one. */
+export const emptyDeals = () => ({ tab: "build", filters: emptyFilters(), sort: null, measure: MEASURES[0], stack: STACKS[0], week: null });
+
+/** Months belong to the closed-won table, stages to the open one, the chart's choices to Build; Build's table has neither months nor stages. */
 function forTab(deals) {
-  const filters = { ...deals.filters, ...(deals.tab === "open" ? { month: [] } : { stage: [] }) };
-  return { ...deals, filters };
+  const filters = { ...deals.filters, ...(deals.tab === "open" ? { month: [] } : deals.tab === "closed" ? { stage: [] } : { month: [], stage: [] }) };
+  const build = deals.tab === "build" ? {} : { measure: MEASURES[0], stack: STACKS[0], week: null };
+  return { ...deals, ...build, filters };
 }
 
 /** Another tab keeps what both tables have (segment, source, amount, search) and starts its own sort. */
@@ -107,33 +112,53 @@ export function switchTab(deals, tab) {
 }
 
 // ---- the hash -----------------------------------------------------------------------------------
-// "won-segment-smb-source-paid-events-amount-10to50k-find-0062-sort-closed-desc". Open deals are the
-// tab at rest; "won" names the closed-won table, whose months follow the word "closed". A link from
-// before the default changed may still say "open", or give close months without "won".
+// "won-segment-smb-source-paid-events-amount-10to50k-find-0062-sort-closed-desc". Build is the tab at rest, so it says
+// nothing until it has more to say ("build-measure-count-stack-source-week-20250630"); "open" and "won" name the other
+// two tables, and a close month with no tab word means closed won. A link made before Build existed has filters or a sort
+// and no tab word: it is the Open table, as it was then.
 
 const WORD = { segment: "segment", source: "source", stage: "stage", status: "status", month: "closed", band: "amount" };
-export const DEAL_WORDS = new Set(["open", "won", "find", "sort", ...Object.values(WORD)]);
+export const DEAL_WORDS = new Set(["build", "open", "won", "measure", "stack", "week", "find", "sort", ...Object.values(WORD)]);
 
 export function encodeDeals(deals) {
   const f = deals.filters;
   const state = forTab(deals).filters;
-  return [
-    ...(deals.tab === "closed" ? ["won"] : []),
+  const rest = [
     ...LISTS.flatMap((field) => (state[field].length ? [WORD[field], ...state[field]] : [])),
     ...(f.q ? ["find", f.q] : []),
     ...(deals.sort ? ["sort", deals.sort.key, deals.sort.dir] : []),
   ];
+  if (deals.tab === "closed") return ["won", ...rest];
+  if (deals.tab === "open") return rest.length ? rest : ["open"]; // a link with filters and no tab word is Open, so only the bare tab needs the word
+  const build = [
+    ...(deals.measure !== MEASURES[0] ? ["measure", deals.measure] : []),
+    ...(deals.stack !== STACKS[0] ? ["stack", deals.stack] : []),
+    ...(deals.week ? ["week", deals.week] : []),
+    ...rest,
+  ];
+  return build.length ? ["build", ...build] : [];
 }
 
 /** Read the deals word at `i` into `deals`; returns how many tokens after it were used, or -1 for a word that is not ours. */
 export function readDealsToken(deals, tokens, i, stop = DEAL_WORDS) {
   const word = tokens[i];
   if (!DEAL_WORDS.has(word)) return -1;
-  if (word === "open" || word === "won") {
-    deals.tab = word === "won" ? "closed" : "open";
+  if (word === "open" || word === "won" || word === "build") {
+    deals.tab = word === "won" ? "closed" : word;
     tabNamed.add(deals);
     return 0;
   }
+  if (word === "measure" || word === "stack" || word === "week") {
+    // these belong to Build, so naming one names the tab
+    const [field, ok] = word === "measure" ? ["measure", MEASURES] : word === "stack" ? ["stack", STACKS] : ["week", null];
+    const value = tokens[i + 1];
+    deals.tab = "build";
+    tabNamed.add(deals);
+    if (!(ok ? ok.includes(value) : /^\d{8}$/.test(value ?? ""))) return 0;
+    deals[field] = value;
+    return 1;
+  }
+  touched.add(deals);
   if (word === "find") {
     const next = tokens[i + 1];
     if (next === undefined || stop.has(next)) return 0;
@@ -155,11 +180,15 @@ export function readDealsToken(deals, tokens, i, stop = DEAL_WORDS) {
   return used;
 }
 
-/** The states whose hash named a tab outright, while they are being read. */
+/** The states whose hash named a tab outright, and the ones that carried a filter or sort, while they are being read. */
 const tabNamed = new WeakSet();
+const touched = new WeakSet();
 
-/** A close month with no tab named means the closed-won table, the only one with close months. */
-export const finishDeals = (deals) => forTab(!tabNamed.has(deals) && deals.filters.month.length ? { ...deals, tab: "closed" } : deals);
+/** With no tab named: a close month means the closed-won table, the only one with close months; any other filter or sort is a link from before Build, and means Open. */
+export function finishDeals(deals) {
+  if (tabNamed.has(deals)) return forTab(deals);
+  return forTab(deals.filters.month.length ? { ...deals, tab: "closed" } : touched.has(deals) ? { ...deals, tab: "open" } : deals);
+}
 
 export function decodeDeals(tokens) {
   const deals = emptyDeals();

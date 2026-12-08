@@ -792,7 +792,7 @@ export function segmentDetail(doc, name, { active = null, overall = null } = {})
 const rank = (order, v) => (order.includes(v) ? order.indexOf(v) : order.length);
 const NO_AMOUNT = "no amount recorded by the as-of date";
 
-function amountCell(v) {
+export function amountCell(v) {
   if (typeof v === "number") return { cell: cellView(v, fmtDollars), cents: v };
   if (isStatus(v)) return { cell: cellView(v, fmtDollars), cents: null };
   return { cell: { kind: "na", text: NA, reason: NO_AMOUNT }, cents: null };
@@ -801,7 +801,7 @@ function amountCell(v) {
 const days = (n) => ({ cell: { kind: "value", text: `${n} d` }, sort: n });
 
 /** A table the screen sorts and filters. `rows` hold display cells, a sort value per column, and filter tags. */
-function makeTable({ columns, rows, defaultSort, filterField, allOption = true, defaultFilter = null, note = null, hasAmount = true, order = [], noun = ["deal", "deals"], summary = null, fields = null }) {
+export function makeTable({ columns, rows, defaultSort, filterField, allOption = true, defaultFilter = null, note = null, hasAmount = true, order = [], noun = ["deal", "deals"], summary = null, fields = null }) {
   const hasExpected = rows.some((r) => r.expected !== undefined);
   const withExpected = (option, of) => {
     if (!hasExpected) return option;
@@ -911,7 +911,7 @@ const COL = {
 const isoMonth = (iso) => iso.slice(0, 7);
 
 const STAGE_ORDER = ["Discovery", "Evaluation", "Proposal", "Negotiation"];
-const BAND_FIELD = { id: "band", label: "Amount", order: BANDS.map((b) => b.id), labelOf: (id) => BANDS.find((b) => b.id === id).label };
+export const BAND_FIELD = { id: "band", label: "Amount", order: BANDS.map((b) => b.id), labelOf: (id) => BANDS.find((b) => b.id === id).label };
 
 /** The filters a deals table offers. A drawer for one segment has no use for the segment filter. */
 const dealFields = (doc, name, last) => [
