@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { FILTER_DIMS, universe, dimensionValues, normalizeFilters, toggleFilter, clearFilter, filterChips, selectionText, filterWords, readFilter, filteredView, visibleIds, shownRows, partsOf, cellsFor, laneCell, recordScope, valueLabel } from "./filter-model.js";
+import { FILTER_DIMS, universe, dimensionValues, normalizeFilters, toggleFilter, clearFilter, filterChips, selectionText, filterWords, readFilter, filteredView, visibleIds, shownRows, partsOf, cellsFor, laneCell, recordScope, valueLabel, selectionCells, NOTHING_MATCHES } from "./filter-model.js";
 
 const funnel = JSON.parse(readFileSync(new URL("./data/demand_limited_1.json", import.meta.url))).funnel;
 const ORDER_IDS = ["segment", "source_group", "source_group-source-segment", "source-segment", "segment-source"];
@@ -489,3 +489,21 @@ function live_amount(mine, doc, filters) {
   return doc.funnel.records.opportunities.filter((r) => keys.has(`${r.segment}/${r.source}`)).reduce((a, r) => a + amountOf(r), 0);
 }
 const amountOf = (r) => (typeof r.amount_cents === "number" ? r.amount_cents : 0);
+
+test("selectionCells: the cells of the whole selection, the same ones the grid's Selected row shows", () => {
+  for (const filters of [{ segment: ["Enterprise"] }, { source_group: ["Marketing"] }, { source: ["Paid", "Events"] }, { segment: ["SMB"], source_group: ["Sales"] }]) {
+    const selected = filteredView(funnel, "segment", 1, filters).rows.find((r) => r.level === "total");
+    assert.deepEqual(selectionCells(funnel, filters), selected.cells, JSON.stringify(filters));
+  }
+  assert.equal(selectionCells(funnel, {}), funnel.rows.find((r) => r.level === "total").cells, "no filter: the company row's own cells");
+});
+
+test("a selection no engine row makes (a segment with no lane in the source) is a selection nothing matches, not a crash", () => {
+  const sparse = JSON.parse(readFileSync(new URL("./data/capacity_constrained_9.json", import.meta.url))).funnel;
+  const filters = { segment: ["Enterprise"], source: ["Inbound"] };
+  assert.equal(selectionCells(sparse, filters).bookings.actual_note, NOTHING_MATCHES);
+  assert.equal(selectionCells(sparse, filters).bookings.actual, null);
+  const view = filteredView(sparse, "segment", 1, { source: ["Inbound"] });
+  assert.equal(view.rows.find((r) => r.id === "Enterprise").cells.bookings.actual_note, NOTHING_MATCHES, "the grid's Enterprise row under a source it has no lane in");
+  assert.equal(view.rows.find((r) => r.level === "total").cells.bookings.actual, 50360000, "the total is the Inbound deals");
+});

@@ -317,7 +317,7 @@ const windowOf = (funnel) => (universe(funnel).window ??= funnel.rows.map((r) =>
 /** The cells of a population: the engine row's own when one row is exactly it, else the sums and summaries the page states. */
 export function cellsFor(funnel, S, C, named = null) {
   const u = universe(funnel);
-  if (!S.size || !C.size) return Object.fromEntries(funnel.stages.map((s) => [s.id, blank(NOTHING)]));
+  if (!S.size || !C.size || !partsOf(u, S, C).length) return Object.fromEntries(funnel.stages.map((s) => [s.id, blank(NOTHING)]));
   const exact = named && namedRow(u, named);
   if (exact) return exact.cells;
   const parts = partsOf(u, S, C);
@@ -365,6 +365,15 @@ function selectedName(filters) {
   return dims.length === 1 && filters[dims[0]].length === 1 ? valueLabel(dims[0], filters[dims[0]][0]) : "Selected";
 }
 
+/** The cells of everything the filters leave, as one: what the grid's Selected row shows (the company row's own cells with no filter). */
+export function selectionCells(funnel, filters) {
+  const u = universe(funnel);
+  const total = funnel.rows.find((r) => r.level === "total");
+  if (!isFiltered(filters)) return total.cells;
+  const now = intersect(u, populationOf(u, total), selection(u, filters));
+  return cellsFor(funnel, now.segments, now.sources, now.named);
+}
+
 /** The rows of a row order (to a depth) that the filters leave, with the figures of what each stands for under them. */
 export function filteredView(funnel, hierarchy, depth, filters) {
   const base = hierarchyView(funnel, hierarchy, depth);
@@ -375,7 +384,7 @@ export function filteredView(funnel, hierarchy, depth, filters) {
     const own = populationOf(u, row);
     const now = intersect(u, own, sel);
     const cells = () => cellsFor(funnel, now.segments, now.sources, now.named);
-    if (row.level === "total") return { ...row, selected: true, label: selectedName(filters), cells: cells() };
+    if (row.level === "total") return { ...row, selected: true, label: selectedName(filters), cells: selectionCells(funnel, filters) };
     return FILTER_DIMS.every((d) => (now.named[d]?.length ?? 0) === (own.named[d]?.length ?? 0)) ? row : { ...row, cells: cells() };
   });
   return { ...base, rows };

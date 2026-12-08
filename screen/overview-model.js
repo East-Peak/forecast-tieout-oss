@@ -22,16 +22,16 @@ const monthShort = (month) => monthName(month).slice(0, 3);
 // ---- standing against plan ---------------------------------------------------------------------------
 
 /** How a figure stands against its plan: the gap, whole percent (none against a zero plan), and ahead, behind or on. A missing plan gives null. */
-function standing(value, plan) {
+export function standing(value, plan) {
   if (!isNumber(value) || !isNumber(plan) || plan < 0) return null;
   const pct = plan === 0 ? null : Math.round(Math.abs(value / plan - 1) * 100);
   return { pct, diff: value - plan, dir: pct === 0 || value === plan ? "on" : value > plan ? "ahead" : "behind" };
 }
 
-const standWords = (s) => (s.dir === "on" ? "on plan" : s.pct === null ? `${fmtMillions(Math.abs(s.diff))} ${s.dir}` : `${s.pct}% ${s.dir}`);
+export const standWords = (s) => (s.dir === "on" ? "on plan" : s.pct === null ? `${fmtMillions(Math.abs(s.diff))} ${s.dir}` : `${s.pct}% ${s.dir}`);
 const countFmt = (n) => `${n > 0 ? "+" : MINUS}${Math.abs(n)}`;
 /** A tile's delta: signed percent, signed dollars against a zero plan; `unit` formats those (dollars unless counts). */
-const delta = (s, suffix, unit = fmtSignedMillions) =>
+export const delta = (s, suffix, unit = fmtSignedMillions) =>
   !s ? "" : s.dir === "on" ? "on plan" : `${s.pct === null ? unit(s.diff) : `${s.dir === "ahead" ? "+" : MINUS}${s.pct}%`} ${suffix}`;
 const planBox = (v, fmt = fmtMillions) => (isNumber(v) ? fmt(v) : "No plan");
 
@@ -88,7 +88,7 @@ function quarterPlan(doc, quarter) {
 
 // ---- tiles -------------------------------------------------------------------------------------------
 
-const TONE = { ahead: "ahead", behind: "behind", on: "neutral" };
+export const TONE = { ahead: "ahead", behind: "behind", on: "neutral" };
 
 /** A tile's hover: what it is and its figure on one line; the sentences it used to carry are in `more`, for its drawer. */
 const oneLine = (t) => ({ ...t, tip: `${t.label}: ${t.value}, ${t.id === "pipeline" ? t.delta : t.note}` });

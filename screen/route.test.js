@@ -66,3 +66,19 @@ test("the Pipeline page opens on Build; its links, and every older one, keep the
   }
   assert.equal(encodeRoute(decodeRoute("#deals-measure-count", funnel), funnel), "deals-build-measure-count");
 });
+
+test("the Overview carries the filter in the same words the Funnel uses, so a link reads the same on either page", () => {
+  const filters = { segment: ["Enterprise"], source_group: ["Marketing", "Sales"], source: ["Paid"] };
+  const words = "filter-segment-enterprise-group-marketing+sales-source-paid";
+  const onOverview = { ...decodeRoute("#funnel", funnel), view: "overview", filters };
+  assert.equal(encodeRoute(onOverview, funnel), `overview-${words}`);
+  const back = decodeRoute(`#overview-${words}`, funnel);
+  assert.equal(back.view, "overview");
+  assert.deepEqual(back.filters, filters);
+  assert.equal(encodeRoute({ ...onOverview, view: "funnel" }, funnel).includes(words), true);
+  assert.deepEqual(decodeRoute(`#${words}`, funnel).filters, filters, "the same words on the Funnel");
+  assert.equal(encodeRoute({ ...onOverview, deal: "abc" }, funnel), `overview-${words}-deal-abc`);
+  assert.equal(decodeRoute(`#overview-${words}-deal-abc`, funnel).deal, "abc");
+  assert.equal(encodeRoute({ ...onOverview, filters: {} }, funnel), "", "no filter: the empty address, as before");
+  assert.deepEqual(decodeRoute("#overview-filter-segment-nobody", funnel).filters, {}, "an unknown value is ignored");
+});

@@ -1,7 +1,8 @@
 /* The Overview page: tiles, the burn-up, column walks, weekly columns. Brand tokens only; colors that carry meaning also carry words. */
 .overview { container: ov / inline-size; display: flex; flex-direction: column; gap: 22px; max-width: 1148px; }
 .ov-why { margin: -12px 0 0; max-width: 760px; color: var(--ink-2); }
-.overview button { cursor: pointer; background: none; border: 0; padding: 0; text-align: inherit; }
+/* the cards' buttons are bare marks; the filter bar keeps the Funnel's own chips and menus */
+.overview :where(.ov-card:not(.ov-filter), .ov-tiles) button { cursor: pointer; background: none; border: 0; padding: 0; text-align: inherit; }
 /* the tiles share three rows (label, value, note), so their values and notes line up even when a label wraps */
 .ov-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 8px; border-radius: var(--radius-tray); background: var(--tray); box-shadow: inset 0 1px 2px rgba(20,36,28,.06); }
 .overview .ov-tile { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 4px; align-content: start; border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--paper); box-shadow: var(--shadow-lift); padding: 16px; }
@@ -228,3 +229,10 @@ button.od-row:hover, button.od-row:focus-visible { background: var(--hover); }
 .ov-key.pb-key { margin-left: 0; flex-wrap: wrap; gap: 6px 14px; }
 .ov-key .ov-sw.cut { background-image: repeating-linear-gradient(135deg, var(--paper) 0 2px, transparent 2px 5px); outline: 1px dashed var(--ink-3); outline-offset: -1px; }
 .ov-head .tool { margin-left: auto; }
+
+/* the filter bar and what a filter leaves of the page */
+.ov-filter { overflow: visible; }
+.ov-tile.static:hover { background: var(--paper); }
+.ov-held { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 0; padding: 0; list-style: none; }
+.ov-held li { padding: 2px 10px; border: 1px dashed var(--line-strong); border-radius: var(--radius-pill); font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-3); }
+.overview .ov-held-card .tool { margin-left: auto; height: 28px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-pill); background: var(--paper); }

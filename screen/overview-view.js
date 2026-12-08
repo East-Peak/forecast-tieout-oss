@@ -3,6 +3,8 @@ import { headline, tiles, burnUp, forecastWalk, weekly, walks } from "./overview
 import { esc, head, renderTable, methodBlock } from "./drawer.js";
 import { vintageHtml } from "./vintage-view.js";
 import { vintageDrawerHtml } from "./vintage-drawer-view.js";
+import { filterBarHtml } from "./filter-bar-view.js";
+import { filteredOverview, HELD_TITLE, HELD_SUB } from "./overview-filter-model.js";
 import { monthDrawerHtml, openWeekDrawerHtml, forecastDrawerHtml, partDrawerHtml, gapDrawerHtml } from "./overview-drawers-view.js";
 
 /** A mark: a button that shows its tip on hover and focus, and opens its drawer. `data-key` brings focus back on close. */
@@ -99,10 +101,38 @@ function walksHtml(doc) {
     .join("")}</div>`;
 }
 
-export function overviewHtml(doc, { accuracyHref = "scorecard.html" } = {}) {
+/** The filter bar, in a card of its own: the dotted ground carries no controls. */
+const filterCard = (doc, { filters, menu, search }) => `<section class="ov-card ov-filter">${filterBarHtml({ funnel: doc.funnel, filters, menu, search })}</section>`;
+
+/** What a filter leaves out, in one card: the cards' names and the way back. */
+const heldCard = (titles) => `<section class="ov-card ov-held-card"><div class="ov-head"><h2>${esc(HELD_TITLE)}</h2><span class="ov-sub">${esc(HELD_SUB)}</span><button type="button" class="tool" data-action="clearfilters" data-key="ovclear:held">Clear filter</button></div><ul class="ov-held">${titles.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></section>`;
+
+/** The tiles of a selection: figures, not buttons (the drawers behind the company's tiles are company figures). */
+function filteredTilesHtml(o) {
+  if (!o.tiles.length) return "";
+  return `<div class="ov-tiles">${o.tiles
+    .map(
+      (t) => `<div class="ov-tile static" data-tip="${esc(t.tip)}"><span class="ov-tlabel">${esc(t.label)}</span>
+      <span class="ov-tvalue"><b>${esc(t.value)}</b><span class="ov-delta ${t.tone}">${esc(t.delta)}</span></span>
+      <span class="ov-tnote">${esc(t.note)}</span></div>`,
+    )
+    .join("")}</div>`;
+}
+
+function filteredOverviewHtml(doc, o, options) {
+  const held = ["Bookings burn-up", "Forecast composition", "Forecast by vintage", "Pipeline build by week", ...walks(doc).map((w) => w.title), "Open pipeline"];
+  return `<main class="page overview"><h1>${esc(o.headline.text)}</h1>${o.headline.explanation ? `<p class="ov-why">${esc(o.headline.explanation)}</p>` : ""}
+    ${filterCard(doc, options)}${filteredTilesHtml(o)}${heldCard(held)}</main>`;
+}
+
+/** The page: the company's, or (with a filter) the selection's headline and tiles and the cards that cannot honor it. */
+export function overviewHtml(doc, { accuracyHref = "scorecard.html", filters = {}, menu = null, search = "" } = {}) {
+  const options = { filters, menu, search };
+  const filtered = filteredOverview(doc, filters);
+  if (filtered) return filteredOverviewHtml(doc, filtered, options);
   const h = headline(doc);
   return `<main class="page overview"><h1>${esc(h.text)}</h1>${h.explanation ? `<p class="ov-why">${esc(h.explanation)}</p>` : ""}
-    ${tilesHtml(doc)}${burnUpHtml(doc, accuracyHref)}${forecastWalkHtml(doc)}${vintageHtml(doc)}${weeklyHtml(doc)}${walksHtml(doc)}</main>`;
+    ${filterCard(doc, options)}${tilesHtml(doc)}${burnUpHtml(doc, accuracyHref)}${forecastWalkHtml(doc)}${vintageHtml(doc)}${weeklyHtml(doc)}${walksHtml(doc)}</main>`;
 }
 
 /** One list of deals: its title, a line only where the table needs one (a mismatch, deals with no amount), then the table (or None). */
