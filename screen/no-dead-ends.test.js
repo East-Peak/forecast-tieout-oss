@@ -85,6 +85,7 @@ const ACTIONS = {
   fvclear: [PAGE, "Funnel"],
   fremove: [PAGE, "Funnel"],
   clearfilters: [PAGE, "Funnel"],
+  clearto: [PAGE, "Overview held chip: clears the filters and lands on the card it names"],
   adddim: [PAGE, "Funnel"],
   period: [PAGE, "Funnel period control"],
   pmenu: [PAGE, "Funnel period menu"],

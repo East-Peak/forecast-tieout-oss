@@ -6,6 +6,8 @@ import { FILTER_DIMS, selectionCells, planKind, filterChips, valueLabel, laneKep
 import { dealLane } from "./registry-model.js";
 
 /** What a filter leaves out of the page is said once, in one card that names the cards. */
+/** The id of an Overview card, from its title: a chip that names the card lands on it. */
+export const cardId = (title) => `ov-card-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
 export const HELD_TITLE = "Company-wide only";
 export const HELD_SUB = "Not shown under a filter";
 export const NO_PLAN = "No annual plan available for this selection";

@@ -235,8 +235,9 @@ export function burnUp(doc) {
   const here = shut ? months[shut - 1] : null;
   const endLabels = [];
   if (here) endLabels.push({ key: "booked", text: `${fmtMillions(here.cumActual)} booked`, x: X(shut) - 8, anchor: "end", y: Y(Math.max(here.cumActual, here.cumPlan ?? here.cumActual)) - 8 }); // above the higher line: both lines only fall away to the left
-  const ends = plannedCount === n ? [{ key: "plan", text: `Plan ${fmtMillions(plan)}`, x: right + 8, anchor: "start", y: Y(plan) + 4 }] : [];
-  if (shut < n) ends.push({ key: "forecast", text: fmtMillions(forecast), x: right + 8, anchor: "start", y: Y(forecast) + 4 });
+  // the plan's label goes to Plan assumptions; the forecast's opens the Forecast drawer, whose title carries the same figure
+  const ends = plannedCount === n ? [{ key: "plan", text: `Plan ${fmtMillions(plan)}`, x: right + 8, anchor: "start", y: Y(plan) + 4, href: "#assumptions" }] : [];
+  if (shut < n) ends.push({ key: "forecast", text: fmtMillions(forecast), x: right + 8, anchor: "start", y: Y(forecast) + 4, ov: "tile:forecast" });
   if (ends.length === 2) spread(ends[0], ends[1]);
   endLabels.push(...ends);
   const aria = `Cumulative bookings: ${here ? `booked ${fmtMillions(here.cumActual)} at ${fmtDate(asOfIso)}, ` : ""}forecast ${fmtMillions(forecast)}${plannedCount === n ? ` and plan ${fmtMillions(plan)}` : ""} at year end`;

@@ -464,6 +464,13 @@ const actions = {
     setFilters(clearFilter(state.filters, el.dataset.dim));
     $app.querySelector('[data-key="fbtn:addfilter"]')?.focus();
   },
+  /** A held chip: clears the filters, then lands on the card it names. */
+  clearto(el) {
+    const target = el.dataset.target;
+    setFilters({});
+    landOn(target);
+    document.getElementById(target)?.querySelector("h2")?.focus({ preventScroll: true });
+  },
   clearfilters() {
     setFilters({});
     $app.querySelector('[data-key="fbtn:addfilter"]')?.focus();

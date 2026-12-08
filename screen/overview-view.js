@@ -6,7 +6,7 @@ import { vintageDrawerHtml } from "./vintage-drawer-view.js";
 import { createdSummary } from "./pipeline-created-model.js";
 import { tile } from "./pipeline-build-view.js";
 import { filterBarHtml } from "./filter-bar-view.js";
-import { filteredOverview, heldTitles, bridgeNarrower, forecastScope, vintageDoc, HELD_TITLE, HELD_SUB } from "./overview-filter-model.js";
+import { filteredOverview, heldTitles, cardId, bridgeNarrower, forecastScope, vintageDoc, HELD_TITLE, HELD_SUB } from "./overview-filter-model.js";
 import { monthDrawerHtml, forecastDrawerHtml, partDrawerHtml, gapDrawerHtml } from "./overview-drawers-view.js";
 
 /** A mark: a button that shows its tip on hover and focus, and opens its drawer. `data-key` brings focus back on close. */
@@ -45,9 +45,19 @@ function burnUpHtml(doc, accuracyHref) {
   </svg>`;
   const step = c.marks.length > 1 ? c.marks[1].x - c.marks[0].x : c.right - c.left;
   const marks = c.marks.map((m, i) => mark(m.id, m.tip, m.label, `ov-band ${c.months[i].closed ? "shut" : "ahead"}`, `left:${pct(((m.x - step / 2) / c.width) * 100)};width:${pct((step / c.width) * 100)};--y:${pct((m.y / c.height) * 100)}`)).join("");
-  return `<section class="ov-card"><div class="ov-head"><h2>Bookings burn-up</h2><span class="ov-sub">Cumulative, fiscal year, by month</span>
+  /* the end labels that lead somewhere: a transparent link or button laid over the label, in the drawing's own proportions */
+  const over = c.endLabels
+    .filter((l) => l.href || l.ov)
+    .map((l) => {
+      const at = `left:${pct(((l.x - 2) / c.width) * 100)};top:${pct(((l.y - 14) / c.height) * 100)};width:${pct(((l.text.length * 7 + 4) / c.width) * 100)};height:${pct((18 / c.height) * 100)}`;
+      return l.href
+        ? `<a class="ov-endlink ${l.key}" style="${at}" href="${esc(l.href)}" aria-label="${esc(`${l.text}, open Plan assumptions`)}"></a>`
+        : `<button type="button" class="ov-endlink ${l.key}" style="${at}" data-action="ov" data-ov="${esc(l.ov)}" data-key="ov:${esc(l.ov)}:end" data-tip="${esc(`Full-year forecast ${l.text}: open the forecast`)}" aria-label="${esc(`Forecast ${l.text}, open the forecast`)}"></button>`;
+    })
+    .join("");
+  return `<section class="ov-card" id="${cardId("Bookings burn-up")}"><div class="ov-head"><h2 tabindex="-1">Bookings burn-up</h2><span class="ov-sub">Cumulative, fiscal year, by month</span>
     <span class="ov-key"><span><i class="ov-ln"></i> Actual</span><span><i class="ov-ln dash"></i> Forecast</span><span><i class="ov-ln thin"></i> Plan</span></span></div>
-    <div class="ov-plot" style="aspect-ratio:${c.width}/${c.height};--t:${pct((c.top / c.height) * 100)};--b:${pct(((c.height - c.zero) / c.height) * 100)}">${svg}${marks}</div>
+    <div class="ov-plot" style="aspect-ratio:${c.width}/${c.height};--t:${pct((c.top / c.height) * 100)};--b:${pct(((c.height - c.zero) / c.height) * 100)}">${svg}${marks}${over}</div>
     <div class="ov-sub">No forecast range shown · Past misses: <a href="${esc(accuracyHref)}">Forecast accuracy</a></div></section>`;
 }
 
@@ -73,7 +83,7 @@ function walkColumns(w, height, idOf, cls = "", scoped = false) {
 
 function forecastWalkHtml(doc, scope) {
   const w = forecastWalk(doc, scope);
-  return `<section class="ov-card"><div class="ov-head"><h2>Forecast composition</h2><span class="ov-sub">Booked to plan, full year</span></div>
+  return `<section class="ov-card" id="${cardId("Forecast composition")}"><div class="ov-head"><h2 tabindex="-1">Forecast composition</h2><span class="ov-sub">Booked to plan, full year</span></div>
     <div role="group" aria-label="Forecast composition, booked to plan">${walkColumns(w, 170, (c) => `wf:${c.id}`, "long", Boolean(scope))}</div>${w.note ? `<div class="ov-sub warn">${esc(w.note)}</div>` : ""}</section>`;
 }
 
@@ -101,7 +111,7 @@ function walksHtml(doc, narrow = null) {
 const filterCard = (doc, { filters, menu, search }) => `<section class="ov-card ov-filter">${filterBarHtml({ funnel: doc.funnel, filters, menu, search })}</section>`;
 
 /** What a filter leaves out, in one card: the cards' names and the way back. */
-const heldCard = (titles) => `<section class="ov-card ov-held-card"><div class="ov-head"><h2>${esc(HELD_TITLE)}</h2><span class="ov-sub">${esc(HELD_SUB)}</span><button type="button" class="tool" data-action="clearfilters" data-key="ovclear:held">Clear filter</button></div><ul class="ov-held">${titles.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></section>`;
+const heldCard = (titles) => `<section class="ov-card ov-held-card"><div class="ov-head"><h2>${esc(HELD_TITLE)}</h2><span class="ov-sub">${esc(HELD_SUB)}</span><button type="button" class="tool" data-action="clearfilters" data-key="ovclear:held">Clear filter</button></div><ul class="ov-held">${titles.map((x) => `<li><button type="button" class="ov-held-link" data-action="clearto" data-target="${cardId(x)}" data-key="ovheld:${cardId(x)}" aria-label="Clear filters and show ${esc(x)}">${esc(x)}</button></li>`).join("")}</ul></section>`;
 
 /** The cards of a selection that can honor it, then the one card that names those that cannot, then the quarter walks. */
 function scopedCards(doc, filters) {

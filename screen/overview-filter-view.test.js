@@ -37,8 +37,8 @@ test("the cards that cannot honor the filter are named once, in one card, with a
   const [card] = held;
   assert.ok(card.includes(">Company-wide only</h2>") && card.includes("Not shown under a filter"));
   const HELD = ["Bookings burn-up", "Forecast composition", "Forecast by vintage"];
-  assert.deepEqual([...card.matchAll(/<li>([^<]*)<\/li>/g)].map((m) => m[1]), HELD);
-  const cards = sections(html).map((x) => x.match(/<h2>([^<]*)<\/h2>/)?.[1]);
+  assert.deepEqual([...card.matchAll(/<li><button[^>]*>([^<]*)<\/button><\/li>/g)].map((m) => m[1]), HELD);
+  const cards = sections(html).map((x) => x.match(/<h2[^>]*>([^<]*)<\/h2>/)?.[1]);
   for (const title of ["This quarter: May 1 to Jul 31", "Next quarter: Aug 1 to Oct 31"]) assert.ok(cards.includes(title), `${title} is back`);
   for (const title of HELD) assert.ok(!cards.includes(title), `${title} stays out`);
   assert.equal(card.match(/data-action="clearfilters"/g).length, 1);
@@ -57,13 +57,13 @@ test("a filter menu is the Funnel's own, open on the Overview", () => {
 
 test("a segment brings back the forecast's parts and vintages, as figures: no mark opens a company drawer", () => {
   const html = overviewHtml(doc, { filters: { segment: ["Enterprise"] } });
-  const cards = sections(html).map((x) => x.match(/<h2>([^<]*)<\/h2>/)?.[1]);
+  const cards = sections(html).map((x) => x.match(/<h2[^>]*>([^<]*)<\/h2>/)?.[1]);
   for (const title of ["Forecast composition", "Forecast by vintage", "This quarter: May 1 to Jul 31"]) assert.ok(cards.includes(title), title);
   const held = sections(html).find((s) => s.startsWith('<section class="ov-card ov-held-card">'));
-  assert.deepEqual([...held.matchAll(/<li>([^<]*)<\/li>/g)].map((m) => m[1]), ["Bookings burn-up"]);
+  assert.deepEqual([...held.matchAll(/<li><button[^>]*>([^<]*)<\/button><\/li>/g)].map((m) => m[1]), ["Bookings burn-up"]);
   assert.ok(!/data-action="ov"|data-ov=/.test(html));
   assert.ok(html.includes('class="ov-col static"') && html.includes('class="vt-col static"'));
-  const walk = sections(html).find((s) => s.includes("<h2>Forecast composition</h2>"));
+  const walk = sections(html).find((s) => s.includes("Forecast composition</h2>"));
   assert.ok(walk.includes('data-action="assump" data-value="Enterprise"'), "the segment's gap step still goes to its assumptions");
   for (const company of ["$12.20M", "$13.57M", "$5.82M"]) assert.ok(!html.includes(company), company);
 });

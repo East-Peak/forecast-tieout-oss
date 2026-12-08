@@ -6,7 +6,7 @@ import { overviewHtml } from "./overview-view.js";
 import { vintageHtml } from "./vintage-view.js";
 import { vintageSeries } from "./vintage-model.js";
 
-const card = (html) => html.match(/<section class="ov-card vt-card">[\s\S]*?<\/section>/)?.[0] ?? "";
+const card = (html) => html.match(/<section class="ov-card vt-card"[^>]*>[\s\S]*?<\/section>/)?.[0] ?? "";
 
 for (const { label, doc } of docs) {
   const page = overviewHtml(doc);
@@ -16,7 +16,7 @@ for (const { label, doc } of docs) {
   test(`${label}: the card sits after Forecast composition, in a card with its title, subtitle and legend`, () => {
     assert.ok(html, "card found");
     assert.ok(page.indexOf("Forecast composition") < page.indexOf("Forecast by vintage") && page.indexOf("Forecast by vintage") < page.indexOf("Pipeline created"));
-    assert.match(html, /<h2>Forecast by vintage<\/h2><span class="ov-sub">Full year, as run at each month end<\/span>/);
+    assert.match(html, /<h2 tabindex="-1">Forecast by vintage<\/h2><span class="ov-sub">Full year, as run at each month end<\/span>/);
     for (const name of ["Booked", "Open deals", "Lost deals reopening", "Future pipeline"]) assert.ok(html.includes(`</i>${name}</span>`), name);
     assert.ok(html.includes(v.plan.text));
   });
@@ -41,7 +41,7 @@ for (const { label, doc } of docs) {
       assert.ok(tag.includes(`data-action="ov" data-ov="${v.columns[i].id}" data-key="ov:${v.columns[i].id}"`), v.columns[i].label);
       assert.ok(!/role="img"/.test(tag));
     }
-    assert.ok(!/<a\b|tabindex/.test(html));
+    assert.ok(!/<a\b|tabindex="0"/.test(html));
   });
 
   test(`${label}: the Revision row, signed and toned; the footer quiet; the basis behind Method`, () => {

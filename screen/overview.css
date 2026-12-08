@@ -269,3 +269,13 @@ button.od-row:hover, button.od-row:focus-visible { background: var(--hover); }
 .fl-take .figlink { font: inherit; font-weight: 600; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; padding: 0; background: none; border: 0; cursor: pointer; }
 .fl-link:hover .fl-rb, .fl-link:focus-visible .fl-rb { fill-opacity: .5; }
 .fl-link:hover .fl-t, .fl-link:focus-visible .fl-t { text-decoration: underline; }
+
+/* the burn-up's end labels that lead somewhere: laid over the drawing's text, underlined on hover and focus */
+.ov-plot .ov-endlink { position: absolute; display: block; padding: 0; border: 0; background: none; cursor: pointer; border-radius: var(--radius-mark); }
+.ov-plot .ov-endlink:focus-visible { outline: 2px solid var(--peak); outline-offset: 1px; }
+.ov-plot:has(.ov-endlink.plan:hover) .ov-end.plan, .ov-plot:has(.ov-endlink.forecast:hover) .ov-end.forecast { text-decoration: underline; }
+/* the held cards' names: dashed chips that are buttons */
+.ov-held li { padding: 0; }
+.overview .ov-held button.ov-held-link { padding: 2px 10px; border: 0; border-radius: var(--radius-pill); background: none; font: inherit; color: inherit; cursor: pointer; }
+.overview .ov-held button.ov-held-link:hover, .overview .ov-held button.ov-held-link:focus-visible { background: var(--mist); color: var(--ink-2); outline: none; }
+.ov-card h2[tabindex="-1"]:focus { outline: none; }
