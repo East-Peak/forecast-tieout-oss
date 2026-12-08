@@ -59,7 +59,7 @@ def doc(**over):
 
 def test_the_document_carries_the_history_and_the_per_deal_forecast_at_schema_nine():
     d = doc()
-    assert d["schema_version"] == screen_data.SCHEMA_VERSION == 11
+    assert d["schema_version"] == screen_data.SCHEMA_VERSION == 12
     assert (
         d["history"]["scope"] == "new-business"
         and d["history"]["window"]["as_of"] == d["meta"]["as_of"]

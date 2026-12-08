@@ -14,6 +14,9 @@ records behind Opportunities created (`funnel.records`), and a second row order 
 on every row).
 Schema 6 carries five row orders in `funnel` (segment, source group, source group > source > segment,
 source > segment, segment > source), so the page can split by any order of its dimensions.
+Schema 12 adds `assumptions.overall` to every bridge name: the plan and the evidence of win rate (lane rates at the plan's mix), average deal
+(the funnel row's own) and MQL to opportunity (input conversion at the plan's MQL mix), each on its stated definition, with the sums of
+its dollar items' isolated what-ifs, and `overall_omitted` for what cannot be built (see `overall_assumptions.py`).
 """
 
 import argparse
@@ -56,7 +59,12 @@ from engine.harness.planning.forecast import ForecastOptions
 from engine.harness.planning.incidence import CREATION, observe, recording_lag_days
 from engine.harness.planning.inputs import THIN_ADMISSIONS, _ended, _offer_ratio
 from engine.harness.planning.pipeline import open_book
-from engine.harness.planning.plan_assumptions import MAPPING, MONTH_DAYS, _median_day
+from engine.harness.planning.plan_assumptions import (
+    MAPPING,
+    MONTH_DAYS,
+    _median_day,
+    model_shape,
+)
 from engine.harness.planning.roster import (
     DAYS_PER_MONTH,
     MaskedSourcing,
@@ -91,7 +99,7 @@ from engine.harness.scripts.backtest_dev import (
     generate_company,
 )
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 FISCAL_YEAR_START_MONTH = 2
 ROUNDING_TOLERANCE_CENTS = 100
 RATE_TOLERANCE = 1e-9
@@ -2872,6 +2880,7 @@ def _block_checks(doc: dict, state_ids) -> list[dict]:
     from engine.harness.scripts import (
         deal_registry,
         forecast_vintages,
+        overall_assumptions,
     )  # they read this module
 
     out = []
@@ -2881,6 +2890,7 @@ def _block_checks(doc: dict, state_ids) -> list[dict]:
         )
     if doc.get("deal_registry"):
         out += deal_registry.registry_checks(doc["deal_registry"], doc, state_ids)
+    out += overall_assumptions.overall_checks(doc)
     return out
 
 
@@ -3082,6 +3092,11 @@ def assemble(
             doc["deals"], explore.get("history"), date.fromisoformat(b.as_of)
         )
     doc["funnel"] = funnel_blocks(explore.get("funnel"), b, doc["evidence_by_item"])
+    from engine.harness.scripts import overall_assumptions  # it reads this module
+
+    overall_assumptions.attach(
+        doc["bridge"], explore.get("funnel"), explore.get("overall"), doc["funnel"]
+    )
     _link_items(doc)
     doc["checks"] = run_checks(doc, state_ids(explore))
     doc["check_summary"] = {
@@ -4137,6 +4152,8 @@ def build(
     (several bridges and estimates more: minutes; `jobs` worker processes share them, the document is the same).
     `vintages` adds the forecast-by-vintage block (one more state and forecast per extract date; on by default).
     `registry` adds the deal registry block (every deal once, with cohort fields, recorded history and events; on by default)."""
+    from engine.harness.scripts import overall_assumptions  # it reads this module
+
     fits: dict[str, dict] = {"freeze": {}, "today": {}}
     freeze, mid, plan = (
         rc.build_state(root, rc.PLAN_DATE, fits["freeze"]),
@@ -4161,11 +4178,12 @@ def build(
     observed = _observed(mid)
     inputs = {**_item_inputs(b, mid, observed), **_nondeal_inputs(b, mid, plan, fc)}
     months = _fiscal_months(b)
+    closed = [m for m in months if month_closed_by(m, rc.MID_YEAR)]
     funnel = funnel_data.sources(
         root,
         rc.MID_YEAR,
         months,
-        [m for m in months if month_closed_by(m, rc.MID_YEAR)],
+        closed,
         plan.lines,
         fc,
         tie.forecast,
@@ -4179,6 +4197,13 @@ def build(
         "deals": _deals(b, mid, book, fc),
         "evidence": inputs,
         "funnel": funnel,
+        "overall": overall_assumptions.sources(
+            b.items,
+            mid.evidence.resolve().assumptions,
+            model_shape(
+                mid.snapshot, mid.roster, rc.MID_YEAR, f"{rc.MID_YEAR}T23:59:59Z"
+            ).offer_ratio,
+        ),
         "history": overview_data.history_sources(
             root,
             rc.MID_YEAR,

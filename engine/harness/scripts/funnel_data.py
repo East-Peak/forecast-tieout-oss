@@ -543,6 +543,32 @@ def _plan_scope(stage: str, out: list, cover: list) -> dict:
     }
 
 
+def _applies(src: dict, stage: str, lane: str) -> bool:
+    """False where the lane's source is marked not applicable for the stage (MQLs of a Sales source)."""
+    return not src["actual"].get((stage, "source", _source(lane)), (None, None, False))[
+        2
+    ]
+
+
+def plan_lanes(src: dict, stage: str, dims: dict) -> list[str]:
+    """The model lanes whose members match `dims` that the plan-inputs run covers for `stage`: lanes the stage does not apply to
+    (MQLs of a Sales source) and lanes the run leaves out of the stage are not among them."""
+    out = src["out_of_scope"]["plan"].get(stage, ())
+    return [
+        lane
+        for lane in src["ahead"]
+        if all(_members(lane)[d] == v for d, v in dims.items())
+        and _applies(src, stage, lane)
+        and lane not in out
+    ]
+
+
+def plan_volume(src: dict, stage: str, dims: dict) -> float | None:
+    """The plan-inputs run's figure for `stage` over the fiscal year, summed over `plan_lanes`: the figure the funnel shows as
+    implied for a row of those dimensions. None where no lane remains or a counted lane has no figure: a partial sum is not a plan."""
+    return _complete(src["implied"]["year"], plan_lanes(src, stage, dims), stage)[0]
+
+
 def funnel_block(src: dict, items: list[dict], evidence_ids: set) -> dict:
     """The block from the sources, the bridge's item entries (with their evidence values) and the ids of the evidence views."""
     lanes = list(src["ahead"])
@@ -566,10 +592,7 @@ def funnel_block(src: dict, items: list[dict], evidence_ids: set) -> dict:
     scope = {k: src.get("out_of_scope", {}).get(k, {}) for k in ("forecast", "plan")}
 
     def applies(stage: str, lane: str) -> bool:
-        """False where the lane's source is marked not applicable for the stage (MQLs of a Sales source)."""
-        return not src["actual"].get(
-            (stage, "source", _source(lane)), (None, None, False)
-        )[2]
+        return _applies(src, stage, lane)
 
     def build(row: Row) -> None:
         mine = [
