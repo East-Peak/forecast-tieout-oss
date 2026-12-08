@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { docs } from "./drawer-sweep.js";
-import { opportunityFlow } from "./flow-model.js";
+import { opportunityFlow, flowDrawer } from "./flow-model.js";
 import { laneKept } from "./filter-model.js";
 import { registryIndex } from "./registry-model.js";
 
@@ -211,21 +211,19 @@ test("the method says what an MQL figure is and is not", () => {
   assert.match(text, /period ratio/);
 });
 
-test("open segments go to the open deals of that stage, the won node to won deals; lost and moved go nowhere", () => {
-  const f = opportunityFlow(docs[0].doc);
-  const href = (id) => f.nodes.find((n) => n.id === id).href;
-  assert.equal(href("stage:Evaluation:open"), "deals-stage-evaluation");
-  assert.equal(href("stage:Discovery:open"), "deals-stage-discovery");
-  assert.equal(href("won"), "deals-won");
-  assert.equal(href("stage:Discovery:lost"), null);
-  assert.equal(href("stage:Discovery:moved"), null);
+test("the drawers of open segments and of closed won (closed basis) carry the Pipeline address of those deals; lost and moved carry none", () => {
+  const link = (id, basis = "created") => flowDrawer(docs[0].doc, { id, basis }).href;
+  assert.equal(link("stage:Evaluation:open"), "deals-stage-evaluation");
+  assert.equal(link("stage:Discovery:open"), "deals-stage-discovery");
+  assert.equal(link("won", "closed"), "deals-won");
+  assert.equal(link("stage:Discovery:lost"), null);
+  assert.equal(link("stage:Discovery:moved"), null);
 });
 
-test("the links carry the page filter, so the Pipeline tab lists the deals the segment counts", () => {
-  const f = opportunityFlow(docs[0].doc, { filters: { segment: ["SMB"] } });
-  const href = (id) => f.nodes.find((n) => n.id === id).href;
-  assert.equal(href("stage:Proposal:open"), "deals-stage-proposal-filter-segment-smb");
-  assert.equal(href("won"), "deals-won-filter-segment-smb");
+test("the Pipeline addresses carry the page filter, so the Pipeline tab lists the deals the drawer counts", () => {
+  const link = (id, basis = "created") => flowDrawer(docs[0].doc, { id, basis, filters: { segment: ["SMB"] } }).href;
+  assert.equal(link("stage:Proposal:open"), "deals-stage-proposal-filter-segment-smb");
+  assert.equal(link("won", "closed"), "deals-won-filter-segment-smb");
 });
 
 // ---- the Pipeline link lists every open deal of the stage, including those created before the window ----------------
@@ -272,7 +270,7 @@ test("dollars: the subtitle says the amounts are at creation, and every dollar t
 });
 
 // ---- the closed basis: deals whose close fell inside the window, whatever their creation date ---------------------
-import { selectionCells, dimensionValues } from "./filter-model.js";
+import { selectionCells, dimensionValues, normalizeFilters } from "./filter-model.js";
 
 const closed = (doc, extra = {}) => opportunityFlow(doc, { basis: "closed", ...extra });
 const selections = (funnel) => [{}, ...["segment", "source_group", "source"].flatMap((dim) => dimensionValues(funnel, dim).map((v) => ({ [dim]: [v] })))];
@@ -360,4 +358,97 @@ test("closed basis: marketing-sourced deals are named Marketing, never MQLs (no 
   const text = f.labels.map((l) => l.text).join(" ") + " " + JSON.stringify(f.nodes ?? []) + JSON.stringify(f.links ?? []);
   assert.doesNotMatch(text, /MQL/);
   assert.match(f.labels.map((l) => l.text).join(" "), /Marketing 528 closed deals/);
+});
+
+// ---- the flow follows the page period -----------------------------------------------------------------------------
+
+import { periodList, resolvePeriod, periodValues, periodRange } from "./period-model.js";
+
+/** The grid's figure for a stage over a period, as the grid draws it (cellFigures reads `periodValues(...).value`). */
+const gridActual = (doc, period, filters, stageId) =>
+  periodValues(selectionCells(doc.funnel, normalizeFilters(doc.funnel, filters)), doc.funnel.stages.find((s) => s.id === stageId), period).value;
+const started = (doc) => periodList(doc.funnel.window).filter((p) => periodRange(doc.funnel.window, p));
+
+for (const { label, doc } of docs) {
+  test(`${label}: every period that has started: closed-basis wins and created-basis opportunities tie to the grid's period actuals, unfiltered and under each segment and source group`, () => {
+    for (const period of started(doc)) {
+      for (const filters of selections(doc.funnel)) {
+        const where = `${period.id} ${JSON.stringify(filters)}`;
+        assert.equal(opportunityFlow(doc, { basis: "closed", period, filters }).won.count, gridActual(doc, period, filters, "won_deals"), `won ${where}`);
+        assert.equal(opportunityFlow(doc, { basis: "created", period, filters }).created.count, gridActual(doc, period, filters, "opportunities_created"), `created ${where}`);
+      }
+    }
+  });
+
+  test(`${label}: a period given by its id reads as the period; year to date and full year are the whole history window`, () => {
+    const whole = opportunityFlow(doc);
+    for (const id of ["todate", "full"]) assert.equal(opportunityFlow(doc, { period: id }).created.count, whole.created.count);
+    assert.deepEqual(opportunityFlow(doc, { period: "q2" }).created, opportunityFlow(doc, { period: resolvePeriod(doc.funnel.window, "q2") }).created);
+  });
+
+  test(`${label}: a quarter's cohort is made of its months' cohorts`, () => {
+    const q = (id) => opportunityFlow(doc, { period: id });
+    assert.equal(q("q1").created.count + q("q2").created.count, q("full").created.count);
+    assert.equal(q("q1").created.count, ["202502", "202503", "202504"].reduce((a, m) => a + q(m).created.count, 0));
+  });
+
+  test(`${label}: a period wholly ahead has nothing drawn and says so; one partly ahead is cut at the as-of date`, () => {
+    const ahead = opportunityFlow(doc, { period: "q4" });
+    assert.equal(ahead.empty, true);
+    assert.equal(ahead.emptyText, "No deals yet in Q4.");
+    assert.equal(opportunityFlow(doc, { period: "q4", basis: "closed" }).emptyText, "No deals yet in Q4.");
+    assert.equal(opportunityFlow(doc, { period: "202511" }).emptyText, "No deals yet in Nov 2025.");
+    assert.equal(opportunityFlow(doc, { period: "full" }).emptyText, null);
+  });
+}
+
+test("period ranges: the period's first day to its last, cut at the as-of date; none for one not yet begun", () => {
+  const w = { fiscal_year_start: "2025-02-01", as_of: "2025-07-31", fiscal_year_end: "2026-01-31" };
+  const r = (id) => periodRange(w, resolvePeriod(w, id));
+  assert.deepEqual(r("todate"), { start: "2025-02-01", end: "2025-07-31" });
+  assert.deepEqual(r("full"), { start: "2025-02-01", end: "2025-07-31" });
+  assert.deepEqual(r("q2"), { start: "2025-05-01", end: "2025-07-31" });
+  assert.deepEqual(r("202502"), { start: "2025-02-01", end: "2025-02-28" });
+  assert.equal(r("q3"), null);
+  const mid = { ...w, as_of: "2025-06-14" };
+  assert.deepEqual(periodRange(mid, resolvePeriod(mid, "q2")), { start: "2025-05-01", end: "2025-06-14" });
+  assert.deepEqual(periodRange(mid, resolvePeriod(mid, "202506")), { start: "2025-06-01", end: "2025-06-14" });
+});
+
+test("the first demo company's second quarter, figure by figure", () => {
+  const { doc } = docs[0];
+  const c = opportunityFlow(doc, { period: "q2" });
+  const k = opportunityFlow(doc, { period: "q2", basis: "closed" });
+  assert.deepEqual([c.created.count, c.won.count, c.lost.count, c.open.count, c.deleted.count], [382, 39, 205, 138, 0]);
+  assert.deepEqual([k.created.count, k.won.count, k.lost.count], [396, 112, 284]);
+  assert.equal(c.sub, "Opportunities created May 1 to Jul 31, 2025, by where they are today");
+  assert.equal(k.sub, "Deals closed May 1 to Jul 31, 2025, by the stage they left from");
+});
+
+test("a clamped range shows the clamped dates", () => {
+  const { doc } = docs[0];
+  const mid = JSON.parse(JSON.stringify(doc));
+  mid.funnel.window.as_of = "2025-06-14";
+  mid.history.window.as_of = "2025-06-14";
+  assert.equal(opportunityFlow(mid, { period: "full" }).sub, "Opportunities created Feb 1 to Jun 14, 2025, by where they are today");
+  assert.equal(opportunityFlow(mid, { period: "q2", basis: "closed" }).sub, "Deals closed May 1 to Jun 14, 2025, by the stage they left from");
+});
+
+test("the MQL ratio is the same range's MQLs; the wins notes say the period", () => {
+  const { doc } = docs[0];
+  const q2 = opportunityFlow(doc, { period: "q2" });
+  const mqls = gridActual(doc, resolvePeriod(doc.funnel.window, "q2"), { source_group: ["Marketing"] }, "mqls");
+  assert.equal(q2.mql.total, mqls);
+  assert.equal(q2.mql.opportunities, q2.sources.find((s) => s.mql).count);
+  const won = gridActual(doc, resolvePeriod(doc.funnel.window, "q2"), {}, "won_deals");
+  assert.equal(q2.winsNote, `The ${q2.won.count} wins are this cohort only. Won deals in Q2 (${won}) count by close date.`);
+  assert.equal(opportunityFlow(doc, { period: "q2", basis: "closed" }).winsNote, `Wins tie to Won deals in the grid (${won}).`);
+  assert.equal(opportunityFlow(doc).winsNote, "The 153 wins are this cohort only. Won deals this year (212) also count deals created earlier.");
+});
+
+test("a narrowed period has no Pipeline link or earlier-deals line: the Pipeline lists more than the cohort", () => {
+  const { doc } = docs[2];
+  const f = opportunityFlow(doc, { period: "q2" });
+  for (const basis of ["created", "closed"]) for (const n of f.nodes.filter((x) => x.drill)) assert.equal(flowDrawer(doc, { id: n.id, basis, period: "q2" })?.href ?? null, null, n.id);
+  assert.ok(f.nodes.every((n) => !n.tip.includes("Pipeline also lists")));
 });

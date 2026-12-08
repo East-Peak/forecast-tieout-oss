@@ -32,6 +32,7 @@ const ACTIONS = {
   assump: [ONWARD, "a segment's forecast: Plan assumptions on its tab"],
   item: [ONWARD, "opens an assumption drawer"],
   deal: [ONWARD, "opens a deal drawer"],
+  flowdrill: [ONWARD, "a figure of the Funnel's Opportunity flow: opens the drawer of the deals it counts"],
   // selects what the drawer shows
   pickmonth: [ONWARD, "marks a month and its table row"],
   month: [ONWARD, "chooses the period the figures cover"],

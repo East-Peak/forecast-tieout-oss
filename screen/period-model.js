@@ -64,6 +64,15 @@ export function periodList(window) {
   return ids.map((id) => resolvePeriod(window, id));
 }
 
+/** The days of a period that have happened: its first day to its last, cut at the as-of date; null for one that has not begun. */
+export function periodRange(window, period) {
+  const sub = period.kind === "quarter" || period.kind === "month";
+  const start = sub ? `${period.months[0]}-01` : window.fiscal_year_start;
+  if (start > window.as_of) return null;
+  const last = sub ? lastDay(period.months.at(-1)) : window.as_of;
+  return { start, end: last < window.as_of ? last : window.as_of };
+}
+
 // ---- what a cell holds for a period ---------------------------------------------------------------
 
 const sumAll = (values) => (values.some((v) => v === null || v === undefined) ? null : values.reduce((a, b) => a + b, 0));

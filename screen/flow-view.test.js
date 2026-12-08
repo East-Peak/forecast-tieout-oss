@@ -21,7 +21,7 @@ for (const { label, doc } of docs) {
     test(`${label}: ${measure}: four plain figures, the measure switch and the method`, () => {
       const html = flowHtml(doc, { measure, filters: {} });
       assert.deepEqual([...html.matchAll(/class="ov-tlabel">([^<]+)</g)].map((m) => m[1]), ["Created", "Closed won", "Closed lost", "Still open"]);
-      assert.equal(html.match(/<div class="ov-tile">/g).length, 4);
+      assert.equal(html.match(/<button type="button" class="ov-tile"/g).length, 4);
       const buttons = [...html.matchAll(/<button type="button" data-action="flowmeasure" data-value="(\w+)"[^>]*aria-pressed="(\w+)">(\w+)<\/button>/g)].map((m) => m.slice(1));
       assert.deepEqual(buttons, [["count", String(measure === "count"), "Deals"], ["dollars", String(measure === "dollars"), "Dollars"]]);
       assert.match(html, /<details class="method"[^>]*><summary>Method<\/summary>/);
@@ -39,13 +39,23 @@ for (const { label, doc } of docs) {
     });
   }
 
-  test(`${label}: open segments and closed won are links to their deals; lost and moved are not`, () => {
-    const f = opportunityFlow(doc);
-    const html = flowHtml(doc, { measure: "count", filters: {} });
-    const links = [...html.matchAll(/<a class="fl-link" href="#([^"]+)"/g)].map((m) => m[1]);
-    assert.deepEqual(links, [...f.nodes.filter((n) => n.href).map((n) => n.href)]);
-    assert.ok(links.includes("deals-won") && links.includes("deals-stage-discovery"));
-    assert.ok(!/<button[^>]*fl-/.test(html));
+  test(`${label}: every tile, source and segment is a control that opens its deals' drawer; ribbons and the stub are not`, () => {
+    for (const basis of ["created", "closed"]) {
+      const f = opportunityFlow(doc, { basis });
+      const html = unescape(flowHtml(doc, { measure: "count", basis, filters: {} }));
+      const svg = html.match(/<svg[\s\S]*<\/svg>/)[0];
+      const drills = f.nodes.filter((n) => n.drill);
+      assert.ok(drills.length > 8);
+      for (const n of drills) {
+        const g = svg.match(new RegExp(`<g class="fl-link" role="button" tabindex="0" data-action="flowdrill" data-drill="${n.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}" data-key="flow:[^"]*" aria-label="[^"]+"><rect`));
+        assert.ok(g, `${basis} ${n.id}`);
+      }
+      assert.equal(svg.match(/data-action="flowdrill"/g).length, drills.length);
+      assert.ok(!svg.includes("<a "), "no links in the picture");
+      assert.ok(!/<g[^>]*fl-link[^>]*stub/.test(svg));
+      for (const t of f.tiles) assert.ok(html.includes(`<button type="button" class="ov-tile" data-action="flowdrill" data-drill="tile:${t.id}" data-key="flow:tile:${t.id}"`), t.id);
+      assert.ok(!/<button[^>]*fl-/.test(html));
+    }
   });
 }
 
@@ -62,7 +72,7 @@ test("a selection with no opportunities says so, and keeps the switch", () => {
   assert.ok(html.includes('data-action="flowmeasure"'));
 });
 
-test("an open segment's link reads its whole tip aloud, including the deals the Pipeline lists from before the window", () => {
+test("an open segment reads its whole tip aloud, including the deals the Pipeline lists from before the window", () => {
   const { doc } = docs[2];
   const f = opportunityFlow(doc);
   const html = unescape(flowHtml(doc, { measure: "count", filters: {} }));
@@ -88,3 +98,13 @@ for (const { label, doc } of docs) {
     assert.ok(cohort.includes('data-action="flowbasis" data-value="created" aria-pressed="true"') || /data-value="created"[^>]*aria-pressed="true"/.test(cohort));
   });
 }
+
+test("the card follows the page period: its subtitle names the range, and a period not begun says so", () => {
+  const { doc } = docs[0];
+  assert.ok(unescape(flowHtml(doc, { period: "q2", filters: {} })).includes("Opportunities created May 1 to Jul 31, 2025, by where they are today"));
+  const ahead = flowHtml(doc, { period: "q4", filters: {} });
+  assert.ok(!ahead.includes("<svg"));
+  assert.ok(ahead.includes("No deals yet in Q4."));
+  assert.ok(ahead.includes('data-action="flowmeasure"'));
+  assert.ok(flowHtml(doc, { period: "202511", basis: "closed", filters: {} }).includes("No deals yet in Nov 2025."));
+});

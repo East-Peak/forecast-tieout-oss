@@ -23,6 +23,8 @@ import { DEFAULT_DIMS } from "./orders.js";
 import { filteredView, shownRows, normalizeFilters, toggleFilter, clearFilter, selectionText } from "./filter-model.js";
 import { controlCardHtml, CARET, periodKey } from "./control-card-view.js";
 import { flowHtml } from "./flow-view.js";
+import { flowDrawer } from "./flow-model.js";
+import { flowDrawerHtml } from "./flow-drawer-view.js";
 
 installTips();
 
@@ -45,7 +47,7 @@ function renderSidebar() {
   const checks = checksView(doc);
   return sidebarHtml({
     current: state.view,
-    href: (view) => `#${encodeRoute({ ...state, view, cell: null, deal: null }, funnel)}`,
+    href: (view) => `#${encodeRoute({ ...state, view, cell: null, deal: null, drill: null }, funnel)}`,
     checks: `${checks.passing} of ${checks.total}`,
     checksNote: checks.notCompared ? `${checks.notCompared} not compared` : "",
     accuracyHref: accuracyHref(),
@@ -176,7 +178,7 @@ function renderPage() {
   if (state.view === "deals") return dealsHtml(doc);
   if (state.view === "assumptions") return assumptionsHtml(doc);
   if (state.view === "checks") return checksHtml(doc);
-  return `<main class="page funnel-page"><h1>${esc(headline(grid, period, selectionText(state.filters), state.filters))}</h1>${renderPath()}${flowHtml(doc, { measure: state.flow ?? "count", basis: state.basis ?? "created", filters: state.filters })}${renderGrid()}${renderLegend()}</main>`;
+  return `<main class="page funnel-page"><h1>${esc(headline(grid, period, selectionText(state.filters), state.filters))}</h1>${renderPath()}${flowHtml(doc, { measure: state.flow ?? "count", basis: state.basis ?? "created", period, filters: state.filters })}${renderGrid()}${renderLegend()}</main>`;
 }
 
 /** The open drawer and what it needs: from the open cell in the hash, or an assumption opened in the bridge view. */
@@ -190,6 +192,8 @@ function currentDrawer() {
     const model = ui.ov ? drawerFor(doc, ui.ov) : null;
     return model ? { drawer: { kind: "overview" }, model, ctx: {} } : null;
   }
+  const flow = state.drill && state.view === "funnel" ? flowDrawer(doc, { id: state.drill, basis: state.basis ?? "created", period: state.period, filters: state.filters }) : null;
+  if (flow) return { drawer: { kind: "flow" }, model: flow, ctx: {} };
   if (!state.cell || state.view !== "funnel") return null;
   const row = grid.rows.find((r) => r.id === state.cell.row);
   const stage = funnel.stages.find((s) => s.id === state.cell.stage);
@@ -231,7 +235,7 @@ function renderFailure() {
 }
 
 /** The open drawer as markup: the deal and overview drawers have their own layouts. */
-const drawerMarkup = ({ drawer, model }) => (drawer.kind === "deal" ? dealDrawerHtml(model, ui.from) : drawer.kind === "overview" ? overviewDrawerHtml(model) : drawerHtml(drawer, model));
+const drawerMarkup = ({ drawer, model }) => (drawer.kind === "deal" ? dealDrawerHtml(model, ui.from) : drawer.kind === "overview" ? overviewDrawerHtml(model) : drawer.kind === "flow" ? flowDrawerHtml(model, { all: ui.table.all }) : drawerHtml(drawer, model));
 
 function render() {
   if (failed) return renderFailure();
@@ -283,7 +287,7 @@ function closeDrawer() {
     ui.ov = null;
     ui.from = null;
     ui.table = {};
-    go({ deal: null, cell: null });
+    go({ deal: null, cell: null, drill: null });
     if (key) $app.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
     return;
   }
@@ -302,6 +306,13 @@ function closeDrawer() {
     ui.table = {};
     render();
     $app.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
+    return;
+  }
+  if (state.drill) {
+    const key = ui.flowOpener ? `flow:${ui.flowOpener}` : null;
+    ui.table = {};
+    go({ drill: null });
+    if (key) $app.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
     return;
   }
   if (!state.cell) return;
@@ -377,7 +388,7 @@ function openFunnelCell(row, stage, periodId) {
   ui.records = null;
   ui.how = false;
   ui.support = false;
-  go({ view: "funnel", hierarchy: "segment", dims: [...DEFAULT_DIMS], lanes: [], order: [], filters: {}, deal: null, period: period.id, cell: { row, stage } });
+  go({ view: "funnel", hierarchy: "segment", dims: [...DEFAULT_DIMS], lanes: [], order: [], filters: {}, deal: null, drill: null, period: period.id, cell: { row, stage } });
   $app.querySelector(".close")?.focus();
 }
 
@@ -475,7 +486,7 @@ const actions = {
     ui.outcomeAll = false;
     ui.how = false;
     ui.support = false;
-    go({ cell: same ? null : { row, stage } });
+    go({ cell: same ? null : { row, stage }, drill: null });
     if (!same) $app.querySelector(".close")?.focus();
   },
   // a lane, source or segment of a rate's grid: the same rate's drawer for that row (its row order and splits open with it)
@@ -489,7 +500,7 @@ const actions = {
     ui.outcomeAll = false;
     ui.how = false;
     ui.support = false;
-    go({ ...openTarget(state, funnel, { row, hierarchy }, stage), deal: null });
+    go({ ...openTarget(state, funnel, { row, hierarchy }, stage), deal: null, drill: null });
     const panel = $app.querySelector(".drawer");
     if (panel) panel.scrollTop = 0;
     $app.querySelector(".close")?.focus();
@@ -498,7 +509,7 @@ const actions = {
   dealsegment(el) {
     leaveDeal();
     ui.table = {};
-    go({ view: "funnel", hierarchy: "segment", dims: [...DEFAULT_DIMS], lanes: toggleLane(funnel, [], el.dataset.row), order: [], filters: {}, deal: null, cell: null });
+    go({ view: "funnel", hierarchy: "segment", dims: [...DEFAULT_DIMS], lanes: toggleLane(funnel, [], el.dataset.row), order: [], filters: {}, deal: null, drill: null, cell: null });
   },
   close: closeDrawer,
   deal: (el) => openDeal(el.dataset.dealId),
@@ -554,7 +565,17 @@ const actions = {
   buildstack: (el) => go({ deals: { ...state.deals, stack: el.dataset.value } }),
   buildbasis: (el) => go({ deals: { ...state.deals, basis: el.dataset.value, week: null, month: null } }),
   buildgrain: (el) => go({ deals: { ...state.deals, grain: el.dataset.value, week: null, month: null } }), // another grain's columns are not the selected one's
-  flowbasis: (el) => go({ basis: el.dataset.value }), // the flow's basis: created or closed in the period
+  flowbasis: (el) => go({ basis: el.dataset.value, drill: null }), // the flow's basis: created or closed in the period; a drawer of one basis's figure is not the other's
+  /** A tile, source or segment of the Opportunity flow: the drawer of the deals it counts (again, closes it). It is in the address, as a cell's drawer is. */
+  flowdrill(el) {
+    const word = slug(el.dataset.drill);
+    if (state.deal) leaveDeal();
+    const same = state.drill === word;
+    ui.table = {};
+    ui.flowOpener = same ? null : el.dataset.drill;
+    go({ drill: same ? null : word, cell: null, deal: null });
+    if (!same) $app.querySelector(".close")?.focus();
+  },
   flowmeasure: (el) => go({ flow: el.dataset.value }), // the Funnel's Opportunity flow: deals or dollars
   buildweek: (el) => pickPeriod(el, "week"),
   buildmonth: (el) => pickPeriod(el, "month"),
@@ -883,6 +904,14 @@ document.addEventListener("keydown", (event) => {
   render();
 });
 
+// a picture's segment is a button in all but element: Enter and Space press it
+document.addEventListener("keydown", (event) => {
+  const el = event.target.closest?.('[role="button"][data-action]');
+  if (!el || (event.key !== "Enter" && event.key !== " ")) return;
+  event.preventDefault();
+  actions[el.dataset.action]?.(el);
+});
+
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape" || (failed && !ui.menu)) return;
   // Escape closes an open filter menu first, and puts focus back on its button
@@ -908,6 +937,7 @@ window.addEventListener("popstate", (event) => {
   const left = state;
   state = decodeRoute(location.hash, funnel);
   if (JSON.stringify(state.cell) !== was) startTable(); // the same drawer keeps its sort and filters
+  if (state.drill !== left.drill) ui.table = {};
   // the drawers that are not in the address come back from the entry that was left
   ui.item = event.state?.item ?? null;
   ui.ov = event.state?.ov ?? null;

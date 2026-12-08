@@ -25,5 +25,5 @@ test("leaving a deal drawer for the Funnel remembers it, so Back returns to it",
 
 test("opening a lane from a deal drawer closes the deal, so the lane's drawer is the one shown", () => {
   const body = table.slice(table.indexOf("  openlane(el) {"), table.indexOf("  dealsegment(el) {"));
-  assert.match(body, /go\(\{ \.\.\.openTarget\(state, funnel, \{ row, hierarchy \}, stage\), deal: null \}\)/);
+  assert.match(body, /go\(\{ \.\.\.openTarget\(state, funnel, \{ row, hierarchy \}, stage\), deal: null, drill: null \}\)/);
 });

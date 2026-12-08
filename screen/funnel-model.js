@@ -343,13 +343,13 @@ export function drillChips(funnel, lanes) {
 // ---- state in the URL hash ----------------------------------------------------------------------
 // A plain name, letters, digits and hyphens: "lanes-enterprise-cell-enterprise-bookings-todate".
 
-const WORDS = new Set(["lanes", "order", "cell", "filter", "todate", "period", "rows", "columns", "cumulative", "deals", "assumptions", "checks", "deal", "flow", ...DEAL_WORDS]);
+const WORDS = new Set(["lanes", "order", "cell", "filter", "todate", "period", "rows", "columns", "cumulative", "deals", "assumptions", "checks", "deal", "flow", "drill", ...DEAL_WORDS]);
 const VIEWS = ["deals", "assumptions", "checks"];
 
 /** A lane's word in the hash: its id's letters and digits, less the order's own prefix (the first two orders' ids keep theirs). */
 const laneSlug = (row) => slug(row.id.startsWith(`${row.hierarchy}:`) ? row.id.slice(row.hierarchy.length + 1) : row.id);
 
-export function encodeHash({ lanes, cell, period, all, view, deals = emptyDeals(), chart = "monthly", hierarchy = "segment", dims = ORDERS[hierarchy], order = [], filters = {}, deal = null, flow = "count", basis = "created" }, funnel) {
+export function encodeHash({ lanes, cell, period, all, view, deals = emptyDeals(), chart = "monthly", hierarchy = "segment", dims = ORDERS[hierarchy], order = [], filters = {}, deal = null, flow = "count", basis = "created", drill = null }, funnel) {
   const shown = hierarchyView(funnel, hierarchy, dims.length);
   const slugOf = (id) => laneSlug(shown.rows.find((r) => r.id === id) ?? { id, hierarchy });
   const laneOrder = normalizeOrder(shown, order);
@@ -367,6 +367,7 @@ export function encodeHash({ lanes, cell, period, all, view, deals = emptyDeals(
     ...(chart === "cumulative" ? ["cumulative"] : []),
     ...(flow === "dollars" && view === "funnel" ? ["flow", "dollars"] : []), // the Opportunity flow's measure; deals is the one at rest
     ...(basis === "closed" && view === "funnel" ? ["basis", "closed"] : []), // the flow's basis; created is the one at rest
+    ...(drill && view === "funnel" ? ["drill", drill] : []), // the figure of the Opportunity flow whose deals the drawer lists
     ...filterWords(normalizeFilters(funnel, filters)),
     ...(early ? [] : words),
     ...(deal ? ["deal", deal] : []),
@@ -409,6 +410,9 @@ export function decodeHash(hash, funnel) {
     }
     else if (word === "basis" && !tokens.some((t) => VIEWS.includes(t))) {
       if (tokens[i + 1] === "closed") state.basis = tokens[++i]; // the Funnel's own; the deals view's basis word is the Build tab's
+    }
+    else if (word === "drill") {
+      if (tokens[i + 1]) state.drill = tokens[++i]; // a figure's word, even one ("won") that is also a word of the deals page
     }
     else if (word === "deal") {
       if (tokens[i + 1] && !WORDS.has(tokens[i + 1])) state.deal = tokens[++i];

@@ -154,3 +154,19 @@ test("basis-closed (Funnel) and basis-evaluation (Pipeline Build) each read only
   assert.equal(stray.basis ?? "created", "created");
   assert.equal(stray.deals.basis, "created");
 });
+
+test("an open flow drawer is the word pair drill-<figure> on the Funnel, round trips with the period, basis and filters, and rests as nothing", () => {
+  const rest = decodeRoute("#funnel", funnel);
+  assert.equal(rest.drill ?? null, null);
+  assert.equal(encodeRoute({ ...rest, drill: "stageproposallost" }, funnel), "drill-stageproposallost");
+  assert.equal(encodeRoute({ ...rest, basis: "closed", period: "q2", drill: "won" }, funnel), "period-q2-basis-closed-drill-won");
+  for (const hash of ["drill-won", "drill-tilecreated-period-q2", "period-q2-basis-closed-drill-sourcebdroutbound-filter-segment-smb", "lanes-enterprise-drill-stagediscoveryopen-deal-006sy0000000001", "drill-sourcemarketing-deal-006sy0000000001"]) {
+    const state = decodeRoute(`#${hash}`, funnel);
+    assert.equal(state.view, "funnel", hash);
+    assert.ok(state.drill, hash);
+    assert.deepEqual(decodeRoute(`#${encodeRoute(state, funnel)}`, funnel), state, hash);
+  }
+  assert.equal(decodeRoute("#drill-won-deal-006sy0000000001", funnel).deal, "006sy0000000001", "a deal opened over the drawer keeps both");
+  assert.equal(decodeRoute("#drill-stageproposallost-basis-closed", funnel).basis, "closed", "the word before another word stops at it");
+  assert.equal(encodeRoute({ ...decodeRoute("#drill-won", funnel), view: "deals" }, funnel).includes("drill"), false, "no other page carries it");
+});
