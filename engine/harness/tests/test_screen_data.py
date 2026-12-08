@@ -1537,8 +1537,8 @@ def test_seed_one_every_traceable_item_has_evidence_and_the_rest_do_not(
 ):
     doc = seed_one_document
     entries = [
-        e for block in doc["bridge"].values() for a in block["assumptions"].values()
-        if isinstance(a, list) for e in a
+        e for block in doc["bridge"].values()
+        for key in ("items", "items_without_dollars") for e in block["assumptions"][key]
     ]  # fmt: skip
     assert entries
     for e in entries:
