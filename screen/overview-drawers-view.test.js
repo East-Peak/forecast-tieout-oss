@@ -45,33 +45,6 @@ test("every month of every company draws without a stray value", () => {
   }
 });
 
-// ---- the open-pipeline week drawer ---------------------------------------------------------------------
-
-test("an open-pipeline week's drawer: three figures, two charts of every week, three movement buttons, the deals created", () => {
-  const weeks = doc.history.open_balance.weeks;
-  const date = "2025-04-27";
-  const h = html(`open:${date}`);
-  const made = doc.history.weeks.find((w) => w.end === date);
-  assert.equal([...h.matchAll(/<div class="box/g)].length, 3);
-  assert.ok(h.includes("Pipeline movement") && h.includes("Deals created"));
-  assert.deepEqual(attrs(h, /data-ov="(open:[^"]+)"/g), [...weeks, ...weeks].map((w) => `open:${w.date}`), "every week, in both charts");
-  assert.equal([...h.matchAll(/data-ov="week:2025-04-27"/g)].length, 3);
-  assert.equal([...h.matchAll(/data-deal-row="/g)].length, made.admissions);
-  assert.equal([...h.matchAll(/class="ov-band[^"]*peak/g)].length, 2, "the selected week is marked in each chart");
-  assert.ok(!h.includes("Independent count") || h.indexOf("Independent count") > h.indexOf("<details"), "the independent count is in the disclosure");
-  assert.ok(!h.includes("Deals not listed for past week ends") || h.indexOf("Deals not listed") > h.indexOf("<details"));
-  assert.ok(h.endsWith("</details></aside>"));
-});
-
-test("every week of every company draws without a stray value", () => {
-  for (const { label, doc: d } of docs) {
-    for (const w of d.history.open_balance.weeks) {
-      const h = html(`open:${w.date}`, d);
-      assert.ok(!/undefined|NaN|null/.test(h.replace(/aria-modal="false"/g, "")), `${label} ${w.date}`);
-    }
-  }
-});
-
 // ---- the forecast drawer -------------------------------------------------------------------------------
 
 test("the forecast drawer: three figures, a four-part bar of buttons, a row per segment, a dot per open deal, the open-deal table", () => {

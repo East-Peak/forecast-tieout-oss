@@ -18,3 +18,6 @@ export function encodeRoute(state, funnel) {
   const hash = encodeHash(state, funnel);
   return state.view === "funnel" && !hash ? "funnel" : hash;
 }
+
+/** Whether going from one state to the next leaves the page the reader is on: only then does the view start at the top. */
+export const changesView = (prev, next) => Boolean(prev) && prev.view !== next.view;

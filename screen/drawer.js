@@ -497,7 +497,7 @@ export function drawerModel(doc, funnel, drawer, { row, stage, period, filters =
   const lane = stage.id === "win_rate" ? laneView(doc, funnel, row) : null;
   const rates = stage.id === "mql_to_opportunity";
   return {
-    ...figuresDrawer(funnel, row, stage, period, { counts: !rate?.resolution }),
+    ...figuresDrawer(funnel, row, stage, period, { counts: !rate?.resolution, filters }),
     rate,
     lane,
     noDeals: stage.id === "win_rate" && !lane && row.cells.win_rate.aggregate?.single === true && row.cells.win_rate.aggregate.deals === 0,

@@ -28,8 +28,6 @@
 .ov-sub.warn { color: var(--behind-text); }
 .ov-plot { position: relative; }
 .ov-plot svg { width: 100%; height: auto; display: block; }
-.ov-plot.line { height: 80px; margin-top: 4px; }
-.ov-plot.line svg { height: 80px; }
 .ov-plot .ov-grid { stroke: var(--line); }
 .ov-plot .ov-asof { stroke: var(--line-strong); stroke-dasharray: 3 3; }
 .ov-plot text { font: 400 var(--text-caption) var(--sans); font-variant-numeric: tabular-nums; fill: var(--ink-3); }
@@ -38,17 +36,13 @@
 .ov-plan { fill: none; stroke: var(--ink-3); stroke-width: 1.5; }
 .ov-fc { fill: none; stroke: var(--peak); stroke-width: 2.5; }
 .ov-act { fill: none; stroke: var(--peak); stroke-width: 3; }
-.ov-plot.line .ov-act { stroke-width: 2; }
 /* a mark on a chart: a full-height band over its month or week; hovering anywhere in it draws a vertical line and grows the dot */
 .ov-band { position: absolute; top: 0; bottom: 0; padding: 0; border: 0; background: none; cursor: pointer; }
 .ov-band::before { content: ""; position: absolute; left: 50%; top: var(--t, 0%); bottom: var(--b, 0%); border-left: 1px solid var(--ink-3); opacity: 0; }
 .ov-band::after { content: ""; position: absolute; left: 50%; top: var(--y); width: 8px; height: 8px; margin: -4px 0 0 -4px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--peak); background: var(--paper); }
 .ov-band.shut::after { background: var(--peak); box-shadow: 0 0 0 1.5px var(--paper); }
-.ov-plot.line .ov-band::after { width: 4px; height: 4px; margin: -2px 0 0 -2px; border-width: 0; background: var(--peak); opacity: 0; }
-.ov-plot.line .ov-band.peak::after { opacity: 1; }
 .ov-band:hover::before, .ov-band:focus-visible::before { opacity: 1; }
 .ov-band:hover::after, .ov-band:focus-visible::after { width: 12px; height: 12px; margin: -6px 0 0 -6px; opacity: 1; }
-.ov-plot.line .ov-band:hover::after, .ov-plot.line .ov-band:focus-visible::after { width: 8px; height: 8px; margin: -4px 0 0 -4px; }
 /* column walks */
 /* a walk's columns share three rows (bar, label, sub-label): a label that wraps in one column pushes every sub-label down together */
 .ov-cols { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); row-gap: 0; padding-top: 4px; }
@@ -91,19 +85,6 @@
 .ov-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 12px; row-gap: 12px; }
 .ov-pair > .ov-card { display: grid; grid-row: span 4; grid-template-rows: subgrid; align-content: start; }
 .ov-notes { display: flex; flex-direction: column; gap: 4px; }
-/* weekly columns: one mark per week, created above the axis, won then lost below it */
-.ov-weeks { position: relative; display: flex; gap: 6px; height: 168px; }
-.ov-weeks::after { content: ""; position: absolute; left: 0; right: 0; top: 84px; border-top: 1px solid var(--ink); pointer-events: none; }
-.ov-wk { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; height: 168px; }
-.ov-wk span { display: flex; flex-direction: column; height: 84px; }
-.ov-wk .up { justify-content: flex-end; }
-.ov-wk i { display: block; width: 100%; }
-.ov-wk .up i { border-radius: var(--radius-mark) var(--radius-mark) 0 0; }
-/* a week cut off by the window edge: the same colors, hatched */
-.ov-wk.cut i { background-image: repeating-linear-gradient(135deg, var(--paper) 0 2px, transparent 2px 5px) !important; outline: 1px dashed var(--ink-3); outline-offset: -1px; }
-.ov-wk:hover, .ov-wk:focus-visible { background: var(--hover) !important; }
-.ov-months, .ov-ends { position: relative; height: 16px; font-size: var(--fs-caption); line-height: var(--lh-caption); color: var(--ink-3); }
-.ov-months span, .ov-ends span { position: absolute; white-space: nowrap; }
 /* the drawer */
 .ov-note.warn { color: var(--behind-text); }
 .ov-lh { margin: 14px 0 0; font: 600 var(--text-body) var(--sans); font-variant-numeric: tabular-nums; }
@@ -120,7 +101,7 @@
 @container ov (max-width: 940px) { .ov-pair { grid-template-columns: minmax(0, 1fr); } }
 @container ov (max-width: 760px) { .ov-cols.long .ov-cs { display: none; } }
 @container ov (max-width: 560px) { .vt-cols { grid-template-columns: 0 repeat(var(--n), minmax(0, 1fr)); } .vt-rlabel { display: none; } .vt-total, .vt-asof, .vt-rev { font-size: var(--fs-caption); line-height: var(--lh-caption); } .ov-col .ov-val { font-size: var(--fs-caption); line-height: var(--lh-caption); } .ov-col .ov-cl { font-size: var(--fs-caption); line-height: var(--lh-caption); padding: 0 1px; } }
-/* the Month, Open-pipeline-week and Forecast drawers: wider than the cell drawers, marks on a shared scale; hatching means not real yet */
+/* the Month and Forecast drawers: wider than the cell drawers, marks on a shared scale; hatching means not real yet */
 .drawer.od { width: 760px; gap: 20px; }
 .drawer.od.wide { width: 820px; }
 .od button { cursor: pointer; background: none; border: 0; padding: 0; text-align: inherit; }
@@ -173,14 +154,6 @@ button.od-row:hover, button.od-row:focus-visible { background: var(--hover); }
 .od-win { display: flex; align-items: center; gap: 8px; }
 .od-wbar { display: block; width: 48px; height: 6px; background: var(--mist); border-radius: var(--radius-bar); flex: none; }
 .od-wbar i { display: block; height: 6px; background: var(--peak); border-radius: var(--radius-bar); }
-.od-line { display: flex; flex-direction: column; gap: 2px; }
-.od-line + .od-line { margin-top: 6px; }
-.od-line .ov-plot.line { margin-top: 0; }
-.od-selrule { stroke: var(--line-strong); stroke-dasharray: 3 3; }
-.od-line.count .ov-act { stroke: var(--series-2); }
-.od-line.count .ov-plot.line .ov-band::after { background: var(--series-2); }
-.od-line .ov-band { overflow: visible; }
-.od-row.mv { grid-template-columns: 110px minmax(0, 1fr) 76px 64px; }
 /* the forecast: one bar in four parts, the segments stacked on a shared scale, the open deals as dots */
 .od-comp { display: flex; gap: 2px; height: 28px; border-radius: var(--radius-bar); overflow: hidden; }
 .od-part { display: block; height: 100%; border-radius: 0; }

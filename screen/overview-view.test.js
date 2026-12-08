@@ -36,7 +36,7 @@ test("a drawer lays out its figures, its words, the precedence list and its deal
 });
 
 test("a drawer with deal lists lays each list under its title, an empty one saying None", () => {
-  const d = drawerFor(doc, "week:2025-02-09");
+  const d = drawerFor(doc, "walk:0:won");
   d.lists = [{ title: "Won: 1 deal, $0.01M", line: "1 with no amount, counted as deals and left out of dollars.", table: { rows: [] } }];
   const html = overviewDrawerHtml(d);
   assert.ok(html.includes("Won: 1 deal, $0.01M") && html.includes("1 with no amount") && html.includes("None."));

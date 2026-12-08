@@ -7,7 +7,7 @@ import { createdSummary } from "./pipeline-created-model.js";
 import { tile } from "./pipeline-build-view.js";
 import { filterBarHtml } from "./filter-bar-view.js";
 import { filteredOverview, heldTitles, bridgeNarrower, forecastScope, vintageDoc, HELD_TITLE, HELD_SUB } from "./overview-filter-model.js";
-import { monthDrawerHtml, openWeekDrawerHtml, forecastDrawerHtml, partDrawerHtml, gapDrawerHtml } from "./overview-drawers-view.js";
+import { monthDrawerHtml, forecastDrawerHtml, partDrawerHtml, gapDrawerHtml } from "./overview-drawers-view.js";
 
 /** A mark: a button that shows its tip on hover and focus, and opens its drawer. `data-key` brings focus back on close. */
 const mark = (id, tip, label, cls, style, inner = "") =>
@@ -144,7 +144,6 @@ const listHtml = (l) =>
 /** The drawer behind a mark: its figures, a few short lines, the deals; the document's words are in the disclosure below. */
 export function overviewDrawerHtml(m) {
   if (m.kind === "month") return monthDrawerHtml(m);
-  if (m.kind === "openweek") return openWeekDrawerHtml(m);
   if (m.kind === "part") return partDrawerHtml(m);
   if (m.kind === "gap") return gapDrawerHtml(m);
   if (m.kind === "vintage") return vintageDrawerHtml(m);

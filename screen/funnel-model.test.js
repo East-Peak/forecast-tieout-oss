@@ -187,7 +187,7 @@ test("six columns by default, all eight on request, always in the funnel's order
 
 test("hovering a cell lists every value behind it", () => {
   const row = fixture.rows.find((r) => r.id === "Enterprise/Marketing");
-  assert.deepEqual(cellTitle(fixture, row, stage("win_rate"), "full"), ["Enterprise, Marketing: Win rate", "Estimate 13.3% (56 deals)", "Plan 28%"]);
+  assert.deepEqual(cellTitle(fixture, row, stage("win_rate"), "full"), ["Enterprise, Marketing: Win rate", "Estimate 13.3% (56 deals)", "Modeled plan 28%"]);
   const won = fixture.rows.find((r) => r.id === "Enterprise");
   assert.deepEqual(cellTitle(fixture, won, stage("won_deals"), "full"), ["Enterprise: Won deals", "Actual to date 7", "Annual forecast 13", "Annual plan 9.4"]);
   assert.deepEqual(cellTitle(fixture, won, stage("won_deals"), "todate").slice(-1), ["Plan to date 3.7"]);
@@ -195,7 +195,7 @@ test("hovering a cell lists every value behind it", () => {
 
 test("a plan the plan's own inputs imply says so; an actual with a note carries it", () => {
   const ent = fixture.rows.find((r) => r.id === "Enterprise");
-  assert.deepEqual(cellTitle(fixture, ent, stage("mqls"), "full"), ["Enterprise: MQLs", "Actual to date 51", "Annual forecast 95", "Annual plan 107 (calculated from the plan's inputs)"]);
+  assert.deepEqual(cellTitle(fixture, ent, stage("mqls"), "full"), ["Enterprise: MQLs", "Actual to date 51", "Annual forecast 95", "Modeled annual plan 107 (calculated from the plan's inputs)"]);
   assert.equal(cellTitle(fixture, ent, stage("average_deal"), "full")[1], "Actual to date $160K (bookings over deals won)");
 });
 
@@ -250,7 +250,7 @@ test("the drawer follows the period, the total reads as all segments, and the no
   assert.deepEqual(blank.notes, ["The engine states no evidence value for win_rate at this level"], "with no figure, the reason stays beside it");
   assert.deepEqual(blank.method, ["The plan states win_rate only at segment x source.group"]);
   const rate = figuresDrawer(fixture, fixture.rows.find((r) => r.id === "Enterprise/Marketing"), stage("win_rate"), "full");
-  assert.deepEqual(rate.boxes.map((b) => b.label), ["Estimate", "Annual plan"]);
+  assert.deepEqual(rate.boxes.map((b) => b.label), ["Estimate", "Modeled plan"], "a source group's plan is the model's");
 });
 
 // ---- the rows and the drill ---------------------------------------------------------------------
@@ -1177,4 +1177,42 @@ test("the sentence calls a plan stated only where it is: modeled at any source g
   assert.equal(say({ source_group: ["Marketing"] }), "Bookings for Marketing: $8.60M forecast vs $8.88M modeled plan, 3% behind");
   assert.equal(say({ source: ["Inbound"] }), "Bookings for Inbound: $1.66M forecast vs $1.49M modeled plan, 11% ahead");
   assert.equal(say({ segment: ["Enterprise"], source_group: ["Marketing"] }), "Bookings for Enterprise · Marketing: $1.46M forecast vs $1.86M modeled plan, 21% behind");
+});
+
+// ---- a plan by source is the model's: the hover and the drawer say so ----------------------------------
+
+const planLine = (lines) => lines.find((l) => /plan/i.test(l) && !/^No plan/.test(l));
+const stated = fixture.rows.find((r) => r.id === "Enterprise");
+const bySource = { source_group: ["Marketing"] };
+
+test("a stated plan reads Annual plan until the page filter names a source; then it is the modeled plan, in each period", () => {
+  const won = stage("won_deals");
+  assert.equal(planLine(cellTitle(fixture, stated, won, "full")), "Annual plan 9.4");
+  assert.equal(planLine(cellTitle(fixture, stated, won, "full", bySource)), "Modeled annual plan 9.4");
+  assert.equal(planLine(cellTitle(fixture, stated, won, "todate", { source: ["Paid"] })), "Modeled plan to date 3.7");
+  assert.equal(planLine(cellTitle(fixture, stated, won, "todate", { segment: ["Enterprise"] })), "Plan to date 3.7", "a segment filter keeps the stated plan");
+  assert.match(planLine(cellTitle(real, realRow("Enterprise"), realStage("won_deals"), P("q2"), bySource)), /^Modeled plan Q2 /);
+  assert.match(planLine(cellTitle(real, realRow("Enterprise"), realStage("won_deals"), P("q2"))), /^Plan Q2 /);
+});
+
+test("a source-group or source row is at source grain with no filter, a segment under a source too; a segment row is not", () => {
+  const bookings = stage("bookings");
+  const derived = (row) => ({ ...row, cells: { ...row.cells, bookings: { ...row.cells.bookings, plan_basis: "derived" } } });
+  const group = derived(fixture.rows.find((r) => r.id === "Enterprise/Marketing"));
+  const source = derived(fixture.rows.find((r) => r.id === "Enterprise/Marketing/Events"));
+  const under = derived({ ...stated, hierarchy: "source-segment", parent: "group:Marketing" });
+  assert.match(planLine(cellTitle(fixture, group, bookings, "full")), /^Modeled annual plan /);
+  assert.match(planLine(cellTitle(fixture, source, bookings, "full")), /^Modeled annual plan /);
+  assert.match(planLine(cellTitle(fixture, under, bookings, "full")), /^Modeled annual plan /);
+  assert.match(planLine(cellTitle(fixture, derived(stated), bookings, "full")), /^Annual plan /);
+  assert.equal(figuresDrawer(fixture, group, bookings, "full").boxes.at(-1).label, "Modeled plan");
+});
+
+test("the drawer's plan label follows the same rule as the hover", () => {
+  const label = (row, period, filters) => figuresDrawer(fixture, row, stage("won_deals"), period, { filters }).boxes.at(-1).label;
+  assert.equal(label(stated, "full"), "Annual plan");
+  assert.equal(label(stated, "full", bySource), "Modeled plan");
+  assert.equal(label(stated, "todate", bySource), "Modeled plan YTD");
+  assert.equal(label(stated, "todate"), "Plan to date");
+  assert.equal(figuresDrawer(fixture, fixture.rows.find((r) => r.id === "Enterprise/Marketing"), stage("bookings"), "full").boxes.at(-1).label, "Modeled plan", "an implied plan stays modeled");
 });

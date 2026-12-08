@@ -30,6 +30,10 @@ test("a segment: the stated target applies, and the forecast is the segment's co
   assert.deepEqual([tile(o, "plan").label, tile(o, "plan").value, tile(o, "plan").note], ["Plan", "$5.48M", "Stated target"]);
 });
 
+test("a name ending in s takes the bare apostrophe", () => {
+  assert.equal(filteredOverview(doc, { source_group: ["Sales"] }).headline.explanation, "Sales' contribution to the company forecast · full year");
+});
+
 test("a source group: the plan states no target by source, so it is the modeled plan, named so everywhere", () => {
   const o = filteredOverview(doc, { source_group: ["Marketing"] });
   assert.equal(o.headline.text, "Marketing-sourced: $8.60M forecast vs $8.88M modeled plan, 3% behind");

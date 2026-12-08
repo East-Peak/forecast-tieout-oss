@@ -70,7 +70,6 @@ test("vertical columns and waterfall steps use the mark radius; horizontal bars 
   assert.match(rule("overview", ".ov-col .ov-bar.base"), /border-radius: var\(--radius-mark\) var\(--radius-mark\) 0 0/, "a step standing on the axis rounds the top");
   assert.equal(radius("overview", ".od-bar.up"), "var(--radius-mark) var(--radius-mark) 0 0");
   assert.equal(radius("overview", ".od-bar.dn"), "0 0 var(--radius-mark) var(--radius-mark)");
-  assert.equal(radius("overview", ".ov-wk .up i"), "var(--radius-mark) var(--radius-mark) 0 0");
   assert.equal(radius("detail", ".mc-bars .b"), "var(--radius-mark) var(--radius-mark) 0 0");
   assert.equal(radius("detail", ".dbar i"), "var(--radius-mark) var(--radius-mark) 0 0");
   assert.equal(radius("detail", ".step .sbar"), "var(--radius-mark)"); // a short signed step must not turn into a blob

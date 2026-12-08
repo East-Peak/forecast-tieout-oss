@@ -25,11 +25,14 @@ export function subjectOf(filters) {
     .join(" · ");
 }
 
+/** A name's possessive: a bare apostrophe after an s. */
+const possessive = (name) => `${name}${name.endsWith("s") ? "'" : "'s"}`;
+
 /** The line under the headline: the selection's part of the company forecast, never a forecast of its own. */
 function contribution(filters) {
   const chips = filterChips(filters);
   const only = chips.length === 1 && chips[0].values.length === 1 ? chips[0] : null;
-  if (only && only.values[0] !== "No source recorded") return `${only.values[0]}'s contribution to the company forecast · full year`;
+  if (only && only.values[0] !== "No source recorded") return `${possessive(only.values[0])} contribution to the company forecast · full year`;
   return `Contribution to the company forecast · ${chips.map((c) => orList(c.values)).join(" · ")} · full year`;
 }
 

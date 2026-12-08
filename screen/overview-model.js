@@ -1,7 +1,7 @@
 // The Overview page's view model: the headline, the tiles, the charts' geometry and the drawers' figures.
 // Pure: no DOM, no I/O. Every number comes from the document; money is integer cents.
 import { fmtMillions, fmtSignedMillions, fmtDate, cellDrawer, listedDealsTable, variance } from "./model.js";
-import { monthView, openWeekView, forecastView, partView, gapView } from "./overview-drawers-model.js";
+import { monthView, forecastView, partView, gapView } from "./overview-drawers-model.js";
 import { vintageView } from "./vintage-drawer-model.js";
 
 const MINUS = "−";
@@ -376,77 +376,7 @@ export function forecastWalk(doc, scope = companyScope(doc)) {
   };
 }
 
-// ---- pipeline build by week --------------------------------------------------------------------------
-
-const HALF = 84; // pixels above and below the axis
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-
-/** The weekly columns on one shared scale, and the open pipeline's face value at each week end as a line. */
-export function weekly(doc) {
-  const h = doc.history;
-  const openAt = new Map(h.open_balance.weeks.map((w) => [w.date, w]));
-  const peakOf = Math.max(...h.weeks.map((w) => w.admissions), ...h.weeks.map((w) => w.won + w.lost));
-  const scale = HALF / (peakOf || 1);
-  const weeks = h.weeks.map((w) => {
-    const open = openAt.get(w.end) ?? null;
-    const lines = [
-      `${fmtDate(w.start)} to ${fmtDate(w.end, true)}${w.days < 7 ? ` (${w.days} days)` : ""}`,
-      `Created ${plural(w.admissions, "deal", "deals")}, ${fmtMillions(w.admissions_cents)}`,
-      `Won ${w.won} (${fmtMillions(w.won_cents)}), lost ${w.lost} (${fmtMillions(w.lost_cents)})`,
-    ];
-    return {
-      id: `week:${w.end}`,
-      start: w.start,
-      end: w.end,
-      days: w.days,
-      cut: w.days < 7,
-      created: w.admissions,
-      won: w.won,
-      lost: w.lost,
-      createdCents: w.admissions_cents,
-      wonCents: w.won_cents,
-      lostCents: w.lost_cents,
-      createdPx: w.admissions * scale,
-      wonPx: w.won * scale,
-      lostPx: w.lost * scale,
-      openCount: open?.count ?? null,
-      openCents: open?.face_cents ?? null,
-      tip: lines.join(" · "),
-      label: `Week ending ${fmtDate(w.end)}: ${w.admissions} created, ${w.won} won, ${w.lost} lost`,
-    };
-  });
-  const open = h.open_balance.weeks;
-  const hi = Math.max(...open.map((p) => p.face_cents));
-  const lo = Math.min(...open.map((p) => p.face_cents));
-  const peak = open.findIndex((p) => p.face_cents === hi);
-  const points = open.map((p, i) => ({
-    id: `open:${p.date}`,
-    date: p.date,
-    cents: p.face_cents,
-    count: p.count,
-    peak: i === peak,
-    x: open.length > 1 ? (i / (open.length - 1)) * 100 : 50,
-    y: hi === lo ? 50 : 100 - ((p.face_cents - lo) / (hi - lo)) * 90 - 5,
-    tip: [
-      fmtDate(p.date, true),
-      `${plural(p.count, "deal", "deals")}, ${fmtMillions(p.face_cents)} face value, unweighted`,
-    ].join(" · "),
-    label: `${fmtDate(p.date)}: ${plural(p.count, "deal", "deals")}, ${fmtMillions(p.face_cents)} open face value`,
-  }));
-  const at = (i, lead = "") => ({ text: `${lead}${fmtMillions(points[i].cents)}, ${fmtDate(points[i].date)}`, x: points[i].x });
-  const last = points.length - 1;
-  const ends = [at(0, peak === 0 ? "Peak " : ""), at(last, peak === last ? "Peak " : "")];
-  const mid = peak > 0 && peak < last ? at(peak, "Peak ") : null;
-  // An end label within a quarter of the width of the peak's would print over it: the peak wins.
-  const clear = (end) => !mid || Math.abs(end.x - mid.x) >= 25;
-  const labels = [...(clear(ends[0]) ? [ends[0]] : []), ...(mid ? [mid] : []), ...(clear(ends[1]) ? [ends[1]] : [])];
-  const months = [...new Set(h.weeks.flatMap((w) => [w.start.slice(0, 7), w.end.slice(0, 7)]))].map((month) => {
-    const at = h.weeks.findIndex((w) => w.start.slice(0, 7) === month || (w.start <= `${month}-01` && w.end >= `${month}-01`));
-    return { text: monthShort(month), x: (at / h.weeks.length) * 100 };
-  });
-  const aria = `Open pipeline face value by week, from ${ends[0].text} to ${ends[1].text}`;
-  return { half: HALF, scale, weeks, months, line: { points, labels, aria, now: `${fmtMillions(points[last].cents)}, ${plural(points[last].count, "deal", "deals")} at ${fmtDate(points[last].date)}` }, aria: `Deals created, won and lost per week, ${weeks.length} weeks` };
-}
 
 // ---- quarter walks -----------------------------------------------------------------------------------
 
@@ -696,55 +626,6 @@ function monthDrawer(doc, month) {
   });
 }
 
-function weekDrawer(doc, end) {
-  const w = weekly(doc).weeks.find((x) => x.end === end);
-  if (!w) return null;
-  const raw = doc.history.weeks.find((x) => x.end === end);
-  const lists = raw.deals
-    ? [["admissions", "Created"], ["won", "Won"], ["lost", "Lost"]].map(([s, name]) => ({
-        ...dealList(doc, { title: `${name}: ${dealsAnd(raw[s], raw[`${s}_cents`])}`, items: raw.deals[s], key: "cents", label: name === "Created" ? "Amount at creation" : "Amount in week", figure: raw[`${s}_cents`], count: raw[s], unpriced: raw[`${s}_without_amount`] }),
-        inline: true,
-      }))
-    : [];
-  return base({
-    title: `Week of ${fmtDate(w.start)} to ${fmtDate(w.end, true)}`,
-    subtitle: w.days < 7 ? `Partial week, ${w.days} days` : "",
-    boxes: [
-      box("Created", dealsAnd(w.created, w.createdCents)),
-      box("Won", dealsAnd(w.won, w.wonCents)),
-      box("Lost", dealsAnd(w.lost, w.lostCents)),
-      box("No amount", `${raw.admissions_without_amount} created, ${raw.won_without_amount} won, ${raw.lost_without_amount} lost`),
-      ...(w.openCount === null ? [] : [box("Open at week end", dealsAnd(w.openCount, w.openCents))]),
-    ],
-    notes: lists.length ? [] : [NO_DEAL_LIST],
-    method: [firstSentences(doc.history.activity_basis, 2), doc.history.series?.admissions],
-    lists,
-  });
-}
-
-function openPointDrawer(doc, date) {
-  const view = openWeekView(doc, date);
-  if (!view) return null;
-  const p = doc.history.open_balance.weeks.find((x) => x.date === date);
-  const e = doc.history.open_balance.evidence_weeks?.find((x) => x.date === date);
-  const peak = p.face_cents === Math.max(...doc.history.open_balance.weeks.map((x) => x.face_cents));
-  return base({
-    kind: "openweek",
-    title: `Week ending ${fmtDate(date, true)}${peak ? ", the peak" : ""}`,
-    subtitle: "Open pipeline by week end",
-    boxes: view.figures,
-    open: view,
-    method: [
-      firstSentences(doc.history.open_balance.basis, p.without_lane ? 2 : 1),
-      e ? firstSentences(doc.history.open_balance.evidence_basis) : "",
-      e ? `Independent count: ${dealsAnd(e.count, e.face_cents)}.` : "",
-      p.without_amount ? `${plural(p.without_amount, "open deal", "open deals")} without an amount.` : "",
-      p.without_lane ? `Outside forecast coverage: ${dealsAnd(p.without_lane, p.without_lane_face_cents)}.` : "",
-      "Deals open at past week ends are not listed.",
-    ],
-  });
-}
-
 function walkDrawer(doc, index, cause) {
   const q = quarters(doc)[index];
   if (!q) return null;
@@ -879,10 +760,6 @@ export function drawerFor(doc, id) {
       return vintageDrawer(doc, key);
     case "month":
       return monthDrawer(doc, key);
-    case "week":
-      return weekDrawer(doc, key);
-    case "open":
-      return openPointDrawer(doc, key);
     case "walk": {
       const [index, cause] = key.split(":");
       return walkDrawer(doc, Number(index), cause);

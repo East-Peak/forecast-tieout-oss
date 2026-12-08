@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { FILTER_DIMS, universe, dimensionValues, normalizeFilters, toggleFilter, clearFilter, filterChips, selectionText, filterWords, readFilter, filteredView, visibleIds, shownRows, partsOf, cellsFor, laneCell, recordScope, valueLabel, selectionCells, NOTHING_MATCHES } from "./filter-model.js";
+import { FILTER_DIMS, universe, dimensionValues, normalizeFilters, toggleFilter, clearFilter, filterChips, selectionText, filterWords, readFilter, filteredView, visibleIds, shownRows, partsOf, cellsFor, laneCell, recordScope, valueLabel, selectionCells, planKind, NOTHING_MATCHES } from "./filter-model.js";
 
 const funnel = JSON.parse(readFileSync(new URL("./data/demand_limited_1.json", import.meta.url))).funnel;
 const ORDER_IDS = ["segment", "source_group", "source_group-source-segment", "source-segment", "segment-source"];
@@ -506,4 +506,13 @@ test("a selection no engine row makes (a segment with no lane in the source) is 
   const view = filteredView(sparse, "segment", 1, { source: ["Inbound"] });
   assert.equal(view.rows.find((r) => r.id === "Enterprise").cells.bookings.actual_note, NOTHING_MATCHES, "the grid's Enterprise row under a source it has no lane in");
   assert.equal(view.rows.find((r) => r.level === "total").cells.bookings.actual, 50360000, "the total is the Inbound deals");
+});
+
+test("a plan's kind: none without a figure, stated by segment only, modeled at any source grain", () => {
+  assert.equal(planKind({}, { plan: null, plan_basis: "stated" }), "none");
+  assert.equal(planKind({}, { plan: 5, plan_basis: "absent" }), "none");
+  assert.equal(planKind({ segment: ["SMB"] }, { plan: 5, plan_basis: "stated" }), "stated");
+  assert.equal(planKind({}, { plan: 5, plan_basis: "derived" }), "stated");
+  assert.equal(planKind({}, { plan: 5, plan_basis: "implied" }), "modeled");
+  assert.equal(planKind({ source_group: ["Sales"] }, { plan: 5, plan_basis: "stated" }), "modeled");
 });

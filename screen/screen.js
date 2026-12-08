@@ -9,7 +9,7 @@ import { openTarget } from "./rate-grid-model.js";
 import { dimensionName, moveDimension, nudge, orderText, removeDim, addDim, addChoices, expandAll, expandLabel, expandedChips } from "./pivot-model.js";
 import { applyOrder, moveSibling, nudgeSibling, moveText, siblingsOf, promoteOf, normalizeOrder } from "./lane-order.js";
 import { installTips } from "./tip.js";
-import { decodeRoute, encodeRoute } from "./route.js";
+import { decodeRoute, encodeRoute, changesView } from "./route.js";
 import { overviewHtml, overviewDrawerHtml } from "./overview-view.js";
 import { drawerFor } from "./overview-model.js";
 import { closesDrawer, opensDealRow, INTERACTIVE } from "./dismiss.js";
@@ -124,7 +124,7 @@ function renderCell(row, stage, col) {
   const f = cellFigures(cell, stage, period, gridLevel(row), row.cells, hintFor(row, stage.id, state.dims));
   const planSum = row.planNotes?.[stage.id];
   const open = state.cell?.row === row.id && state.cell.stage === stage.id;
-  const lines = cellTitle(grid, row, stage, period);
+  const lines = cellTitle(grid, row, stage, period, state.filters);
   const bar = f.bar
     ? `<span class="bar on"><i class="hatch" style="width:${f.bar.hatch}%"></i><i class="solid" style="width:${f.bar.solid}%"></i></span>`
     : `<span class="bar"></span>`;
@@ -281,11 +281,13 @@ function render() {
 
 /** Change the state, write it to the hash (a new history entry unless `replace`), and draw. An open filter menu closes unless `keepMenu`. */
 function go(change, { replace = false, keepMenu = false, entry = null } = {}) {
+  const left = state;
   state = { ...state, ...change };
   if (!keepMenu) ui.menu = null;
   const hash = encodeRoute(state, funnel);
   history[replace ? "replaceState" : "pushState"](entry, "", hash ? `#${hash}` : location.pathname + location.search);
   render();
+  if (changesView(left, state)) window.scrollTo(0, 0);
 }
 
 function closeDrawer() {
@@ -914,6 +916,7 @@ function startTable() {
 window.addEventListener("popstate", (event) => {
   if (failed) return;
   const was = JSON.stringify(state.cell);
+  const left = state;
   state = decodeRoute(location.hash, funnel);
   if (JSON.stringify(state.cell) !== was) startTable(); // the same drawer keeps its sort and filters
   // the drawers that are not in the address come back from the entry that was left
@@ -923,6 +926,7 @@ window.addEventListener("popstate", (event) => {
   ui.menu = null;
   ui.fsearch = "";
   render();
+  if (changesView(left, state)) window.scrollTo(0, 0); // a link to another page, or Back to one, starts at its top
 });
 
 // ---- start --------------------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-// The Month, Open-pipeline-week and Forecast drawers' view models. Pure: no DOM, no I/O. Every figure comes from the
+// The Month and Forecast drawers' view models. Pure: no DOM, no I/O. Every figure comes from the
 // document; money is integer cents, and each mark carries the cents it is drawn from so a test can tie it to the document.
 import { fmtMillions, fmtSignedMillions, fmtDollars, fmtThousands, fmtDate, sourceName } from "./model.js";
 import { fiscalMonths } from "./period-model.js";
@@ -126,74 +126,6 @@ export function monthView(doc, month) {
     segments: segs.map((s) => ({ ...s, pct: share(s.cents, scale), planPct: isNumber(s.planCents) ? share(s.planCents, scale) : null })),
     deals: row.closed ? wonDeals(doc, month) : at < 0 ? null : topOpenDeals(doc, month, at),
   };
-}
-
-// ---- the open-pipeline week drawer -------------------------------------------------------------------
-
-const MINUS = "−";
-const countChange = (d) => (d === 0 ? "No change on the week before" : `${d > 0 ? "+" : MINUS}${Math.abs(d)} on the week before`);
-/** The average of the open deals that have an amount, in cents; null where none has. */
-const average = (w) => (w.count - w.without_amount > 0 ? Math.round(w.face_cents / (w.count - w.without_amount)) : null);
-const averageText = (w) => (average(w) === null ? "–" : fmtThousands(average(w)));
-
-/** One small line chart over every week end: each point's place as a share of the width and of the height. Higher is higher. */
-function lineChart(weeks, key, label, selected) {
-  const values = weeks.map((w) => w[key]);
-  const hi = Math.max(...values);
-  const lo = Math.min(...values);
-  return {
-    label,
-    points: weeks.map((w, i) => ({
-      id: `open:${w.date}`,
-      date: w.date,
-      value: w[key],
-      selected: w.date === selected,
-      x: weeks.length > 1 ? (i / (weeks.length - 1)) * 100 : 50,
-      y: hi === lo ? 50 : 100 - ((w[key] - lo) / (hi - lo)) * 90 - 5,
-      tip: key === "count" ? `${fmtDate(w.date, true)} · ${w.count} open deals` : `${fmtDate(w.date, true)} · ${fmtMillions(w.face_cents)} open face value`,
-      aria: key === "count" ? `${fmtDate(w.date)}: ${w.count} open deals` : `${fmtDate(w.date)}: ${fmtMillions(w.face_cents)} open face value`,
-    })),
-  };
-}
-
-/** What the open-pipeline drawer shows for one week end: three figures, two charts over all weeks, what moved that week, the deals created. */
-export function openWeekView(doc, date) {
-  const weeks = doc.history.open_balance.weeks;
-  const at = weeks.findIndex((w) => w.date === date);
-  if (at < 0) return null;
-  const w = weeks[at];
-  const prev = weeks[at - 1];
-  const first = weeks[0];
-  const figures = [
-    { label: "Open deals", text: String(w.count), note: prev ? countChange(w.count - prev.count) : "First week shown", tone: "", cents: null },
-    { label: "Face value", text: fmtMillions(w.face_cents), note: prev ? `${fmtSignedMillions(w.face_cents - prev.face_cents)} on the week before` : "First week shown", tone: "", cents: w.face_cents },
-    { label: "Average open deal", text: averageText(w), note: `${averageText(first)} at ${fmtDate(first.date)}`, tone: "", cents: average(w) },
-  ];
-  const h = doc.history.weeks.find((x) => x.end === date);
-  const biggest = h ? Math.max(h.admissions_cents, h.won_cents, h.lost_cents) : 0;
-  const moved = h
-    ? [["Created", "admissions", "blue", "+"], ["Won", "won", "peak", MINUS], ["Lost", "lost", "grey", MINUS]].map(([name, key, color, sign]) => ({
-        name,
-        id: `week:${date}`,
-        color,
-        cents: h[`${key}_cents`],
-        count: h[key],
-        text: `${sign}${fmtMillions(h[`${key}_cents`])}`,
-        countText: `${h[key]} ${h[key] === 1 ? "deal" : "deals"}`,
-        pct: share(h[`${key}_cents`], biggest),
-      }))
-    : null;
-  const admissions = h?.deals?.admissions;
-  const created = admissions
-    ? {
-        title: "Deals created",
-        right: `${admissions.length} ${admissions.length === 1 ? "deal" : "deals"}`,
-        columns: [{ key: "id", label: "Opportunity" }, { key: "event", label: "Event" }, { key: "amount", label: "Amount", align: "r" }],
-        rows: [...admissions].sort((a, b) => (b.cents ?? -1) - (a.cents ?? -1)).map((d) => ({ id: d.id, event: "Created", cents: d.cents ?? null, amount: dollars(d.cents) })),
-      }
-    : null;
-  const months = `${MONTH_NAMES[Number(first.date.slice(5, 7)) - 1].slice(0, 3)} to ${MONTH_NAMES[Number(weeks.at(-1).date.slice(5, 7)) - 1].slice(0, 3)}`;
-  return { date, title: `Value and count, ${months}`, figures, charts: [lineChart(weeks, "face_cents", "Face value", date), lineChart(weeks, "count", "Open deals", date)], moved, created };
 }
 
 // ---- the forecast drawer -----------------------------------------------------------------------------

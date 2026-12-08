@@ -507,8 +507,14 @@ export function legendLabels(period) {
 
 // ---- the values behind a cell -------------------------------------------------------------------
 
-/** Every value behind a cell, one line each: what hover shows, and what a screen reader hears. */
-export function cellTitle(funnel, row, stage, period) {
+/** A row at source grain: a source group or a source, or a segment beneath a source; its plan is the model's whatever the filter. */
+const atSource = (row) => row.level === "source_group" || row.level === "source" || (row.level === "segment" && SOURCE_FIRST.has(row.hierarchy ?? "segment"));
+
+/** Whether the plan of a row's cell is the model's: a plan by source is, so a row at source grain or a filter naming a source says so. */
+const modeledPlan = (filters, row, cell) => planKind(atSource(row) ? { ...filters, source: filters.source ?? [row.label] } : filters, cell) === "modeled";
+
+/** Every value behind a cell, one line each: what hover shows, and what a screen reader hears. The page's `filters` name the plan's kind. */
+export function cellTitle(funnel, row, stage, period, filters = {}) {
   const p = asPeriod(period);
   const cell = row.cells[stage.id];
   const fmt = (n) => show(n, stage.unit);
@@ -529,7 +535,9 @@ export function cellTitle(funnel, row, stage, period) {
   else if (value !== null) lines.push(`Actual${sub ? when : " to date"} ${lowerBound(cell, stage) ? "≥" : ""}${fmt(value)}${note}`);
   if (pv.forecast !== null && pv.forecast !== undefined) lines.push(`${sub ? "Forecast" : "Annual forecast"}${when} ${fmt(pv.forecast)}`);
   else if (!sub && cell.forecast !== null) lines.push(`Annual forecast ${fmt(cell.forecast)}`);
-  const name = isModeled(stage) ? "Plan" : p.kind === "todate" ? "Plan to date" : sub ? `Plan${when}` : "Annual plan";
+  const modeled = modeledPlan(filters, row, cell);
+  const plan = modeled ? "Modeled plan" : "Plan";
+  const name = isModeled(stage) ? plan : p.kind === "todate" ? `${plan} to date` : sub ? `${plan}${when}` : modeled ? "Modeled annual plan" : "Annual plan";
   if (isModeled(stage)) lines.push(...laneLines(cell, stage));
   lines.push(pv.plan === null ? (cell.aggregate ? "No plan at this level of detail" : `No plan${cell.plan_note ? `: ${cell.plan_note}` : ""}`) : `${name} ${fmt(pv.plan)}${cell.plan_basis === "implied" ? ` (${IMPLIED})` : ""}`);
   const sum = planSumNote(funnel, row, stage.id);
@@ -548,7 +556,7 @@ const sentence = (note) => {
 // ---- the drawer for a cell with nothing further behind it ----------------------------------------
 
 /** The figures of one cell, for the drawer that has no deals or evidence to open. */
-export function figuresDrawer(funnel, row, stage, period, { counts = true } = {}) {
+export function figuresDrawer(funnel, row, stage, period, { counts = true, filters = {} } = {}) {
   const p = asPeriod(period);
   const cell = row.cells[stage.id];
   const fmt = (n) => show(n, stage.unit);
@@ -561,7 +569,8 @@ export function figuresDrawer(funnel, row, stage, period, { counts = true } = {}
   const plan = pv.plan;
   const implied = cell.plan_basis === "implied" && plan !== null;
   const when = sub ? ` ${p.short}` : "";
-  const planLabel = implied ? (toDate ? "Modeled plan YTD" : "Modeled plan") : toDate ? "Plan to date" : sub ? "Plan" : "Annual plan";
+  const modeled = plan !== null && modeledPlan(filters, row, cell);
+  const planLabel = modeled ? (toDate ? "Modeled plan YTD" : "Modeled plan") : toDate ? "Plan to date" : sub ? "Plan" : "Annual plan";
   const value = isModeled(stage) ? figureOf(cell, stage) : pv.value;
   const forecast = pv.forecast ?? (sub ? null : cell.forecast);
   const boxes = [

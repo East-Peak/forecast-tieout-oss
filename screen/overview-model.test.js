@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { headline, tiles, burnUp, forecastWalk, weekly, walks, drawerFor, openDealsTie, plain, SHORT_CAUSE, dealResolver } from "./overview-model.js";
+import { headline, tiles, burnUp, forecastWalk, walks, drawerFor, openDealsTie, plain, SHORT_CAUSE, dealResolver } from "./overview-model.js";
 
 const doc = JSON.parse(readFileSync(new URL("./data/demand_limited_1.json", import.meta.url)));
 import { fmtMillions as fmtM, fmtSignedMillions, fmtDate, variance } from "./model.js";
@@ -241,75 +241,6 @@ test("the walk's geometry stays inside its box and its connectors sit at each ru
   assert.equal(w.columns[0].connOn, 1);
 });
 
-// ---- pipeline build by week ---------------------------------------------------------------------------------
-
-test("weekly sums tie to the monthly sums, and the weeks' wins to the funnel's bookings", () => {
-  const w = weekly(doc);
-  const h = doc.history;
-  assert.equal(w.weeks.length, h.weeks.length);
-  for (const key of ["admissions", "admissions_cents", "won", "won_cents", "lost", "lost_cents"]) {
-    assert.equal(sum(h.weeks.map((x) => x[key])), sum(h.monthly.map((x) => x[key])), key);
-  }
-  assert.equal(sum(w.weeks.map((x) => x.wonCents)), doc.funnel.rows.find((r) => r.level === "total").cells.bookings.actual);
-  assert.equal(sum(w.weeks.map((x) => x.created)), sum(h.monthly.map((x) => x.admissions)));
-});
-
-test("each week carries its counts, a height on one shared scale, and the open balance at its end", () => {
-  const w = weekly(doc);
-  const first = w.weeks[0];
-  assert.deepEqual([first.start, first.end, first.created, first.won, first.lost], ["2025-02-01", "2025-02-02", 5, 1, 9]);
-  assert.equal(first.openCount, 143);
-  assert.equal(first.openCents, 676460000);
-  const mostCreated = Math.max(...w.weeks.map((x) => x.created));
-  const mostClosed = Math.max(...w.weeks.map((x) => x.won + x.lost));
-  assert.equal(w.scale, w.half / Math.max(mostCreated, mostClosed));
-  for (const x of w.weeks) {
-    assert.equal(x.createdPx, x.created * w.scale);
-    assert.equal(x.wonPx, x.won * w.scale);
-    assert.equal(x.lostPx, x.lost * w.scale);
-    assert.ok(x.createdPx <= w.half && x.wonPx + x.lostPx <= w.half + 1e-9);
-  }
-  assert.equal(w.weeks.at(-1).openCents, doc.history.open_balance.as_of.face_cents);
-});
-
-test("a week's tip gives its dates, counts, dollars, open balance and rule; a short week says its days", () => {
-  const w = weekly(doc);
-  assert.equal(w.weeks[1].tip, "Feb 3 to Feb 9, 2025 · Created 28 deals, $0.79M · Won 6 ($0.17M), lost 23 ($0.70M)");
-  assert.match(w.weeks[0].tip, /^Feb 1 to Feb 2, 2025 \(2 days\) · /);
-  assert.ok(!/\n|Click for|latest recorded outcome/.test(w.weeks[1].tip), "one line, no method");
-  assert.equal(w.weeks[1].id, "week:2025-02-09");
-});
-
-test("the open-pipeline line has a point per week end, with its start, peak and end named", () => {
-  const w = weekly(doc);
-  const open = doc.history.open_balance.weeks;
-  assert.equal(w.line.points.length, open.length);
-  const peak = Math.max(...open.map((x) => x.face_cents));
-  assert.equal(w.line.points.find((p) => p.peak).cents, peak);
-  const texts = w.line.labels.map((l) => l.text);
-  assert.equal(texts[0], "$6.76M, Feb 2");
-  assert.equal(texts.at(-1), "$7.50M, Jul 31");
-  assert.equal(w.line.now, "$7.50M, 151 deals at Jul 31");
-  assert.ok(texts.some((t) => t.startsWith("Peak ") && t.includes(fmtM(peak))));
-  for (const p of w.line.points) assert.ok(p.x >= 0 && p.x <= 100 && p.y >= 0 && p.y <= 100);
-  assert.match(w.line.points[3].tip, /^Feb 23, 2025 · \d+ deals, \$[\d.]+M face value, unweighted$/);
-  assert.equal(w.line.points[3].id, `open:${open[3].date}`);
-});
-
-test("a peak at the start or the end is one label, not two", () => {
-  const d = { ...doc, history: { ...doc.history, open_balance: { ...doc.history.open_balance, weeks: doc.history.open_balance.weeks.map((x, i, all) => ({ ...x, face_cents: 1e9 - i * 1e6 })) } } };
-  const labels = weekly(d).line.labels;
-  assert.equal(labels.length, 2);
-  assert.ok(labels[0].text.startsWith("Peak "));
-});
-
-test("the week axis names each month where it begins", () => {
-  const w = weekly(doc);
-  assert.deepEqual(w.months.map((m) => m.text), ["Feb", "Mar", "Apr", "May", "Jun", "Jul"]);
-  assert.equal(w.months[0].x, 0);
-  assert.ok(w.months.every((m, i) => i === 0 || m.x > w.months[i - 1].x));
-});
-
 // ---- quarter walks ------------------------------------------------------------------------------------------
 
 test("two walks, this quarter and next, from the document's bridges in its own order", () => {
@@ -458,31 +389,6 @@ test("a month's drawer: closed gives booked, the gap to plan and deals won; a fo
   assert.equal(aug.month.deals.rows.length, 5);
 });
 
-test("a week's drawer has its dates, counts and dollars, the open balance, the basis and its three deal lists", () => {
-  const d = drawerFor(doc, "week:2025-02-09");
-  assert.equal(d.title, "Week of Feb 3 to Feb 9, 2025");
-  assert.deepEqual([box(d, "Created"), box(d, "Won"), box(d, "Lost"), box(d, "Open at week end")], ["28 deals, $0.79M", "6 deals, $0.17M", "23 deals, $0.70M", "141 deals, $6.65M"]);
-  assert.equal(box(d, "No amount"), "0 created, 0 won, 0 lost");
-  const rule = plain(doc.history.activity_basis.split(/\.\s+/).slice(0, 2).join(". "));
-  assert.ok(d.method.includes(rule) && !d.notes.includes(rule));
-  assert.ok(!d.notes.includes(NO_LIST));
-  assert.equal(d.lists.length, 3);
-  assert.equal(d.table, null);
-});
-
-test("an open-pipeline week's drawer gives the balance against the week before; the independent count and what is left out are in its disclosure", () => {
-  const d = drawerFor(doc, "open:2025-02-09");
-  assert.equal(d.kind, "openweek");
-  assert.equal(d.title, "Week ending Feb 9, 2025");
-  assert.equal(box(d, "Open deals"), "141");
-  assert.equal(box(d, "Face value"), "$6.65M");
-  assert.equal(d.boxes.length, 3);
-  assert.ok(!d.boxes.some((b) => b.label === "Independent count") && d.method.some((m) => /^Independent count: \d+ deals, \$/.test(m)));
-  assert.ok(d.method.includes(plain(doc.history.open_balance.basis.split(/\.\s+/)[0])) && d.method.includes("Deals open at past week ends are not listed."));
-  assert.deepEqual(d.notes, []);
-  assert.equal(drawerFor(doc, "open:2025-04-27").title, "Week ending Apr 27, 2025, the peak");
-});
-
 test("a walk column's drawer has its cause, deals, dollars, the basis, the precedence and its deal list", () => {
   const d = drawerFor(doc, "walk:0:close_date_out");
   assert.equal(d.title, "Close date moved out of the quarter");
@@ -525,7 +431,7 @@ test("the other columns give their figures and the document's definition; a colu
   const noPlan = withFigures({ actual: 1, forecast: 2, plan: null, planToDate: null });
   assert.equal(drawerFor(noPlan, "wf:plan"), null);
   assert.equal(drawerFor(doc, "wf:nonsense"), null);
-  assert.equal(drawerFor(doc, "week:1999-01-01"), null);
+  for (const id of ["week:2025-02-09", "open:2025-02-09", "week:1999-01-01"]) assert.equal(drawerFor(doc, id), null, `${id}: a retired drawer kind has none`);
 });
 
 test("the bridge definition the page footer carried is in every quarter-walk drawer's method", () => {
@@ -533,12 +439,6 @@ test("the bridge definition the page footer carried is in every quarter-walk dra
     assert.match(drawerFor(doc, id).method.join(" "), /change in the balance of open face value with a CRM close date in the quarter, between two dates/i, id);
   }
   assert.match(drawerFor(doc, "walk:0:won").method.join(" "), /Opening deals that closed between the walk's two dates/);
-});
-
-test("a week cut off by the window edge is marked, a whole week is not", () => {
-  const w = weekly(doc).weeks;
-  assert.deepEqual(w.map((x) => x.cut), w.map((x) => x.days < 7));
-  assert.ok(w.some((x) => x.cut) && w.some((x) => !x.cut));
 });
 
 // ---- readable words ----------------------------------------------------------------------------------------------
@@ -567,11 +467,9 @@ test("no drawer prints a backtick or a field name", () => {
     ...tiles(doc).map((t) => `tile:${t.id}`),
     ...burnUp(doc).marks.map((m) => m.id),
     ...forecastWalk(doc).columns.filter((c) => !c.segment).map((c) => `wf:${c.id}`),
-    ...weekly(doc).weeks.map((w) => w.id),
-    ...weekly(doc).line.points.map((p) => p.id),
     ...walks(doc).flatMap((w) => w.columns.map((c) => c.drawerId)),
   ];
-  assert.ok(ids.length > 80);
+  assert.ok(ids.length > 25);
   for (const id of ids) {
     const d = drawerFor(doc, id);
     for (const text of [...d.notes, ...d.boxes.map((b) => b.text), d.title, d.subtitle]) {
@@ -759,28 +657,6 @@ test("a cause without a list keeps the old line, in the same document", () => {
   assert.deepEqual(d.lists, []);
 });
 
-test("a week lists its created, won and lost deals, each tied to the week's figures, a missing amount shown with a dash", () => {
-  const d = drawerFor(withDealLists(), "week:2025-02-09");
-  assert.deepEqual(d.lists.map((l) => l.title), ["Created: 2 deals, $0.79M", "Won: 2 deals, $0.00M", "Lost: 0 deals, $0.00M"]);
-  assert.ok(d.lists.every((l) => l.listed.ties));
-  const won = d.lists[1];
-  assert.equal(won.table.rows[1].cells.amount.text, "–");
-  assert.equal(won.line, "1 with no amount, counted as deals and left out of dollars.");
-  assert.equal(won.warn, false);
-  assert.ok(!d.notes.includes(NO_LIST));
-  assert.deepEqual(rowsOf(d).filter((r) => r[0].startsWith("Lost")), []);
-  const off = withDealLists();
-  off.history.weeks[1].admissions_cents += 1000000;
-  assert.match(drawerFor(off, "week:2025-02-09").lists[0].line, /add up to \$0\.79M\. The figure is \$0\.80M, a difference of \$10,000\.00\./);
-  assert.equal(drawerFor(off, "week:2025-02-09").lists[0].listed.ties, false);
-});
-
-test("a week of a document without lists keeps its old drawer", () => {
-  const d = drawerFor(withoutLists(), "week:2025-02-09");
-  assert.deepEqual(d.lists, []);
-  assert.ok(d.notes.includes(NO_LIST));
-});
-
 test("the pipeline tile lists the open deals whose close date is in the quarter, and shows both figures when they differ", () => {
   const d = withDealLists();
   const listed = doc.deals.open.slice(0, 3);
@@ -836,14 +712,6 @@ test("real document: every cause and both ends list deals that add up to their f
   });
 });
 
-test("real document: every week's three lists add up to the week's counts and dollars", () => {
-  for (const w of doc.history.weeks) {
-    const d = drawerFor(doc, `week:${w.end}`);
-    assert.equal(d.lists.length, 3, w.end);
-    assert.ok(d.lists.every((l) => l.listed.ties), w.end);
-  }
-});
-
 test("real document: every id the lists name is described, in the deals block or the index, and never in both", () => {
   const find = dealResolver(doc);
   const ids = new Set([...doc.history.weeks.flatMap((w) => Object.values(w.deals).flat().map((i) => i.id)), ...doc.history.bridges.flatMap((q) => [...q.bridge.causes, q.bridge.unexplained, q.bridge.opening, q.bridge.closing].flatMap((c) => c.items.map((i) => i.id)))]);
@@ -861,8 +729,8 @@ test("real document: the pipeline tile lists open deals whose close date is in t
 
 test("every list of deals is one line a deal: five columns, the amount last, segment a filter, the full amount wording on hover", () => {
   const d = withDealLists();
-  const tables = ["walk:0:won", "walk:0:opening", "week:2025-02-09", "tile:pipeline"].flatMap((id) => drawerFor(d, id).lists.map((l) => [id, l.table]));
-  assert.ok(tables.length >= 6);
+  const tables = ["walk:0:won", "walk:0:opening", "tile:pipeline"].flatMap((id) => drawerFor(d, id).lists.map((l) => [id, l.table]));
+  assert.ok(tables.length >= 3);
   for (const [id, t] of tables) {
     assert.deepEqual(t.columns.map((c) => c.key), ["id", "source", "status", "closed", "amount"], id);
     assert.equal(t.columns.at(-1).label, "Amount", id);
@@ -892,14 +760,6 @@ test("the booked label sits above both lines at the as-of month, in every compan
   }
 });
 
-test("a peak close to either end of the open-pipeline line takes that end's label, so the two never overprint", () => {
-  for (const file of ["demand_limited_1.json", "capacity_constrained_9.json", "demand_limited_4.json"]) {
-    const d = JSON.parse(readFileSync(new URL(`./data/${file}`, import.meta.url), "utf8"));
-    const xs = weekly(d).line.labels.map((l) => l.x);
-    for (let i = 1; i < xs.length; i++) assert.ok(xs[i] - xs[i - 1] >= 25, `${file}: labels at ${xs[i - 1]} and ${xs[i]}`);
-  }
-});
-
 // ---- operator labels: short noun phrases -----------------------------------------------------------------
 
 test("the forecast parts are named Open deals and Future pipeline in the walk, its drawers and the sub-label", () => {
@@ -909,10 +769,3 @@ test("the forecast parts are named Open deals and Future pipeline in the walk, i
   assert.equal(drawerFor(doc, "wf:reopen").title, "Lost deals reopening");
 });
 
-test("the open-pipeline week drawer reads Open pipeline by week end, and a clipped week reads Partial week", () => {
-  const ws = weekly(doc).weeks;
-  const cut = ws.find((w) => w.days < 7);
-  assert.equal(drawerFor(doc, cut.id).subtitle, `Partial week, ${cut.days} days`);
-  const p = weekly(doc).line.points[0];
-  assert.equal(drawerFor(doc, p.id).subtitle, "Open pipeline by week end");
-});

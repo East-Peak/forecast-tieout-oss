@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { decodeRoute, encodeRoute } from "./route.js";
+import { decodeRoute, encodeRoute, changesView } from "./route.js";
 import { decodeHash, encodeHash } from "./funnel-model.js";
 
 const funnel = JSON.parse(readFileSync(new URL("./data/demand_limited_1.json", import.meta.url))).funnel;
@@ -106,4 +106,21 @@ test("the Opportunity flow's dollars measure is the word flow-dollars on the Fun
   assert.equal(decodeRoute("#flow-dollars-cell-enterprise-bookings", funnel).cell.stage, "bookings");
   assert.equal(decodeRoute("#flow-sideways", funnel).flow ?? "count", "count");
   assert.equal(encodeRoute({ ...busy, view: "deals" }, funnel).includes("flow"), false, "no other page carries it");
+});
+
+test("an address from the old weekly card still opens the Overview, with nothing else in it", () => {
+  const state = decodeRoute("#overview-week-2025-02-09", funnel);
+  assert.equal(state.view, "overview");
+  assert.ok(!state.deal && !state.cell, "no deal and no cell open");
+});
+
+test("only a change of page sends the reader back to the top", () => {
+  const at = (hash) => decodeRoute(hash, funnel);
+  assert.equal(changesView(at(""), at("#deals")), true);
+  assert.equal(changesView(at("#deals"), at("#funnel")), true);
+  assert.equal(changesView(at("#assumptions"), at("")), true);
+  assert.equal(changesView(at("#deals"), at("#deals-lanes-enterprise")), false, "a filter stays put");
+  assert.equal(changesView(at("#funnel"), at("#funnel-cell-total-bookings")), false, "a drawer stays put");
+  assert.equal(changesView(at(""), at("#overview")), false, "the same page by another address");
+  assert.equal(changesView(null, at("")), false, "nothing to leave on the first draw");
 });

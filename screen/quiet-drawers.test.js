@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { overviewHtml } from "./overview-view.js";
-import { drawerFor, tiles, forecastWalk, burnUp, weekly, walks } from "./overview-model.js";
+import { drawerFor, tiles, forecastWalk, burnUp, walks } from "./overview-model.js";
 import { ui } from "./drawer.js";
 import { docs, unescape, visibleBlocks, overviewDrawers, funnelDrawers, itemDrawers } from "./drawer-sweep.js";
 import { dealLookup, dealView } from "./deal-model.js";
@@ -69,8 +69,6 @@ test("what a tip dropped is still in its drawer's disclosure", () => {
     for (const t of tiles(doc)) for (const sentence of t.more) assert.ok(ask(`tile:${t.id}`).includes(sentence), `${label} tile ${t.id}: ${sentence}`);
     for (const c of forecastWalk(doc).columns) for (const sentence of c.more ?? []) assert.ok(ask(`wf:${c.id}`).includes(sentence.replace(/\.$/, "")), `${label} ${c.id}`);
     assert.ok(ask(`month:${burnUp(doc).months[0].month}`).includes("Plan is the plan's bookings for the month."), label);
-    const week = weekly(doc).weeks[1];
-    assert.match(ask(week.id), /ons? and lost follow each deal's latest recorded outcome/i, label);
     const walk = walks(doc)[0];
     for (const c of walk.columns.filter((x) => x.kind === "step" && x.id !== "unexplained")) assert.match(ask(c.drawerId), /Each deal's whole change goes to one cause|opening deals that closed/i, `${label} ${c.id}`);
   }

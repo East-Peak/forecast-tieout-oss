@@ -25,7 +25,7 @@ export function seriesDrawer(doc, grid, row, stage, period, opts = {}, known = n
   const own = rowScope(grid, row);
   // under the page's filters the records are the deals of the segments and sources the row stands for there
   const scope = limit ? { ...own, segment: limit.segments?.length === 1 ? limit.segments[0] : own.segment, segments: limit.segments && limit.segments.length > 1 ? limit.segments : null, sources: limit.sources ?? own.sources } : own;
-  const base = figuresDrawer(grid, row, stage, period);
+  const base = figuresDrawer(grid, row, stage, period, { filters });
   const cell = row.cells[stage.id];
   const kinds = RECORDS[stage.id] ?? null;
   const current = kinds && (kinds.includes(opts.records) ? opts.records : kinds[0]);

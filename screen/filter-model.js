@@ -421,7 +421,7 @@ export function recordScope(funnel, row, filters) {
 
 /** A plan is a stated target only for segments; a plan at any source grain is the model's, whatever its basis says. */
 export function planKind(filters, cell) {
-  if (!typeof cell.plan === "number" || cell.plan_basis === "absent") return "none";
+  if (typeof cell.plan !== "number" || cell.plan_basis === "absent") return "none";
   const bySource = Boolean(filters.source_group || filters.source);
   return !bySource && (cell.plan_basis === "stated" || cell.plan_basis === "derived") ? "stated" : "modeled";
 }
