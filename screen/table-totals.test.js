@@ -88,8 +88,8 @@ for (const { label, doc } of docs) {
         const a = arrange(tables["Created deals, the whole range"]);
         assert.ok(html.includes(`>${a.foot.label}<`));
         assert.ok(html.includes(`>${a.foot.text.amount}<`) && html.includes(`>${a.foot.text.today}<`));
-        assert.ok(html.indexOf('class="deal foot"') > html.lastIndexOf("data-deal-row"));
-        assert.ok(html.indexOf('class="deal foot"') < html.indexOf('data-action="showall"'), "the total is above the Show all link");
+        assert.ok(html.indexOf('class="deal total"') > html.lastIndexOf("data-deal-row"));
+        assert.ok(html.indexOf('class="deal total"') < html.indexOf('data-action="showall"'), "the total is above the Show all link");
       }
     }
   });
