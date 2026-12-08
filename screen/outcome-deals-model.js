@@ -33,7 +33,7 @@ export function cohortLabel(doc) {
  * are the figure's own counts, which label the controls; the table holds the registry's deals, so its length is the
  * registry's count (the two agree on every lane of every company). `all` lifts the cap. Null with no lanes or no registry.
  */
-export function outcomeDeals(doc, lanes, { selected = null, all = false, counts = null } = {}) {
+export function outcomeDeals(doc, lanes, { selected = null, all = false, counts = null, scope = null } = {}) {
   if (!doc.deal_registry || !lanes?.length) return null;
   const { by, at } = cohortIndex(doc);
   const lists = Object.fromEntries(PARTS.map(([key]) => [key, lanes.flatMap((l) => by.get(l)?.[key] ?? [])]));
@@ -59,5 +59,5 @@ export function outcomeDeals(doc, lanes, { selected = null, all = false, counts 
       })),
     };
   }
-  return { window: cohortLabel(doc), parts, selected: chosen, table };
+  return { window: cohortLabel(doc), scope, parts, selected: chosen, table };
 }

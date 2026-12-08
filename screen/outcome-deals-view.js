@@ -23,4 +23,4 @@ export function outcomeTable(o) {
 
 /** The section of a drawer with no deal-outcome bar: its header with the cohort window, the counts, the table. */
 export const outcomeSection = (o) =>
-  `<div class="resolve"><div class="lvhead"><h3>Deal outcomes</h3>${o.window ? `<span class="small">${esc(o.window)}</span>` : ""}</div>${outcomeCounts(o)}</div>${outcomeTable(o)}`;
+  `<div class="resolve"><div class="lvhead"><h3>Deal outcomes${o.scope ? ` · ${esc(o.scope)}` : ""}</h3>${o.window ? `<span class="small">${esc(o.window)}</span>` : ""}</div>${outcomeCounts(o)}</div>${outcomeTable(o)}`;

@@ -78,6 +78,8 @@ button.item:hover, button.item:focus-visible { background: var(--mist); outline:
 .open { border: 1.5px solid var(--ink-3); background: transparent; }
 .quarters .open { border-bottom: 0; }
 .srcrow { display: grid; grid-template-columns: 70px minmax(0, 1fr) 190px; gap: 12px; align-items: center; border-top: 1px solid var(--line); padding: 7px 0; }
+button.srcrow { width: 100%; background: transparent; border: 0; border-top: 1px solid var(--line); font: inherit; color: inherit; text-align: left; cursor: pointer; }
+button.srcrow:hover, button.srcrow:focus-visible, button.srcrow[aria-pressed="true"] { background: var(--mist); outline: none; }
 .srcrow .sb { display: flex; height: 8px; border-radius: var(--radius-bar); overflow: hidden; }
 .srcrow .sb i { display: block; }
 .srcrow .t { text-align: right; font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-2); }

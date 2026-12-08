@@ -39,6 +39,7 @@ const ACTIONS = {
   records: [ONWARD, "chooses which records the table lists"],
   lanedeals: [ONWARD, "chooses Open, Won or Lost deals"],
   outcome: [ONWARD, "a lane's outcome count: lists the deals it counted"],
+  source: [ONWARD, "a By source row of an assumption drawer: lists that source's deals"],
   showoutcome: [ONWARD, "shows the rest of an outcome's deals"],
   scenario: [ONWARD, "a what-if that changes the figures"],
   sort: [ONWARD, "sorts a deal table"],

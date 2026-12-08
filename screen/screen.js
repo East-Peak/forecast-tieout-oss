@@ -502,6 +502,7 @@ const actions = {
     ui.laneDeals = null;
     ui.outcome = null;
     ui.outcomeAll = false;
+    ui.outcomeSource = null;
     ui.how = false;
     ui.support = false;
     go({ cell: same ? null : { row, stage }, drill: null });
@@ -516,6 +517,7 @@ const actions = {
     ui.laneDeals = null;
     ui.outcome = null;
     ui.outcomeAll = false;
+    ui.outcomeSource = null;
     ui.how = false;
     ui.support = false;
     go({ ...openTarget(state, funnel, { row, hierarchy }, stage), deal: null, drill: null });
@@ -564,6 +566,7 @@ const actions = {
   item(el) {
     ui.outcome = null;
     ui.outcomeAll = false;
+    ui.outcomeSource = null;
     if (el.dataset.segment) ui.segment = el.dataset.segment; // from All segments: the owning segment's tab, where the input is edited
     ui.month = null;
     ui.item = el.dataset.itemId;
@@ -626,6 +629,14 @@ const actions = {
     ui.outcomeAll = false;
     render();
     $app.querySelector(`[data-action="outcome"][data-value="${el.dataset.value}"]`)?.focus();
+  },
+  // a By source row of an assumption drawer: narrows the outcome counts and their deals to that source; again, clears it
+  source(el) {
+    ui.outcomeSource = ui.outcomeSource === el.dataset.lane ? null : el.dataset.lane;
+    ui.outcomeAll = false;
+    if (ui.outcomeSource && !ui.outcome) ui.outcome = "won";
+    render();
+    $app.querySelector(`[data-key="source:${CSS.escape(el.dataset.lane)}"]`)?.focus();
   },
   showoutcome() {
     ui.outcomeAll = true;

@@ -18,7 +18,7 @@ const CAP = 100; // rows painted before "show all"
  * What the open drawer remembers between renders: its table's sort and filters, the what-if, the open "how".
  * `page` and `chart` mirror the URL hash (screen.js sets them before each render); `menu` is the open filter menu.
  */
-export const ui = { table: {}, how: false, support: false, active: null, overall: null, small: false, unused: false, item: null, segment: null, page: null, chart: "monthly", records: null, month: null, menu: null, ov: null, from: null, dealOpener: null, flowOpener: null, laneDeals: null, outcome: null, outcomeAll: false };
+export const ui = { table: {}, how: false, support: false, active: null, overall: null, small: false, unused: false, item: null, segment: null, page: null, chart: "monthly", records: null, month: null, menu: null, ov: null, from: null, dealOpener: null, flowOpener: null, laneDeals: null, outcome: null, outcomeAll: false, outcomeSource: null };
 
 export const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -412,9 +412,14 @@ function renderItemDrawer(d) {
       </div>
       <div><h3 style="padding-bottom:6px">By source</h3>${e.sources
         .map(
-          (s) => `<div class="srcrow"><div>${esc(s.name)}</div>
+          (s) => {
+            const inner = `<div>${esc(s.name)}</div>
             <div class="sb"><i class="won" style="width:${h(s.widthPct.won)}"></i><i class="lost" style="width:${h(s.widthPct.lost)}"></i><i class="open" style="width:${h(s.widthPct.unresolved)}"></i></div>
-            <div class="t"><b>${s.won} won</b>${e.hasLost ? ` · ${s.lost} lost · ${s.unresolved} unresolved` : ""}</div></div>`,
+            <div class="t"><b>${s.won} won</b>${e.hasLost ? ` · ${s.lost} lost · ${s.unresolved} unresolved` : ""}</div>`;
+            return d.outcomes
+              ? `<button type="button" class="srcrow" data-action="source" data-lane="${esc(s.lane)}" data-key="source:${esc(s.lane)}" aria-pressed="${s.lane === ui.outcomeSource}" aria-label="Deals of ${esc(s.name)}: ${s.won} won, ${s.lost} lost, ${s.unresolved} unresolved">${inner}</button>`
+              : `<div class="srcrow">${inner}</div>`;
+          },
         )
         .join("")}</div>
       ${d.outcomes ? outcomeSection(d.outcomes) : renderTable(e.table)}${methodBlock(firmnessHow(d.firmness) + how)}`;
@@ -484,12 +489,14 @@ function renderSeriesDrawer(d) {
     ${tabs}${d.records ? renderTable(d.records.table, "drawer") : ""}${methodBlock(sentences(d.method))}`;
 }
 
-const outcomesOf = (doc, lanes, counts) => outcomeDeals(doc, lanes, { selected: ui.outcome, all: ui.outcomeAll, counts });
+const outcomesOf = (doc, lanes, counts, scope = null) => outcomeDeals(doc, lanes, { selected: ui.outcome, all: ui.outcomeAll, counts, scope });
 
 /** A win-rate evidence drawer's outcome counts open the registry's deals of the model lanes its evidence adds up. */
 function withOutcomes(doc, model) {
   const ev = model?.hasEvidence && model.metric === "win_rate" && model.hasLost ? doc.evidence_by_item?.[model.evidenceId] : null;
-  return ev ? { ...model, outcomes: outcomesOf(doc, evidenceLanes(ev), model.counts) } : model;
+  if (!ev) return model;
+  const source = model.sources.find((s) => s.lane === ui.outcomeSource); // a pressed By source row narrows the counts and the deals to that source
+  return { ...model, outcomes: source ? outcomesOf(doc, [source.lane], { won: source.won, lost: source.lost, unresolved: source.unresolved }, source.name) : outcomesOf(doc, evidenceLanes(ev), model.counts) };
 }
 
 /** The view model behind the open drawer, or null when the document has nothing for it. */

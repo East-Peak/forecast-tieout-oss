@@ -1357,6 +1357,7 @@ export function evidenceView(doc, evidenceId) {
       heightPct: { won: share(q.won, tallest), lost: share(q.lost, tallest), unresolved: share(q.censored, tallest) },
     })),
     sources: ev.by_source_lane.map((s) => ({
+      lane: s.source_lane,
       name: sourceName(s.source_lane),
       won: s.won,
       lost: s.lost ?? 0,
