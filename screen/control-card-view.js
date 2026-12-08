@@ -34,3 +34,12 @@ export function controlCardHtml({ funnel, period, filters, menu, search, splits,
   return `<section class="ov-card ov-filter ctl"><div class="ctl-row"><span class="label">Period</span>${periodPills({ funnel, period, menu })}${note ? `<span class="ov-sub pnote">${esc(note)}</span>` : ""}<span class="vdiv" aria-hidden="true"></span>${filterBarHtml({ funnel, filters, menu, search })}</div>
     <div class="ctl-row path">${splits}${tools}</div></section>`;
 }
+
+/** The small move arrows on a row-split chip: only the directions that can move it (none for a lone chip). */
+export function nudgeHtml(i, n) {
+  const arrows = [i > 0 ? '<i data-nudge="-1" title="Move left">&lsaquo;</i>' : "", i < n - 1 ? '<i data-nudge="1" title="Move right">&rsaquo;</i>' : ""].join("");
+  return arrows ? `<span class="nudge" aria-hidden="true">${arrows}</span>` : "";
+}
+
+/** The columns toggle names what a click does: all of them, or back to the default few. */
+export const columnsToggleLabel = ({ all, fewer, total }) => (all ? `Show ${fewer} columns` : `Show all ${total} columns`);

@@ -75,3 +75,23 @@ test("the hash still decodes to the same period and encodes back the same", () =
     assert.equal(`#${encodeRoute(s, funnel)}`.replace(/^#$/, ""), hash, hash);
   }
 });
+
+test("a row split's move arrows: none for a lone chip, no left on the first, no right on the last", async () => {
+  const { nudgeHtml } = await import("./control-card-view.js");
+  const left = 'data-nudge="-1"';
+  const right = 'data-nudge="1"';
+  assert.equal(nudgeHtml(0, 1), "", "one chip has nowhere to go");
+  const first = nudgeHtml(0, 3);
+  assert.ok(!first.includes(left) && first.includes(right));
+  const mid = nudgeHtml(1, 3);
+  assert.ok(mid.includes(left) && mid.includes(right));
+  const end = nudgeHtml(2, 3);
+  assert.ok(end.includes(left) && !end.includes(right));
+  assert.ok(mid.startsWith('<span class="nudge" aria-hidden="true">'));
+});
+
+test("the columns toggle says what a click does, as a label", async () => {
+  const { columnsToggleLabel } = await import("./control-card-view.js");
+  assert.equal(columnsToggleLabel({ all: false, fewer: 6, total: 8 }), "Show all 8 columns");
+  assert.equal(columnsToggleLabel({ all: true, fewer: 6, total: 8 }), "Show 6 columns");
+});

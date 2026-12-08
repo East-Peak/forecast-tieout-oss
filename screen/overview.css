@@ -262,3 +262,6 @@ button.od-row:hover, button.od-row:focus-visible { background: var(--hover); }
 /* a table a click narrows is pulled to just under the sticky top bar */
 #created-deals, #deals-table { scroll-margin-top: 68px; }
 #deals-table:focus, #created-deals h2:focus { outline: none; }
+.fl-take .figlink { font: inherit; font-weight: 600; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; padding: 0; background: none; border: 0; cursor: pointer; }
+.fl-link:hover .fl-rb, .fl-link:focus-visible .fl-rb { fill-opacity: .5; }
+.fl-link:hover .fl-t, .fl-link:focus-visible .fl-t { text-decoration: underline; }

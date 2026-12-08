@@ -39,7 +39,7 @@ for (const { label, doc } of docs) {
     });
   }
 
-  test(`${label}: every tile, source and segment is a control that opens its deals' drawer; ribbons and the stub are not`, () => {
+  test(`${label}: every tile, node, ribbon and deal label is a control that opens its deals' drawer; the stub is not`, () => {
     for (const basis of ["created", "closed"]) {
       const f = opportunityFlow(doc, { basis });
       const html = unescape(flowHtml(doc, { measure: "count", basis, filters: {} }));
@@ -50,7 +50,12 @@ for (const { label, doc } of docs) {
         const g = svg.match(new RegExp(`<g class="fl-link" role="button" tabindex="0" data-action="flowdrill" data-drill="${n.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}" data-key="flow:[^"]*" aria-label="[^"]+"><rect`));
         assert.ok(g, `${basis} ${n.id}`);
       }
-      assert.equal(svg.match(/data-action="flowdrill"/g).length, drills.length);
+      // ribbons and labels that stand for deals open the same drawers: a real role, an aria-label, Enter and Space through the shared handler
+      const extra = [...f.ribbons, ...f.labels.filter((l) => l.drill)];
+      assert.equal(svg.match(/data-action="flowdrill"/g).length, drills.length + extra.length);
+      for (const r of f.ribbons) assert.ok(svg.includes(`<g class="fl-link" role="button" tabindex="-1" data-action="flowdrill" data-drill="${r.drill}" data-key="flow:ribbon:${r.id}" aria-label="${r.tip.replaceAll("\n", ". ")}"><path class="fl-rb`), r.id);
+      for (const l of f.labels.filter((l) => l.drill)) assert.ok(new RegExp(`<g class="fl-link" role="button" tabindex="-1" data-action="flowdrill" data-drill="${l.drill}" data-key="flow:label:\\d+" aria-label="[^"]+"><text[^>]*>${l.text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/&/g, "&amp;")}</text></g>`).test(svg), l.text);
+      assert.ok(svg.includes("</text>") && !/<text[^>]*data-action/.test(svg), "the action sits on the group");
       assert.ok(!svg.includes("<a "), "no links in the picture");
       assert.ok(!/<g[^>]*fl-link[^>]*stub/.test(svg));
       for (const t of f.tiles) assert.ok(html.includes(`<button type="button" class="ov-tile" data-action="flowdrill" data-drill="tile:${t.id}" data-key="flow:tile:${t.id}"`), t.id);
@@ -61,7 +66,7 @@ for (const { label, doc } of docs) {
 
 test("the takeaway and the wins note sit under the picture", () => {
   const html = flowHtml(docs[0].doc, { measure: "count", filters: {} });
-  assert.ok(html.includes("<b>Largest loss: Discovery.</b> 199 of 804 lost before Evaluation (25%)."));
+  assert.ok(html.includes('<b>Largest loss: Discovery.</b> <button type="button" class="link figlink" data-action="flowdrill" data-drill="stage:Discovery:lost" data-key="flow:take" aria-label="Lost in Discovery: 199">199</button> of 804 lost before Evaluation (25%).'));
   assert.ok(html.includes("The 153 wins are this cohort only. Won deals this year (212) also count deals created earlier."));
 });
 

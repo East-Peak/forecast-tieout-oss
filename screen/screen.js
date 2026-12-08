@@ -21,7 +21,7 @@ import { forecastUses, cellFigures, cellTitle, drawerFor as funnelDrawerFor, vis
 import { resolvePeriod, hierarchyView } from "./period-model.js";
 import { DEFAULT_DIMS } from "./orders.js";
 import { filteredView, shownRows, normalizeFilters, toggleFilter, clearFilter, selectionText } from "./filter-model.js";
-import { controlCardHtml, CARET, periodKey } from "./control-card-view.js";
+import { controlCardHtml, CARET, periodKey, nudgeHtml, columnsToggleLabel } from "./control-card-view.js";
 import { flowHtml } from "./flow-view.js";
 import { flowDrawer } from "./flow-model.js";
 import { flowDrawerHtml } from "./flow-drawer-view.js";
@@ -75,18 +75,18 @@ function renderPath() {
   const dimsInUse = state.dims;
   const only = dimsInUse.length === 1;
   const dims = dimsInUse
-    .map((d, i) => `${i ? '<span class="sep" aria-hidden="true">&rsaquo;</span>' : ""}<button type="button" class="dim" data-dim="${d}" data-key="dim:${d}" aria-label="${dimensionName(d)}, row split ${i + 1} of ${dimsInUse.length}. Alt plus left or right arrow moves it.${only ? "" : " Delete removes it."}">${GRIP}${dimensionName(d)}<span class="nudge" aria-hidden="true"><i data-nudge="-1" title="Move left">&lsaquo;</i><i data-nudge="1" title="Move right">&rsaquo;</i></span>${only ? "" : `<i class="rm" data-remove title="Remove ${dimensionName(d)}" aria-hidden="true">&times;</i>`}</button>`)
+    .map((d, i) => `${i ? '<span class="sep" aria-hidden="true">&rsaquo;</span>' : ""}<button type="button" class="dim" data-dim="${d}" data-key="dim:${d}" aria-label="${dimensionName(d)}, row split ${i + 1} of ${dimsInUse.length}. Alt plus left or right arrow moves it.${only ? "" : " Delete removes it."}">${GRIP}${dimensionName(d)}${nudgeHtml(i, dimsInUse.length)}${only ? "" : `<i class="rm" data-remove title="Remove ${dimensionName(d)}" aria-hidden="true">&times;</i>`}</button>`)
     .join("");
   const chips = expandedChips(grid, state.lanes)
     .map((c, i) => `<span class="chip has-x${c.last ? " last" : ""}${i === 0 ? " first" : ""}">${esc(c.label)}<button type="button" class="x" data-action="lane" data-id="${esc(c.id)}" data-key="chip:${esc(c.id)}" aria-label="Remove ${esc(c.label)}">&times;</button></span>`)
     .join("");
-  const stages = visibleStages(funnel, state.all);
   const expand = expandLabel(grid);
+  const columnsLabel = columnsToggleLabel({ all: state.all, fewer: visibleStages(funnel, false).length, total: funnel.stages.length });
   const splits = `<div class="psplit"><span class="label">Row splits</span><div class="dims" id="dims">${dims}${addSplit()}</div>${chips}
     <span class="note" id="pivot-note">${esc(ui.note ?? "")}</span><span class="sr" aria-live="polite">${esc(ui.live ?? "")}</span></div>`;
   const tools = `<span class="pathtools">${expand ? `<button type="button" class="textbtn" data-action="expandall" data-key="expandall">${esc(expand)}</button>
     <button type="button" class="textbtn" data-action="collapse" data-key="collapse">Collapse all</button>` : ""}
-    <button type="button" class="tool" data-action="columns" data-key="columns" aria-pressed="${state.all}">Columns: ${stages.length} of ${funnel.stages.length}</button></span>`;
+    <button type="button" class="tool" data-action="columns" data-key="columns">${esc(columnsLabel)}</button></span>`;
   return controlCardHtml({ funnel, period, filters: state.filters, menu: ui.menu, search: ui.fsearch, splits, tools });
 }
 

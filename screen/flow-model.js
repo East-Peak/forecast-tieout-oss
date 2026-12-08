@@ -117,10 +117,10 @@ const pct = (n, of) => (of ? Math.round((n / of) * 100) : 0);
 const TONES = { Marketing: "mkt", Sales: "sales", Partner: "partner" };
 
 /** A ribbon from one node's side to the next's, as a filled path: the two edges are curves, the ends straight. */
-function ribbon(id, from, to, tone, tip) {
+function ribbon(id, from, to, tone, tip, drill, cell) {
   const mid = (from.x + to.x) / 2;
   const d = `M${from.x},${r2(from.y0)} C${mid},${r2(from.y0)} ${mid},${r2(to.y0)} ${to.x},${r2(to.y0)} L${to.x},${r2(to.y1)} C${mid},${r2(to.y1)} ${mid},${r2(from.y1)} ${from.x},${r2(from.y1)} Z`;
-  return { id, from, to, d, tone, tip };
+  return { id, from, to, d, tone, tip, drill, count: cell.count, cents: cell.cents };
 }
 
 /** Labels in one column, each a block of lines, never nearer than MIN_APART: a block that would crowd the one above moves down. */
@@ -129,7 +129,7 @@ function place(blocks) {
   let last = -Infinity;
   for (const block of blocks.sort((a, b) => a.y - b.y)) {
     const first = Math.max(block.y, last + MIN_APART);
-    block.lines.forEach((line, i) => out.push({ ...line, column: block.column, x: block.x, y: r2(first + i * PITCH) }));
+    block.lines.forEach((line, i) => out.push({ ...line, column: block.column, x: block.x, y: r2(first + i * PITCH), ...block.drill }));
     last = first + (block.lines.length - 1) * PITCH;
   }
   return out;
@@ -172,6 +172,7 @@ export function opportunityFlow(doc, { measure = "count", basis = "created", per
     ? { total: mqls, opportunities: marketing.count, percent: pct(marketing.count, mqls) }
     : null;
 
+  const of = (drill, cell) => ({ drill, count: cell.count, cents: cell.cents }); // what a label or ribbon opens: its figure's deals
   const nodes = [];
   const ribbons = [];
   const blocks = [];
@@ -187,7 +188,7 @@ export function opportunityFlow(doc, { measure = "count", basis = "created", per
     const id = `source:${s.label}`;
     const tip = tipOf(s.mql ? (closed ? "Marketing-sourced deals" : "Marketing-sourced opportunities") : name, s, created);
     nodes.push({ id, kind: s.mql ? "mql" : "source", x: 0, y: r2(y), w: NODE, h: r2(h), tone, tip, count: s.count, cents: s.cents, drill: true });
-    ribbons.push(ribbon(`ribbon:${id}`, { x: NODE, y0: y, y1: y + h }, { x: COLUMNS[0], y0: into, y1: into + h }, tone, tip));
+    ribbons.push(ribbon(`ribbon:${id}`, { x: NODE, y0: y, y1: y + h }, { x: COLUMNS[0], y0: into, y1: into + h }, tone, tip, id, s));
     const lines = s.mql
       ? mql
         ? [line("MQLs", "name"), line(`${int(mql.opportunities)} opportunities`), line(`${mql.percent}% of ${int(mql.total)} in period`)]
@@ -195,7 +196,7 @@ export function opportunityFlow(doc, { measure = "count", basis = "created", per
         : [line(`MQLs · ${show(s)} ${dollars ? "" : "opportunities"}`.trim(), "name")]
       : [line(`${name} · ${show(s)}`)];
     const centre = y + h / 2;
-    blocks.push({ column: 0, x: 20, y: centre + 4 - ((lines.length - 1) * PITCH) / 2, lines });
+    blocks.push({ column: 0, x: 20, y: centre + 4 - ((lines.length - 1) * PITCH) / 2, lines, drill: of(id, s) });
     if (s.mql && mql && mql.total > mql.opportunities) {
       nodes.push({ id: "stub:mqls", kind: "stub", x: 0, y: STUB.y, w: NODE, h: STUB.h, tone: "mkt", tip: "", drill: false });
       blocks.push({ column: 0, x: 20, y: 42, lines: [line(`${int(mql.total)} MQLs in period`, "muted"), line("not drawn to scale", "muted")] });
@@ -207,7 +208,7 @@ export function opportunityFlow(doc, { measure = "count", basis = "created", per
 
   // stages, left to right: each node splits into moved on, open, lost and deleted
   const heads = [];
-  const stack = (stage, x, column, heading) => {
+  const stack = (stage, x, column, heading, headId) => {
     const at = stage.reached;
     let top = TOP;
     const parts = [
@@ -223,25 +224,26 @@ export function opportunityFlow(doc, { measure = "count", basis = "created", per
       const title = part === "moved" ? `Moved on from ${stage.id}` : text;
       const pipeline = part === "open" && stage.earlier && !narrowed ? `\nPipeline also lists ${int(stage.earlier)} created earlier` : "";
       nodes.push({ id: `stage:${stage.id}:${part}`, kind: "segment", part, x, y: r2(top + inset), w: NODE, h: r2(h - inset), tone, tip: tipOf(title, cell, { ...at, name: `${int(at.count)} reached ${stage.id}` }) + pipeline, count: cell.count, cents: cell.cents, drill: true });
-      if (text) blocks.push({ column, x: x + 20, y: top + h / 2 + 4, lines: [line(`${text} · ${show(cell)}`, part === "open" ? "detail" : "muted")] });
+      if (text) blocks.push({ column, x: x + 20, y: top + h / 2 + 4, lines: [line(`${text} · ${show(cell)}`, part === "open" ? "detail" : "muted")], drill: of(`stage:${stage.id}:${part}`, cell) });
       top += h;
     }
-    heads.push({ column, x, y: 38, text: heading, tone: "name" }, { column, x, y: 54, text: tally1(at), tone: "detail" });
+    const reach = of(headId, at);
+    heads.push({ column, x, y: 38, text: heading, tone: "name", ...reach }, { column, x, y: 54, text: tally1(at), tone: "detail", ...reach });
   };
   const names = [closed ? "Closed deals" : "Opportunities created", ...flow.stages.slice(1).map((s) => s.id)];
   flow.stages.forEach((stage, i) => {
-    stack(stage, COLUMNS[i], i + 1, names[i]);
+    stack(stage, COLUMNS[i], i + 1, names[i], i === 0 ? (closed ? "tile:closed" : "tile:created") : `stage:${stage.id}:reached`);
     const next = COLUMNS[i + 1];
     const last = i === flow.stages.length - 1;
     const from = { x: COLUMNS[i] + NODE, y0: TOP, y1: TOP + value(stage.moved) * scale };
     const nextName = last ? "Closed won" : flow.stages[i + 1].id;
-    ribbons.push(ribbon(`ribbon:${stage.id}`, from, { x: next, y0: TOP, y1: from.y1 }, last ? "won" : "peak", tipOf(`${stage.id} to ${nextName}`, stage.moved, { ...stage.reached, name: `${int(stage.reached.count)} reached ${stage.id}` })));
+    ribbons.push(ribbon(`ribbon:${stage.id}`, from, { x: next, y0: TOP, y1: from.y1 }, last ? "won" : "peak", tipOf(`${stage.id} to ${nextName}`, stage.moved, { ...stage.reached, name: `${int(stage.reached.count)} reached ${stage.id}` }), last ? "won" : `stage:${stage.id}:moved`, stage.moved));
   });
 
   // closed won
   const wonShare = `${pct(value(flow.won), total)}%`;
   nodes.push({ id: "won", kind: "won", x: COLUMNS[4], y: TOP, w: NODE, h: r2(value(flow.won) * scale), tone: "won", tip: tipOf("Closed won", flow.won, created), count: flow.won.count, cents: flow.won.cents, drill: true });
-  heads.push({ column: 5, x: COLUMNS[4], y: 38, text: "Closed won", tone: "name" }, { column: 5, x: COLUMNS[4], y: 54, text: `${tally1(flow.won)} · ${wonShare}`, tone: "won" });
+  heads.push({ column: 5, x: COLUMNS[4], y: 38, text: "Closed won", tone: "name", ...of("won", flow.won) }, { column: 5, x: COLUMNS[4], y: 54, text: `${tally1(flow.won)} · ${wonShare}`, tone: "won", ...of("won", flow.won) });
 
   const labels = [...heads, ...place(blocks)];
   const height = Math.ceil(Math.max(TOP + FULL, sourceBottom, ...labels.map((l) => l.y)) + 26);
@@ -261,6 +263,8 @@ export function opportunityFlow(doc, { measure = "count", basis = "created", per
   const lead = value(worst.lost) ? `Largest loss: ${worst.id}.` : null;
   const rest = lead && closed ? `${show(worst.lost)} of ${show(flow.created)} closed deals lost there (${pct(value(worst.lost), total)}%).` : lead && `${show(worst.lost)} of ${show(worst.reached)} lost before ${i === flow.stages.length - 1 ? "Closed won" : flow.stages[i + 1].id} (${pct(value(worst.lost), value(worst.reached))}%).`;
   const takeaway = lead && `${lead} ${rest}`;
+  const takeFigure = lead && show(worst.lost); // the loss's own figure, which opens the deals lost there
+  const takeTail = lead && rest.slice(takeFigure.length);
   const wins = funnel && covered ? figure("won_deals", have) : null;
   const wonIn = typeof wins === "number" ? (narrowed ? `Won deals in ${chosen.short} (${int(wins)})` : `Won deals this year (${int(wins)})`) : "";
   const winsNote = closed ? (wins === flow.won.count ? `Wins tie to Won deals in the grid (${int(wins)}).` : null) : typeof wins === "number" ? `The ${int(flow.won.count)} wins are this cohort only. ${wonIn} ${narrowed ? "count by close date" : "also count deals created earlier"}.` : null;
@@ -275,7 +279,7 @@ export function opportunityFlow(doc, { measure = "count", basis = "created", per
   const aria = closed ? `Opportunity flow of ${int(flow.created.count)} deals closed ${dates}: ${reach}, ${int(flow.won.count)} closed won; ${int(flow.lost.count)} lost` : `Opportunity flow of ${int(flow.created.count)} opportunities created ${dates}: ${reach}, ${int(flow.won.count)} closed won; ${int(flow.lost.count)} lost, ${int(flow.open.count)} still open${flow.deleted.count ? `, ${int(flow.deleted.count)} deleted` : ""}`;
 
   return {
-    ...flow, measure, basis, key, scale, mql, nodes, ribbons, labels, tiles, takeaway, takeLead: lead, takeRest: rest, winsNote, method, aria,
+    ...flow, measure, basis, key, scale, mql, nodes, ribbons, labels, tiles, takeaway, takeLead: lead, takeRest: rest, takeFigure, takeTail, takeDrill: lead && `stage:${worst.id}:lost`, takeTitle: lead && `Lost in ${worst.id}: ${takeFigure}`, takeCell: lead && worst.lost, winsNote, method, aria,
     title: "Opportunity flow",
     sub: `${closed ? `Deals closed ${dates}, by the stage they left from` : `Opportunities created ${dates}, by where they are today`}${dollars ? " · amounts at creation" : ""}`,
     width: WIDTH, height,
@@ -293,7 +297,7 @@ export function opportunityFlow(doc, { measure = "count", basis = "created", per
 
 const last = (d) => Math.min(d.step, STAGES.length - 1);
 const TILES = { created: ["Created", () => true], closed: ["Closed", () => true], won: ["Closed won", (d) => d.status === "won"], lost: ["Closed lost", (d) => d.status === "lost"], open: ["Still open", (d) => d.status === "open"], winrate: ["Closed won and lost", (d) => d.status === "won" || d.status === "lost"] };
-const STAGE_PARTS = { moved: "Moved on from", open: "Open in", lost: "Lost in", deleted: "Deleted in" };
+const STAGE_PARTS = { reached: "Reached", moved: "Moved on from", open: "Open in", lost: "Lost in", deleted: "Deleted in" };
 
 /** The title and the test of a figure's id ("tile:won", "source:Paid", "stage:Proposal:lost", "won"), or null for an id that is none. */
 function figureOf(id) {
@@ -304,7 +308,7 @@ function figureOf(id) {
   const at = STAGES.indexOf(rest[0]);
   if (kind === "stage" && at >= 0 && STAGE_PARTS[rest[1]]) {
     const part = rest[1];
-    return { title: `${STAGE_PARTS[part]} ${rest[0]}`, has: (d) => (part === "moved" ? d.status === "won" || at < last(d) : d.status === part && last(d) === at) };
+    return { title: `${STAGE_PARTS[part]} ${rest[0]}`, has: (d) => (part === "reached" ? last(d) >= at : part === "moved" ? d.status === "won" || at < last(d) : d.status === part && last(d) === at) };
   }
   return null;
 }
@@ -330,7 +334,7 @@ export function flowDrawer(doc, { id, basis = "created", period = "full", filter
   const { funnel, chosen, range, narrowed, have } = frame(doc, period, filters);
   if (!range) return null;
   const flow = opportunityFlow(doc, { basis, period: chosen, filters });
-  const known = [...flow.nodes.filter((n) => n.drill).map((n) => n.id), ...flow.tiles.map((t) => `tile:${t.id}`)];
+  const known = [...flow.nodes.filter((n) => n.drill).map((n) => n.id), ...flow.tiles.map((t) => `tile:${t.id}`), ...flow.labels.filter((l) => l.drill).map((l) => l.drill)];
   const key = known.find((k) => k === id || slug(k) === id);
   const figure = key && figureOf(key);
   if (!figure) return null;

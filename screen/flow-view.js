@@ -19,11 +19,19 @@ const tileHtml = (t) => `<button type="button" class="ov-tile" data-action="flow
   <span class="ov-tvalue"><b>${esc(t.value)}</b>${t.delta ? `<span class="ov-delta ${t.tone ?? "neutral"}">${esc(t.delta)}</span>` : ""}</span>
   <span class="ov-tnote">${esc(t.note)}</span></button>`;
 
-const labelHtml = (l) => `<text class="fl-t fl-t-${l.tone}" x="${l.x}" y="${l.y}">${esc(l.text)}</text>`;
+/** A ribbon or label that stands for deals opens the same drawer as its node. Out of the tab order (the node is the stop); Enter and Space press it through the shared handler. */
+const openHtml = (drill, key, name, inner) => `<g class="fl-link" role="button" tabindex="-1" data-action="flowdrill" data-drill="${esc(drill)}" data-key="${esc(key)}" aria-label="${esc(name)}">${inner}</g>`;
+
+const labelHtml = (l, i) => {
+  const text = `<text class="fl-t fl-t-${l.tone}" x="${l.x}" y="${l.y}">${esc(l.text)}</text>`;
+  return l.drill ? openHtml(l.drill, `flow:label:${i}`, l.text, text) : text;
+};
+
+const ribbonHtml = (r) => openHtml(r.drill, `flow:ribbon:${r.id}`, r.tip.replaceAll("\n", ". "), `<path class="fl-rb fl-${r.tone}" d="${r.d}" data-tip="${esc(r.tip)}"/>`);
 
 function picture(f) {
   const hatch = f.basis === "closed" ? "" : HATCH;
-  const ribbons = f.ribbons.map((r) => `<path class="fl-rb fl-${r.tone}" d="${r.d}" data-tip="${esc(r.tip)}"/>`).join("");
+  const ribbons = f.ribbons.map(ribbonHtml).join("");
   return `<div class="fl-scroll"><div class="fl-plot"><svg viewBox="-2 0 ${f.width} ${f.height}" role="img" aria-label="${esc(f.aria)}">${hatch}${f.nodes.filter((n) => n.kind === "stub").map(nodeHtml).join("")}${ribbons}${f.nodes.filter((n) => n.kind !== "stub").map(nodeHtml).join("")}${f.labels.map(labelHtml).join("")}</svg></div></div>`;
 }
 
@@ -31,7 +39,8 @@ function picture(f) {
 export function flowHtml(doc, { measure = "count", basis = "created", period = "full", filters = {} } = {}) {
   const f = opportunityFlow(doc, { measure, basis, period, filters });
   const key = f.legend.map((l) => `<span><i class="ov-sw fl-${l.tone}"></i>${esc(l.label)}</span>`).join("");
-  const read = f.takeaway ? `<span><b>${esc(f.takeLead)}</b> ${esc(f.takeRest)}</span>` : "";
+  const figure = f.takeaway ? `<button type="button" class="link figlink" data-action="flowdrill" data-drill="${esc(f.takeDrill)}" data-key="flow:take" aria-label="${esc(f.takeTitle)}">${esc(f.takeFigure)}</button>` : "";
+  const read = f.takeaway ? `<span><b>${esc(f.takeLead)}</b> ${figure}${esc(f.takeTail)}</span>` : "";
   const wins = f.winsNote ? `<span class="fl-muted">${esc(f.winsNote)}</span>` : "";
   const body = f.empty
     ? `<div class="ov-sub">${esc(f.emptyText ?? `No ${f.basis === "closed" ? "deals closed" : "opportunities created"} for this selection.`)}</div>`

@@ -22,7 +22,23 @@ function adopt(el) {
   if (!el.textContent.trim() && !el.hasAttribute("aria-label")) el.setAttribute("aria-label", text);
 }
 
+/** The grid key (the "i" beside the legend) is a <details>: it opens on a click and, left alone, stays over the table. Close it when the pointer leaves it, on Escape, and on a click anywhere else. */
+export function installInfoClose(doc = document) {
+  const open = () => [...doc.querySelectorAll("details.info[open]")];
+  doc.addEventListener("mouseout", (e) => {
+    for (const info of open()) if (info.contains(e.target) && !info.contains(e.relatedTarget)) info.open = false;
+  });
+  doc.addEventListener("click", (e) => {
+    const own = e.target?.closest?.("details.info");
+    for (const info of open()) if (info !== own) info.open = false;
+  });
+  doc.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") for (const info of open()) info.open = false;
+  });
+}
+
 export function installTips(doc = document) {
+  installInfoClose(doc);
   const tip = doc.createElement("div");
   tip.className = "tip";
   tip.setAttribute("role", "tooltip");

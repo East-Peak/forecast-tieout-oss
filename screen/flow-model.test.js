@@ -488,3 +488,51 @@ test("a mid-month as-of date prints no MQL percent and no wins note for a quarte
   assert.ok(shipped.mql && shipped.winsNote);
   assert.equal(opportunityFlow(doc).winsNote, "The 153 wins are this cohort only. Won deals this year (212) also count deals created earlier.");
 });
+
+// ---- every element of the picture that stands for a set of deals opens that set ---------------------------------------
+for (const { label, doc } of docs) {
+  for (const basis of ["created", "closed"]) {
+    test(`${label}: ${basis}: every ribbon and every label that stands for deals names a drill its drawer ties to`, () => {
+      for (const measure of ["count", "dollars"]) {
+        const f = opportunityFlow(doc, { basis, measure });
+        const drills = [...f.ribbons, ...f.labels.filter((l) => l.drill)];
+        assert.ok(f.ribbons.every((r) => r.drill), "every ribbon is a set of deals");
+        assert.ok(drills.length > f.ribbons.length + 8, "labels drill too");
+        for (const e of drills) {
+          const d = flowDrawer(doc, { id: e.drill, basis });
+          assert.ok(d, `${basis} ${e.id ?? e.text} ${e.drill}`);
+          assert.equal(d.count, e.count, `${e.text ?? e.id} count`);
+          assert.equal(d.cents, e.cents, `${e.text ?? e.id} dollars`);
+        }
+        // a stage's exit labels open the very deals of the segment beside them
+        for (const l of f.labels.filter((l) => /^(Lost|Deleted|Open) in /.test(l.text))) assert.ok(f.nodes.some((n) => n.id === l.drill), l.text);
+        // the drawer a source label opens is the drawer of its node
+        for (const s of f.sources) assert.ok(f.labels.some((l) => l.drill === `source:${s.label}`), s.label);
+      }
+    });
+  }
+
+  test(`${label}: the takeaway's figure names the lost deals of the worst stage, and the drawer ties to it`, () => {
+    for (const basis of ["created", "closed"]) {
+      const f = opportunityFlow(doc, { basis });
+      if (!f.takeaway) continue;
+      assert.match(f.takeDrill, /^stage:\w+:lost$/);
+      assert.equal(f.takeFigure + f.takeTail, f.takeRest);
+      const d = flowDrawer(doc, { id: f.takeDrill, basis });
+      assert.equal(d.count, f.takeCell.count);
+      assert.equal(d.cents, f.takeCell.cents);
+      assert.equal(f.takeFigure, String(d.count));
+    }
+  });
+}
+
+test("a stage's reached deals are a drawer: the deals that got that far", () => {
+  const { doc } = docs[0];
+  const f = opportunityFlow(doc);
+  for (const s of f.stages.slice(1)) {
+    const d = flowDrawer(doc, { id: `stage:${s.id}:reached` });
+    assert.equal(d.count, s.reached.count, s.id);
+    assert.equal(d.cents, s.reached.cents, s.id);
+    assert.equal(d.href, null);
+  }
+});
