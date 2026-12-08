@@ -51,7 +51,7 @@ test("a won deal has no chart and no method; the missing deal is one line", () =
   const w = html(doc.deals.closed_won[0].id);
   assert.ok(!w.includes("Expected close timing") && !w.includes("<details"));
   const m = dealDrawerHtml(dealView(doc, "zzz"), null);
-  assert.match(m, /This deal is not in this company’s data\./);
+  assert.match(m, /Deal not found/);
   assert.ok(!m.includes("<details"));
 });
 

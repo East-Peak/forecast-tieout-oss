@@ -15,6 +15,8 @@
 .group { padding: 16px 8px 4px; font-size: var(--fs-label); line-height: var(--lh-label); font-weight: 500; color: var(--ink-3); }
 .grow { flex-grow: 1; }
 .side .note { padding: 8px; font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-3); }
+.side .byline { padding: 0 8px 8px; font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink-3); text-decoration: none; }
+.side .byline:hover { text-decoration: underline; }
 
 /* the top bar */
 .main { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; background: var(--ground-dots), var(--ground); }
@@ -107,7 +109,7 @@ button.lane[aria-expanded="true"] .chev { transform: rotate(90deg); color: var(-
 @media (max-width: 775px) {
   .side { flex-basis: 100%; flex-direction: row; flex-wrap: wrap; align-items: center; border-right: 0; border-bottom: 1px solid var(--line); padding: 8px 12px; gap: 4px 8px; }
   .wordmark { padding: 2px 8px; }
-  .group, .side .note, .side .grow { display: none; }
+  .group, .side .note, .side .byline, .side .grow { display: none; }
   .topbar, .page { padding-left: 16px; padding-right: 16px; }
   .drawer { top: 0; right: 0; bottom: 0; max-width: 100%; border-radius: 0; }
   .drawer-backdrop { display: none; }

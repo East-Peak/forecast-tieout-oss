@@ -22,5 +22,6 @@ export function sidebarHtml({ current, href, accuracyHref = "scorecard.html", ch
     ${link("checks", "Checks", checks ? `<span class="count">${checks}</span>${checksNote ? `<span class="nc">${checksNote}</span>` : ""}` : checksPending ? `<span class="count pending" data-checks>&nbsp;</span>` : "")}
     <span class="grow"></span>
     <div class="note">${note}</div>
+    <a class="byline" href="https://eastpeak.cc" target="_blank" rel="noopener">East Peak Advisors</a>
   </nav>`;
 }

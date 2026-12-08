@@ -75,7 +75,7 @@ function segmentTable(seg) {
     )
     .join("");
   return `<section class="sect">
-    <h2 title="How far the forecast ran high or low per company, in dollars and as a share of segment bookings. Positive means the forecast was high.">High / low by segment</h2>
+    <h2 title="Segment forecast error: dollars and % of bookings · Positive: overforecast">High / low by segment</h2>
     <div class="stable">${head}${groups}</div>
   </section>`;
 }
@@ -84,7 +84,7 @@ function legend(v) {
   return `<div class="legend">
     <span><i class="key-bar own"></i>forecast, average miss</span>
     <span><i class="key-bar other"></i>plan, run rate, weighted pipeline</span>
-    <span title="Each row is one company. The dot is the forecast error and the bar is its range. Zero is the actual annual bookings."><i class="key-dot" style="background:var(--peak)"></i>each company: error and range</span>
+    <span title="Row: company · Dot: error · Bar: range · Zero: actual bookings"><i class="key-dot" style="background:var(--peak)"></i>each company: error and range</span>
     <span><i class="key-aim"></i>aim</span>
     <span><i class="key-avg"></i>average</span>
     ${v.misses.map((m) => `<span><i class="${m.mark === "range" ? "key-range" : "key-dot"}" style="background:var(--behind-text)"></i>${esc(m.text)}</span>`).join("")}

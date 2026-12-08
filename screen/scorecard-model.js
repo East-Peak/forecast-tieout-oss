@@ -87,8 +87,8 @@ function nameOf(variant) {
 function sentenceFor(label, cells) {
   const n = cells.reduce((sum, c) => sum + c.n, 0);
   const miss = cells.reduce((sum, c) => sum + c.n * c.point.typical_miss, 0) / n;
-  const when = label === "mid" ? "At midyear" : "At the plan date";
-  return `${when}, the average forecast miss is ${fmtPct(miss)} across ${n} synthetic companies.`;
+  const when = label === "mid" ? "Midyear" : "Plan-date";
+  return `${when} average forecast miss: ${fmtPct(miss)} across ${n} synthetic companies`;
 }
 
 function subline(meta, cells, firstLabel) {
@@ -132,7 +132,7 @@ function cellView(c, meta, ctx) {
     lean: {
       text: leanText(lean),
       tone: Math.abs(lean) > meta.bias_limit ? "bad" : "",
-      title: `How far the forecast runs high or low: average forecast error divided by average actual bookings. Goal: within ${fmtPct(meta.bias_limit)} of zero.`,
+      title: `Mean error / mean actual bookings · Aim: ±${fmtPct(meta.bias_limit)}`,
     },
     miss: { text: fmtPct(c.point.typical_miss) },
     range: {
@@ -175,9 +175,9 @@ const pctWhole = (share) => `${Math.round(share * 100)}%`;
 function measuresFor(meta) {
   const [lo, hi] = meta.coverage_band;
   return [
-    { label: "High / low", title: `How far the forecast runs high or low: average forecast error divided by average actual bookings. Goal: within ${fmtPct(meta.bias_limit)} of zero.` },
-    { label: "Average miss", title: "Typical size of the miss, high or low: average absolute forecast error as a share of each company’s actual annual bookings." },
-    { label: "Range", title: `How often the outcome landed inside the forecast's range. The aim is ${pctWhole(lo)} to ${pctWhole(hi)} of companies.` },
+    { label: "High / low", title: `Mean error / mean actual bookings · Aim: ±${fmtPct(meta.bias_limit)}` },
+    { label: "Average miss", title: "Mean absolute percentage error" },
+    { label: "Range", title: `Outcomes within range · Aim: ${pctWhole(lo)}–${pctWhole(hi)}` },
   ];
 }
 

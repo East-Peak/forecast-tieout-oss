@@ -8,7 +8,7 @@ const sum = (list) => list.reduce((a, b) => a + b, 0);
 const num = (v) => (typeof v === "number" ? v : null);
 const capital = (s) => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
-const MISSING = "This deal is not in this company’s data.";
+const MISSING = "Deal not found";
 
 const defined = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 

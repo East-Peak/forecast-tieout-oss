@@ -52,7 +52,7 @@ async function main() {
   } catch {
     doc = null;
   }
-  $app.innerHTML = shell(doc ? pageHtml(buildScorecard(doc)) : `${topbar()}<p class="failure">Forecast accuracy is unavailable.</p>`);
+  $app.innerHTML = shell(doc ? pageHtml(buildScorecard(doc)) : `${topbar()}<p class="failure">Forecast accuracy unavailable</p>`);
   fillChecks();
 }
 

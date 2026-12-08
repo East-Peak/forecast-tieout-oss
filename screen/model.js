@@ -521,11 +521,11 @@ export function firmnessDots(rows) {
 export function firmness(doc, itemId, shownCents) {
   if (!sensitivityRan(doc)) return { kind: "not_run", text: NOT_RUN_LINE };
   const entry = doc.sensitivity.items[itemId];
-  if (!entry) return { kind: "absent", text: "Sensitivity was not tested for this input." };
+  if (!entry) return { kind: "absent", text: "Sensitivity untested" };
   if (entry.not_varied) return { kind: "not_varied", reason: entry.not_varied };
   const figures = entry.add_back_cents;
   if (!figures || figures.best !== shownCents) {
-    return { kind: "mismatch", text: "Sensitivity was tested only for the company total." };
+    return { kind: "mismatch", text: "Sensitivity: company total only" };
   }
   const t = firmnessTriple(figures);
   const removal = entry.removal_cents && typeof entry.removal_cents.best === "number" ? firmnessTriple(entry.removal_cents) : null;
@@ -652,7 +652,12 @@ export function segmentDetail(doc, name, { active = null } = {}) {
   const parts = partRows(doc, name);
   const known = parts.map((p) => p.cents ?? 0);
   const a = doc.bridge[name].assumptions;
-  const views = a.items.map((i) => ({ ...itemView(doc, i), live: !!active && i.scenario_id === active, ownerSegment: name === "Total" ? ownerSegment(doc, i) : null }));
+  const views = a.items.map((i) => {
+    const v = itemView(doc, i);
+    const owner = name === "Total" ? ownerSegment(doc, i) : null;
+    // on the roll-up the same input appears once per segment: the sublabel names the segment so no two rows read alike
+    return { ...v, live: !!active && i.scenario_id === active, ownerSegment: owner, lane: owner ? `${owner} · ${v.lane}` : v.lane };
+  });
   const ranked = views
     .map((v, i) => ({ v, size: extent(v.range), i }))
     .sort((x, y) => y.size - x.size || x.i - y.i)
@@ -1305,7 +1310,7 @@ function flowView(ev) {
     [
       { shape: "bar", cls: "mql", text: fieldLabel("mqls") },
       { shape: "bar", cls: "opp", text: lc(fieldLabel("opportunities_created")) },
-      { shape: null, text: "light months are outside the window" },
+      { shape: null, text: "Light: outside window" },
     ],
   );
   const rows = ev.by_source_lane.map((l) => {

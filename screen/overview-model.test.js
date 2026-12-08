@@ -21,33 +21,33 @@ function withFigures({ actual, forecast, plan, planToDate, won, wonPlanToDate })
 
 test("the headline and its explanation, from the real document", () => {
   const h = headline(doc);
-  assert.equal(h.text, "New-business bookings are forecast at $12.20M against a plan of $13.57M, 10% behind.");
+  assert.equal(h.text, "New-business bookings: $12.20M forecast vs $13.57M plan, 10% behind");
   assert.equal(
     h.explanation,
-    "Booked to date is ahead of plan. The shortfall is in the months still to come: the forecast for August to January is $6.38M against $8.32M of plan.",
+    "Booked to date ahead of plan · August to January: $6.38M forecast vs $8.32M plan",
   );
 });
 
 test("a forecast above plan reads ahead, and booked behind with a stronger rest says so", () => {
   const h = headline(withFigures({ actual: 500e6, forecast: 1500e6, plan: 1357436600, planToDate: 525172192 }));
-  assert.match(h.text, /forecast at \$15\.00M against a plan of \$13\.57M, 11% ahead\.$/);
-  assert.match(h.explanation, /^Booked to date is behind plan, but the months still to come are forecast ahead of plan: the forecast for August to January is \$10\.00M against \$8\.32M of plan\.$/);
+  assert.match(h.text, /: \$15\.00M forecast vs \$13\.57M plan, 11% ahead$/);
+  assert.match(h.explanation, /^Booked to date behind plan · August to January: \$10\.00M forecast vs \$8\.32M plan$/);
 });
 
 test("both parts ahead, both behind, and on plan each read in their own words", () => {
   const ahead = headline(withFigures({ actual: 600e6, forecast: 1500e6, plan: 1357436600, planToDate: 525172192 }));
-  assert.match(ahead.explanation, /^Booked to date is ahead of plan, and the months still to come are forecast ahead of plan: /);
+  assert.match(ahead.explanation, /^Booked to date ahead of plan · August to January: /);
   const behind = headline(withFigures({ actual: 400e6, forecast: 1000e6, plan: 1357436600, planToDate: 525172192 }));
-  assert.match(behind.text, /, 26% behind\.$/);
-  assert.match(behind.explanation, /^Booked to date is behind plan, and the months still to come are forecast behind plan: /);
+  assert.match(behind.text, /, 26% behind$/);
+  assert.match(behind.explanation, /^Booked to date behind plan · August to January: /);
   const on = headline(withFigures({ actual: 525172192, forecast: 1357436600, plan: 1357436600, planToDate: 525172192 }));
-  assert.match(on.text, /, on plan\.$/);
-  assert.match(on.explanation, /^Booked to date is on plan, and the months still to come are forecast on plan: /);
+  assert.match(on.text, /, on plan$/);
+  assert.match(on.explanation, /^Booked to date on plan · August to January: /);
 });
 
 test("no plan stated: the headline says so and gives no ratio", () => {
   const h = headline(withFigures({ actual: 582440000, forecast: 1219956147, plan: null, planToDate: null }));
-  assert.equal(h.text, "New-business bookings are forecast at $12.20M. No annual plan.");
+  assert.equal(h.text, "New-business bookings: $12.20M forecast, no annual plan");
   assert.equal(h.explanation, "");
 });
 
@@ -376,7 +376,7 @@ test("the open-deals drawer lists every open deal, and its expected bookings tie
   const f = drawerFor(doc, "tile:forecast");
   assert.equal(f.kind, "forecast");
   assert.equal(f.title, "Forecast $12.20M vs plan $13.57M");
-  assert.deepEqual(f.boxes.map((b) => b.label), ["Already booked", "From future pipeline", "Top 10 open deals"]);
+  assert.deepEqual(f.boxes.map((b) => b.label), ["Booked", "From future pipeline", "Top 10 open deals"]);
   assert.equal(f.table.table.rows.length, 151);
   assert.deepEqual([f.table.sort.key, f.table.sort.dir], ["expected", "desc"]);
   const cols = f.table.table.columns.map((c) => c.key);
@@ -528,12 +528,12 @@ const planMonths = (d) => d.funnel.rows[0].cells.bookings.monthly;
 test("a stated zero plan reads as a dollar difference with no percentage; a missing one makes no comparison", () => {
   const zero = withFigures({ actual: 582440000, forecast: 1219956147, plan: 0, planToDate: 0, won: 212, wonPlanToDate: 0 });
   const h = headline(zero);
-  assert.equal(h.text, "New-business bookings are forecast at $12.20M against a plan of $0.00M, $12.20M ahead.");
-  assert.match(h.explanation, /^Booked to date is ahead of plan, and the months still to come are forecast ahead of plan: the forecast for August to January is \$6\.38M against \$0\.00M of plan\.$/);
+  assert.equal(h.text, "New-business bookings: $12.20M forecast vs $0.00M plan, $12.20M ahead");
+  assert.match(h.explanation, /^Booked to date ahead of plan · August to January: \$6\.38M forecast vs \$0\.00M plan$/);
   assert.equal(tiles(zero)[0].delta, "+$5.82M vs plan to date");
   assert.equal(tiles(zero)[2].delta, "+212 vs plan to date");
   const missing = headline(withFigures({ actual: 582440000, forecast: 1219956147, plan: 1357436600, planToDate: null }));
-  assert.match(missing.text, /10% behind\.$/);
+  assert.match(missing.text, /10% behind$/);
   assert.equal(missing.explanation, "");
 });
 

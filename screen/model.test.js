@@ -1144,6 +1144,7 @@ test("monthly flow: MQLs with opportunities inside them, months past the window 
     assert.equal(c.months.length, months.length);
     const inside = c.months.filter((m) => !m.faded);
     assert.ok(inside.length < c.months.length);
+    assert.ok(c.key.some((k) => k.text === "Light: outside window"), id);
     assert.equal(sum(inside.map((m) => m.bars[0].value)), ev.raw.offers_per_mql.denominator, id);
     assert.equal(sum(inside.map((m) => m.bars[1].value)), ev.raw.numerator, id);
     assert.equal(c.months[0].bars[1].overlay, true);
@@ -1468,11 +1469,11 @@ test("firmness: absence says which case it is", () => {
   // the entry is for other dollars than the one shown (a segment's copy of a company-wide input)
   const m = firmness(doc, FOCUS, addBackOf(FOCUS) + 1);
   assert.equal(m.kind, "mismatch");
-  assert.match(m.text, /only for the company total/);
+  assert.match(m.text, /^Sensitivity: company total only$/);
   // the item is not in a block that ran
   const a = firmness(doc, "no such item", 1);
   assert.equal(a.kind, "absent");
-  assert.match(a.text, /not tested for this input/);
+  assert.match(a.text, /^Sensitivity untested$/);
   // the block is missing, or says it was not run
   const missing = clone();
   delete missing.sensitivity;

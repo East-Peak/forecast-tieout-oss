@@ -270,7 +270,7 @@ test("the three figures: share booked, share on deals not yet created, and what 
     const v = forecastView(doc);
     const top = [...doc.deals.open].sort((a, b) => b.expected_cents_fiscal_year - a.expected_cents_fiscal_year).slice(0, 10);
     const carried = sum(top.map((d) => d.expected_cents_fiscal_year));
-    assert.deepEqual(v.figures.map((f) => f.label), ["Already booked", "From future pipeline", "Top 10 open deals"], label);
+    assert.deepEqual(v.figures.map((f) => f.label), ["Booked", "From future pipeline", "Top 10 open deals"], label);
     assert.deepEqual(v.figures.map((f) => f.text), [`${Math.round((c.closed_to_date_cents / full) * 100)}%`, `${Math.round((c.from_future_pipeline_not_yet_created_cents / full) * 100)}%`, fmtMillions(carried)]);
     assert.deepEqual(v.figures.map((f) => f.note), [fmtMillions(c.closed_to_date_cents), fmtMillions(c.from_future_pipeline_not_yet_created_cents), `${Math.round((carried / c.from_open_deals_cents) * 100)}% of the open-deal part`]);
     assert.equal(v.figures[2].cents, carried);

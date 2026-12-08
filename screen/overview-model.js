@@ -36,12 +36,7 @@ const planBox = (v, fmt = fmtMillions) => (isNumber(v) ? fmt(v) : "No plan");
 
 // ---- headline ----------------------------------------------------------------------------------------
 
-const BOOKED = { ahead: "Booked to date is ahead of plan", behind: "Booked to date is behind plan", on: "Booked to date is on plan" };
-const REST = {
-  ahead: "the months still to come are forecast ahead of plan",
-  behind: "the months still to come are forecast behind plan",
-  on: "the months still to come are forecast on plan",
-};
+const BOOKED = { ahead: "Booked to date ahead of plan", behind: "Booked to date behind plan", on: "Booked to date on plan" };
 
 function monthRange(months) {
   const first = monthName(months[0].month);
@@ -49,25 +44,19 @@ function monthRange(months) {
   return first === last ? first : `${first} to ${last}`;
 }
 
-/** The sentence for the fiscal year and the one under it, with the sign of each part worked out, never assumed. */
+/** The label for the fiscal year and the line under it, with the sign of each part worked out, never assumed. */
 export function headline(doc) {
   const b = bookings(doc);
   const rest = openMonths(doc);
   const all = standing(b.forecast, b.plan);
-  const lead = rest.length ? `New-business bookings are forecast at ${fmtMillions(b.forecast)}` : `New-business bookings are ${fmtMillions(b.actual)}`;
-  if (!all) return { text: `${lead}. No annual plan.`, explanation: "" };
-  const text = `${lead} against a plan of ${fmtMillions(b.plan)}, ${standWords(all)}.`;
+  const lead = `New-business bookings: ${fmtMillions(rest.length ? b.forecast : b.actual)} ${rest.length ? "forecast" : "actual"}`;
+  if (!all) return { text: `${lead}, no annual plan`, explanation: "" };
+  const text = `${lead} vs ${fmtMillions(b.plan)} plan, ${standWords(all)}`;
   const booked = standing(b.actual, b.plan_to_date);
   const left = { forecast: b.forecast - b.actual, plan: b.plan - b.plan_to_date };
   const later = rest.length && booked ? standing(left.forecast, left.plan) : null;
   if (!later) return { text, explanation: "" };
-  const figures = `the forecast for ${monthRange(rest)} is ${fmtMillions(left.forecast)} against ${fmtMillions(left.plan)} of plan.`;
-  const explanation =
-    booked.dir === "ahead" && later.dir === "behind"
-      ? `${BOOKED.ahead}. The shortfall is in the months still to come: ${figures}`
-      : booked.dir === later.dir
-        ? `${BOOKED[booked.dir]}, and ${REST[later.dir]}: ${figures}`
-        : `${BOOKED[booked.dir]}, but ${REST[later.dir]}: ${figures}`;
+  const explanation = `${BOOKED[booked.dir]} · ${monthRange(rest)}: ${fmtMillions(left.forecast)} forecast vs ${fmtMillions(left.plan)} plan`;
   return { text, explanation };
 }
 
@@ -756,8 +745,8 @@ function figuresDrawer(doc, id) {
   const gapFigures = [box("Plan", planBox(b.plan)), box("Forecast", fmtMillions(b.forecast)), box(col.label, col.text)];
   const expected = [box("Expected bookings", fmtMillions(col.cents))];
   const figures = {
-    new: { boxes: expected, notes: ["No records to list: these deals have not been created."], method: [defs.from_future_pipeline_not_yet_created_cents] },
-    reopen: { boxes: expected, notes: ["The forecast books this from lost deals as a group, so no deal rows are listed."], method: [defs.from_lost_deals_reopening_cents] },
+    new: { boxes: expected, notes: ["No records: deals not yet created"], method: [defs.from_future_pipeline_not_yet_created_cents] },
+    reopen: { boxes: expected, notes: ["Group estimate: no deal rows"], method: [defs.from_lost_deals_reopening_cents] },
     unitemized: { boxes: [box("Not itemized", col.text)], method: ["The forecast less the listed parts. This is the amount the breakdown does not explain."] },
     forecast: { boxes: w.columns.filter((x) => x.kind !== "gap" && x.id !== "plan" && x.id !== "forecast").map((x) => box(x.label, x.text)).concat(box("Forecast", fmtMillions(b.forecast))), notes: w.reconciled ? [] : [w.note], method: w.reconciled ? ["The forecast is booked to date plus the expected bookings from the parts before it. Each part is defined in its own column."] : [] },
     gap: { boxes: gapFigures, method: [b.plan_note ? `Plan basis: ${b.plan_note}.` : "", `The gap is the plan less the forecast, ${planBox(b.plan)} less ${fmtMillions(b.forecast)}.`] },

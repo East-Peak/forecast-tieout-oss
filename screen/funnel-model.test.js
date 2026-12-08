@@ -421,21 +421,21 @@ test("a row says which segment and sources its records belong to", () => {
 test("the sentence gives the forecast, the plan and how far behind or ahead", () => {
   assert.equal(
     headline(fixture, "full"),
-    "Bookings are forecast at $12.20M against a plan of $13.57M, 10% behind.",
+    "Bookings: $12.20M forecast vs $13.57M plan, 10% behind",
   );
 });
 
 test("to date it reads the actuals against the plan to date", () => {
   assert.equal(
     headline(fixture, "todate"),
-    "Bookings to date are $5.82M against a plan of $5.25M, 11% ahead.",
+    "Bookings to date: $5.82M actual vs $5.25M plan, 11% ahead",
   );
 });
 
 test("with no plan the sentence says only what is booked, and that no plan is stated", () => {
   const bare = structuredClone(fixture);
   for (const r of bare.rows) r.cells.bookings.plan = r.cells.bookings.plan_to_date = null;
-  assert.equal(headline(bare, "full"), "Bookings are forecast at $12.20M. No annual plan.");
+  assert.equal(headline(bare, "full"), "Bookings: $12.20M forecast, no annual plan");
 });
 
 // ---- the fixture itself ---------------------------------------------------------------------------
@@ -504,8 +504,8 @@ test("the real funnel: every cell opens a drawer the document can fill", () => {
 
 test("the real funnel: the sentence reads from the document", () => {
   const text = headline(real, "full");
-  assert.match(text, /^Bookings are forecast at \$12\.20M against a plan of \$13\.57M, 10% behind\.$/);
-  assert.match(headline(real, "todate"), /^Bookings to date are \$5\.82M against a plan of \$5\.25M, 11% ahead\.$/);
+  assert.match(text, /^Bookings: \$12\.20M forecast vs \$13\.57M plan, 10% behind$/);
+  assert.match(headline(real, "todate"), /^Bookings to date: \$5\.82M actual vs \$5\.25M plan, 11% ahead$/);
 });
 
 // ---- the deals page and the chart choice in the hash --------------------------------------------
@@ -616,9 +616,9 @@ test("a period with no plan says so where the plan would be", () => {
 
 test("the sentence names the period it covers", () => {
   const q2 = headline(segView, P("q2"));
-  assert.match(q2, /^Bookings in Q2 are \$[\d.]+M against a plan of \$[\d.]+M, \d+% (behind|ahead)\.$/);
-  assert.match(headline(segView, P("q3")), /^Bookings in Q3 are forecast at \$[\d.]+M against a plan of /);
-  assert.match(headline(segView, P("202506")), /^Bookings in Jun 2025 are /);
+  assert.match(q2, /^Bookings in Q2: \$[\d.]+M actual vs \$[\d.]+M plan, \d+% (behind|ahead)$/);
+  assert.match(headline(segView, P("q3")), /^Bookings in Q3: \$[\d.]+M forecast vs \$[\d.]+M plan, /);
+  assert.match(headline(segView, P("202506")), /^Bookings in Jun 2025: /);
   assert.equal(headline(segView, P("full")), headline(segView, "full"));
   assert.equal(headline(segView, P("todate")), headline(segView, "todate"));
 });
@@ -1153,10 +1153,10 @@ test("the sentence says which selection it describes", () => {
   const total = view.rows.find((r) => r.level === "total").cells.bookings;
   const held = total.forecast;
   const share = Math.abs(Math.round((held / total.plan - 1) * 100));
-  const want = `Bookings for Enterprise or SMB are forecast at ${show(held, "cents")} against a plan of ${show(total.plan, "cents")}, ${share}% ${held < total.plan ? "behind" : "ahead"}.`;
+  const want = `Bookings for Enterprise or SMB: ${show(held, "cents")} forecast vs ${show(total.plan, "cents")} plan, ${share}% ${held < total.plan ? "behind" : "ahead"}`;
   assert.equal(headline(view, "full", selectionText(f)), want);
   assert.equal(headline(view, "full", ""), headline(view, "full", null));
-  assert.ok(headline(view, resolvePeriod(real.window, "q2"), selectionText(f)).startsWith("Bookings for Enterprise or SMB in Q2 are"));
+  assert.ok(headline(view, resolvePeriod(real.window, "q2"), selectionText(f)).startsWith("Bookings for Enterprise or SMB in Q2:"));
 });
 
 test("the sentence says so when the selection has no plan", () => {
@@ -1164,8 +1164,8 @@ test("the sentence says so when the selection has no plan", () => {
   const made = filteredView(real, "source_group", 1, f);
   const planless = (c) => ({ ...c, plan: null, plan_to_date: null, plan_basis: "absent", monthly: c.monthly.map((m) => ({ ...m, plan: null })) });
   const view = { ...made, rows: made.rows.map((r) => (r.level === "total" ? { ...r, cells: { ...r.cells, bookings: planless(r.cells.bookings) } } : r)) };
-  assert.match(headline(view, "full", selectionText(f)), /^Bookings for Enterprise or Mid-Market · Marketing or Sales are forecast at \$[\d.]+M\. No annual plan for this selection\.$/);
-  assert.match(headline(view, "todate", "x"), /^Bookings to date for x are \$[\d.]+M\. No plan to date for this selection\.$/);
+  assert.match(headline(view, "full", selectionText(f)), /^Bookings for Enterprise or Mid-Market · Marketing or Sales: \$[\d.]+M forecast, no annual plan for this selection$/);
+  assert.match(headline(view, "todate", "x"), /^Bookings to date for x: \$[\d.]+M actual, no plan to date for this selection$/);
   const none = filteredView(real, "segment", 1, { source_group: ["Sales"], source: ["Paid"] });
-  assert.equal(headline(none, "full", "Sales · Paid"), "Nothing matches these filters.");
+  assert.equal(headline(none, "full", "Sales · Paid"), "No matching rows");
 });

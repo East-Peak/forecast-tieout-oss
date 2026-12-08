@@ -65,7 +65,7 @@ export function dealsHtml(doc) {
   const tab = ui.page.tab;
   const button = (id, label) => `<button type="button" data-action="deals" data-value="${id}" data-key="deals:${id}" aria-pressed="${tab === id}">${label}</button>`;
   const table = cellDrawer(doc, "Total", tab === "closed" ? "closed" : "forecast", { segmentColumn: true }).table;
-  return `<main class="page"><h1>Deals</h1>
+  return `<main class="page"><h1>Pipeline</h1>
     <div class="path"><div class="period" role="group" aria-label="Deals">${button("open", "Open")}${button("closed", "Closed won")}</div></div>
     <div class="panel sheet">${renderTable(table, "page")}</div></main>`;
 }
@@ -112,6 +112,6 @@ export function checksHtml(doc) {
     return `<details class="cfam ${f.status}"${f.open ? " open" : ""}><summary class="csum">${row}</summary><ul class="cmem">${f.members.map(member).join("")}</ul></details>`;
   };
   return `<main class="page"><h1>${esc(c.text)}.</h1>
-    <p class="small" style="margin-top:8px">${c.independent} of them compare independently calculated sources.</p>
+    <p class="small" style="margin-top:8px">${c.independent} independent source comparisons</p>
     <div class="cfams">${checkFamilies(c.items).map(family).join("")}</div>${notComparedHtml(notCompared(c.items))}</main>`;
 }

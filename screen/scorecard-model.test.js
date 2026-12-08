@@ -89,7 +89,7 @@ test("the headline states the pooled mid-year average miss in plain words", () =
       ],
     }),
   );
-  assert.equal(v.headline, "At midyear, the average forecast miss is 7.0% across 40 synthetic companies.");
+  assert.equal(v.headline, "Midyear average forecast miss: 7.0% across 40 synthetic companies");
 });
 
 test("the line under the headline says which companies, how many and how many draws", () => {
@@ -113,7 +113,7 @@ test("a held-out run takes its company count and draws from the data", () => {
   const v = buildScorecard(doc({ cells, meta: { ...meta, held_out: true, seeds, draws: 5 } }));
   assert.match(v.subline.title, /seeds 101 to 103\. .*, with 3 of each kind and 5 simulation draws per forecast\.$/);
   assert.equal(v.subline.text, "6 held-out synthetic companies");
-  assert.match(v.headline, /across 6 synthetic companies\.$/);
+  assert.match(v.headline, /across 6 synthetic companies$/);
 });
 
 test("the grid has the two kinds as rows and the two dates as columns", () => {
@@ -205,14 +205,14 @@ test("the committed synthetic fixture builds a full page model", () => {
   const v = buildScorecard(fixture);
   assert.equal(v.rows.length, 2);
   assert.equal(v.rows[0].cells.every((c) => c.bars.length === 4 && c.strip.length === c.n), true);
-  assert.match(v.headline, /^At midyear, the average forecast miss is \d+\.\d% /);
+  assert.match(v.headline, /^Midyear average forecast miss: \d+\.\d% /);
   assert.ok(v.segments);
   assert.equal(v.limits.length, 2);
 });
 
 test("a document with no mid-year cells states the plan-date miss instead", () => {
   const v = buildScorecard(doc({ meta: { ...meta, dates: ["plan"] }, cells: doc().cells.filter((c) => c.label === "plan") }));
-  assert.match(v.headline, /^At the plan date, the average forecast miss is 5\.0%/);
+  assert.match(v.headline, /^Plan-date average forecast miss: 5\.0%/);
 });
 
 test("each cell carries its own date heading, for the stacked layout", () => {
@@ -222,7 +222,7 @@ test("each cell carries its own date heading, for the stacked layout", () => {
 
 test("the lean tooltip does not call the limit a mid-year one", () => {
   const c = buildScorecard(doc()).rows[0].cells[0];
-  assert.match(c.lean.title, /within 3\.0% of zero/);
+  assert.match(c.lean.title, /Aim: ±3\.0%/);
   assert.doesNotMatch(c.lean.title, /mid-year/);
 });
 
@@ -235,9 +235,9 @@ test("every bar says what it is on hover", () => {
 test("the three measures are defined once, for the column headings", () => {
   const { measures } = buildScorecard(doc());
   assert.deepEqual(measures.map((m) => m.label), ["High / low", "Average miss", "Range"]);
-  assert.match(measures[0].title, /within 3\.0% of zero/);
-  assert.match(measures[1].title, /absolute forecast error/);
-  assert.match(measures[2].title, /65% to 95%/);
+  assert.match(measures[0].title, /Aim: ±3\.0%/);
+  assert.match(measures[1].title, /Mean absolute percentage error/);
+  assert.match(measures[2].title, /65%–95%/);
 });
 
 test("the marks of a miss are labeled from the limits in the data", () => {
@@ -262,4 +262,14 @@ test("a cell carries the lean aim band and the average on the strip's axis", () 
 test("the range figure carries a meter: the aim band and where the cell landed, in percent", () => {
   const c = buildScorecard(doc()).rows[0].cells[1]; // 1 of 2 inside, band 65% to 95%
   assert.deepEqual(c.range.meter, { low: 65, high: 95, at: 50, off: true });
+});
+
+test("the five column and chart tooltips are short labels, not definitions", () => {
+  const v = buildScorecard(doc());
+  const limit = fmtPct(meta.bias_limit);
+  assert.deepEqual(v.measures.map((m) => m.title), [
+    `Mean error / mean actual bookings · Aim: ±${limit}`,
+    "Mean absolute percentage error",
+    `Outcomes within range · Aim: ${Math.round(meta.coverage_band[0] * 100)}%–${Math.round(meta.coverage_band[1] * 100)}%`,
+  ]);
 });

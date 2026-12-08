@@ -1,6 +1,7 @@
 // The sidebar both pages share.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { sidebarHtml } from "./shell.js";
 
 const hrefs = (view) => `index.html#${view}`;
@@ -36,4 +37,19 @@ test("the accuracy link goes where the page says, so the chosen company travels 
   const html = sidebarHtml({ current: "funnel", href: hrefs, accuracyHref: "scorecard.html?co=b" });
   assert.match(html, /href="scorecard.html\?co=b"[^>]*data-key="nav:accuracy"/);
   assert.match(sidebarHtml({ current: "funnel", href: hrefs }), /href="scorecard.html"[^>]*data-key="nav:accuracy"/);
+});
+
+test("both pages' sidebars credit East Peak with one link under the note", () => {
+  for (const current of ["funnel", "accuracy"]) {
+    const html = sidebarHtml({ current, href: hrefs, note: "Synthetic company" });
+    assert.match(html, /<div class="note">Synthetic company<\/div>\s*<a class="byline" href="https:\/\/eastpeak\.cc" target="_blank" rel="noopener">East Peak Advisors<\/a>\s*<\/nav>/);
+  }
+});
+
+test("both pages name the author, and the byline is styled like the note and hidden where the note is", () => {
+  for (const page of ["index.html", "scorecard.html"]) assert.ok(readFileSync(new URL(`./${page}`, import.meta.url), "utf8").includes('<meta name="author" content="East Peak Advisors">'), page);
+  const css = readFileSync(new URL("./screen.css", import.meta.url), "utf8");
+  assert.match(css, /\.side \.byline \{[^}]*font-size: var\(--fs-label\)[^}]*color: var\(--ink-3\)[^}]*text-decoration: none/);
+  assert.match(css, /\.side \.byline:hover \{[^}]*text-decoration: underline/);
+  assert.match(css, /\.group, \.side \.note, \.side \.byline, \.side \.grow \{ display: none/);
 });

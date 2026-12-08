@@ -44,7 +44,7 @@ test("the lookup takes the hash's lower-case word as well as the id", () => {
 
 test("an id the document does not know says so in one line", () => {
   const v = dealView(docs[0].doc, "nosuchdeal");
-  assert.equal(v.missing, "This deal is not in this company’s data.");
+  assert.equal(v.missing, "Deal not found");
 });
 
 test("an open deal: three figures from its own record and its forecast", () => {

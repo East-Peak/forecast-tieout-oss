@@ -259,7 +259,7 @@ test("filters on two dimensions meet; a selection nothing matches is a total wit
   assert.equal(none.rows.length, 1);
   const cells = none.rows[0].cells;
   assert.equal(cells.bookings.actual, null);
-  assert.equal(cells.bookings.actual_note, "Nothing matches these filters");
+  assert.equal(cells.bookings.actual_note, "No matching rows");
   assert.equal(cells.win_rate.modeled, null);
 });
 

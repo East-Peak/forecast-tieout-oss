@@ -11,7 +11,7 @@ const DIM_OF = Object.fromEntries(Object.entries(WORD).map(([dim, word]) => [wor
 
 export const filterDimensionName = (dim) => NAMES[dim];
 export const NOT_FOR_SELECTION = "not available for this selection";
-export const NOTHING_MATCHES = "Nothing matches these filters";
+export const NOTHING_MATCHES = "No matching rows";
 const NOTHING = NOTHING_MATCHES;
 
 /** A value as the page names it: the source nobody recorded reads as such. */

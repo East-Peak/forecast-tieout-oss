@@ -178,7 +178,7 @@ export function renderTable(table, scope = "drawer") {
       : `<div class="dealtools"><span class="grow"></span><span class="small tline">${esc(a.total.line)}</span></div>`;
   const empty = a.matching
     ? ""
-    : `<div class="fempty">No ${table.noun[1]} match these filters. <button type="button" class="tool" data-action="fclearall" data-scope="${scope}" data-key="fclearall-empty:${scope}">Clear all</button></div>`;
+    : `<div class="fempty">No matching ${table.noun[1]} <button type="button" class="tool" data-action="fclearall" data-scope="${scope}" data-key="fclearall-empty:${scope}">Clear all</button></div>`;
   return `<div class="dealbox">${filters}
     <div class="dtable${fit ? " fit" : ""}">
     ${a.note ? `<div class="small">${esc(a.note)}</div>` : ""}
@@ -425,7 +425,7 @@ const boxesHtml = (boxes) =>
 const scopeLine = (notes) => (notes?.length ? `<div class="small scopeline">${notes.map(esc).join(" ")}</div>` : "");
 
 /** The filters the page is under, as fixed chips: the drawer's own filters are separate, and Clear there leaves these alone. */
-const pageFilters = (labels) => (labels?.length ? `<div class="fchips pagefilters"><span class="label">Page filters</span>${labels.map((l) => `<span class="chip fixed" title="Set on the page. Change it there.">${esc(l)}</span>`).join("")}</div>` : "");
+const pageFilters = (labels) => (labels?.length ? `<div class="fchips pagefilters"><span class="label">Page filters</span>${labels.map((l) => `<span class="chip fixed" title="Page-level filter">${esc(l)}</span>`).join("")}</div>` : "");
 
 /**
  * The one disclosure a drawer keeps for its method, closed and last. Its open state is remembered in `ui.how`, so

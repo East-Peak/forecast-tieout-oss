@@ -42,7 +42,7 @@ function burnUpHtml(doc, accuracyHref) {
   return `<section class="ov-card"><div class="ov-head"><h2>Bookings burn-up</h2><span class="ov-sub">Cumulative, fiscal year, by month</span>
     <span class="ov-key"><span><i class="ov-ln"></i> Actual</span><span><i class="ov-ln dash"></i> Forecast</span><span><i class="ov-ln thin"></i> Plan</span></span></div>
     <div class="ov-plot" style="aspect-ratio:${c.width}/${c.height};--t:${pct((c.top / c.height) * 100)};--b:${pct(((c.height - c.zero) / c.height) * 100)}">${svg}${marks}</div>
-    <div class="ov-sub">No range is shown around the forecast. How far it has missed before is on <a href="${esc(accuracyHref)}">Forecast accuracy</a>.</div></section>`;
+    <div class="ov-sub">No forecast range shown · Past misses: <a href="${esc(accuracyHref)}">Forecast accuracy</a></div></section>`;
 }
 
 /** A column waterfall: bars floating between running levels, each a button; a column's connector runs to the next. */
@@ -88,7 +88,7 @@ function walksHtml(doc) {
     .map(
       (w) => `<section class="ov-card"><h2>${esc(w.title)}</h2><div class="ov-sub">${esc(w.sub)}</div>
       <div role="group" aria-label="${esc(w.title)}, from opening to closing balance">${walkColumns(w, 160, (c) => c.drawerId)}</div>
-      <div class="ov-notes">${w.foot.map((f) => `<div class="ov-sub">${esc(f)}</div>`).join("")}${w.ties ? "" : `<div class="ov-sub warn">The causes do not add up to the closing balance.</div>`}</div></section>`,
+      <div class="ov-notes">${w.foot.map((f) => `<div class="ov-sub">${esc(f)}</div>`).join("")}${w.ties ? "" : `<div class="ov-sub warn">Closing balance unreconciled</div>`}</div></section>`,
     )
     .join("")}</div>`;
 }

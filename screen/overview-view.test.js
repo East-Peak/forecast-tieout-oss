@@ -11,7 +11,7 @@ const marks = [...html.matchAll(/<button type="button" class="[^"]*"[^>]*data-ov
 
 test("the page has every section, and no figure is missing or malformed", () => {
   for (const heading of ["Bookings burn-up", "Forecast composition", "Pipeline build by week", "Open pipeline by week end", "This quarter: May 1 to Jul 31", "Next quarter: Aug 1 to Oct 31"]) assert.ok(html.includes(heading), heading);
-  assert.ok(html.startsWith('<main class="page overview"><h1>New-business bookings are forecast at $12.20M'));
+  assert.ok(html.startsWith('<main class="page overview"><h1>New-business bookings: $12.20M forecast'));
   assert.ok(!/undefined|NaN|null/.test(html.replace(/aria-modal="false"/g, "")), "no stray values");
   assert.match(html, /role="img" aria-label="Cumulative bookings: booked \$5\.82M at Jul 31/);
 });

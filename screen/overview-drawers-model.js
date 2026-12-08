@@ -255,7 +255,7 @@ export function forecastView(doc) {
   const topTen = [...doc.deals.open].sort((a, b) => b.expected_cents_fiscal_year - a.expected_cents_fiscal_year).slice(0, 10);
   const carried = sum(topTen.map((d) => d.expected_cents_fiscal_year));
   const figures = [
-    { label: "Already booked", text: `${wholePct(c.closed_to_date_cents, total)}%`, note: fmtMillions(c.closed_to_date_cents), tone: "", cents: c.closed_to_date_cents },
+    { label: "Booked", text: `${wholePct(c.closed_to_date_cents, total)}%`, note: fmtMillions(c.closed_to_date_cents), tone: "", cents: c.closed_to_date_cents },
     { label: "From future pipeline", text: `${wholePct(c.from_future_pipeline_not_yet_created_cents, total)}%`, note: fmtMillions(c.from_future_pipeline_not_yet_created_cents), tone: "", cents: c.from_future_pipeline_not_yet_created_cents },
     { label: "Top 10 open deals", text: fmtMillions(carried), note: `${wholePct(carried, c.from_open_deals_cents)}% of the open-deal part`, tone: "", cents: carried },
   ];

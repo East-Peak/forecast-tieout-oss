@@ -471,18 +471,19 @@ export function headline(funnel, period, selection = null) {
   const p = asPeriod(period);
   const bookings = funnel.stages.find((s) => s.id === "bookings");
   const total = funnel.rows.find((r) => r.level === "total");
-  if (total.cells.bookings.actual_note === NOTHING_MATCHES) return `${NOTHING_MATCHES}.`;
+  if (total.cells.bookings.actual_note === NOTHING_MATCHES) return NOTHING_MATCHES;
   const t = cellFigures(total.cells.bookings, bookings, p, "total", total.cells);
   const pv = periodValues(total.cells, bookings, p);
   const held = pv.open ? pv.forecast : pv.value;
   const sub = p.kind !== "todate" && p.kind !== "full";
   const named = sub ? ` in ${p.short}` : "";
   const who = selection ? ` for ${selection}` : "";
-  const lead = p.kind === "todate" ? `Bookings to date${who} are ${t.text}` : pv.open ? `Bookings${who}${named} are forecast at ${show(held, "cents")}` : `Bookings${who}${named} are ${t.text}`;
-  if (t.verdict === "none") return `${lead}. No ${p.kind === "todate" ? "plan to date" : sub ? `plan for ${p.short}` : "annual plan"}${selection ? " for this selection" : ""}.`;
+  const label = `Bookings${p.kind === "todate" ? " to date" : ""}${who}${p.kind === "todate" ? "" : named}`;
+  const lead = `${label}: ${p.kind !== "todate" && pv.open ? `${show(held, "cents")} forecast` : `${t.text} actual`}`;
+  if (t.verdict === "none") return `${lead}, no ${p.kind === "todate" ? "plan to date" : sub ? `plan for ${p.short}` : "annual plan"}${selection ? " for this selection" : ""}`;
   const share = Math.abs(Math.round((held / pv.plan - 1) * 100));
   const standing = share === 0 ? "on plan" : `${share}% ${held < pv.plan ? "behind" : "ahead"}`;
-  return `${lead} against a plan of ${show(pv.plan, "cents")}, ${standing}.`;
+  return `${lead} vs ${show(pv.plan, "cents")} plan, ${standing}`;
 }
 
 /**

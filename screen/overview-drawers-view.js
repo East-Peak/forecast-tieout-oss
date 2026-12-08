@@ -81,7 +81,7 @@ export function monthDrawerHtml(model) {
   const legend = keyHtml([["booked", "peak"], ["forecast", "peak fc"], ["behind", "behind"]]);
   return `<aside class="drawer od" role="dialog" aria-modal="false" aria-labelledby="dtitle">${head(model.title, model.subtitle)}
     ${figuresHtml(model.boxes)}
-    ${sectionHtml("Monthly vs plan", legend, monthChart(v), "$M against plan. Click a month to switch.")}
+    ${sectionHtml("Monthly vs plan", legend, monthChart(v), "$M vs plan")}
     ${sectionHtml(`${v.name} by segment`, "tick = plan", segmentRows(v))}
     ${monthDeals(v)}${methodBlock(model.method.map((n) => `<p class="ov-note">${esc(n)}</p>`).join(""))}</aside>`;
 }
@@ -114,8 +114,8 @@ export function openWeekDrawerHtml(model) {
   const created = v.created ? sectionHtml(v.created.title, esc(v.created.right), dealGrid(v.created.columns, "minmax(0,1.4fr) minmax(0,1fr) 100px", v.created.rows, { amount: bold("amount") })) : "";
   return `<aside class="drawer od" role="dialog" aria-modal="false" aria-labelledby="dtitle">${head(model.title, model.subtitle)}
     ${figuresHtml(model.boxes)}
-    ${sectionHtml(v.title, "click any week", `${lineChart(v.charts[0], "face")}${lineChart(v.charts[1], "count")}`)}
-    ${v.moved ? sectionHtml("Pipeline movement", "click a bar for its deals", movedRows(v.moved)) : ""}
+    ${sectionHtml(v.title, "", `${lineChart(v.charts[0], "face")}${lineChart(v.charts[1], "count")}`)}
+    ${v.moved ? sectionHtml("Pipeline movement", "", movedRows(v.moved)) : ""}
     ${created}${methodBlock(model.method.map((n) => `<p class="ov-note">${esc(n)}</p>`).join(""))}</aside>`;
 }
 
@@ -172,7 +172,7 @@ export function forecastDrawerHtml(model, tableHtml) {
   return `<aside class="drawer od wide" role="dialog" aria-modal="false" aria-labelledby="dtitle">${head(model.title, model.subtitle)}
     ${figuresHtml(model.boxes)}
     ${sectionHtml("Composition", keyHtml([["hatched = not yet booked", "orange fc"]]), compositionHtml(v.composition))}
-    ${sectionHtml("By segment", "tick = plan, click to open the segment", forecastSegments(v.segments))}
-    ${v.scatter ? sectionHtml("Open deals: days past due vs expected value", stages, scatterHtml(v.scatter), "Click a dot for the deal.") : ""}
+    ${sectionHtml("By segment", "Tick: plan", forecastSegments(v.segments))}
+    ${v.scatter ? sectionHtml("Open deals: days past due vs expected value", stages, scatterHtml(v.scatter)) : ""}
     ${model.warnings.map((n) => `<p class="ov-note warn">${esc(n)}</p>`).join("")}${sectionHtml("Open deals", "", tableHtml)}${methodBlock(model.method.map((n) => `<p class="ov-note">${esc(n)}</p>`).join(""))}</aside>`;
 }
