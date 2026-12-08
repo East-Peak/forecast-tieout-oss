@@ -119,6 +119,9 @@ class TieOut:
         str, ...
     ] = ()  # the coarsest target lines: the ones the totals add up
     beneath: tuple[TargetParts, ...] = ()  # each total's parts, reported beneath it
+    plan_win_curves: dict = field(
+        default_factory=dict
+    )  # model lane -> the creation-cohort win/loss incidence the plan run itself uses
 
     @property
     def target_cents(self) -> int:
@@ -432,6 +435,18 @@ def _check_ties(
     return tuple(out)
 
 
+def creation_win_curves(assumptions) -> dict:
+    """Each model lane's creation-cohort incidence curves in an assumption set: the curves a run draws new opportunities' wins from."""
+    out = {}
+    for a in assumptions.assumptions:
+        if a.kind != "win_probability":
+            continue
+        inc = getattr(getattr(a.payload, "creation", None), "incidence", None)
+        if inc is not None:
+            out[a.lane] = inc
+    return out
+
+
 def tie_out(
     snapshot,
     deals,
@@ -528,5 +543,5 @@ def tie_out(
         plan_lines.plan_version, str(as_of), fiscal_year, by_lane, month_ties,
         _check_ties(plan_lines, fc, pa.assumptions, as_of, end), pa.not_stated, pa.snapshot_inputs,
         pa.unused, pa.used, pa.derivations, fc, fc.manifest, tuple(sorted(set(other))),
-        evidence_implied, run_options, tuple(top), parts,
+        evidence_implied, run_options, tuple(top), parts, creation_win_curves(pa.assumptions),
     )  # fmt: skip

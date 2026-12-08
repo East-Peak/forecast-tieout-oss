@@ -1,11 +1,13 @@
 """The overall plan assumptions: each metric's plan and evidence for a name (a segment or the Total), on definitions each stated apart.
 
 Win rate is wins over wins plus losses of the runs; average deal is the funnel row's own figures; MQL to opportunity is the MQL-weighted
-input conversion at model-lane grain; sales cycle is left out. Everything but the last two tests runs on hand-made runs and rows,
-with unequal resolution mass and different mixes inside a member so that a wrong denominator fails.
+input conversion at model-lane grain; sales cycle is the median of the lanes' win-time curves mixed at the evidence's expected wins.
+Everything but the last two tests runs on hand-made runs and rows, with unequal resolution mass and different mixes inside a member so
+that a wrong denominator fails.
 """
 
 import copy
+import dataclasses
 from collections import namedtuple
 from dataclasses import replace
 from functools import cache
@@ -118,10 +120,41 @@ def win_rows(incidence=None, drop=(), dup=()):
     return rows + [dict(r) for r in rows if r["lane"] in dup]
 
 
-def extra(mql=None, win=None):
+def step(day, end, n=11):
+    """A cumulative win incidence by day that is zero before `day` and `end` from it: every win of the lane lands on one day."""
+    return tuple(0.0 if d < day else end for d in range(n))
+
+
+# lane -> (the evidence's win curve, the plan's win curve). The evidence's expected wins are 100 x 0.3 and 100 x 0.1; the plan's ends are the
+# other way about (0.1 and 0.9), so weights taken from the plan's own curves would flip its median to the Events lane's.
+CURVES = {
+    E_PAID: (step(2, 0.3), step(4, 0.1)),
+    E_EVT: (step(8, 0.1), step(8, 0.9)),
+    E_BDR: (step(5, 0.0), step(5, 0.5)),  # the evidence expects no wins: no weight
+    S_PAID: (step(3, 0.4), step(3, 0.4)),
+    S_EVT: (step(6, 0.2), step(6, 0.2)),
+}
+
+
+def cycle_rows(curves=None, drop=(), dup=(), no_plan=(), no_evidence=()):
+    """The model lanes of each plan win-rate series with the evidence's and the plan's cumulative win incidence by day at each."""
+    curves = CURVES if curves is None else curves
+    plan_lane = {E_PAID: "source=Paid", S_PAID: "source=Paid", E_EVT: "source=Events", S_EVT: "source=Events", E_BDR: "source=BDR Outbound"}  # fmt: skip
+    rows = [
+        {"lane": lane, "plan_lane": pl, "item_id": f"win_rate|{pl}",
+         "evidence": None if lane in no_evidence else curves[lane][0],
+         "plan": None if lane in no_plan else curves[lane][1], "evidence_note": None, "plan_note": None}
+        for lane, pl in plan_lane.items()
+        if lane not in drop
+    ]  # fmt: skip
+    return rows + [dict(r) for r in rows if r["lane"] in dup]
+
+
+def extra(mql=None, win=None, cycle=None):
     return {
         "mql": mql_rows() if mql is None else mql,
         "win": win_rows() if win is None else win,
+        "cycle": cycle_rows() if cycle is None else cycle,
     }
 
 
@@ -611,12 +644,165 @@ def test_mql_inputs_read_each_model_lane_of_each_input_series_and_its_evidence_p
 # ---- sales cycle and impacts ---------------------------------------------------------------------------
 
 
-def test_sales_cycle_is_omitted_and_says_which_curves_the_engine_does_not_keep():
-    for name in ("Enterprise", "Total"):
-        entries, omitted = build(name)
-        assert "sales_cycle_median" not in [e["metric"] for e in entries]
-        (why,) = [o for o in omitted if o["metric"] == "sales_cycle_median"]
-        assert "win-time curves" in why["reason"] and "plan inputs" in why["reason"]
+def cycle(name="Enterprise", **kw):
+    entries, omitted = build(name, ext=extra(cycle=cycle_rows(**kw)))
+    return next((e for e in entries if e["metric"] == "sales_cycle_median"), None), [o for o in omitted if o["metric"] == "sales_cycle_median"]  # fmt: skip
+
+
+def test_sales_cycle_is_the_median_of_the_mixture_of_lane_win_time_curves_not_a_mean_of_lane_medians():
+    e, omitted = cycle()
+    assert omitted == []
+    # evidence weights 30 and 10: three quarters of the expected wins land on day 2, so the mixture's median is day 2, not the 3.5 of the weighted mean of lane medians (2 and 8)
+    assert e["evidence_value"] == 2.0
+    assert e["plan_value"] == 4.0 and e["plan_value_matched"] == 4.0
+    assert (e["metric"], e["unit"], e["label"]) == (
+        "sales_cycle_median",
+        "days",
+        "Sales cycle",
+    )
+    assert (
+        e["basis"]
+        == "median of the lanes' win-time curves at plan mix, weighted by expected wins"
+    )
+    assert [
+        (x["lane"], x["evidence_median"], x["plan_median"]) for x in e["lanes"]
+    ] == [(E_PAID, 2, 4), (E_EVT, 8, 8)]
+
+
+def test_sales_cycle_weighs_both_sides_by_plan_opportunities_times_the_evidences_win_incidence_so_the_difference_is_timing_only():
+    e, _ = cycle()
+    assert [x["weight"] for x in e["lanes"]] == [
+        pytest.approx(100 * 0.3),
+        pytest.approx(100 * 0.1),
+    ]
+    assert [x["plan_opportunities"] for x in e["lanes"]] == [100.0, 100.0]
+    assert [x["evidence_win_incidence"] for x in e["lanes"]] == [0.3, 0.1]
+    # the plan's own ends (0.1, 0.9) would put 90% of its wins on day 8; the shared weights keep its median at day 4
+    assert e["plan_value"] == 4.0
+
+
+def test_a_lane_the_evidence_expects_no_wins_in_is_not_in_the_population_or_its_coverage():
+    e, _ = cycle()
+    assert E_BDR not in [x["lane"] for x in e["lanes"]]
+    assert (
+        e["coverage"] == {"members": 2, "of": 2}
+        and e["evidence_coverage"] == e["coverage"]
+    )
+
+
+def test_a_lane_without_a_curve_on_either_side_is_left_out_of_both_and_coverage_says_n_of_m():
+    for kw in ({"no_plan": (E_EVT,)}, {"no_evidence": (E_EVT,)}):
+        e, omitted = cycle(**kw)
+        assert omitted == []
+        assert [x["lane"] for x in e["lanes"]] == [E_PAID]
+        assert (e["plan_value"], e["evidence_value"]) == (4.0, 2.0)
+        assert (
+            e["coverage"] == {"members": 1, "of": 2}
+            and e["evidence_coverage"] == e["coverage"]
+        )
+        assert e["evidence_note"]
+
+
+def test_sales_cycle_is_omitted_when_no_lane_has_both_curves_or_a_lane_is_derived_twice():
+    e, omitted = cycle(no_plan=(E_PAID, E_EVT, E_BDR))
+    assert e is None and "curve" in omitted[0]["reason"]
+    e, omitted = cycle(dup=(E_PAID,))
+    assert e is None and "more than one" in omitted[0]["reason"]
+    e, omitted = cycle(drop=(E_PAID, E_EVT, E_BDR))
+    assert e is None and omitted
+
+
+def test_curves_of_different_follow_up_are_taken_over_their_common_range_and_the_entry_says_so():
+    short = {
+        **CURVES,
+        E_EVT: (step(3, 0.3, n=6), step(3, 0.3)),
+    }  # Events: evidence follows 5 days, the plan's curve 10
+    long_ = {
+        **short,
+        E_PAID: (step(8, 0.1), step(8, 0.1)),
+    }  # Paid's wins land on day 8, beyond the common range
+    e, omitted = cycle(
+        curves=long_
+    )  # weights 10 and 30: day 3 holds 0.75 of the mixture
+    assert omitted == [] and e["follow_up_days"] == 5
+    assert (e["evidence_value"], e["plan_value"]) == (3.0, 3.0)
+    heavy = {
+        **long_,
+        E_PAID: (step(8, 0.3), step(8, 0.3)),
+        E_EVT: (step(3, 0.1, n=6), step(3, 0.1)),
+    }  # 30 against 10: only 0.25 by day 5
+    e, omitted = cycle(curves=heavy)
+    assert e is None and "5" in omitted[0]["reason"] and "0.5" in omitted[0]["reason"]
+
+
+def test_a_side_whose_mixture_does_not_reach_a_half_inside_the_common_range_omits_the_metric_naming_the_side():
+    short_plan = {
+        **CURVES,
+        E_EVT: (CURVES[E_EVT][0], step(2, 0.9, n=4)),
+        E_PAID: (CURVES[E_PAID][0], step(8, 0.1)),
+    }  # the plan's Events curve follows 3 days
+    e, omitted = cycle(
+        curves=short_plan
+    )  # by day 3 only the Events quarter of the plan's wins has landed
+    assert e is None and "plan" in omitted[0]["reason"] and "3" in omitted[0]["reason"]
+
+
+def test_sales_cycle_is_comparable_and_carries_its_method_note():
+    e, _ = cycle()
+    assert (
+        e["comparable"] is True
+        and e["comparable_reason"] is None
+        and e["method_note"] == oa.CYCLE_METHOD
+    )
+
+
+def test_the_total_mixes_every_segments_lanes_and_a_segment_only_its_own():
+    total, _ = cycle("Total")
+    assert {x["lane"] for x in total["lanes"]} == {E_PAID, E_EVT, S_PAID, S_EVT}
+    assert total["coverage"] == {"members": 4, "of": 4}
+    # weights 30, 10, 40, 20 on the evidence: days 2 and 3 hold 70 of 100; the half is reached on day 3
+    assert total["evidence_value"] == 3.0
+    smb, _ = cycle("SMB")
+    assert {x["lane"] for x in smb["lanes"]} == {S_PAID, S_EVT}
+
+
+def test_cycle_inputs_read_each_lane_of_each_win_rate_series_with_the_evidences_and_the_plans_win_curve():
+    inc = lambda w: SimpleNamespace(win=w, loss=(0.0,) * len(w))
+    curve = lambda w: SimpleNamespace(
+        payload=SimpleNamespace(creation=SimpleNamespace(incidence=inc(w)))
+    )
+    items = [
+        SimpleNamespace(metric="win_rate", plan_lane="source=Paid", model_lanes=(E_PAID, S_PAID)),
+        SimpleNamespace(metric="sales_cycle_median", plan_lane="source=Paid", model_lanes=(E_PAID,)),
+    ]  # fmt: skip
+    found = {("win_probability", E_PAID): curve((0.0, 0.1, 0.2)), ("win_probability", S_PAID): SimpleNamespace(payload=Unestimated("not_estimated", "too few deals"))}  # fmt: skip
+    plan = {E_PAID: inc((0.0, 0.0, 0.5))}
+    got = oa.cycle_inputs(items, found, plan)
+    assert [(r["lane"], r["plan_lane"], r["item_id"], r["evidence"], r["plan"]) for r in got] == [
+        (E_PAID, "source=Paid", "win_rate|source=Paid", (0.0, 0.1, 0.2), (0.0, 0.0, 0.5)),
+        (S_PAID, "source=Paid", "win_rate|source=Paid", None, None),
+    ]  # fmt: skip
+    assert got[1]["evidence_note"] == "too few deals" and got[1]["plan_note"]
+    assert oa.cycle_inputs(items, found, None)[0]["plan"] is None
+    assert oa.sources(items, found, {}, plan)["cycle"] == got
+
+
+def test_the_tie_out_keeps_the_plan_sets_creation_win_curves_by_lane_and_nothing_else():
+    from engine.harness.planning import tieout
+
+    inc = object()
+    cell = lambda x: SimpleNamespace(creation=SimpleNamespace(incidence=x))
+    plan_set = SimpleNamespace(assumptions=(
+        SimpleNamespace(kind="win_probability", lane="a", payload=cell(inc)),
+        SimpleNamespace(kind="win_probability", lane="b", payload=SimpleNamespace(reason="no")),
+        SimpleNamespace(kind="win_probability", lane="c", payload=cell(None)),
+        SimpleNamespace(kind="deal_size", lane="a", payload=cell(inc)),
+    ))  # fmt: skip
+    assert tieout.creation_win_curves(plan_set) == {"a": inc}
+    default = next(
+        f for f in dataclasses.fields(tieout.TieOut) if f.name == "plan_win_curves"
+    )
+    assert default.default_factory() == {} and tieout.TieOut.__dataclass_params__.frozen
 
 
 def test_impacts_are_two_separate_sums_of_isolated_what_ifs_over_the_metrics_dollar_items_never_a_range():
@@ -678,12 +864,11 @@ def test_attach_puts_the_roll_ups_the_omissions_and_the_reconciliation_in_every_
         a = block["assumptions"]
         assert [e["metric"] for e in a["overall"]] == [
             "win_rate",
+            "sales_cycle_median",
             "average_deal",
             "mql_to_opportunity",
         ], name
-        assert [o["metric"] for o in a["overall_omitted"]] == ["sales_cycle_median"], (
-            name
-        )
+        assert a["overall_omitted"] == [], name
         assert set(a["plan_reconciliation"]) == {"stated_won_deals", "implied_won_deals", "stated_bookings_cents", "implied_bookings_cents"}  # fmt: skip
     assert (
         doc["bridge"]["Enterprise"]["assumptions"]["plan_reconciliation"][
@@ -814,7 +999,7 @@ def seed_one():
         b,
         tie,
         fc,
-        oa.sources(b.items, found, shape.offer_ratio),
+        oa.sources(b.items, found, shape.offer_ratio, tie.plan_win_curves),
         source,
         funnel_data.sources(
             root,
@@ -886,12 +1071,17 @@ def test_seed_one_mql_lanes_come_from_the_bridge_items_and_weigh_the_plan_runs_o
         a = block["assumptions"]
         assert [e["metric"] for e in a["overall"]] == [
             "win_rate",
+            "sales_cycle_median",
             "average_deal",
             "mql_to_opportunity",
         ], name
-        assert [o["metric"] for o in a["overall_omitted"]] == ["sales_cycle_median"], (
-            name
-        )
+        assert a["overall_omitted"] == [], name
+    for name, block in bridge.items():
+        cycle_ = one(block["assumptions"]["overall"], "sales_cycle_median")
+        lane_medians = [x["evidence_median"] for x in cycle_["lanes"]]
+        assert 0 < cycle_["evidence_value"] and 0 < cycle_["plan_value"] and cycle_["follow_up_days"] > 0, name  # fmt: skip
+        assert min(lane_medians) <= cycle_["evidence_value"] <= max(lane_medians), name
+    assert {r["lane"]: r["plan"] for r in extra_["cycle"] if r["plan"]} == {k: tuple(v.win) for k, v in tie.plan_win_curves.items() if k in {r["lane"] for r in extra_["cycle"]}}  # the plan's own curves, kept by the tie-out  # fmt: skip
     checks = oa.overall_checks({"bridge": bridge, "funnel": funnel})
     assert checks and all(c["status"] == "ok" or (c["status"] == "skipped" and c["reason"]) for c in checks), [c for c in checks if c["status"] == "failed"]  # fmt: skip
 
@@ -933,5 +1123,63 @@ def test_the_totals_weights_are_the_sum_of_the_segments():
     d = built_doc()
     of(d, "Total", "mql_to_opportunity")["lanes"][0]["plan_mqls"] += 1
     assert "overall_total_is_sum_of_segments:mql_to_opportunity:plan_mqls" in failing(
+        oa.overall_checks(d)
+    )
+
+
+# ---- the checks on sales cycle ---------------------------------------------------------------------------
+
+
+def test_a_sales_cycle_that_is_not_the_mixture_of_the_listed_curves_at_the_listed_weights_fails_arithmetic():
+    for field in ("plan_value", "evidence_value"):
+        d = built_doc()
+        of(d, metric="sales_cycle_median")[field] += 1
+        assert "overall_arithmetic:Enterprise:sales_cycle_median" in failing(
+            oa.overall_checks(d)
+        ), field
+    d = built_doc()
+    of(d, metric="sales_cycle_median")["lanes"][0]["weight"] *= (
+        4  # the first lane's wins now carry the half before the claimed day
+    )
+    assert "overall_arithmetic:Enterprise:sales_cycle_median" in failing(
+        oa.overall_checks(d)
+    )
+    d = built_doc()
+    of(d, metric="sales_cycle_median")["lanes"][0]["evidence_win_incidence"] = (
+        0.2  # not the weight's factor
+    )
+    assert "overall_arithmetic:Enterprise:sales_cycle_median" in failing(
+        oa.overall_checks(d)
+    )
+    d = built_doc()
+    of(d, metric="sales_cycle_median")["evidence_coverage"] = {"members": 1, "of": 2}
+    assert "overall_arithmetic:Enterprise:sales_cycle_median" in failing(
+        oa.overall_checks(d)
+    )
+
+
+def test_a_sales_cycle_outside_the_range_of_its_lanes_own_medians_fails():
+    d = built_doc()
+    e = of(d, metric="sales_cycle_median")
+    assert [x["evidence_median"] for x in e["lanes"]] == [2, 8]
+    for lane in e["lanes"]:
+        lane["evidence_median"], lane["plan_median"] = (
+            3,
+            5,
+        )  # every lane's median is past the mixture's (2 and 4)
+    assert failing(oa.overall_checks(d)) == [
+        "overall_median_within_lane_medians:Enterprise:sales_cycle_median"
+    ]
+
+
+def test_sales_cycle_coverage_and_the_totals_weights_are_checked_like_the_other_metrics():
+    d = built_doc()
+    of(d, metric="sales_cycle_median")["coverage"] = {"members": 3, "of": 3}
+    assert "overall_coverage:Enterprise:sales_cycle_median" in failing(
+        oa.overall_checks(d)
+    )
+    d = built_doc()
+    of(d, "Total", "sales_cycle_median")["lanes"][0]["weight"] += 1
+    assert "overall_total_is_sum_of_segments:sales_cycle_median:weight" in failing(
         oa.overall_checks(d)
     )

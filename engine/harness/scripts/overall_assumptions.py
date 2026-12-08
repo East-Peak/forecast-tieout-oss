@@ -4,8 +4,11 @@ Win rate and MQL to opportunity are the plan's stated rate at each model lane an
 alike. For win rate the weight is the plan run's opportunities created times the evidence's resolved fraction (win plus loss incidence at its
 supported follow-up): the opportunities expected to resolve, so both rates stand on one population. For MQL to opportunity it is the plan
 run's MQLs. A lane with no weight is not in the population. Average deal is the funnel row's own plan, forecast and actual to date.
-Sales cycle is left out: the engine keeps no curves of the plan's inputs to take a median of. A metric that cannot be built from what the
-engine already computes is omitted, with the reason, never approximated. Each entry also carries the sums of its dollar items' isolated
+Sales cycle is the median of the lanes' win-time curves mixed on one population: each lane's cumulative win time distribution (win incidence
+by day over its incidence at the supported follow-up), weighted by the plan run's opportunities times the evidence's win incidence (the
+wins expected under the evidence, the same weights for both sides, so the difference is timing), over the follow-up every lane's curves
+share. The plan's curves are the ones its run uses (the evidence's, time-rescaled by stated cycle over evidence median day, then sampled on integer days). A metric that cannot be built from
+what the engine already computes is omitted, with the reason, never approximated. Each entry also carries the sums of its dollar items' isolated
 what-ifs, as two named values. Reads only.
 """
 
@@ -18,7 +21,14 @@ from engine.harness.scripts import screen_data as sd
 
 NO_VOLUMES = "the plan's volumes were not supplied"
 NO_OUTCOMES = "the runs' wins, losses and MQL inputs were not supplied"
-SALES_CYCLE = "the engine keeps no win-time curves of the plan inputs (the tie-out builds the plan's assumption set, runs it and drops it), so a median of the mixture of lane curves cannot be built for the plan; a mean of lane medians is not a median"  # fmt: skip
+CYCLE_METHOD = (
+    "Both figures are medians of conditional win-time curves, using identical lane weights: plan-run opportunities created times the "
+    "evidence's win incidence at each lane's supported end. Plan win rates do not change the lane weights. Each curve conditions on wins "
+    "within that lane's own supported follow-up, not all eventual wins, and a median is reported only when reached within the shortest "
+    "support across both sides. The plan figure uses the plan-run curves; it is not the plan's aggregate closed-won median."
+)
+HALF = 0.5
+EPS = 1e-12  # the engine's own tolerance for reaching half a lane's wins
 IMPACT_BASIS = "sum of isolated lane what-ifs, not additive"
 RECONCILIATION = (
     "stated_won_deals",
@@ -92,10 +102,35 @@ def mql_inputs(items, found: dict, ratios: dict) -> list[dict]:
     return rows
 
 
-def sources(items, found: dict, ratios: dict) -> dict:
+def cycle_inputs(items, found: dict, plan_curves: dict | None) -> list[dict]:
+    """The model lanes of each plan win-rate series with the cumulative win incidence by day of the evidence's creation cohort and of the
+    plan's (the curves its run uses, kept by the tie-out), before any weighing. A side with no curve has None and a note."""
+    rows = []
+    for i in items:
+        if i.metric != "win_rate":
+            continue
+        for lane in i.model_lanes:
+            payload = getattr(found.get(("win_probability", lane)), "payload", None)
+            curves = getattr(getattr(payload, "creation", None), "incidence", None)
+            plan = (plan_curves or {}).get(lane)
+            evidence_note = None
+            if curves is None:
+                evidence_note = (
+                    payload.reason
+                    if isinstance(payload, Unestimated)
+                    else "the evidence has no creation-cohort win estimate for the lane"
+                )
+            rows.append({"lane": lane, "plan_lane": i.plan_lane, "item_id": sd.item_id(i),
+                         "evidence": None if curves is None else tuple(curves.win), "evidence_note": evidence_note,
+                         "plan": None if plan is None else tuple(plan.win),
+                         "plan_note": None if plan is not None else "the plan's assumption set has no creation-cohort win curve for the lane"})  # fmt: skip
+    return rows
+
+
+def sources(items, found: dict, ratios: dict, plan_curves: dict | None = None) -> dict:
     """What `overall_for` reads besides the funnel's sources: each model lane of the win-rate and MQL input series with the evidence's
-    own estimate there."""
-    return {"win": win_inputs(items, found), "mql": mql_inputs(items, found, ratios)}
+    own estimate there, and the win-time curves of both sides."""
+    return {"win": win_inputs(items, found), "mql": mql_inputs(items, found, ratios), "cycle": cycle_inputs(items, found, plan_curves)}  # fmt: skip
 
 
 # ---- the roll-ups -----------------------------------------------------------------------------------------
@@ -226,6 +261,83 @@ def _win_rate(name: str, raw: dict, ex: dict, items: list[dict]):
                   mean("plan_rate"), mean("evidence_rate"), coverage, own, items), None  # fmt: skip
 
 
+def _conditional(win: tuple, upto: int) -> list[float]:
+    """Share of a lane's wins landed by each day 0..upto: its win incidence by the day over its incidence at the supported follow-up."""
+    return [w / win[-1] for w in win[: upto + 1]]
+
+
+def _reaches(lanes: list[dict], field: str, day: int) -> bool:
+    """Whether the mixture of the lanes' conditional curves holds half of the wins by `day`."""
+    weight = sum(x["weight"] for x in lanes)
+    return sum(x["weight"] * x[field][day] for x in lanes) / weight >= HALF - EPS
+
+
+def _own_median(win: tuple) -> int:
+    """The lane items' own definition: the first day by which half of the lane's wins at its supported follow-up have landed."""
+    return next(d for d, w in enumerate(win) if w / win[-1] >= HALF - EPS)
+
+
+def _sales_cycle(name: str, raw: dict, ex: dict, items: list[dict]):
+    covered, applicable, why = _derived(
+        name, raw, ex.get("cycle", []), "opportunities_created", "plan opportunities"
+    )
+    if why:
+        return None, why
+    members, zero = [], []
+    for lane, r in covered:
+        opps = raw["implied"]["year"][lane]["opportunities_created"]
+        if opps is None:
+            return (
+                None,
+                f"the plan-inputs run has no plan opportunities for {_lane_name(lane)}, and no other weight is used",
+            )
+        ev, pl = r["evidence"], r["plan"]
+        if ev is not None and not ev[-1] > 0:
+            zero.append(lane)  # no wins expected: not in the population
+        elif ev is not None and pl is not None and pl[-1] > 0:
+            members.append((lane, r, opps))
+    of = len(applicable) - len(zero)
+    if not members:
+        return (
+            None,
+            f"no model lane of {name} that expects wins has both the evidence's and the plan's win-time curve, so no median of their mixture can be built",
+        )
+    follow_up = min(min(len(r["evidence"]), len(r["plan"])) - 1 for _, r, _ in members)
+    lanes = []
+    for lane, r, opps in members:
+        ev_end = r["evidence"][-1]
+        lanes.append({"lane": lane, "plan_lane": r["plan_lane"], "item_id": r["item_id"], "plan_opportunities": opps,
+                      "evidence_win_incidence": ev_end, "weight": opps * ev_end,
+                      "plan_median": _own_median(r["plan"]), "evidence_median": _own_median(r["evidence"]),
+                      "plan_cdf": _conditional(r["plan"], follow_up), "evidence_cdf": _conditional(r["evidence"], follow_up)})  # fmt: skip
+    medians, short = {}, []
+    for side in ("plan", "evidence"):
+        median = next(
+            (d for d in range(follow_up + 1) if _reaches(lanes, f"{side}_cdf", d)), None
+        )
+        medians[side] = median
+        if median is None:
+            short.append(side)
+    if short:
+        return (
+            None,
+            f"the mixture of {name}'s lane win-time curves does not reach 0.5 of its wins on the {' and '.join(short)} side within {follow_up} days, the follow-up every lane's curves share",
+        )
+    for x in (
+        lanes
+    ):  # published to the day the mixture reaches half: enough to recompute the median
+        for side in ("plan", "evidence"):
+            x[f"{side}_cdf"] = x[f"{side}_cdf"][: medians[side] + 1]
+    coverage = {"members": len(lanes), "of": of}
+    own = {
+        "comparable": True, "comparable_reason": None, "method_note": CYCLE_METHOD,
+        "lanes": lanes, "plan_value_matched": float(medians["plan"]), "evidence_coverage": dict(coverage), "follow_up_days": follow_up,
+        "evidence_note": None if len(lanes) == of else "a lane missing a win-time curve, or with zero supported win incidence, on either side cannot be mixed: the figures are over the lanes that have both",
+    }  # fmt: skip
+    return _entry("sales_cycle_median", "days", "Sales cycle", "median of the lanes' win-time curves at plan mix, weighted by expected wins",
+                  float(medians["plan"]), float(medians["evidence"]), coverage, own, items), None  # fmt: skip
+
+
 def _average_deal(name: str, raw: dict, row: dict | None, items: list[dict]):
     if row is None:
         return None, f"the funnel has no row for {name}"
@@ -318,7 +430,7 @@ def overall_for(
     builds = (
         ("win_rate", lambda: _win_rate(name, raw, ex, items) if ex else (None, NO_OUTCOMES)),
         ("average_deal", lambda: _average_deal(name, raw, row, items)),
-        ("sales_cycle_median", lambda: (None, SALES_CYCLE)),
+        ("sales_cycle_median", lambda: _sales_cycle(name, raw, ex, items) if ex else (None, NO_OUTCOMES)),
         ("mql_to_opportunity", lambda: _mql(name, raw, ex, items) if ex else (None, NO_OUTCOMES)),
     )  # fmt: skip
     for metric, build in builds:
@@ -328,9 +440,12 @@ def overall_for(
         else:
             omitted.append({"metric": metric, "reason": why})
     entries.sort(
-        key=lambda e: ("win_rate", "average_deal", "mql_to_opportunity").index(
-            e["metric"]
-        )
+        key=lambda e: (
+            "win_rate",
+            "sales_cycle_median",
+            "average_deal",
+            "mql_to_opportunity",
+        ).index(e["metric"])
     )
     return entries, omitted
 
@@ -420,7 +535,55 @@ def _arithmetic(tag: str, e: dict) -> dict:
                 e["evidence_coverage"] != {"members": len(have), "of": len(e["lanes"])}
             ),
         )
+    elif e["metric"] == "sales_cycle_median":
+        gap = _cycle_gap(e)
     return sd._check(f"overall_arithmetic:{tag}", gap, 0, TOLERANCE, "ratio")
+
+
+def _cycle_gap(e: dict) -> float:
+    """The sales cycle from its own lanes: each weight is opportunities times the evidence's incidence, each side's value the first day the
+    weighted mix of the published curves holds half the wins (they run to that day), the matched plan the plan, the coverage the same."""
+    lanes = e["lanes"]
+    gap = max(
+        [
+            _close(x["weight"], x["plan_opportunities"] * x["evidence_win_incidence"])
+            for x in lanes
+        ],
+        default=0.0,
+    )
+    gap = max(
+        gap,
+        _close(e["plan_value_matched"], e["plan_value"]),
+        float(e["evidence_coverage"] != e["coverage"]),
+    )
+    for value in ("plan", "evidence"):
+        day = e[f"{value}_value"]
+        field = f"{value}_cdf"
+        first = (
+            isinstance(day, int | float)
+            and day == int(day)
+            and all(len(x[field]) == int(day) + 1 for x in lanes)
+            and _reaches(lanes, field, int(day))
+            and (
+                day == 0
+                or not _reaches(
+                    [{**x, field: x[field][:-1]} for x in lanes], field, int(day) - 1
+                )
+            )
+        )
+        gap = max(gap, float(not first), float(not day <= e["follow_up_days"]))
+    return gap
+
+
+def _lane_range(tag: str, e: dict) -> dict:
+    """Each side's mixture median lies between the smallest and the largest of the member lanes' own medians of the same curves."""
+    gap = 0.0
+    for side in ("plan", "evidence"):
+        medians = [x[f"{side}_median"] for x in e["lanes"]]
+        gap += max(
+            0.0, min(medians) - e[f"{side}_value"], e[f"{side}_value"] - max(medians)
+        )
+    return sd._check(f"overall_median_within_lane_medians:{tag}", gap, 0, unit="days")
 
 
 def _coverage(tag: str, e: dict) -> dict:
@@ -477,7 +640,11 @@ def _totals(bridge: dict) -> list[dict]:
         None,
     )
     segments = [n for n in bridge if n != "Total"]
-    for metric, field in (("win_rate", "weight"), ("mql_to_opportunity", "plan_mqls")):
+    for metric, field in (
+        ("win_rate", "weight"),
+        ("sales_cycle_median", "weight"),
+        ("mql_to_opportunity", "plan_mqls"),
+    ):
         entries = {n: pick(n, metric) for n in bridge}
         if "Total" not in bridge or not all(entries.values()):
             continue
@@ -504,4 +671,6 @@ def overall_checks(doc: dict) -> list[dict]:
             ]
             if e["metric"] == "average_deal":
                 checks.append(_average_deal_check(name, e, rows.get(name)))
+            if e["metric"] == "sales_cycle_median":
+                checks.append(_lane_range(tag, e))
     return checks + _totals(bridge)

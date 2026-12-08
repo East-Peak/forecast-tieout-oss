@@ -4203,6 +4203,7 @@ def build(
             model_shape(
                 mid.snapshot, mid.roster, rc.MID_YEAR, f"{rc.MID_YEAR}T23:59:59Z"
             ).offer_ratio,
+            tie.plan_win_curves,
         ),
         "history": overview_data.history_sources(
             root,
