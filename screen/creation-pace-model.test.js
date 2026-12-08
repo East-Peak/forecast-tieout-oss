@@ -94,3 +94,21 @@ for (const { label, doc } of docs) {
     }
   });
 }
+
+// ---- picking a row clears the table's own filters, so the table is the row's count --------------------------------
+
+import { pickPaceMonth } from "./creation-pace-model.js";
+import { emptyFilters, filterRows, normalizeFilters } from "./deals-model.js";
+
+test("picking a pace month drops the Created deals table's own filters (a kept Status filter would list fewer deals than the row counts), and picking it again clears the month", () => {
+  const { doc } = docs[0];
+  const r = creationPace(doc, {}).rows.at(-1);
+  const before = { tab: "build", basis: "evaluation", grain: "week", week: "20250707", month: null, sort: { key: "amount", dir: "desc" }, filters: { ...emptyFilters(), status: ["open"] } };
+  const next = pickPaceMonth(before, r.key);
+  assert.deepEqual(next.filters, emptyFilters());
+  assert.deepEqual([next.basis, next.grain, next.week, next.month, next.tab], ["created", "month", null, r.key, "build"]);
+  assert.deepEqual(next.sort, before.sort, "the sort is the reader's and stays");
+  const t = createdDeals(doc, { grain: "month", month: next.month, selection: {}, filters: next.filters });
+  assert.equal(filterRows(t.table.rows, normalizeFilters(t.table, next.filters)).length, r.created);
+  assert.equal(pickPaceMonth(next, r.key).month, null);
+});

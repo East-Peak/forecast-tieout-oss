@@ -3,6 +3,7 @@
 import { toneOf } from "./vintage-model.js";
 import { GRAINS, createdPeriods, filterPeriods } from "./pipeline-build-model.js";
 import { selectionCells, isFiltered } from "./filter-model.js";
+import { emptyFilters } from "./deals-model.js";
 
 export const NO_MODELED = "No modeled creation for this selection.";
 
@@ -51,4 +52,10 @@ export function creationPace(doc, filters = {}) {
     total: { label: "Complete months to date", created, modeled, diff, diffText: diff === null ? "" : signed(diff), tone: diff === null ? "neutral" : toneOf(diff), modeledText: modeled === null ? "No modeled creation" : `${modeled} modeled` },
     aria: `Opportunities created against modeled creation, ${rows.length} months`,
   };
+}
+
+/** The Pipeline page's state after a pace row is pressed: Month grain, Created basis, that month (again, none), and the table's own filters dropped, because the row's count never used them. */
+export function pickPaceMonth(deals, key) {
+  const was = deals.grain === "month" && deals.basis === "created" ? deals.month : null;
+  return { ...deals, basis: "created", grain: "month", week: null, month: key !== was ? key : null, filters: emptyFilters() };
 }

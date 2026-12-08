@@ -1,6 +1,7 @@
 // Rendering and events. Every figure comes from the view models; this file only lays them out.
 import { buildView, checksView, fmtDate, toggleScenario, toggleOverall } from "./model.js";
 import { toggleValue, clearField, setQuery, emptyFilters, switchTab, slug } from "./deals-model.js";
+import { pickPaceMonth } from "./creation-pace-model.js";
 import { dealView } from "./deal-model.js";
 import { dealDrawerHtml } from "./deal-view.js";
 import { ui, esc, drawerModel, drawerHtml, withBackdrop } from "./drawer.js";
@@ -608,10 +609,8 @@ const actions = {
   flowmeasure: (el) => go({ flow: el.dataset.value }), // the Funnel's Opportunity flow: deals or dollars
   /** A month of the Creation pace card: Month grain, Created basis, that month selected (again, clears it). The Created deals table lists the deals the row counts. */
   pacemonth(el) {
-    const was = state.deals.grain === "month" && state.deals.basis === "created" ? state.deals.month : null;
-    const month = el.dataset.value !== was ? el.dataset.value : null;
     ui.table = { ...ui.table, all: false };
-    if (!go({ deals: { ...state.deals, basis: "created", grain: "month", week: null, month } })) $app.querySelector(`[data-key="pacemonth:${CSS.escape(el.dataset.value)}"]`)?.focus();
+    if (!go({ deals: pickPaceMonth(state.deals, el.dataset.value) })) $app.querySelector(`[data-key="pacemonth:${CSS.escape(el.dataset.value)}"]`)?.focus();
   },
   /** The Created deals card's Top three: its table sorted by amount, high to low, so the three are the first rows. */
   topdeals() {
