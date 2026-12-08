@@ -25,7 +25,7 @@ function leftFrom(status, stage, images) {
 }
 
 /** The window's deals, each with its lane, the stage it left from (step), its status and its amount at creation; and the open deals created before the window, which the flow leaves out. */
-function cohort(doc) {
+function cohort(doc, basis = "created") {
   const { columns, byId, lanes } = registryIndex(doc);
   const at = Object.fromEntries(columns.map((c, i) => [c, i]));
   const { start, as_of: end } = doc.history.window;
@@ -36,6 +36,12 @@ function cohort(doc) {
     if (created > end) continue;
     const images = row[at.images] ?? [];
     const lane = row[at.lane_at_creation] === null || row[at.lane_at_creation] === undefined ? null : lanes[row[at.lane_at_creation]];
+    if (basis === "closed") {
+      // the deals whose close fell in the window (a deleted or open deal has no close date), whatever their creation date
+      const on = row[at.closed_on];
+      if ((row[at.status] === "won" || row[at.status] === "lost") && on >= start && on <= end) deals.push({ id: row[0], lane, step: leftFrom(row[at.status], row[at.stage], images), status: row[at.status], cents: images[0]?.[3] ?? 0 });
+      continue;
+    }
     if (created < start) {
       if (row[at.status] === "open") earlier.push({ lane, step: leftFrom("open", row[at.stage], images) });
       continue;
@@ -47,8 +53,8 @@ function cohort(doc) {
 
 
 /** The window's counts: the sources in, each stage's split, and the outcomes, narrowed by the page's filters. */
-function tally(doc, filters) {
-  const { deals: all, earlier } = cohort(doc);
+function tally(doc, filters, basis) {
+  const { deals: all, earlier } = cohort(doc, basis);
   const deals = all.filter((d) => laneKept(d.lane, filters));
   const stages = STAGES.map((id) => ({ id, reached: zero(), moved: zero(), open: zero(), lost: zero(), deleted: zero(), earlier: 0 }));
   for (const d of earlier) if (laneKept(d.lane, filters)) stages[d.step].earlier += 1;
@@ -120,10 +126,11 @@ function place(blocks) {
 }
 
 /** The flow of the opportunities created in the history window, narrowed by the page's filters, laid out for one measure. */
-export function opportunityFlow(doc, { measure = "count", filters = {} } = {}) {
+export function opportunityFlow(doc, { measure = "count", basis = "created", filters = {} } = {}) {
   const funnel = doc.funnel;
   const have = funnel ? normalizeFilters(funnel, filters) : filters;
-  const flow = tally(doc, have);
+  const flow = tally(doc, have, basis);
+  const closed = basis === "closed";
   const key = measure === "dollars" ? "cents" : "count";
   const dollars = key === "cents";
   const value = (cell) => cell[key];
@@ -134,14 +141,14 @@ export function opportunityFlow(doc, { measure = "count", filters = {} } = {}) {
   const scale = total ? FULL / total : 0;
   const share = (cell, of) => `${pct(value(cell), value(of))}% of ${of.name}`;
   const tipOf = (title, cell, of) => [title, `${both(cell)} · ${share(cell, of)}`].join("\n");
-  const created = { ...flow.created, name: `${int(flow.created.count)} created` };
+  const created = { ...flow.created, name: closed ? `${int(flow.created.count)} closed` : `${int(flow.created.count)} created` };
 
   // the MQL figure: the period's, for what the filters leave of the Marketing group
   const marketing = flow.sources.find((s) => s.mql);
   const mqls = marketing && funnel && dimensionValues(funnel, "source_group").includes("Marketing")
     ? selectionCells(funnel, normalizeFilters(funnel, { ...have, source_group: ["Marketing"] })).mqls?.actual
     : null;
-  const mql = marketing && typeof mqls === "number" && mqls > 0
+  const mql = !closed && marketing && typeof mqls === "number" && mqls > 0
     ? { total: mqls, opportunities: marketing.count, percent: pct(marketing.count, mqls) }
     : null;
 
@@ -158,12 +165,13 @@ export function opportunityFlow(doc, { measure = "count", filters = {} } = {}) {
     const tone = s.mql ? "mkt" : (TONES[s.group] ?? "none");
     const name = s.mql ? "MQLs" : s.label;
     const id = `source:${s.label}`;
-    const tip = tipOf(s.mql ? `Marketing-sourced opportunities` : name, s, created);
+    const tip = tipOf(s.mql ? (closed ? "Marketing-sourced deals" : "Marketing-sourced opportunities") : name, s, created);
     nodes.push({ id, kind: s.mql ? "mql" : "source", x: 0, y: r2(y), w: NODE, h: r2(h), tone, tip, href: null });
     ribbons.push(ribbon(`ribbon:${id}`, { x: NODE, y0: y, y1: y + h }, { x: COLUMNS[0], y0: into, y1: into + h }, tone, tip));
     const lines = s.mql
       ? mql
         ? [line("MQLs", "name"), line(`${int(mql.opportunities)} opportunities`), line(`${mql.percent}% of ${int(mql.total)} in period`)]
+        : closed ? [line("MQLs", "name"), line(`${int(s.count)} closed deals`)]
         : [line(`MQLs · ${show(s)} ${dollars ? "" : "opportunities"}`.trim(), "name")]
       : [line(`${name} · ${show(s)}`)];
     const centre = y + h / 2;
@@ -184,7 +192,7 @@ export function opportunityFlow(doc, { measure = "count", filters = {} } = {}) {
     let top = TOP;
     const parts = [
       ["moved", stage.moved, "peak", null, null],
-      ["open", stage.open, "open", `Open in ${stage.id}`, `deals-stage-${slug(stage.id)}`],
+      ...(closed ? [] : [["open", stage.open, "open", `Open in ${stage.id}`, `deals-stage-${slug(stage.id)}`]]),
       ["lost", stage.lost, "lost", `Lost in ${stage.id}`, null],
       ["deleted", stage.deleted, "deleted", `Deleted in ${stage.id}`, null],
     ];
@@ -200,7 +208,7 @@ export function opportunityFlow(doc, { measure = "count", filters = {} } = {}) {
     }
     heads.push({ column, x, y: 38, text: heading, tone: "name" }, { column, x, y: 54, text: tally1(at), tone: "detail" });
   };
-  const names = ["Opportunities created", ...flow.stages.slice(1).map((s) => s.id)];
+  const names = [closed ? "Closed deals" : "Opportunities created", ...flow.stages.slice(1).map((s) => s.id)];
   flow.stages.forEach((stage, i) => {
     stack(stage, COLUMNS[i], i + 1, names[i]);
     const next = COLUMNS[i + 1];
@@ -220,38 +228,40 @@ export function opportunityFlow(doc, { measure = "count", filters = {} } = {}) {
 
   // the words and figures
   const tile = (id, label, cell, delta, tone) => ({ id, label, value: show(cell), delta, tone, note: dollars ? `${int(cell.count)} ${cell.count === 1 ? "deal" : "deals"}` : `${money(cell.cents)} at creation` });
+  const rate = flow.created.count ? `${((flow.won.count / flow.created.count) * 100).toFixed(1)}%` : "";
   const tiles = [
-    tile("created", "Created", flow.created, "", "neutral"),
+    tile(closed ? "closed" : "created", closed ? "Closed" : "Created", flow.created, "", "neutral"),
     tile("won", "Closed won", flow.won, `${pct(value(flow.won), total)}%`, "ahead"),
     tile("lost", "Closed lost", flow.lost, `${pct(value(flow.lost), total)}%`, "neutral"),
-    tile("open", "Still open", flow.open, `${pct(value(flow.open), total)}%`, "neutral"),
+    closed ? { id: "winrate", label: "Win rate", value: rate, delta: "", tone: "neutral", note: dollars ? "by deal count" : "won over closed" } : tile("open", "Still open", flow.open, `${pct(value(flow.open), total)}%`, "neutral"),
   ];
 
   const worst = flow.stages.reduce((a, s) => (value(s.lost) > value(a.lost) ? s : a), flow.stages[0]);
   const i = flow.stages.indexOf(worst);
   const lead = value(worst.lost) ? `Largest loss: ${worst.id}.` : null;
-  const rest = lead && `${show(worst.lost)} of ${show(worst.reached)} lost before ${i === flow.stages.length - 1 ? "Closed won" : flow.stages[i + 1].id} (${pct(value(worst.lost), value(worst.reached))}%).`;
+  const rest = lead && closed ? `${show(worst.lost)} of ${show(flow.created)} closed deals lost there (${pct(value(worst.lost), total)}%).` : lead && `${show(worst.lost)} of ${show(worst.reached)} lost before ${i === flow.stages.length - 1 ? "Closed won" : flow.stages[i + 1].id} (${pct(value(worst.lost), value(worst.reached))}%).`;
   const takeaway = lead && `${lead} ${rest}`;
   const wins = funnel ? selectionCells(funnel, have).won_deals?.actual : null;
-  const winsNote = typeof wins === "number" ? `The ${int(flow.won.count)} wins are this cohort only. Won deals this year (${int(wins)}) also count deals created earlier.` : null;
+  const winsNote = closed ? (wins === flow.won.count ? `Wins tie to Won deals in the grid (${int(wins)}).` : null) : typeof wins === "number" ? `The ${int(flow.won.count)} wins are this cohort only. Won deals this year (${int(wins)}) also count deals created earlier.` : null;
   const { start, as_of: end } = doc.history.window;
   const range = `${fmtDate(start)} to ${fmtDate(end, true)}`;
   const method = [
-    `Every opportunity created ${range}, from the deal registry. A deal sits at the stage it left from: its stage today if open, its last stage before closing if lost. It counts as having moved on from every stage before that. Amounts are those on each deal's first record.`,
-    `The MQL figure is the period's count and is not linked to opportunities lead by lead. The percent is a period ratio: marketing-sourced opportunities created over MQLs in the same window.`,
+    closed ? `Deals closed in the window, whatever their creation date. A deal sits at the stage it left from: its last stage before closing if lost. It counts as having moved on from every stage before that. Amounts are those on each deal's first record.` : `Every opportunity created ${range}, from the deal registry. A deal sits at the stage it left from: its stage today if open, its last stage before closing if lost. It counts as having moved on from every stage before that. Amounts are those on each deal's first record.`,
+    ...(closed ? [] : [`The MQL figure is the period's count and is not linked to opportunities lead by lead. The percent is a period ratio: marketing-sourced opportunities created over MQLs in the same window.`]),
     ...(flow.deleted.count ? [`${int(flow.deleted.count)} deleted ${flow.deleted.count === 1 ? "deal is" : "deals are"} shown as their own exit at the stage reached.`] : []),
     "The page filters narrow the cohort before anything is counted.",
   ];
-  const aria = `Opportunity flow of ${int(flow.created.count)} opportunities created ${range}: ${flow.stages.slice(1).map((s) => `${int(s.reached.count)} reached ${s.id}`).join(", ")}, ${int(flow.won.count)} closed won; ${int(flow.lost.count)} lost, ${int(flow.open.count)} still open${flow.deleted.count ? `, ${int(flow.deleted.count)} deleted` : ""}`;
+  const reach = flow.stages.slice(1).map((s) => `${int(s.reached.count)} reached ${s.id}`).join(", ");
+  const aria = closed ? `Opportunity flow of ${int(flow.created.count)} deals closed ${range}: ${reach}, ${int(flow.won.count)} closed won; ${int(flow.lost.count)} lost` : `Opportunity flow of ${int(flow.created.count)} opportunities created ${range}: ${reach}, ${int(flow.won.count)} closed won; ${int(flow.lost.count)} lost, ${int(flow.open.count)} still open${flow.deleted.count ? `, ${int(flow.deleted.count)} deleted` : ""}`;
 
   return {
-    ...flow, measure, key, scale, mql, nodes, ribbons, labels, tiles, takeaway, takeLead: lead, takeRest: rest, winsNote, method, aria,
+    ...flow, measure, basis, key, scale, mql, nodes, ribbons, labels, tiles, takeaway, takeLead: lead, takeRest: rest, winsNote, method, aria,
     title: "Opportunity flow",
-    sub: `Opportunities created ${range}, by where they are today${dollars ? " · amounts at creation" : ""}`,
+    sub: `${closed ? `Deals closed ${range}, by the stage they left from` : `Opportunities created ${range}, by where they are today`}${dollars ? " · amounts at creation" : ""}`,
     width: WIDTH, height,
     empty: flow.created.count === 0,
     legend: [
-      { label: "Moved to next stage", tone: "peak" }, { label: "Still open", tone: "open" }, { label: "Lost", tone: "lost" },
+      { label: "Moved to next stage", tone: "peak" }, ...(closed ? [] : [{ label: "Still open", tone: "open" }]), { label: "Lost", tone: "lost" },
       ...(flow.deleted.count ? [{ label: "Deleted", tone: "deleted" }] : []), { label: "Won", tone: "won" },
       ...[["mkt", "Marketing"], ["sales", "Sales"], ["partner", "Partner"], ["none", NO_SOURCE]].filter(([tone]) => nodes.some((n) => n.tone === tone && n.id.startsWith("source:"))).map(([tone, label]) => ({ label, tone })),
     ],

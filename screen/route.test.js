@@ -124,3 +124,33 @@ test("only a change of page sends the reader back to the top", () => {
   assert.equal(changesView(at(""), at("#overview")), false, "the same page by another address");
   assert.equal(changesView(null, at("")), false, "nothing to leave on the first draw");
 });
+
+test("the Opportunity flow's closed basis is the word pair basis-closed on the Funnel, beside flow-dollars; created writes nothing", () => {
+  const rest = decodeRoute("#funnel", funnel);
+  assert.equal(rest.basis ?? "created", "created");
+  assert.equal(encodeRoute({ ...rest, basis: "closed" }, funnel), "basis-closed");
+  assert.equal(encodeRoute({ ...rest, basis: "closed", flow: "dollars" }, funnel), "flow-dollars-basis-closed");
+  for (const hash of ["basis-closed", "flow-dollars-basis-closed", "basis-closed-flow-dollars", "lanes-enterprise-basis-closed-filter-segment-smb-period-q2"]) {
+    const state = decodeRoute(`#${hash}`, funnel);
+    assert.equal(state.basis, "closed", hash);
+    assert.equal(state.view, "funnel");
+    assert.deepEqual(decodeRoute(`#${encodeRoute(state, funnel)}`, funnel), state, hash);
+  }
+  assert.equal(decodeRoute("#basis-closed-flow-dollars", funnel).flow, "dollars");
+  assert.equal(decodeRoute("#basis-sideways", funnel).basis ?? "created", "created");
+  assert.equal(encodeRoute({ ...decodeRoute("#basis-closed", funnel), view: "deals" }, funnel).includes("closed"), false, "no other page carries it");
+});
+
+test("basis-closed (Funnel) and basis-evaluation (Pipeline Build) each read only their own", () => {
+  const funnelPage = decodeRoute("#basis-evaluation", funnel);
+  assert.equal(funnelPage.view, "funnel");
+  assert.equal(funnelPage.basis ?? "created", "created");
+  assert.equal(funnelPage.deals.basis, "created");
+  const build = decodeRoute("#deals-build-basis-evaluation", funnel);
+  assert.equal(build.deals.basis, "evaluation");
+  assert.equal(build.basis ?? "created", "created");
+  assert.equal(encodeRoute(build, funnel), "deals-build-basis-evaluation");
+  const stray = decodeRoute("#deals-build-basis-closed", funnel);
+  assert.equal(stray.basis ?? "created", "created");
+  assert.equal(stray.deals.basis, "created");
+});

@@ -17,19 +17,20 @@ function nodeHtml(n) {
 const labelHtml = (l) => `<text class="fl-t fl-t-${l.tone}" x="${l.x}" y="${l.y}">${esc(l.text)}</text>`;
 
 function picture(f) {
+  const hatch = f.basis === "closed" ? "" : HATCH;
   const ribbons = f.ribbons.map((r) => `<path class="fl-rb fl-${r.tone}" d="${r.d}" data-tip="${esc(r.tip)}"/>`).join("");
-  return `<div class="fl-scroll"><div class="fl-plot"><svg viewBox="-2 0 ${f.width} ${f.height}" role="img" aria-label="${esc(f.aria)}">${HATCH}${f.nodes.filter((n) => n.kind === "stub").map(nodeHtml).join("")}${ribbons}${f.nodes.filter((n) => n.kind !== "stub").map(nodeHtml).join("")}${f.labels.map(labelHtml).join("")}</svg></div></div>`;
+  return `<div class="fl-scroll"><div class="fl-plot"><svg viewBox="-2 0 ${f.width} ${f.height}" role="img" aria-label="${esc(f.aria)}">${hatch}${f.nodes.filter((n) => n.kind === "stub").map(nodeHtml).join("")}${ribbons}${f.nodes.filter((n) => n.kind !== "stub").map(nodeHtml).join("")}${f.labels.map(labelHtml).join("")}</svg></div></div>`;
 }
 
-/** The card for the window's opportunities, in `measure` (count or dollars), narrowed by the page's filters. */
-export function flowHtml(doc, { measure = "count", filters = {} } = {}) {
-  const f = opportunityFlow(doc, { measure, filters });
+/** The card for the window's opportunities (or, in the closed basis, its closed deals), in `measure` (count or dollars), narrowed by the page's filters. */
+export function flowHtml(doc, { measure = "count", basis = "created", filters = {} } = {}) {
+  const f = opportunityFlow(doc, { measure, basis, filters });
   const key = f.legend.map((l) => `<span><i class="ov-sw fl-${l.tone}"></i>${esc(l.label)}</span>`).join("");
   const read = f.takeaway ? `<span><b>${esc(f.takeLead)}</b> ${esc(f.takeRest)}</span>` : "";
   const wins = f.winsNote ? `<span class="fl-muted">${esc(f.winsNote)}</span>` : "";
   const body = f.empty
-    ? `<div class="ov-sub">No opportunities created for this selection.</div>`
+    ? `<div class="ov-sub">No ${f.basis === "closed" ? "deals closed" : "opportunities created"} for this selection.</div>`
     : `<span class="ov-key pb-key">${key}</span>${picture(f)}<div class="fl-take">${read}${wins}</div>`;
-  return `<div class="pb fl"><section class="ov-card pb-card fl-card"><div class="ov-head"><h2>${esc(f.title)}</h2><span class="ov-sub">${esc(f.sub)}</span><span class="fl-measure">${segmented("Measure", "flowmeasure", measure, [["count", "Deals"], ["dollars", "Dollars"]])}</span></div>
+  return `<div class="pb fl"><section class="ov-card pb-card fl-card"><div class="ov-head"><h2>${esc(f.title)}</h2><span class="ov-sub">${esc(f.sub)}</span><span class="fl-measure">${segmented("Basis", "flowbasis", basis, [["created", "Created in period"], ["closed", "Closed in period"]])}${segmented("Measure", "flowmeasure", measure, [["count", "Deals"], ["dollars", "Dollars"]])}</span></div>
     <div class="ov-tiles">${f.tiles.map(tile).join("")}</div>${body}${methodBlock(f.method.map((n) => `<p class="ov-note">${esc(n)}</p>`).join(""))}</section></div>`;
 }

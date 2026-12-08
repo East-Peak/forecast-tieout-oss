@@ -70,3 +70,21 @@ test("an open segment's link reads its whole tip aloud, including the deals the 
   assert.ok(open.length > 0);
   for (const n of open) assert.ok(html.includes(`aria-label="${n.tip.replaceAll("\n", ". ")}"`), n.id);
 });
+
+for (const { label, doc } of docs) {
+  test(`${label}: the closed basis: a Basis switch left of Measure, its own heads and tiles, no hatch, no open legend`, () => {
+    for (const measure of ["count", "dollars"]) {
+      const html = flowHtml(doc, { measure, basis: "closed", filters: {} });
+      const buttons = [...html.matchAll(/<button type="button" data-action="flowbasis" data-value="(\w+)"[^>]*aria-pressed="(\w+)">([^<]+)<\/button>/g)].map((m) => m.slice(1));
+      assert.deepEqual(buttons, [["created", "false", "Created in period"], ["closed", "true", "Closed in period"]]);
+      assert.ok(html.indexOf('data-action="flowbasis"') < html.indexOf('data-action="flowmeasure"'));
+      assert.deepEqual([...html.matchAll(/class="ov-tlabel">([^<]+)</g)].map((m) => m[1]), ["Closed", "Closed won", "Closed lost", "Win rate"]);
+      assert.ok(!html.includes("fl-hatch") && !html.includes("Still open") && !html.includes("fl-open"));
+      assert.ok(unescape(html).includes("Closed deals"));
+      assert.ok(unescape(html).includes("Deals closed Feb 1 to Jul 31, 2025, by the stage they left from"));
+      assert.ok(!unescape(html).includes("the period's count"));
+    }
+    const cohort = flowHtml(doc, { measure: "count", filters: {} });
+    assert.ok(cohort.includes('data-action="flowbasis" data-value="created" aria-pressed="true"') || /data-value="created"[^>]*aria-pressed="true"/.test(cohort));
+  });
+}

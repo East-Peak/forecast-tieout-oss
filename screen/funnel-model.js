@@ -349,7 +349,7 @@ const VIEWS = ["deals", "assumptions", "checks"];
 /** A lane's word in the hash: its id's letters and digits, less the order's own prefix (the first two orders' ids keep theirs). */
 const laneSlug = (row) => slug(row.id.startsWith(`${row.hierarchy}:`) ? row.id.slice(row.hierarchy.length + 1) : row.id);
 
-export function encodeHash({ lanes, cell, period, all, view, deals = emptyDeals(), chart = "monthly", hierarchy = "segment", dims = ORDERS[hierarchy], order = [], filters = {}, deal = null, flow = "count" }, funnel) {
+export function encodeHash({ lanes, cell, period, all, view, deals = emptyDeals(), chart = "monthly", hierarchy = "segment", dims = ORDERS[hierarchy], order = [], filters = {}, deal = null, flow = "count", basis = "created" }, funnel) {
   const shown = hierarchyView(funnel, hierarchy, dims.length);
   const slugOf = (id) => laneSlug(shown.rows.find((r) => r.id === id) ?? { id, hierarchy });
   const laneOrder = normalizeOrder(shown, order);
@@ -366,6 +366,7 @@ export function encodeHash({ lanes, cell, period, all, view, deals = emptyDeals(
     ...(all ? ["columns"] : []),
     ...(chart === "cumulative" ? ["cumulative"] : []),
     ...(flow === "dollars" && view === "funnel" ? ["flow", "dollars"] : []), // the Opportunity flow's measure; deals is the one at rest
+    ...(basis === "closed" && view === "funnel" ? ["basis", "closed"] : []), // the flow's basis; created is the one at rest
     ...filterWords(normalizeFilters(funnel, filters)),
     ...(early ? [] : words),
     ...(deal ? ["deal", deal] : []),
@@ -405,6 +406,9 @@ export function decodeHash(hash, funnel) {
     else if (word === "cumulative") state.chart = "cumulative";
     else if (word === "flow") {
       if (tokens[i + 1] === "dollars") state.flow = tokens[++i];
+    }
+    else if (word === "basis" && !tokens.some((t) => VIEWS.includes(t))) {
+      if (tokens[i + 1] === "closed") state.basis = tokens[++i]; // the Funnel's own; the deals view's basis word is the Build tab's
     }
     else if (word === "deal") {
       if (tokens[i + 1] && !WORDS.has(tokens[i + 1])) state.deal = tokens[++i];

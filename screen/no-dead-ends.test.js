@@ -60,6 +60,7 @@ const ACTIONS = {
   overall: [PAGE, "Plan assumptions overall row filters the lanes"],
   deals: [PAGE, "Pipeline Build/Open/Closed tab"],
   flowmeasure: [PAGE, "Funnel Opportunity flow measure"],
+  flowbasis: [PAGE, "Funnel Opportunity flow basis: created or closed in the period"],
   buildmeasure: [PAGE, "Pipeline Build measure"],
   buildstack: [PAGE, "Pipeline Build stack"],
   buildweek: [PAGE, "Pipeline Build week: lists that week's deals below"],

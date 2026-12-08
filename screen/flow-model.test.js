@@ -270,3 +270,87 @@ test("dollars: the subtitle says the amounts are at creation, and every dollar t
   for (const part of [...d.nodes.filter((n) => n.kind !== "stub"), ...d.ribbons]) assert.match(part.tip, /\$[\d.,]+[KM]? at creation/, part.id);
   assert.ok(!opportunityFlow(doc).nodes.some((n) => /at creation/.test(n.tip)));
 });
+
+// ---- the closed basis: deals whose close fell inside the window, whatever their creation date ---------------------
+import { selectionCells, dimensionValues } from "./filter-model.js";
+
+const closed = (doc, extra = {}) => opportunityFlow(doc, { basis: "closed", ...extra });
+const selections = (funnel) => [{}, ...["segment", "source_group", "source"].flatMap((dim) => dimensionValues(funnel, dim).map((v) => ({ [dim]: [v] })))];
+
+for (const { label, doc } of docs) {
+  test(`${label}: the closed basis's won count is the grid's Won deals actual, unfiltered and under every segment, source group and source`, () => {
+    let compared = 0;
+    for (const filters of selections(doc.funnel)) {
+      const grid = selectionCells(doc.funnel, filters).won_deals?.actual;
+      if (typeof grid !== "number") continue;
+      assert.equal(closed(doc, { filters }).won.count, grid, JSON.stringify(filters));
+      compared += 1;
+    }
+    assert.ok(compared > 5, `compared ${compared}`);
+    assert.equal(closed(doc).won.count, doc.funnel.rows.find((r) => r.level === "total").cells.won_deals.actual);
+  });
+
+  for (const m of MEASURES) {
+    test(`${label}: ${m}: closed = won + lost; each stage's reached = moved + lost; sources sum to closed; nothing open or deleted`, () => {
+      for (const filters of [{}, { segment: [dimensionValues(doc.funnel, "segment")[0]] }]) {
+        const f = closed(doc, { filters });
+        assert.equal(f.basis, "closed");
+        assert.equal(f.created[m], f.won[m] + f.lost[m]);
+        assert.equal(sum(f.sources.map((s) => s[m])), f.created[m]);
+        f.stages.forEach((s, i) => {
+          assert.equal(s.moved[m] + s.lost[m], s.reached[m], s.id);
+          assert.equal(s.reached[m], i === 0 ? f.created[m] : f.stages[i - 1].moved[m], s.id);
+          assert.equal(s.open[m], 0);
+          assert.equal(s.deleted[m], 0);
+        });
+        assert.equal(f.won[m], f.stages.at(-1).moved[m]);
+        assert.equal(sum(f.stages.map((s) => s.lost[m])), f.lost[m]);
+        assert.equal(f.open[m] + f.deleted[m], 0);
+      }
+    });
+  }
+
+  test(`${label}: the closed basis has no open segment, no hatch, no Still open legend entry, no MQL ratio or stub`, () => {
+    const f = closed(doc);
+    assert.ok(!f.nodes.some((n) => n.part === "open" || n.tone === "open" || n.kind === "stub"));
+    assert.ok(!f.legend.some((l) => l.tone === "open" || l.label === "Still open"));
+    assert.equal(f.mql, null);
+    assert.ok(!f.labels.some((l) => /in period/.test(l.text)));
+    assert.ok(f.labels.some((l) => l.text === `${f.sources.find((s) => s.mql).count.toLocaleString("en-US")} closed deals`));
+  });
+
+  test(`${label}: the cohort basis is the default and unchanged`, () => {
+    const a = opportunityFlow(doc);
+    const b = opportunityFlow(doc, { basis: "created" });
+    assert.equal(a.basis, "created");
+    assert.deepEqual(b.tiles, a.tiles);
+    assert.equal(a.created.count, sum(doc.history.weeks.map((w) => w.admissions)));
+  });
+}
+
+test("the first demo company's closed basis, figure by figure", () => {
+  const f = closed(docs[0].doc);
+  assert.deepEqual([f.created.count, f.won.count, f.lost.count], [802, 212, 590]);
+  assert.equal(f.sub, "Deals closed Feb 1 to Jul 31, 2025, by the stage they left from");
+  assert.equal(closed(docs[0].doc, { measure: "dollars" }).sub, `${f.sub} · amounts at creation`);
+  assert.deepEqual(f.tiles.map((t) => t.label), ["Closed", "Closed won", "Closed lost", "Win rate"]);
+  assert.equal(f.tiles[0].value, "802");
+  assert.equal(f.tiles[1].delta, "26%");
+  assert.equal(f.tiles[3].value, "26.4%");
+  assert.equal(f.tiles[3].note, "won over closed");
+  assert.equal(f.winsNote, "Wins tie to Won deals in the grid (212).");
+  assert.match(f.takeaway, /^Largest loss: \w+\. \d+ of \d+ closed deals lost there \(\d+%\)\.$/);
+  assert.equal(f.heads?.[0] ?? f.labels.find((l) => l.column === 1 && l.tone === "name").text, "Closed deals");
+  const d = closed(docs[0].doc, { measure: "dollars" });
+  assert.equal(d.tiles[3].note, "by deal count");
+  assert.equal(d.tiles[3].value, "26.4%");
+  assert.match(d.tiles[0].note, /^802 deals$/);
+});
+
+test("the tie to the grid is not claimed when the two differ", () => {
+  const doc = structuredClone(docs[0].doc);
+  const c = Object.fromEntries(doc.deal_registry.columns.map((x, i) => [x, i]));
+  const row = doc.deal_registry.deals.find((r) => r[c.status] === "won" && r[c.closed_on] >= doc.history.window.start);
+  row[c.closed_on] = "2020-01-01";
+  assert.equal(closed(doc).winsNote, null);
+});
