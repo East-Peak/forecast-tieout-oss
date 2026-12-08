@@ -173,7 +173,7 @@ export function renderTable(table, scope = "drawer") {
     .join("");
   // the total row: the first column says how many, each money column its sum, the status column how they stand
   const foot = page && a.foot
-    ? `<div class="deal foot" ${tpl}>${columns
+    ? `<div class="deal total" ${tpl}>${columns
         .map((c, i) => `<div class="${c.align ? "r" : "small"}">${esc(i === 0 ? a.foot.label : c.sum ? a.foot.text[c.key] : c.key === "status" ? (a.foot.status ?? "") : "")}</div>`)
         .join("")}</div>`
     : "";

@@ -81,7 +81,7 @@ for (const { label, doc } of docs) {
     for (const scope of ["page", "drawer"]) {
       Object.assign(ui, { page: emptyDeals(), filters: {}, menu: null, fsearch: "", table: {} });
       const html = renderTable(tables["Created deals, the whole range"], scope);
-      const feet = html.split('class="deal foot"').length - 1;
+      const feet = html.split('class="deal total"').length - 1;
       if (scope === "drawer") assert.equal(feet, 0);
       else {
         assert.equal(feet, 1);
@@ -94,3 +94,12 @@ for (const { label, doc } of docs) {
     }
   });
 }
+
+test("the total row has its own class: the page's generic .foot (margins, a flex column) would knock its sums out of the columns", async () => {
+  const { readFileSync } = await import("node:fs");
+  const js = readFileSync(new URL("./drawer.js", import.meta.url), "utf8");
+  const css = readFileSync(new URL("./detail.css", import.meta.url), "utf8");
+  assert.match(js, /class="deal total"/);
+  assert.doesNotMatch(js, /class="deal foot"/);
+  assert.match(css, /\.deal\.total \{/);
+});
