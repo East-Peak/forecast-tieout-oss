@@ -48,14 +48,14 @@ function renderExpansion(doc, v, r, footer = "") {
   const d = segmentDetail(doc, r.name, { active: ui.active, overall: ui.overall });
   const g = gapSteps(doc, r.name);
   const pc = (n) => `${Number((n * 100).toFixed(2))}%`;
-  const row = (s, cls, name, swatch) => {
+  const row = (s, cls, name, toned) => {
     const edge = s.side === "left" ? `right:${pc(1 - s.labelAt)}` : `left:${pc(s.labelAt)}`;
     const tone = s.tone === "neutral" ? "" : ` ${s.tone}`;
-    return `<div class="${cls}"><span class="sl"${s.note ? ` title="${esc(s.note)}"` : ""}>${swatch}<span>${esc(name)}</span></span>
-      <span class="strack"><i class="szero" style="left:${pc(g.zero)}"></i><i class="sbar" style="left:${pc(s.left)};width:${pc(s.width)};background:${swatch ? s.color : "var(--ink)"}"></i><span class="sval${tone}" style="${edge}"${s.reason ? ` title="${esc(s.reason)}"` : ""}>${esc(s.text)}${s.substituted ? "*" : ""}</span></span></div>`;
+    return `<div class="${cls}"><span class="sl"${s.note ? ` title="${esc(s.note)}"` : ""}><span>${esc(name)}</span></span>
+      <span class="strack"><i class="szero" style="left:${pc(g.zero)}"></i><i class="sbar${toned ? tone : ""}" style="left:${pc(s.left)};width:${pc(s.width)}"></i><span class="sval${tone}" style="${edge}"${s.reason ? ` title="${esc(s.reason)}"` : ""}>${esc(s.text)}${s.substituted ? "*" : ""}</span></span></div>`;
   };
   const parts =
-    g.steps.map((s) => row(s, "step", s.label, `<i class="sw" style="background:${s.color}"></i>`)).join("") + row(g.total, "step sum", "Gap to plan", "");
+    g.steps.map((s) => row(s, "step", s.label, true)).join("") + row(g.total, "step sum", "Gap to plan", false);
   const reconcile = d.reconciles ? "" : `Unreconciled: ${esc(d.difference)} cents`;
   const group = (label) => (d.laneGroup ? `<div class="group">${esc(label)}</div>` : "");
   const overall = d.overall.length ? group("Overall") + d.overall.map(renderOverall).join("") + group(d.laneGroup) : "";

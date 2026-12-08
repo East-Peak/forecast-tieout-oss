@@ -8,7 +8,9 @@
 .step .sl { display: flex; align-items: center; gap: 10px; font-weight: 500; min-width: 0; }
 .step .strack { position: relative; height: 22px; }
 .step .szero { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px solid var(--ink-3); }
-.step .sbar { position: absolute; top: 4px; bottom: 4px; min-width: 2px; border-radius: var(--radius-mark); }
+.step .sbar { position: absolute; top: 4px; bottom: 4px; min-width: 2px; border-radius: var(--radius-mark); background: var(--ink); }
+.step .sbar.bad { background: var(--behind); }
+.step .sbar.good { background: var(--ahead); }
 .step .sval { position: absolute; top: 0; line-height: 22px; white-space: nowrap; font: 600 var(--text-label) var(--display); font-variant-numeric: tabular-nums; }
 .step.sum { border-top-color: var(--ink-3); font-weight: 600; }
 .cols { display: grid; grid-template-columns: minmax(150px, 1.8fr) 60px 128px minmax(84px, 0.6fr) 150px; gap: 12px; align-items: baseline; }

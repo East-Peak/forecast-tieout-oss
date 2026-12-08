@@ -220,3 +220,19 @@ test("sensitivity reading: 60 words or fewer for every input of every company", 
     }
   }
 });
+
+test("walk rows: a step's bar takes the color of its sign, never a fixed per-row color, and rows carry no swatch", () => {
+  for (const { label, doc } of docs) {
+    ui.segment = "Total";
+    ui.active = null;
+    const html = assumptionsHtml(doc);
+    const steps = gapSteps(doc, "Total").steps;
+    const bars = [...html.matchAll(/<i class="sbar( [a-z]+)?" style="([^"]*)"/g)];
+    assert.equal(bars.length, steps.length + 1, label); // the steps, then the net
+    steps.forEach((s, i) => {
+      assert.equal(bars[i][1]?.trim() ?? "", s.tone === "neutral" ? "" : s.tone, `${label} ${s.id}`);
+      assert.ok(!bars[i][2].includes("background"), `${label} ${s.id} has no inline color`);
+    });
+    assert.ok(!/class="sl"[^>]*><i class="sw"/.test(html), `${label} rows carry no swatch`);
+  }
+});
