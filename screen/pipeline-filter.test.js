@@ -158,12 +158,6 @@ for (const { label, doc } of docs) {
     assert.deepEqual(state.filters, { segment: ["SMB"], source: ["Unknown"] });
   });
 
-  test(`${label}: the other tabs keep their Segment and Source table words`, () => {
-    const state = decodeRoute("#deals-open-segment-enterprise-source-paid", doc.funnel);
-    assert.deepEqual(state.deals.filters.segment, ["enterprise"]);
-    assert.deepEqual(state.filters, {});
-  });
-
   test(`${label}: filter, measure, stack, grain, basis and week round-trip through the address`, () => {
     const filters = { segment: [u.values.segment[0], u.values.segment[1]], source_group: ["Marketing"], source: ["Paid", "Events"] };
     const week = createdPeriods(doc, "week").at(-3).start.replaceAll("-", "");
@@ -184,13 +178,12 @@ for (const { label, doc } of docs) {
 
 // ---- the Build tab as markup ------------------------------------------------------------------------------------
 import { ui } from "./drawer.js";
-import { pipelineBuildHtml } from "./pipeline-build-view.js";
 import { emptyDeals } from "./deals-model.js";
 
 const cardsOf = (html) => [...html.matchAll(/<section class="ov-card[^"]*">[\s\S]*?<\/section>/g)].map((m) => m[0]);
 const build = (doc, filters = {}, menu = null) => {
   Object.assign(ui, { page: emptyDeals(), filters, menu, fsearch: "", table: {} });
-  return pipelineBuildHtml(doc);
+  return dealsHtml(doc);
 };
 
 for (const { label, doc } of docs) {
@@ -222,5 +215,98 @@ for (const { label, doc } of docs) {
     assert.match(pace, /<h2>Creation pace<\/h2>/);
     assert.ok(pace.includes("No modeled creation for this selection."));
     assert.ok(!pace.includes("od-row") && !pace.includes("Complete months to date"));
+  });
+}
+
+// ---- Open and Closed won under the same page filter -------------------------------------------------------------
+import { cellDrawer } from "./model.js";
+import { dealLane } from "./registry-model.js";
+import { dealsHtml } from "./views.js";
+import { liftTableWords } from "./filter-model.js";
+import { switchTab } from "./deals-model.js";
+
+const TABS = { open: { cell: "forecast", list: (d) => d.deals.open }, closed: { cell: "closed", list: (d) => d.deals.closed_won } };
+const table = (doc, tab, filters) => cellDrawer(doc, "Total", TABS[tab].cell, { segmentColumn: true, filters }).table;
+const figures = (rows) => ({ count: rows.length, cents: sum(rows.map((r) => r.cents ?? 0)), expected: sum(rows.map((r) => r.expected ?? 0)) });
+
+for (const { label, doc } of docs) {
+  const u = universe(doc.funnel);
+  for (const tab of Object.keys(TABS)) {
+    test(`${label}: ${tab}: every deal has a lane, and the values of each dimension add up to the unfiltered totals (count and dollars)`, () => {
+      assert.ok(TABS[tab].list(doc).every((d) => dealLane(doc, d.id)));
+      const whole = figures(table(doc, tab, {}).rows);
+      assert.ok(whole.count > 0);
+      for (const dim of FILTER_DIMS) {
+        const parts = u.values[dim].map((v) => figures(table(doc, tab, { [dim]: [v] }).rows));
+        for (const k of ["count", "cents", "expected"]) assert.equal(sum(parts.map((p) => p[k])), whole[k], `${dim} ${k}`);
+      }
+    });
+
+    test(`${label}: ${tab}: a selection is the intersection, computed independently from the lanes`, () => {
+      for (const selection of [...u.values.segment.flatMap((segment) => u.values.source_group.map((g) => ({ segment: [segment], source_group: [g] }))), { segment: u.values.segment.slice(0, 2), source: u.values.source.slice(0, 3) }]) {
+        const ids = TABS[tab].list(doc).filter((d) => FILTER_DIMS.every((dim) => !selection[dim] || selection[dim].includes(dealLane(doc, d.id)[dim]))).map((d) => d.id).sort();
+        assert.deepEqual(table(doc, tab, selection).rows.map((r) => r.id).sort(), ids, JSON.stringify(selection));
+      }
+    });
+
+    test(`${label}: ${tab}: the table offers no Segment or Source chips, and keeps the rest`, () => {
+      const ids = table(doc, tab, {}).fields.map((f) => f.id);
+      assert.deepEqual(ids, [tab === "open" ? "stage" : "month", "band"]);
+    });
+
+    test(`${label}: ${tab}: the filter card sits between the tabs and the first card, once, with the page's chips`, () => {
+      const filters = { segment: [u.values.segment[0]] };
+      Object.assign(ui, { page: switchTab(emptyDeals(), tab), filters, menu: null, fsearch: "", table: {} });
+      const html = dealsHtml(doc);
+      assert.equal(html.split('class="ov-card ov-filter"').length, 2);
+      assert.ok(html.indexOf('aria-label="Deals"') < html.indexOf("ov-filter") && html.indexOf("ov-filter") < html.indexOf('class="panel sheet"'));
+      assert.ok(html.includes(`>Segment: ${filters.segment[0]}</button>`));
+      assert.ok(!html.includes('data-field="segment"') && !html.includes('data-field="source"'));
+      assert.equal([...html.matchAll(/data-deal-row="/g)].length, Math.min(table(doc, tab, filters).rows.length, 100));
+    });
+  }
+
+  test(`${label}: Build also carries the card once, and Open to Build to Open keeps the filter and the rows`, () => {
+    const start = decodeRoute("#deals-open-filter-segment-enterprise-source-paid", doc.funnel);
+    const rows = () => table(doc, "open", start.filters).rows.map((r) => r.id);
+    const before = rows();
+    const there = { ...start, deals: switchTab(start.deals, "build") };
+    const back = { ...there, deals: switchTab(there.deals, "open") };
+    assert.deepEqual(back.filters, start.filters);
+    assert.equal(encodeRoute(back, doc.funnel), encodeRoute(start, doc.funnel));
+    assert.deepEqual(table(doc, "open", back.filters).rows.map((r) => r.id), before);
+    Object.assign(ui, { page: there.deals, filters: there.filters, menu: null, fsearch: "", table: {} });
+    assert.equal(dealsHtml(doc).split('class="ov-card ov-filter"').length, 2);
+  });
+
+  test(`${label}: a filter round-trips through the address on each tab`, () => {
+    const filters = { segment: [u.values.segment[0]], source_group: ["Marketing"] };
+    for (const tab of ["build", "open", "closed"]) {
+      const start = decodeRoute("#deals", doc.funnel);
+      const state = { ...start, filters, deals: switchTab(start.deals, tab) };
+      const hash = encodeRoute(state, doc.funnel);
+      assert.match(hash, /filter-segment-.*-group-marketing$/);
+      const back = decodeRoute(`#${hash}`, doc.funnel);
+      assert.equal(back.deals.tab, tab);
+      assert.deepEqual(back.filters, filters);
+      assert.equal(encodeRoute(back, doc.funnel), hash);
+    }
+  });
+
+  test(`${label}: an old Open or Closed won link's segment and source words become the page filter, on every tab`, () => {
+    for (const [hash, tab] of [["deals-open-segment-enterprise-source-paid-stage-proposal", "open"], ["deals-won-segment-enterprise-source-paid", "closed"]]) {
+      const state = decodeRoute(`#${hash}`, doc.funnel);
+      assert.equal(state.deals.tab, tab);
+      assert.deepEqual(state.filters, { segment: ["Enterprise"], source: ["Paid"] });
+      assert.deepEqual([state.deals.filters.segment, state.deals.filters.source], [[], []]);
+      assert.match(encodeRoute(state, doc.funnel), /-filter-segment-enterprise-source-paid$/);
+    }
+  });
+
+  test(`${label}: an old link's table words replace the page filter in their dimension, and leave the others`, () => {
+    const state = decodeRoute("#deals-build-segment-enterprise-filter-segment-smb-source-paid", doc.funnel);
+    assert.deepEqual(state.filters, { segment: ["Enterprise"], source: ["Paid"] });
+    assert.deepEqual(liftTableWords(doc.funnel, { segment: ["SMB"], source: ["Paid"] }, { segment: ["enterprise"] }), { segment: ["Enterprise"], source: ["Paid"] });
+    assert.deepEqual(decodeRoute("#deals-won-source-events-filter-source-paid", doc.funnel).filters, { source: ["Events"] });
   });
 }

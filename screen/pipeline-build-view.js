@@ -62,14 +62,14 @@ function dealsCard(c) {
 }
 
 /** The page filter, in a card of its own (the Overview's bar, the same words): what every card below is computed from. */
-const filterCard = (doc) => !doc.funnel ? "" : `<section class="ov-card ov-filter">${filterBarHtml({ funnel: doc.funnel, filters: ui.filters ?? {}, menu: ui.menu, search: ui.fsearch })}</section>`;
+export const filterCard = (doc) => !doc.funnel ? "" : `<section class="ov-card ov-filter">${filterBarHtml({ funnel: doc.funnel, filters: ui.filters ?? {}, menu: ui.menu, search: ui.fsearch })}</section>`;
 
-/** The Build tab's cards (the page filter, Pipeline created, Creation pace, Created deals), for the state in `ui.page` and the filter in `ui.filters`. */
+/** The Build tab's cards (Pipeline created, Creation pace, Created deals), for the state in `ui.page` and the filter in `ui.filters`. */
 export function pipelineBuildHtml(doc) {
   const { measure, stack, basis, grain, week, month, filters } = ui.page;
   const selection = ui.filters ?? {};
   const chart = pipelineBuild(doc, { measure, stack, basis, grain, week, month, filters: selection });
   const deals = createdDeals(doc, { basis, grain, week, month, filters, selection });
   const pace = creationPace(doc, selection);
-  return `<div class="pb">${filterCard(doc)}${chartCard(chart)}${pace ? paceCard(pace) : ""}${dealsCard(deals)}</div>`;
+  return `${chartCard(chart)}${pace ? paceCard(pace) : ""}${dealsCard(deals)}`;
 }

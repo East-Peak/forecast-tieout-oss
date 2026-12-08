@@ -61,9 +61,10 @@ test("the Pipeline page opens on Build; its links, and every older one, keep the
   assert.deepEqual(["#deals", "#deals-lanes-enterprise", "#deals-build"].map(tab), ["build", "build", "build"]);
   assert.deepEqual(["#deals-open", "#deals-segment-smb", "#deals-stage-proposal", "#deals-find-0062", "#deals-open-find-0062-stage-proposal"].map(tab), Array(5).fill("open"));
   assert.deepEqual(["#deals-won", "#deals-closed-202502", "#deals-won-sort-closed-desc"].map(tab), Array(3).fill("closed"));
-  for (const hash of ["deals", "deals-open", "deals-won", "deals-build-measure-count-stack-source-week-20250630-filter-segment-smb", "deals-segment-smb-sort-age-desc", "deals-filter-segment-smb"]) {
+  for (const hash of ["deals", "deals-open", "deals-won", "deals-build-measure-count-stack-source-week-20250630-filter-segment-smb", "deals-sort-age-desc-filter-segment-smb", "deals-filter-segment-smb"]) {
     assert.equal(encodeRoute(decodeRoute(`#${hash}`, funnel), funnel), hash, hash);
   }
+  assert.equal(encodeRoute(decodeRoute("#deals-segment-smb-sort-age-desc", funnel), funnel), "deals-sort-age-desc-filter-segment-smb"); // an older Open link's segment word is the page filter, too
   // an older Build link's segment word is the page filter now, and says so when written again
   assert.equal(encodeRoute(decodeRoute("#deals-build-segment-smb", funnel), funnel), "deals-filter-segment-smb");
   assert.equal(encodeRoute(decodeRoute("#deals-build-measure-count-stack-source-week-20250630-segment-smb", funnel), funnel), "deals-build-measure-count-stack-source-week-20250630-filter-segment-smb");

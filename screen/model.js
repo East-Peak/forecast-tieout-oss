@@ -1,5 +1,7 @@
 // The document -> view model. Pure: no DOM, no I/O. Money is integer cents throughout.
 import { BANDS, bandOf, slug, normalizeFilters, filterRows, filterBar } from "./deals-model.js";
+import { dealLane } from "./registry-model.js";
+import { laneKept } from "./filter-model.js";
 
 const MINUS = "−";
 const NA = "not available";
@@ -914,9 +916,9 @@ const STAGE_ORDER = ["Discovery", "Evaluation", "Proposal", "Negotiation"];
 export const BAND_FIELD = { id: "band", label: "Amount", order: BANDS.map((b) => b.id), labelOf: (id) => BANDS.find((b) => b.id === id).label };
 
 /** The filters a deals table offers. A drawer for one segment has no use for the segment filter. */
-const dealFields = (doc, name, last) => [
-  ...(name === "Total" ? [{ id: "segment", label: "Segment", order: segmentNames(doc) }] : []),
-  { id: "source", label: "Source" },
+const dealFields = (doc, name, last, paged) => [
+  ...(name === "Total" && !paged ? [{ id: "segment", label: "Segment", order: segmentNames(doc) }] : []),
+  ...(paged ? [] : [{ id: "source", label: "Source" }]),
   last,
   BAND_FIELD,
 ];
@@ -944,11 +946,13 @@ function dealRow(d, extra) {
 /** True where no source filter is set, or the deal came through one of the named sources. */
 const inSources = (d, sources) => !sources || sources.includes(sourceName(d.source_lane));
 const inSegments = (d, segments) => !segments || segments.includes(d.segment);
+/** The page filter's deals: those whose lane at creation it keeps. Null (no page filter) keeps every deal. */
+const inPage = (doc, d, filters) => !filters || laneKept(dealLane(doc, d.id), filters);
 
-function closedTable(doc, name, { segmentColumn = false, sources = null, segments = null } = {}) {
+function closedTable(doc, name, { segmentColumn = false, sources = null, segments = null, filters = null } = {}) {
   const months = doc.monthly[name].filter((m) => m.closed);
   const last = months.length ? months[months.length - 1].month : "";
-  const mine = doc.deals.closed_won.filter((d) => (name === "Total" || d.segment === name) && inSources(d, sources) && inSegments(d, segments));
+  const mine = doc.deals.closed_won.filter((d) => (name === "Total" || d.segment === name) && inSources(d, sources) && inSegments(d, segments) && inPage(doc, d, filters));
   const inGrid = mine.filter((d) => isoMonth(d.closed) <= last);
   const later = mine.filter((d) => isoMonth(d.closed) > last);
   const laterCents = sum(later.map((d) => (typeof d.amount_cents === "number" ? d.amount_cents : 0)));
@@ -965,7 +969,7 @@ function closedTable(doc, name, { segmentColumn = false, sources = null, segment
     rows,
     defaultSort: { key: "closed", dir: "desc" },
     filterField: "source",
-    fields: dealFields(doc, name, { id: "month", label: "Close month", byValue: true, all: doc.monthly[name].map((m) => m.month), labelOf: (m) => `${MONTHS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}` }),
+    fields: dealFields(doc, name, { id: "month", label: "Close month", byValue: true, all: doc.monthly[name].map((m) => m.month), labelOf: (m) => `${MONTHS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}` }, filters !== null),
     note: later.length ? `${fmtMillions(laterCents)} booked so far in the current, incomplete month is excluded from bookings to date.` : null,
   });
 }
@@ -998,10 +1002,10 @@ export function listedDealsTable(deals, figure) {
   });
 }
 
-function openTable(doc, name, { segmentColumn = false, sources = null, segments = null } = {}) {
+function openTable(doc, name, { segmentColumn = false, sources = null, segments = null, filters = null } = {}) {
   const basis = doc.deals.expected_by_deal?.available ? doc.deals.expected_by_deal.basis : null;
   const rows = doc.deals.open
-    .filter((d) => (name === "Total" || d.segment === name) && inSources(d, sources) && inSegments(d, segments))
+    .filter((d) => (name === "Total" || d.segment === name) && inSources(d, sources) && inSegments(d, segments) && inPage(doc, d, filters))
     .map((d) => {
       const age = days(d.age_days);
       const expected = { kind: "value", text: fmtDollars(d.expected_cents_fiscal_year) };
@@ -1032,7 +1036,7 @@ function openTable(doc, name, { segmentColumn = false, sources = null, segments 
     rows,
     defaultSort: { key: "expected", dir: "desc" },
     filterField: "stage",
-    fields: dealFields(doc, name, { id: "stage", label: "Stage", order: STAGE_ORDER }),
+    fields: dealFields(doc, name, { id: "stage", label: "Stage", order: STAGE_ORDER }, filters !== null),
   });
 }
 
@@ -1168,7 +1172,7 @@ function compositionView(doc, name) {
 const CELL_TITLES = { target: "Plan", plan: "Modeled plan", closed: "Bookings to date", forecast: "Forecast" };
 
 /** What opens behind a grid cell, or null for the gap cell, which opens the row instead. */
-export function cellDrawer(doc, name, cell, { active = null, segmentColumn = false, sources = null, segments = null, crumb = null } = {}) {
+export function cellDrawer(doc, name, cell, { active = null, segmentColumn = false, sources = null, segments = null, crumb = null, filters = null } = {}) {
   if (!CELL_TITLES[cell] || !doc.grid[name]) return null;
   if ((sources || segments) && (cell === "closed" || cell === "forecast")) return laneDealsDrawer(doc, name, cell, sources, crumb, segments);
   const g = doc.grid[name];
@@ -1194,7 +1198,7 @@ export function cellDrawer(doc, name, cell, { active = null, segmentColumn = fal
     subtitle: name === "Total" ? "All segments" : name,
     totals,
     inputs: cell === "plan" ? inputsView(doc, name) : null,
-    table: cell === "closed" ? closedTable(doc, name, { segmentColumn }) : cell === "forecast" ? openTable(doc, name, { segmentColumn }) : null,
+    table: cell === "closed" ? closedTable(doc, name, { segmentColumn, filters }) : cell === "forecast" ? openTable(doc, name, { segmentColumn, filters }) : null,
     composition: cell === "forecast" ? compositionView(doc, name) : null,
     beforeWhatIf: !!what,
   };

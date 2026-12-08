@@ -422,10 +422,8 @@ export function decodeHash(hash, funnel) {
   }
   const tableWords = { segment: state.deals.filters.segment, source: state.deals.filters.source };
   state.deals = finishDeals(state.deals);
-  if (state.deals.tab === "build") { // an older link's table words are the page filter now
-    state.filters = liftTableWords(funnel, state.filters, tableWords);
-    state.deals = { ...state.deals, filters: { ...state.deals.filters, segment: [], source: [] } };
-  }
+  state.filters = liftTableWords(funnel, state.filters, tableWords); // an older link's table words are the page filter now
+  state.deals = { ...state.deals, filters: { ...state.deals.filters, segment: [], source: [] } };
   const byId = new Map(rowList.map((r) => [r.id, r]));
   const shown = shownRows(funnel, hierarchy, dims.length, state.filters);
   const visible = new Set(shown.map((r) => r.id));

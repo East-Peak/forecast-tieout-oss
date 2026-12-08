@@ -2,8 +2,8 @@
 // four-week average, with four figures over the last four complete weeks. Pure: no DOM, no I/O. Money is integer cents.
 import { fmtThousands, fmtMillions, fmtSignedThousands, fmtSignedMillions, fmtDate } from "./model.js";
 import { toneOf } from "./vintage-model.js";
-import { registryIndex } from "./registry-model.js";
-import { valueLabel, FILTER_DIMS } from "./filter-model.js";
+import { registryIndex, dealLane } from "./registry-model.js";
+import { valueLabel, laneKept, FILTER_DIMS } from "./filter-model.js";
 import { subjectOf } from "./overview-filter-model.js";
 import { slug } from "./deals-model.js";
 
@@ -51,11 +51,8 @@ export const GRAINS = {
 
 /** The documents's deals as items: each read through the registry, whose lane at creation gives the segment, source group and source. A deal with no lane there (or none in the registry at all) is kept, as No lane recorded. */
 function itemMaker(doc) {
-  const { byId, lanes, columns } = registryIndex(doc);
-  const at = columns.indexOf("lane_at_creation");
   return (id, cents) => {
-    const row = byId.get(slug(id));
-    const lane = row && row[at] !== null && row[at] !== undefined ? lanes[row[at]] : null;
+    const lane = dealLane(doc, id);
     const pick = (dim) => (lane ? DIMENSIONS[dim](lane) : NO_LANE);
     return { id, cents: cents ?? null, lane, sourcegroup: pick("sourcegroup"), segment: pick("segment"), source: pick("source"), group: pick("sourcegroup") };
   };
@@ -115,11 +112,9 @@ function evaluationPeriods(doc, grain) {
  * A deal with no lane matches no value, so it is in the unfiltered view only.
  */
 export function filterPeriods(periods, filters = {}) {
-  const dims = FILTER_DIMS.filter((d) => filters[d]?.length);
-  if (!dims.length) return periods;
-  const keeps = (i) => i.lane && dims.every((d) => filters[d].includes(i.lane[d]));
+  if (!FILTER_DIMS.some((d) => filters[d]?.length)) return periods;
   return periods.map((p) => {
-    const items = p.items.filter(keeps);
+    const items = p.items.filter((i) => laneKept(i.lane, filters));
     return { ...p, items, count: items.length, cents: sum(items.map((i) => i.cents ?? 0)), unpriced: items.filter((i) => i.cents === null).length };
   });
 }

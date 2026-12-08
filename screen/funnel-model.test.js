@@ -518,19 +518,19 @@ test("deals filters, tab and sort sit in the hash beside the rest, and round-tri
     ...rest,
     view: "deals",
     lanes: ["Enterprise"],
-    deals: dealsState({ tab: "open", filters: filt({ source: ["paid", "events"], stage: ["proposal"], band: ["10to50k"], q: "0062" }), sort: { key: "age", dir: "asc" } }),
+    deals: dealsState({ tab: "open", filters: filt({ stage: ["proposal"], band: ["10to50k"], q: "0062" }), sort: { key: "age", dir: "asc" } }),
   };
   const hash = encodeHash(state, fixture);
-  assert.equal(hash, "deals-lanes-enterprise-source-paid-events-stage-proposal-amount-10to50k-find-0062-sort-age-asc");
+  assert.equal(hash, "deals-lanes-enterprise-stage-proposal-amount-10to50k-find-0062-sort-age-asc");
   assert.match(hash, /^[a-z0-9-]+$/);
   assert.deepEqual(decodeHash(`#${hash}`, fixture), state);
 });
 
-test("a segment filter is its own word, and the lanes list stops where it starts", () => {
-  const state = { ...rest, view: "deals", lanes: ["Enterprise"], deals: dealsState({ tab: "open", filters: filt({ segment: ["enterprise"] }) }) };
-  const hash = encodeHash(state, fixture);
-  assert.equal(hash, "deals-lanes-enterprise-segment-enterprise");
-  assert.deepEqual(decodeHash(hash, fixture), state);
+test("an older segment table word is the page filter's word now", () => {
+  const state = decodeHash("deals-segment-enterprise", real);
+  assert.deepEqual(state.filters, { segment: ["Enterprise"] });
+  assert.deepEqual(state.deals.filters.segment, []);
+  assert.equal(encodeHash(state, real), "deals-open-filter-segment-enterprise");
 });
 
 test("the Deals page ignores the funnel's open lanes: they are drill state, kept for the way back, never a filter", () => {
@@ -1116,12 +1116,12 @@ test("filters read back, with the period, the open lanes, the open cell and the 
 });
 
 test("old links still read as they did, and filter words beside deals words are kept apart", () => {
-  for (const old of ["lanes-enterprise-cell-enterprise-bookings-todate", "rows-sourcegroup", "period-q2-columns-rows-source-segment", "deals-segment-enterprise"]) {
+  for (const old of ["lanes-enterprise-cell-enterprise-bookings-todate", "rows-sourcegroup", "period-q2-columns-rows-source-segment"]) {
     assert.deepEqual(decodeHash(old, real).filters, {}, old);
   }
   const both = decodeHash("deals-segment-enterprise-filter-source-paid", real);
-  assert.deepEqual(both.filters, { source: ["Paid"] });
-  assert.equal(both.deals.filters.segment.join(), "enterprise");
+  assert.deepEqual(both.filters, { segment: ["Enterprise"], source: ["Paid"] });
+  assert.equal(both.deals.filters.segment.join(), "");
 });
 
 test("stale or unknown values in a link are ignored and drop out of the address", () => {

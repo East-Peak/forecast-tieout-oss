@@ -108,14 +108,20 @@ export function readFilter(funnel, tokens, i) {
   return { filters: normalizeFilters(funnel, out), used };
 }
 
-/** An old link's segment and source table words (slugs of the values the table showed) as page filters, joined to the ones already there. */
+/** True where no dimension is filtered, or the lane matches, in every filtered dimension, one of its values (values OR, dimensions AND). A deal with no lane matches no value. */
+export function laneKept(lane, filters = {}) {
+  const dims = FILTER_DIMS.filter((d) => filters[d]?.length);
+  return !dims.length || (!!lane && dims.every((d) => filters[d].includes(lane[d])));
+}
+
+/** An old link's segment and source table words (slugs of the values the table showed) as page filters: in a dimension they name, they replace the page filter's values. */
 export function liftTableWords(funnel, filters, words) {
   const out = { ...filters };
   for (const dim of ["segment", "source"]) {
     const wanted = new Set(words[dim] ?? []);
     if (!wanted.size) continue;
     const named = dimensionValues(funnel, dim).filter((v) => wanted.has(slug(v)) || wanted.has(slug(valueLabel(dim, v))));
-    out[dim] = [...new Set([...(out[dim] ?? []), ...named])];
+    out[dim] = named;
   }
   return normalizeFilters(funnel, out);
 }

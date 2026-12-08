@@ -20,7 +20,7 @@ import { headCellHtml, legendInfoHtml } from "./funnel-grid-view.js";
 import { forecastUses, cellFigures, cellTitle, drawerFor as funnelDrawerFor, visibleStages, funnelRows, toggleLane, headline, displayLabel, totalLabel, legendLabels, gridLevel, columnScope, hintFor } from "./funnel-model.js";
 import { resolvePeriod, periodList, hierarchyView } from "./period-model.js";
 import { DEFAULT_DIMS } from "./orders.js";
-import { filteredView, shownRows, liftTableWords, normalizeFilters, toggleFilter, clearFilter, selectionText } from "./filter-model.js";
+import { filteredView, shownRows, normalizeFilters, toggleFilter, clearFilter, selectionText } from "./filter-model.js";
 import { filterBarHtml } from "./filter-bar-view.js";
 
 installTips();
@@ -555,9 +555,7 @@ const actions = {
   },
   deals(el) {
     ui.table = {};
-    const next = switchTab(state.deals, el.dataset.value);
-    if (next.tab !== "build" || next === state.deals) return go({ deals: next });
-    go({ deals: { ...next, filters: { ...next.filters, segment: [], source: [] } }, filters: liftTableWords(funnel, state.filters, next.filters) }); // Build's Segment and Source are the page filter
+    go({ deals: switchTab(state.deals, el.dataset.value) });
   },
   chart: (el) => go({ chart: el.dataset.value }),
   // the Build tab: what the chart plots, what it stacks by, and the week whose deals the table below lists (again, or Clear week, lists the whole range)

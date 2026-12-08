@@ -2,7 +2,7 @@
 import { buildView, segmentDetail, gapSteps, cellDrawer, checksView } from "./model.js";
 import { ui, esc, show, pctStyle, renderTable } from "./drawer.js";
 import { checkFamilies, notCompared } from "./checks-model.js";
-import { pipelineBuildHtml } from "./pipeline-build-view.js";
+import { pipelineBuildHtml, filterCard } from "./pipeline-build-view.js";
 
 function renderItem(v, it, d, extra = "") {
   const live = it.live;
@@ -83,11 +83,10 @@ export function dealsHtml(doc) {
   const tab = ui.page.tab;
   const button = (id, label) => `<button type="button" data-action="deals" data-value="${id}" data-key="deals:${id}" aria-pressed="${tab === id}">${label}</button>`;
   const tabs = `<div class="path"><div class="period" role="group" aria-label="Deals">${button("build", "Build")}${button("open", "Open")}${button("closed", "Closed won")}</div></div>`;
-  if (tab === "build") return `<main class="page"><h1>Pipeline</h1>\n    ${tabs}\n    ${pipelineBuildHtml(doc)}</main>`;
-  const table = cellDrawer(doc, "Total", tab === "closed" ? "closed" : "forecast", { segmentColumn: true }).table;
-  return `<main class="page"><h1>Pipeline</h1>
-    ${tabs}
-    <div class="panel sheet">${renderTable(table, "page")}</div></main>`;
+  const page = (body) => `<main class="page"><h1>Pipeline</h1>\n    ${tabs}\n    <div class="pb">${filterCard(doc)}${body}</div></main>`; // the page filter sits under the tabs on all three
+  if (tab === "build") return page(pipelineBuildHtml(doc));
+  const table = cellDrawer(doc, "Total", tab === "closed" ? "closed" : "forecast", { segmentColumn: true, filters: ui.filters ?? {} }).table;
+  return page(`<div class="panel sheet">${renderTable(table, "page")}</div>`);
 }
 
 export function assumptionsHtml(doc) {

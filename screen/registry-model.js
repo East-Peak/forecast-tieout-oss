@@ -20,6 +20,13 @@ export function registryIndex(doc) {
   return index;
 }
 
+/** A deal's lane at creation (its segment, source group and source), or null where the registry has none. */
+export function dealLane(doc, key) {
+  const { byId, lanes, columns } = registryIndex(doc);
+  const at = byId.get(slug(key))?.[columns.indexOf("lane_at_creation")];
+  return at === null || at === undefined ? null : lanes[at];
+}
+
 /** One registry deal by id, as an object by column name, or null. */
 export function registryDeal(doc, key) {
   const index = registryIndex(doc);
