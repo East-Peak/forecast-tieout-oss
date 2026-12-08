@@ -40,11 +40,12 @@ test("the accuracy link goes where the page says, so the chosen company travels 
   assert.match(sidebarHtml({ current: "funnel", href: hrefs }), /href="scorecard.html"[^>]*data-key="nav:accuracy"/);
 });
 
-test("both pages' sidebars end with the call to action, one external link under the note", () => {
+test("both pages' sidebars end with the call to action under the note: LinkedIn and the firm open a new tab, email does not", () => {
   for (const current of ["funnel", "accuracy"]) {
     const html = sidebarHtml({ current, href: hrefs, note: "Synthetic company" });
     assert.match(html, /<div class="note">Synthetic company<\/div>\s*<div class="cta">[\s\S]*<\/div>\s*<\/nav>/);
-    assert.equal(html.match(/target="_blank"/g).length, 1);
+    assert.equal(html.match(/target="_blank" rel="noopener"/g).length, 2);
+    assert.doesNotMatch(html, /href="mailto:[^"]*"[^>]*target=/);
   }
 });
 
@@ -56,17 +57,31 @@ test("both pages name the author, and the call to action sits under a hairline a
   assert.match(css, /\.cta-by, \.cta-pitch, \.cta-firm \{ display: none/);
 });
 
-test("the sidebar ends with the call to action, rendered from one constant, and keeps the firm's name beside its mark", () => {
+test("the sidebar ends with the call to action, rendered from one constant: an email and a LinkedIn button, and the firm's mark linking home", () => {
   const html = sidebarHtml({ current: "funnel", href: hrefs, note: "Synthetic company" });
-  for (const text of [CTA.byline, CTA.pitch, CTA.button, "East Peak Advisors"]) assert.ok(html.includes(text), text);
-  assert.match(html, new RegExp(`<a class="tool cta-button" href="${CTA.url}" target="_blank" rel="noopener">${CTA.button}<span aria-hidden="true">→</span></a>`));
-  assert.match(html, /<img src="ep-icon.svg" alt="" width="14"[^>]*>East Peak Advisors/);
+  for (const text of [CTA.byline, CTA.pitch, CTA.firm.label]) assert.ok(html.includes(text), text);
+  const [email, linkedin] = CTA.links;
+  assert.ok(html.includes(`<a class="tool cta-button" href="${email.href}" aria-label="${email.name}">${email.label}</a>`));
+  assert.ok(html.includes(`<a class="tool cta-button" href="${linkedin.href}" aria-label="${linkedin.name}" target="_blank" rel="noopener">${linkedin.label}</a>`));
+  assert.ok(html.indexOf(email.href) < html.indexOf(linkedin.href));
+  assert.ok(html.includes(`<a class="cta-firm" href="${CTA.firm.url}" target="_blank" rel="noopener"><img src="ep-icon.svg" alt="" width="14">${CTA.firm.label}</a>`));
   assert.ok(html.indexOf("Synthetic company") < html.indexOf(CTA.byline));
+  assert.ok(!html.includes("Contact Stuart"));
 });
 
-test("the call to action's words stay short enough for the 216px sidebar", () => {
-  assert.ok(CTA.byline.length <= 28 && CTA.pitch.length <= 28 && CTA.button.length <= 18);
-  assert.deepEqual([CTA.byline, CTA.pitch, CTA.button, CTA.url], ["Built by Stuart Watson", "Defeat your data spaghetti", "Contact Stuart", "https://eastpeak.cc"]);
+test("the call to action's words stay short enough for the 216px sidebar, and its links are the ones the firm's site publishes", () => {
+  assert.ok(CTA.byline.length <= 28 && CTA.pitch.length <= 28);
+  assert.ok(CTA.links.map((l) => l.label).join("").length <= 16);
+  assert.deepEqual([CTA.byline, CTA.pitch], ["Built by Stuart Watson", "Defeat your data spaghetti"]);
+  assert.deepEqual(CTA.links.map((l) => [l.label, l.name, l.href]), [["Email", "Email Stuart", "mailto:stuart@eastpeak.cc"], ["LinkedIn", "Stuart on LinkedIn", "https://www.linkedin.com/in/sdwatson/"]]);
+  assert.deepEqual(CTA.firm, { label: "East Peak Advisors", url: "https://eastpeak.cc" });
+});
+
+test("the two contact buttons sit in one row, and the firm's link reads as text until hovered", () => {
+  const css = readFileSync(new URL("./screen.css", import.meta.url), "utf8");
+  assert.match(css, /\.cta-links \{[^}]*display: flex[^}]*gap: 6px/);
+  assert.match(css, /\.cta-firm \{[^}]*text-decoration: none/);
+  assert.match(css, /\.cta-firm:hover \{[^}]*color: var\(--ink-2\)/);
 });
 
 test("both pages draw the sidebar from shell.js, so both carry the call to action", () => {

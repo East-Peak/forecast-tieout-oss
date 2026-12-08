@@ -13,6 +13,11 @@ const ICONS = {
 export const icon = (name) => `<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">${ICONS[name]}</svg>`;
 
 /** `href(view)` gives the address of a view on the funnel page; `checks` is the count text, when the page has it. */
+const NEW_TAB = ` target="_blank" rel="noopener"`;
+
+// A mail link opens the mail app in place; anything else leaves the demo open behind it.
+const contactLink = ({ label, name, href }) => `<a class="tool cta-button" href="${href}" aria-label="${name}"${href.startsWith("mailto:") ? "" : NEW_TAB}>${label}</a>`;
+
 export function sidebarHtml({ current, href, accuracyHref = "scorecard.html", checks = "", checksNote = "", checksPending = false, note = "" }) {
   const link = (view, label, extra = "") =>
     `<a class="nav${extra.includes('class="nc"') ? " has-nc" : ""}" href="${href(view)}"${current === view ? ' aria-current="page"' : ""} data-key="nav:${view}">${icon(view)}${label}${extra}</a>`;
@@ -27,8 +32,8 @@ export function sidebarHtml({ current, href, accuracyHref = "scorecard.html", ch
     <div class="cta">
       <div class="cta-by">${CTA.byline}</div>
       <div class="cta-pitch">${CTA.pitch}</div>
-      <a class="tool cta-button" href="${CTA.url}" target="_blank" rel="noopener">${CTA.button}<span aria-hidden="true">→</span></a>
-      <div class="cta-firm"><img src="ep-icon.svg" alt="" width="14">East Peak Advisors</div>
+      <div class="cta-links">${CTA.links.map(contactLink).join("")}</div>
+      <a class="cta-firm" href="${CTA.firm.url}"${NEW_TAB}><img src="ep-icon.svg" alt="" width="14">${CTA.firm.label}</a>
     </div>
   </nav>`;
 }
