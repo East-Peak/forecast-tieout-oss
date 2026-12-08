@@ -76,8 +76,14 @@ export function installTips(doc = document) {
     else hide();
   });
   doc.addEventListener("mousemove", (e) => {
-    if (anchor && !tip.hidden) anchor.isConnected ? move(atPointer(e)) : hide();
+    if (!anchor || tip.hidden) return;
+    // the pointer is still on the anchor it was shown for, or the tip is gone (a mouseover that never came must not leave it up)
+    if (anchor.isConnected && anchor.contains(e.target)) move(atPointer(e));
+    else hide();
   });
+  // leaving the page through an edge, or to another window, enters no element on the way out
+  doc.addEventListener("mouseout", (e) => !e.relatedTarget && hide());
+  doc.defaultView?.addEventListener("blur", hide);
   doc.addEventListener("focusin", (e) => {
     const el = find(e.target);
     if (el && e.target.matches(":focus-visible")) show(el);

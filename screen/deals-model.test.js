@@ -345,3 +345,21 @@ test("Basis: basis-evaluation is a word, created is the default and writes nothi
   assert.equal(decodeDeals("basis-nope".split("-")).basis, "created");
   assert.equal(switchTab({ ...b, basis: "evaluation" }, "open").basis, "created");
 });
+
+// ---- no empty options ---------------------------------------------------------------------------
+
+import { docs as allDocs } from "./drawer-sweep.js";
+import { createdDeals } from "./created-deals-model.js";
+
+for (const { label, doc: d } of allDocs) {
+  test(`${label}: no table filter menu lists an option no deal has`, () => {
+    const tables = [cellDrawer(d, "Total", "closed", { segmentColumn: true }).table, cellDrawer(d, "Total", "forecast", { segmentColumn: true }).table, createdDeals(d, {}).table];
+    for (const t of tables) {
+      for (const filters of [emptyFilters()]) {
+        for (const c of filterBar(t, filters).controls) {
+          for (const o of c.options) assert.ok(o.count > 0 || o.selected, `${c.label}: ${o.label} has ${o.count} deals`);
+        }
+      }
+    }
+  });
+}

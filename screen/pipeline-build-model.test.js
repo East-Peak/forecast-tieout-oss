@@ -371,3 +371,30 @@ test("a deal that never reached Evaluation is in no column; a missing amount cou
   row[im] = row[im].filter((i) => i[2] === "Discovery");
   assert.equal(sum(createdPeriods(doc, "week", "evaluation").map((w) => w.count)), sum(before.map((w) => w.count)) - 1);
 });
+
+// ---- Concentration opens the deal its share is of ------------------------------------------------------------------
+
+import { createdPeriods as periodsOf, filterPeriods as filterOf, shownPeriods as shownOf, GRAINS as GR } from "./pipeline-build-model.js";
+import { dealView } from "./deal-model.js";
+
+for (const { label, doc } of docs) {
+  test(`${label}: the Concentration tile opens the largest deal of the window it is a share of, in every grain, basis and measure`, () => {
+    for (const grain of ["week", "month"]) {
+      for (const basis of ["created", "evaluation"]) {
+        for (const measure of ["dollars", "count"]) {
+          const tile = pipelineBuild(doc, { grain, basis, measure }).tiles.find((t) => t.id === "concentration");
+          const { done } = shownOf(filterOf(periodsOf(doc, grain, basis), {}), grain);
+          const last = done.slice(-GR[grain].n).flatMap((p) => p.items);
+          const biggest = Math.max(0, ...last.map((d) => d.cents ?? 0));
+          assert.equal(tile.cents, biggest);
+          if (!biggest) { assert.equal(tile.act, undefined); continue; }
+          const deal = last.find((d) => d.id === tile.act.id);
+          assert.ok(deal, "the deal is in the window the tile counts");
+          assert.equal(deal.cents, biggest);
+          assert.equal(tile.act.action, "deal");
+          assert.equal(dealView(doc, tile.act.id).missing, undefined, "the drawer has the deal");
+        }
+      }
+    }
+  });
+}

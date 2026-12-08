@@ -140,3 +140,47 @@ for (const { label, doc } of docs) {
     assert.equal(createdDeals(doc, {}).figures[0].label, "Created");
   });
 }
+
+// ---- the figures open what they count -----------------------------------------------------------------------------
+
+for (const { label, doc } of docs) {
+  const cases = () => {
+    const week = pipelineBuild(doc, {}).columns[3].week;
+    return [{}, { week }, { filters: { ...emptyFilters(), status: ["closedwon"] } }, { basis: "evaluation" }];
+  };
+
+  test(`${label}: Largest deal opens the deal that is the largest of the rows the filters leave`, () => {
+    for (const over of cases()) {
+      const c = createdDeals(doc, over);
+      const left = arrangeTable(c.table, { filters: over.filters ?? emptyFilters() }).rows;
+      const tile = c.figures.find((f) => f.label === "Largest deal");
+      if (!left.length || tile.cents === 0) { assert.equal(tile.act, undefined); continue; }
+      assert.deepEqual(tile.act.action, "deal");
+      const row = left.find((r) => r.id === tile.act.id);
+      assert.ok(row, "the deal is one of the listed rows");
+      assert.equal(row.cents, tile.cents);
+      assert.equal(Math.max(...left.map((r) => r.cents ?? 0)), tile.cents);
+    }
+  });
+
+  test(`${label}: Top three is the sum of the first three rows when the table is sorted by amount, high to low`, () => {
+    for (const over of cases()) {
+      const c = createdDeals(doc, over);
+      const sorted = arrangeTable(c.table, { sortKey: "amount", dir: "desc", filters: over.filters ?? emptyFilters() }).rows;
+      const tile = c.figures.find((f) => f.label === "Top three");
+      assert.equal(sum(sorted.slice(0, 3).map((r) => r.cents ?? 0)), tile.cents);
+      assert.equal(tile.act?.action, tile.cents > 0 ? "topdeals" : undefined);
+    }
+  });
+
+  test(`${label}: Status today, narrowed to Open, lists exactly the open count it shows`, () => {
+    for (const over of cases()) {
+      const c = createdDeals(doc, over);
+      const tile = c.figures.find((f) => f.label === "Status today");
+      const open = arrangeTable(c.table, { filters: { ...(over.filters ?? emptyFilters()), status: ["open"] } });
+      if (tile.act) assert.equal(open.matching, tile.opens, "where it opens the Open filter, the table lists the open count");
+      assert.equal(tile.value, `${tile.opens} open`);
+      assert.equal(tile.act?.action, tile.opens > 0 ? "opendeals" : undefined);
+    }
+  });
+}

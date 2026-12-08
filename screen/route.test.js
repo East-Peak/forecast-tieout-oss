@@ -179,6 +179,7 @@ test("a new week or month on the Build tab pulls the reader to the Created deals
   assert.equal(pullsTo(rest, wk({ week: "20250630" })), "created-deals");
   assert.equal(pullsTo(wk({ week: "20250630" }), wk({ week: "20250623" })), "created-deals", "another week");
   assert.equal(pullsTo(wk({ grain: "month" }), wk({ grain: "month", month: "202506" })), "created-deals", "a month");
+  assert.equal(pullsTo(wk({ week: "20250630" }), wk({ grain: "month", month: "202506" })), "created-deals", "a Creation pace row, from a week");
   assert.equal(pullsTo(wk({ week: "20250630" }), rest), null, "Clear week");
   assert.equal(pullsTo(wk({ week: "20250630" }), wk({ week: "20250630", measure: "count" })), null, "the same week under another measure");
   assert.equal(pullsTo(wk({ week: "20250630" }), wk({ week: "20250630", filters: { ...rest.deals.filters, status: ["open"] } })), null, "the table's own filter");

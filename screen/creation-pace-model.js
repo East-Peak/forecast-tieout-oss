@@ -36,7 +36,7 @@ export function creationPace(doc, filters = {}) {
     const diffText = diff === null ? "" : signed(diff);
     const tip = [`${label}: ${m.count} created`, modeled === null ? "No modeled creation" : `Modeled creation ${modeled}`, diff === null ? (m.complete ? "" : `Partial month, ${m.days} days, no comparison`) : `${signed(diff)} against modeled creation`].filter(Boolean).join(" · ");
     return {
-      month: m.start.slice(0, 7), label, created: m.count, modeled, diff, diffText, modeledText: modeled === null ? "No modeled creation" : `${modeled} modeled`, tone: diff === null ? "neutral" : toneOf(diff), partial: !m.complete,
+      month: m.start.slice(0, 7), key: GRAINS.month.key(m), label, created: m.count, modeled, diff, diffText, modeledText: modeled === null ? "No modeled creation" : `${modeled} modeled`, tone: diff === null ? "neutral" : toneOf(diff), partial: !m.complete,
       pct: at(m.count), planPct: modeled === null ? null : at(modeled), tip, aria: tip,
     };
   });

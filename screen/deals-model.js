@@ -45,15 +45,22 @@ export function normalizeFilters(table, filters) {
 
 export const filterRows = (rows, filters) => rows.filter((r) => matches(r, filters));
 
-/** What each control offers: every value the table has, with how many rows it would give next to the other filters. */
+/**
+ * What each control offers: every value the table has a row for, with how many rows it would give next to the other filters.
+ * A value no row has (a month the document has not reached) is not offered, unless it is already chosen, so it can be cleared.
+ */
 function controlFor(table, filters, field) {
   const pool = table.rows.filter((r) => matches(r, filters, field.id));
-  const options = field.values.map((v) => ({
-    value: v.value,
-    label: v.label,
-    count: pool.filter((r) => slug(r.tags[field.id]) === v.value).length,
-    selected: filters[field.id].includes(v.value),
-  }));
+  const options = field.values
+    .map((v) => ({
+      value: v.value,
+      label: v.label,
+      count: pool.filter((r) => slug(r.tags[field.id]) === v.value).length,
+      held: table.rows.some((r) => slug(r.tags[field.id]) === v.value),
+      selected: filters[field.id].includes(v.value),
+    }))
+    .filter((o) => o.held || o.selected)
+    .map(({ held, ...o }) => o);
   return { id: field.id, label: field.label, options, selected: options.filter((o) => o.selected).length };
 }
 

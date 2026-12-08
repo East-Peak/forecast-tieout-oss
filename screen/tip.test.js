@@ -57,3 +57,74 @@ test("the key closes on Escape and on a click that lands elsewhere, and stays fo
   d.handlers.keydown({ key: "Escape" });
   assert.equal(d.info.open, false);
 });
+
+// ---- when the tip goes away ---------------------------------------------------------------------------------
+
+import { installTips } from "./tip.js";
+
+/** Just enough of a document for installTips: listeners by name, elements that know their ancestors. */
+function fakeDocument() {
+  globalThis.Element = class Element {
+    constructor(tip) {
+      this.dataset = tip ? { tip } : {};
+      this.isConnected = true;
+      this.parent = null;
+      this.hidden = false;
+      this.style = {};
+      this.textContent = "";
+    }
+    getAttribute() { return null; }
+    setAttribute() {}
+    hasAttribute() { return false; }
+    removeAttribute() {}
+    append() {}
+    getBoundingClientRect() { return { left: 0, right: 0, top: 0, bottom: 0, width: 10, height: 10 }; }
+    contains(other) { for (let n = other; n; n = n.parent) if (n === this) return true; return false; }
+    closest() { for (let n = this; n; n = n.parent) if (n.dataset.tip) return n; return null; }
+    matches() { return true; }
+  };
+  const listeners = {};
+  const on = (name, fn) => (listeners[name] ??= []).push(fn);
+  const created = [];
+  const doc = {
+    createElement: () => { const el = new Element(); created.push(el); return el; },
+    body: new Element(),
+    documentElement: { clientWidth: 1000, clientHeight: 800, addEventListener: on },
+    defaultView: { addEventListener: on },
+    addEventListener: on,
+    querySelectorAll: () => [],
+  };
+  const fire = (name, event = {}) => (listeners[name] ?? []).forEach((fn) => fn(event));
+  return { doc, fire, tip: () => created[0], Element };
+}
+
+test("a tip closes when the pointer leaves the page by any edge, with no element entered on the way out", () => {
+  const { doc, fire, tip, Element } = fakeDocument();
+  installTips(doc);
+  const bar = new Element("Jul 2025: 40 created");
+  fire("mouseover", { target: bar, clientX: 5, clientY: 5 });
+  assert.equal(tip().hidden, false);
+  fire("mouseout", { target: bar, relatedTarget: null });
+  assert.equal(tip().hidden, true);
+});
+
+test("a tip closes when the pointer moves on to something that is not its anchor, even if no mouseover came", () => {
+  const { doc, fire, tip, Element } = fakeDocument();
+  installTips(doc);
+  const bar = new Element("Jul 2025: 40 created");
+  const elsewhere = new Element();
+  fire("mouseover", { target: bar, clientX: 5, clientY: 5 });
+  fire("mousemove", { target: bar, clientX: 6, clientY: 6 });
+  assert.equal(tip().hidden, false, "still on the bar");
+  fire("mousemove", { target: elsewhere, clientX: 90, clientY: 90 });
+  assert.equal(tip().hidden, true);
+});
+
+test("a tip closes when the window loses focus", () => {
+  const { doc, fire, tip, Element } = fakeDocument();
+  installTips(doc);
+  fire("mouseover", { target: new Element("x"), clientX: 1, clientY: 1 });
+  assert.equal(tip().hidden, false);
+  fire("blur");
+  assert.equal(tip().hidden, true);
+});

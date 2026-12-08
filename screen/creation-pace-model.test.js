@@ -72,3 +72,25 @@ test("each row says its modeled creation in words, and the total has none of the
   assert.equal(p.total.modeledText, `${p.total.modeled} modeled`);
   assert.ok(p.rows.every((r) => r.pct >= 0 && r.pct <= 100 && r.planPct <= 100));
 });
+
+// ---- each month's row lists the deals it counts -------------------------------------------------------------------
+
+import { createdDeals } from "./created-deals-model.js";
+import { universe } from "./filter-model.js";
+
+for (const { label, doc } of docs) {
+  test(`${label}: a row's key picks that month in the Created deals table, which lists exactly the deals the row counts`, () => {
+    const u = universe(doc.funnel);
+    for (const selection of [{}, { segment: [u.values.segment[0]] }, { source_group: ["Marketing"] }]) {
+      const p = creationPace(doc, selection);
+      if (p.none) continue;
+      for (const r of p.rows) {
+        assert.match(r.key, /^\d{6}$/);
+        assert.equal(r.key, r.month.replace("-", ""));
+        const d = createdDeals(doc, { grain: "month", month: r.key, selection });
+        assert.equal(d.month, r.key, `${r.month} is a month the table can pick`);
+        assert.equal(d.table.rows.length, r.created, `${r.month} ${JSON.stringify(selection)}`);
+      }
+    }
+  });
+}

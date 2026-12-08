@@ -12,7 +12,7 @@ import { installTips } from "./tip.js";
 import { decodeRoute, encodeRoute, changesView, pullsTo } from "./route.js";
 import { overviewHtml, overviewDrawerHtml } from "./overview-view.js";
 import { drawerFor } from "./overview-model.js";
-import { closesDrawer, opensDealRow, INTERACTIVE } from "./dismiss.js";
+import { closesDrawer, opensDealRow, menuFocusKey, dealEntries, INTERACTIVE } from "./dismiss.js";
 import { sidebarHtml } from "./shell.js";
 import { loadCompany, companyHref, pickerHtml } from "./company.js";
 import { dealsHtml, assumptionsHtml, checksHtml } from "./views.js";
@@ -283,11 +283,15 @@ function go(change, { replace = false, keepMenu = false, entry = null } = {}) {
 /** After a draw: pull the reader to the table their click narrowed, else to the top of a new page. True where pulled. */
 function land(left) {
   const card = document.getElementById(pullsTo(left, state));
-  if (card) {
-    card.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-    (card.querySelector("h2") ?? card).focus({ preventScroll: true });
-  } else if (changesView(left, state)) window.scrollTo(0, 0);
+  if (card) pull(card);
+  else if (changesView(left, state)) window.scrollTo(0, 0);
   return !!card;
+}
+
+/** Bring a card to the top of the view and put focus on its heading. */
+function pull(card) {
+  card.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  (card.querySelector("h2") ?? card).focus({ preventScroll: true });
 }
 
 function closeDrawer() {
@@ -336,17 +340,16 @@ const redraw = () => render();
 
 /**
  * Open a deal in the drawer. It is a new history entry, so Back returns to what was open (the entry it leaves remembers
- * the open assumption or overview drawer, which are not in the address); a deal opened over a deal replaces it.
+ * the open assumption or overview drawer, which are not in the address); a deal opened over a deal is a new entry too.
  */
 function openDeal(id) {
   const switching = !!state.deal;
-  if (!switching) {
-    const title = $app.querySelector(".drawer #dtitle")?.textContent;
-    ui.from = title ? { title } : null;
-    history.replaceState({ item: ui.item, ov: ui.ov, from: null }, "");
-  }
+  const title = $app.querySelector(".drawer #dtitle")?.textContent;
+  const plan = dealEntries({ switching, title, from: ui.from });
+  history.replaceState({ item: ui.item, ov: ui.ov, ...plan.leaving }, "");
+  ui.from = plan.from;
   ui.dealOpener = id;
-  go({ deal: slug(id) }, { replace: switching, entry: { item: ui.item, ov: ui.ov, from: ui.from } });
+  go({ deal: slug(id) }, { replace: plan.replace, entry: { item: ui.item, ov: ui.ov, from: ui.from } });
   const drawer = $app.querySelector(".drawer");
   if (drawer) drawer.scrollTop = 0;
   $app.querySelector(".close")?.focus();
@@ -430,7 +433,6 @@ const actions = {
   },
   addfiltermenu() {
     ui.menu = ui.menu === "addfilter" ? null : "addfilter";
-    ui.opener = "fbtn:addfilter";
     ui.fsearch = "";
     render();
     if (ui.menu) $app.querySelector(".addmenu .pitem")?.focus();
@@ -444,7 +446,6 @@ const actions = {
   fvmenu(el) {
     const id = `fv:${el.dataset.dim}`;
     ui.menu = ui.menu === id ? null : id;
-    ui.opener = `fbtn:fv:${el.dataset.dim}`;
     ui.fsearch = "";
     render();
     if (ui.menu) $app.querySelector(".fvmenu .fsearch, .fvmenu input")?.focus();
@@ -586,6 +587,23 @@ const actions = {
     if (!same) $app.querySelector(".close")?.focus();
   },
   flowmeasure: (el) => go({ flow: el.dataset.value }), // the Funnel's Opportunity flow: deals or dollars
+  /** A month of the Creation pace card: Month grain, Created basis, that month selected (again, clears it). The Created deals table lists the deals the row counts. */
+  pacemonth(el) {
+    const was = state.deals.grain === "month" && state.deals.basis === "created" ? state.deals.month : null;
+    const month = el.dataset.value !== was ? el.dataset.value : null;
+    ui.table = { ...ui.table, all: false };
+    if (!go({ deals: { ...state.deals, basis: "created", grain: "month", week: null, month } })) $app.querySelector(`[data-key="pacemonth:${CSS.escape(el.dataset.value)}"]`)?.focus();
+  },
+  /** The Created deals card's Top three: its table sorted by amount, high to low, so the three are the first rows. */
+  topdeals() {
+    setTable("page", { sort: { key: "amount", dir: "desc" } });
+    pull(document.getElementById("created-deals"));
+  },
+  /** The Created deals card's Status today: its table narrowed to the open deals the figure counts. */
+  opendeals() {
+    setTable("page", { filters: { ...state.deals.filters, status: ["open"] } });
+    pull(document.getElementById("created-deals"));
+  },
   buildweek: (el) => pickPeriod(el, "week"),
   buildmonth: (el) => pickPeriod(el, "month"),
   // the lane drawer's deals: Open, Won or Lost, held by the drawer and not the hash
@@ -925,11 +943,11 @@ document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape" || (failed && !ui.menu)) return;
   // Escape closes an open filter menu first, and puts focus back on its button
   if (ui.menu) {
-    const key = ui.menu === "addsplit" ? "fbtn:addsplit" : (ui.opener ?? `fbtn:${ui.menu}`);
+    const { key, fallback } = menuFocusKey(ui.menu);
     ui.menu = null;
     render();
     // focus goes back to the button that opened the menu (the Add filter button where the filter has no chip any more)
-    ($app.querySelector(`[data-key="${CSS.escape(key)}"]`) ?? $app.querySelector('[data-key="fbtn:addfilter"]'))?.focus();
+    ($app.querySelector(`[data-key="${CSS.escape(key)}"]`) ?? (fallback && $app.querySelector(`[data-key="${CSS.escape(fallback)}"]`)))?.focus({ preventScroll: true });
     return;
   }
   closeDrawer();

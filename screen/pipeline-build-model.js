@@ -272,7 +272,8 @@ function tilesFor(done, stack, measure, home, g) {
       };
 
   const mover = !compared ? none("mover", "Largest mover") : moverTile(last, prior, stack, deals, home);
-  const biggest = Math.max(0, ...dealsOf(last).map((d) => d.cents ?? 0));
+  const largest = dealsOf(last).reduce((best, d) => ((d.cents ?? 0) > (best?.cents ?? 0) ? d : best), null); // the deal the figure's share is of; the first of equals
+  const biggest = largest?.cents ?? 0;
   const total = cents(last);
   const concentration = {
     id: "concentration",
@@ -282,6 +283,7 @@ function tilesFor(done, stack, measure, home, g) {
     cents: biggest,
     total,
     tone: "neutral",
+    ...(largest && biggest > 0 ? { act: { action: "deal", id: largest.id } } : {}), // opens the deal the share is of
   };
   return [first, against, mover, concentration];
 }

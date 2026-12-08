@@ -84,17 +84,22 @@ function statusParts(rows) {
   return [`${count("Open")} open`, `${count("Closed won")} won`, `${count("Closed lost")} lost`, ...(deleted ? [`${deleted} deleted`] : [])];
 }
 
-/** Created, Largest deal, Top three and Status today, over the rows the filters leave. */
+/**
+ * Created, Largest deal, Top three and Status today, over the rows the filters leave. Each figure that has an exact destination in
+ * the table carries `act`: the largest deal's drawer, the amount sort that puts the top three first, the Status filter on Open.
+ */
 function figuresOf(rows, reached) {
-  const cents = rows.map((r) => r.cents ?? 0).sort((a, b) => b - a);
+  const priced = rows.map((r) => ({ id: r.id, cents: r.cents ?? 0 })).sort((a, b) => b.cents - a.cents); // a stable sort: of equals, the table's own order
+  const cents = priced.map((r) => r.cents);
   const total = sum(cents);
   const [largest, top3] = [cents[0] ?? 0, sum(cents.slice(0, 3))];
   const share = (c) => `${total ? Math.round((c / total) * 100) : 0}% of dollars ${reached ? "at Evaluation" : "created"}`;
   const [open, ...rest] = statusParts(rows);
+  const opens = rows.filter((r) => r.tags.status === "Open").length;
   return [
     { label: reached ? "Reached Evaluation" : "Created", value: plural(rows.length, "deal", "deals"), note: `${money(total)} at ${reached ? "Evaluation" : "creation"}`, cents: total },
-    { label: "Largest deal", value: money(largest), note: share(largest), cents: largest },
-    { label: "Top three", value: money(top3), note: share(top3), cents: top3 },
-    { label: "Status today", value: open, note: rest.join(" · ") },
+    { label: "Largest deal", value: money(largest), note: share(largest), cents: largest, ...(largest > 0 ? { act: { action: "deal", id: priced[0].id } } : {}) },
+    { label: "Top three", value: money(top3), note: share(top3), cents: top3, ...(top3 > 0 ? { act: { action: "topdeals" } } : {}) },
+    { label: "Status today", value: open, note: rest.join(" · "), opens, ...(opens > 0 ? { act: { action: "opendeals" } } : {}) },
   ];
 }

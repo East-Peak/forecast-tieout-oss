@@ -42,11 +42,11 @@ for (const { label, doc } of docs) {
     for (const c of b.columns) assert.ok(html.includes(`<span class="vt-total">${c.text}</span>`));
   });
 
-  test(`${label}: only tokens for color, nothing is a button but what acts, and the stat tiles are plain`, () => {
+  test(`${label}: only tokens for color, nothing is a button but what acts, and a stat tile is a button only where it goes somewhere`, () => {
     const html = page(doc);
     assert.ok(!/#[0-9a-f]{3,8}\b/i.test(html.replace(/&#39;|&#\d+;/g, "")), "no hex colors");
     assert.ok(!/rgba?\(/.test(html));
-    const tiles = [...html.matchAll(/<div class="ov-tile">([\s\S]*?)<\/div>/g)].map((m) => m[1]);
+    const tiles = [...html.matchAll(/<(?:div|button)[^>]* class="ov-tile"[^>]*>([\s\S]*?)<\/(?:div|button)>/g)].map((m) => m[1]);
     assert.equal(tiles.length, 8, "four figures on each card");
     assert.ok(tiles.every((t) => t.includes('class="ov-tlabel"') && t.includes('class="ov-tvalue"') && t.includes('class="ov-tnote"')));
     assert.deepEqual([...html.matchAll(/class="ov-tlabel">([^<]+)</g)].map((m) => m[1]), ["Last 4 complete weeks", "Against prior 4 weeks", "Largest mover", "Concentration", "Created", "Largest deal", "Top three", "Status today"]);
@@ -184,7 +184,7 @@ for (const { label, doc } of docs) {
     const [, pace] = cards(html);
     const p = creationPace(doc);
     assert.match(pace, /<h2>Creation pace<\/h2><span class="ov-sub">Opportunities created by month against modeled creation<\/span>/);
-    assert.equal([...pace.matchAll(/<div class="od-row cp/g)].length, p.rows.length + 1);
+    assert.equal([...pace.matchAll(/<(?:div|button)[^>]* class="od-row cp/g)].length, p.rows.length + 1);
     assert.ok(pace.includes("Modeled creation") && !/\b(Plan|Target)\b/.test(pace.replace(/<[^>]+>/g, " ")));
     assert.ok(pace.includes('<div class="ov-sub">Counts only. The plan models no creation dollars.</div>'));
     const first = p.rows[0];
@@ -241,3 +241,60 @@ for (const { label, doc } of docs) {
     }
   });
 }
+
+for (const { label, doc } of docs) {
+  test(`${label}: a month's pace row is a button that picks the month: Month grain, Created basis, the month selected`, () => {
+    const p = creationPace(doc);
+    const pace = cards(page(doc))[PACE];
+    const rows = [...pace.matchAll(/<button type="button" class="od-row cp[^"]*"[^>]*>/g)].map((m) => m[0]);
+    assert.equal(rows.length, p.rows.length);
+    rows.forEach((tag, i) => {
+      assert.match(tag, /data-action="pacemonth"/);
+      assert.ok(tag.includes(`data-value="${p.rows[i].key}"`));
+      assert.ok(tag.includes(`data-key="pacemonth:${p.rows[i].key}"`));
+      assert.match(tag, /aria-pressed="false"/);
+      assert.ok(unescape(tag).includes(`aria-label="${p.rows[i].aria}"`));
+    });
+    assert.ok(!/<button[^>]*class="od-row cp total/.test(pace), "the total row names no month");
+  });
+
+  test(`${label}: the picked month's row is pressed, and only on the Created basis`, () => {
+    const key = creationPace(doc).rows[2].key;
+    const pressed = (over) => [...cards(page(doc, over))[PACE].matchAll(/data-key="pacemonth:(\d+)" aria-pressed="true"/g)].map((m) => m[1]);
+    assert.deepEqual(pressed({ grain: "month", month: key }), [key]);
+    assert.deepEqual(pressed({ grain: "month", month: key, basis: "evaluation" }), []);
+    assert.deepEqual(pressed({ grain: "week" }), []);
+  });
+}
+
+for (const { label, doc } of docs) {
+  test(`${label}: a figure with a destination is a button that goes there; one without stays plain text`, () => {
+    const html = page(doc);
+    const [chart, , deals] = cards(html);
+    const tiles = (card) => [...card.matchAll(/<(?:button|div) [^>]*class="ov-tile"[^>]*>/g)].map((m) => m[0]);
+    const b = pipelineBuild(doc, {});
+    const concentration = b.tiles.find((t) => t.id === "concentration");
+    const bt = tiles(chart);
+    assert.equal(bt.length, 4);
+    const tag = bt[3];
+    if (concentration.act) {
+      assert.match(tag, /^<button type="button"/);
+      assert.ok(tag.includes(`data-action="deal" data-deal-id="${concentration.act.id}"`));
+      assert.match(tag, /aria-label="Concentration: [^"]+"/);
+    }
+    assert.ok(bt.slice(0, 3).every((t) => t.startsWith("<div")), "the other three are plain, the mover's reason is in the report");
+    const d = createdDeals(doc, {});
+    const dt = tiles(deals);
+    assert.equal(dt.length, 4);
+    assert.ok(dt[0].startsWith("<div"));
+    assert.ok(dt[1].includes(`data-action="deal" data-deal-id="${d.figures[1].act.id}"`));
+    assert.ok(dt[2].includes('data-action="topdeals"'));
+    assert.ok(dt[3].includes('data-action="opendeals"'));
+    assert.ok(dt.slice(1).every((t) => t.startsWith('<button type="button"') && /aria-label="[^"]+"/.test(t)));
+  });
+}
+
+test("a figure with no destination is the Overview's plain tile, byte for byte", async () => {
+  const { tile } = await import("./pipeline-build-view.js");
+  assert.ok(tile({ label: "A", value: "1", note: "n" }).startsWith('<div class="ov-tile">'));
+});
