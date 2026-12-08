@@ -3,7 +3,7 @@
 import { makeTable, amountCell, fmtDate, BAND_FIELD } from "./model.js";
 import { bandOf, filterRows, normalizeFilters, emptyFilters, slug } from "./deals-model.js";
 import { registryIndex } from "./registry-model.js";
-import { createdWeeks, money, SHOWN_WEEKS } from "./pipeline-build-model.js";
+import { createdWeeks, money, shownWeeks } from "./pipeline-build-model.js";
 
 const STATUS = { open: "Open", won: "Closed won", lost: "Closed lost", deleted: "Deleted" };
 const STATUS_ORDER = Object.values(STATUS);
@@ -26,9 +26,7 @@ const COLUMNS = [
 export function createdDeals(doc, { week = null, filters = emptyFilters() } = {}) {
   const { byId, deal } = registryIndex(doc);
   const all = createdWeeks(doc);
-  const done = all.filter((w) => w.complete).slice(-SHOWN_WEEKS);
-  const trailing = all.at(-1) && !all.at(-1).complete ? [all.at(-1)] : [];
-  const range = [...done, ...trailing];
+  const range = shownWeeks(all);
   const picked = range.find((w) => w.start.replaceAll("-", "") === week) ?? null;
   const weeks = picked ? [picked] : range;
 
@@ -66,9 +64,11 @@ export function createdDeals(doc, { week = null, filters = emptyFilters() } = {}
     noun: ["deal", "deals"],
     fields: [{ id: "segment", label: "Segment" }, { id: "source", label: "Source" }, { id: "status", label: "Status", order: STATUS_ORDER }, BAND_FIELD],
   });
+  const partial = range.filter((w) => !w.complete).length;
+  const plural = (n) => (n === 1 ? "week" : `${n} weeks`);
   const heading = picked
     ? `Week of ${fmtDate(picked.start)}${picked.complete ? "" : ` (${picked.days} days)`} · every outcome`
-    : `Last ${done.length} weeks${trailing.length ? " and a partial week" : ""} · every outcome`;
+    : `Last ${plural(range.filter((w) => w.complete).length)}${partial ? ` and ${partial === 1 ? "a partial week" : "two partial weeks"}` : ""} · every outcome`;
   return { heading, table, figures: figuresOf(filterRows(rows, normalizeFilters(table, filters))), week: picked ? picked.start.replaceAll("-", "") : null };
 }
 

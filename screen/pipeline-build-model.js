@@ -23,7 +23,7 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 export const money = (cents) => (Math.abs(cents) < 1e7 ? fmtThousands(cents) : fmtMillions(cents));
 export const signedMoney = (cents) => (Math.abs(cents) < 1e7 ? fmtSignedThousands(cents) : fmtSignedMillions(cents));
 const signedCount = (n) => (n === 0 ? "0" : `${n < 0 ? MINUS : "+"}${Math.abs(n)}`);
-const signedPct = (n) => `${n < 0 ? MINUS : "+"}${Math.abs(n)}%`;
+const signedPct = (n) => (n === 0 ? "0%" : `${n < 0 ? MINUS : "+"}${Math.abs(n)}%`); // a change that rounds to nothing takes no sign
 
 const DIMENSIONS = {
   sourcegroup: (lane) => valueLabel("source_group", lane.source_group),
@@ -71,12 +71,19 @@ function legendFor(weeks, stack, measure) {
   return { legend, home };
 }
 
+/** The weeks the card shows: the latest complete ones, the partial week after them, and the partial week before them where the history is short enough to reach it. */
+export function shownWeeks(all) {
+  const done = all.filter((w) => w.complete);
+  const kept = done.slice(-SHOWN_WEEKS);
+  const edge = (w, on) => (w && !w.complete && on ? [w] : []);
+  return [...edge(all[0], all.length > 1 && kept.length === done.length), ...kept, ...edge(all.at(-1), true)];
+}
+
 /** The Pipeline created card: columns, legend, average marks, figures and words. `week` is the compact start date of the selected column. */
 export function pipelineBuild(doc, { measure = "dollars", stack = "sourcegroup", week = null } = {}) {
   const all = createdWeeks(doc);
   const done = all.filter((w) => w.complete);
-  const trailing = all.at(-1) && !all.at(-1).complete ? [all.at(-1)] : [];
-  const shown = [...done.slice(-SHOWN_WEEKS), ...trailing];
+  const shown = shownWeeks(all);
   const of = (w) => (measure === "count" ? w.count : w.cents);
   const { legend, home } = legendFor(shown, stack, measure);
 
@@ -167,7 +174,7 @@ function tilesFor(done, stack, measure, home) {
   const deals = measure === "count";
   const first = {
     id: "last4",
-    label: "Last 4 complete weeks",
+    label: last.length === 1 ? "Last complete week" : `Last ${last.length} complete weeks`,
     value: deals ? plural(count(last), "deal", "deals") : money(cents(last)),
     note: deals ? money(cents(last)) : plural(count(last), "deal", "deals"),
     cents: cents(last),

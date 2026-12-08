@@ -189,3 +189,35 @@ test("the tallest column leaves room for its total, and a column's parts stack w
     p.forEach((x, i) => assert.ok(Math.abs(x.bottom - sum(p.slice(0, i).map((y) => y.height))) < 0.1));
   }
 });
+
+// short histories and near-zero changes (no shipped document has them)
+const head = (n) => ({ ...docs[0].doc, history: { ...docs[0].doc.history, weeks: docs[0].doc.history.weeks.slice(0, n) } });
+
+test("a short history keeps its leading partial week, muted, in the chart", () => {
+  const doc = head(4);
+  const first = doc.history.weeks[0];
+  assert.equal(first.days < 7, true, "the demo history opens on a partial week");
+  const b = pipelineBuild(doc, {});
+  assert.deepEqual([b.columns[0].start, b.columns[0].partial, b.columns[0].avg], [first.start, true, null]);
+  assert.equal(b.columns.length, 4);
+});
+
+test("fewer than four complete weeks: the first figure names how many it has", () => {
+  const b = pipelineBuild(head(4), {});
+  assert.equal(b.tiles.find((t) => t.id === "last4").label, "Last 3 complete weeks");
+  assert.equal(pipelineBuild(head(2), {}).tiles.find((t) => t.id === "last4").label, "Last complete week");
+});
+
+test("a change that rounds to zero percent carries no sign", () => {
+  const doc = structuredClone(head(10));
+  const done = doc.history.weeks.filter((w) => w.days === 7).slice(-8);
+  const b0 = pipelineBuild(doc, { measure: "count" });
+  // one deal fewer in the last four than the prior four, on a large base
+  const item = { ...done[0].deals.admissions[0] };
+  const pad = (w, n) => { w.deals.admissions = Array.from({ length: n }, () => item); w.admissions = n; };
+  done.forEach((w, i) => pad(w, i === 7 ? 249 : 250));
+  const against = pipelineBuild(doc, { measure: "count" }).tiles.find((t) => t.id === "against");
+  assert.equal(against.delta, "0%");
+  assert.match(against.value, /1 deals?$/);
+  assert.ok(b0);
+});
