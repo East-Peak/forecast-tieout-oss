@@ -9,6 +9,8 @@ import { laneView } from "./lane-model.js";
 import { laneFiguresHtml, laneRatesHtml, laneDealsHtml, sourceVolumeHtml, conversionHtml, cycleDealsHtml } from "./lane-volume-view.js";
 import { conversionBySource, conversionAssumption } from "./conversion-model.js";
 import { cycleDeals } from "./cycle-deals-model.js";
+import { outcomeDeals, evidenceLanes } from "./outcome-deals-model.js";
+import { outcomeCounts, outcomeTable, outcomeSection } from "./outcome-deals-view.js";
 
 const CAP = 100; // rows painted before "show all"
 
@@ -16,7 +18,7 @@ const CAP = 100; // rows painted before "show all"
  * What the open drawer remembers between renders: its table's sort and filters, the what-if, the open "how".
  * `page` and `chart` mirror the URL hash (screen.js sets them before each render); `menu` is the open filter menu.
  */
-export const ui = { table: {}, how: false, support: false, active: null, overall: null, small: false, unused: false, item: null, segment: null, page: null, chart: "monthly", records: null, month: null, menu: null, ov: null, from: null, dealOpener: null, laneDeals: null };
+export const ui = { table: {}, how: false, support: false, active: null, overall: null, small: false, unused: false, item: null, segment: null, page: null, chart: "monthly", records: null, month: null, menu: null, ov: null, from: null, dealOpener: null, laneDeals: null, outcome: null, outcomeAll: false };
 
 export const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -393,7 +395,7 @@ function renderItemDrawer(d) {
     const key = e.hasLost
       ? `<span><i class="sw won"></i>won</span><span><i class="sw lost"></i>lost</span><span><i class="sw open"></i>unresolved</span>`
       : `<span><i class="sw won"></i>won</span>`;
-    body = `<div class="small">${esc(e.window)}</div>
+    body = `${d.outcomes ? "" : `<div class="small">${esc(e.window)}</div>`}
       ${d.toggle ? renderToggle(d.toggle) : ""}${renderFirmness(d.firmness)}
       <div class="chart">
         <div class="key"><h3>By quarter created</h3>${key}</div>
@@ -409,7 +411,7 @@ function renderItemDrawer(d) {
             <div class="t"><b>${s.won} won</b>${e.hasLost ? ` · ${s.lost} lost · ${s.unresolved} unresolved` : ""}</div></div>`,
         )
         .join("")}</div>
-      ${renderTable(e.table)}${methodBlock(firmnessHow(d.firmness) + how)}`;
+      ${d.outcomes ? outcomeSection(d.outcomes) : renderTable(e.table)}${methodBlock(firmnessHow(d.firmness) + how)}`;
   } else {
     body = `${d.toggle ? renderToggle(d.toggle) : ""}${renderFirmness(d.firmness)}<div class="small">${esc(d.noRows)}.</div>${methodBlock(firmnessHow(d.firmness))}`;
   }
@@ -438,21 +440,21 @@ const sentences = (list) => list.map((n) => `<div class="small">${esc(n.charAt(0
 /** A single lane's win rate: its own figures, the groups it sits in, and its deals, in place of the estimate and the one-row source table. */
 function renderLane(d) {
   return `${head(d.title, `${d.crumb} · ${d.period.name}`)}${pageFilters(d.pageFilters)}${laneFiguresHtml(d.lane)}
-    ${d.rate?.resolution ? resolutionBar(d.rate.resolution, d.lane.caption) : ""}${laneRatesHtml(d.lane)}${laneDealsHtml(d.lane)}${methodBlock(sentences(d.method))}`;
+    ${d.rate?.resolution ? resolutionBar(d.rate.resolution, d.lane.caption, d.outcomes) : ""}${laneRatesHtml(d.lane)}${laneDealsHtml(d.lane)}${methodBlock(sentences(d.method))}`;
 }
 
 function renderFigures(d) {
   if (d.lane) return renderLane(d);
   const boxes = boxesHtml(d.boxes);
   return `${head(d.title, `${d.crumb} · ${d.period.name}`)}${pageFilters(d.pageFilters)}<div class="rates${d.boxes.length === 2 ? " two" : ""}">${boxes}</div>${scopeLine(d.scopeNotes)}${d.rate?.extremes ? extremesHtml(d.rate) : ""}
-    ${d.rate?.resolution ? resolutionBar(d.rate.resolution) : ""}${d.rate?.grid ? rateGridHtml(d.rate) : ""}${sentences(d.notes)}${d.lanes && !d.rate?.grid ? laneList(d.lanes) : ""}
+    ${d.rate?.resolution ? resolutionBar(d.rate.resolution, "", d.outcomes) : ""}${d.rate?.grid ? rateGridHtml(d.rate) : ""}${sentences(d.notes)}${d.lanes && !d.rate?.grid ? laneList(d.lanes) : ""}
     ${d.noDeals ? `<div class="small">No deals in window</div>` : ""}${d.conversion ? conversionHtml(d.conversion, "mql_to_opportunity") : ""}${assumptionLink(d.assumptionId)}${d.cycleDeals ? cycleDealsHtml(d.cycleDeals) : ""}${methodBlock(sentences(d.method))}`;
 }
 
-/** How the deals of the scope resolved: one bar of won, lost and unresolved (hatched), the counts under it. No list of those deals exists, so the parts are not controls. */
-const resolutionBar = (r, caption = "") => `<div class="resolve"><div class="lvhead"><h3>Deal outcomes</h3>${caption ? `<span class="small">${esc(caption)}</span>` : ""}</div>
+/** How the deals of the scope resolved: one bar of won, lost and unresolved (hatched), the counts under it. With `outcomes`, each count is a control that lists the deals it counted. */
+const resolutionBar = (r, caption = "", outcomes = null) => `<div class="resolve"><div class="lvhead"><h3>Deal outcomes</h3>${outcomes?.window || caption ? `<span class="small">${esc(outcomes?.window ?? caption)}</span>` : ""}</div>
   <div class="rbar" role="img" aria-label="${esc(r.parts.map((p) => `${p.label} ${p.count}`).join(", "))}">${r.parts.map((p) => `<i class="part ${p.key}" style="width:${p.share}%"></i>`).join("")}</div>
-  <div class="counts">${r.parts.map((p) => `<span><i class="swatch ${p.key}"></i>${esc(p.label)} <b>${p.count.toLocaleString("en-US")}</b></span>`).join("")}</div></div>`;
+  ${outcomes ? outcomeCounts(outcomes) : `<div class="counts">${r.parts.map((p) => `<span><i class="swatch ${p.key}"></i>${esc(p.label)} <b>${p.count.toLocaleString("en-US")}</b></span>`).join("")}</div>`}</div>${outcomes ? outcomeTable(outcomes) : ""}`;
 
 /** The sources a figure was added up from: each with its deals and its own value. */
 const laneList = (l) => `<div class="lanelist" role="table" aria-label="${esc(l.title)}"><div class="lh" role="row">${l.head.map((h, i) => `<span role="columnheader"${i ? ` class="r"` : ""}>${esc(h)}</span>`).join("")}</div>${l.rows.map((r) => `<div role="row">${r.map((c, i) => `<span role="cell"${i ? ` class="r"` : ""}>${esc(c)}</span>`).join("")}</div>`).join("")}</div>`;
@@ -476,9 +478,17 @@ function renderSeriesDrawer(d) {
     ${tabs}${d.records ? renderTable(d.records.table, "drawer") : ""}${methodBlock(sentences(d.method))}`;
 }
 
+const outcomesOf = (doc, lanes, counts) => outcomeDeals(doc, lanes, { selected: ui.outcome, all: ui.outcomeAll, counts });
+
+/** A win-rate evidence drawer's outcome counts open the registry's deals of the model lanes its evidence adds up. */
+function withOutcomes(doc, model) {
+  const ev = model?.hasEvidence && model.metric === "win_rate" && model.hasLost ? doc.evidence_by_item?.[model.evidenceId] : null;
+  return ev ? { ...model, outcomes: outcomesOf(doc, evidenceLanes(ev), model.counts) } : model;
+}
+
 /** The view model behind the open drawer, or null when the document has nothing for it. */
 export function drawerModel(doc, funnel, drawer, { row, stage, period, filters = {} }) {
-  if (drawer.kind === "item") return itemDrawer(doc, drawer.id, { active: ui.active });
+  if (drawer.kind === "item") return withOutcomes(doc, itemDrawer(doc, drawer.id, { active: ui.active }));
   if (drawer.kind === "series") {
     const known = { evidence: new Set([...Object.keys(doc.evidence_by_item ?? {}), ...Object.keys(doc.scenario_by_item ?? {})]) };
     return seriesDrawer(doc, funnel, row, stage, period, { mode: ui.chart, records: ui.records, filters }, known);
@@ -495,6 +505,7 @@ export function drawerModel(doc, funnel, drawer, { row, stage, period, filters =
     assumptionId: rates ? conversionAssumption(doc, row, filters) : null,
     cycleDeals: stage.id === "sales_cycle_median" ? cycleDeals(doc, doc.funnel, row, filters) : null,
     pageFilters: filterChips(filters).map((c) => c.label),
+    outcomes: rate?.resolution ? outcomesOf(doc, rate.resolution.lanes, rate.resolution) : null,
   };
 }
 

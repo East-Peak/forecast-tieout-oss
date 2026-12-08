@@ -37,6 +37,8 @@ const ACTIONS = {
   month: [ONWARD, "chooses the period the figures cover"],
   records: [ONWARD, "chooses which records the table lists"],
   lanedeals: [ONWARD, "chooses Open, Won or Lost deals"],
+  outcome: [ONWARD, "a lane's outcome count: lists the deals it counted"],
+  showoutcome: [ONWARD, "shows the rest of an outcome's deals"],
   scenario: [ONWARD, "a what-if that changes the figures"],
   sort: [ONWARD, "sorts a deal table"],
   filter: [ONWARD, "filters a deal table by status"],

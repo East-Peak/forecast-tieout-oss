@@ -29,7 +29,7 @@ export function resolution(funnel, scope) {
   const sum = (key) => lanes.reduce((n, l) => n + l[key], 0);
   const [won, lost, unresolved] = PARTS.map(([key]) => sum(key));
   const deals = won + lost + unresolved;
-  return { won, lost, unresolved, deals, parts: PARTS.map(([key, label]) => ({ key, label, count: sum(key), share: deals ? (sum(key) / deals) * 100 : 0 })).filter((p) => p.count > 0) };
+  return { won, lost, unresolved, deals, lanes: lanes.map((l) => l.lane), parts: PARTS.map(([key, label]) => ({ key, label, count: sum(key), share: deals ? (sum(key) / deals) * 100 : 0 })).filter((p) => p.count > 0) };
 }
 
 /** The stages whose drawers show lane figures: where each lane keeps its value, and which way is better. */

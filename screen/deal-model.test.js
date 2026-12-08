@@ -172,7 +172,7 @@ test("a lost deal shows the facts it has and no forecast", () => {
   assert.equal(v.forecast, null);
   assert.equal(v.fact, null);
   assert.ok(v.facts.every((f) => f.text));
-  assert.ok(v.method.length === 0);
+  assert.deepEqual(v.method, ["History is the recorded changes, not a business timeline: each row is dated by when it was recorded."]); // the registry's own basis, the only line
 });
 
 test("the method: the forecast's basis, this deal's basis, and the split of its dollars", () => {
@@ -182,7 +182,7 @@ test("the method: the forecast's basis, this deal's basis, and the split of its 
   assert.equal(m[0], `${doc.deal_forecast.basis.charAt(0).toUpperCase()}${doc.deal_forecast.basis.slice(1)}.`);
   assert.ok(m[1].includes(doc.deal_forecast.bases.cell.slice(1)));
   assert.equal(m[2], `Of the ${fmtDollars(o.expected_cents_fiscal_year)} expected this fiscal year, ${fmtDollars(o.expected_cents_current_spell_fiscal_year)} is from winning in its current attempt and ${fmtDollars(o.expected_cents_after_reopen_fiscal_year)} from being lost, reopened and won.`);
-  assert.equal(dealView(doc, doc.deals.closed_won[0].id).method.length, 0);
+  assert.equal(dealView(doc, doc.deals.closed_won[0].id).method.length, 1); // the registry's basis only
 });
 
 import { laneTarget, segmentTarget } from "./rate-grid-model.js";

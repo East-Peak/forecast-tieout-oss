@@ -497,6 +497,8 @@ const actions = {
     ui.table = openingTable(stage, period);
     ui.records = null;
     ui.laneDeals = null;
+    ui.outcome = null;
+    ui.outcomeAll = false;
     ui.how = false;
     ui.support = false;
     go({ cell: same ? null : { row, stage } });
@@ -509,6 +511,8 @@ const actions = {
     ui.table = openingTable(stage, period);
     ui.records = null;
     ui.laneDeals = null;
+    ui.outcome = null;
+    ui.outcomeAll = false;
     ui.how = false;
     ui.support = false;
     go({ ...openTarget(state, funnel, { row, hierarchy }, stage), deal: null });
@@ -555,6 +559,8 @@ const actions = {
     $app.querySelector("[data-month-row].sel")?.scrollIntoView({ block: "nearest" });
   },
   item(el) {
+    ui.outcome = null;
+    ui.outcomeAll = false;
     if (el.dataset.segment) ui.segment = el.dataset.segment; // from All segments: the owning segment's tab, where the input is edited
     ui.month = null;
     ui.item = el.dataset.itemId;
@@ -574,6 +580,17 @@ const actions = {
     ui.laneDeals = el.dataset.value;
     render();
     $app.querySelector(`[data-action="lanedeals"][data-value="${el.dataset.value}"]`)?.focus();
+  },
+  // the win-rate drawers' outcome counts: the chosen one's deals show below them; again, clears it
+  outcome(el) {
+    ui.outcome = ui.outcome === el.dataset.value ? null : el.dataset.value;
+    ui.outcomeAll = false;
+    render();
+    $app.querySelector(`[data-action="outcome"][data-value="${el.dataset.value}"]`)?.focus();
+  },
+  showoutcome() {
+    ui.outcomeAll = true;
+    render();
   },
   segment(el) {
     ui.segment = el.dataset.value;

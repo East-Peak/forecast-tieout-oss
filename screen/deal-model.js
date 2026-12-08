@@ -2,6 +2,8 @@
 import { fmtDollars, fmtDate, fmtMillions, fmtThousands, sourceName } from "./model.js";
 import { slug } from "./deals-model.js";
 import { laneTarget, segmentTarget } from "./rate-grid-model.js";
+import { registryDeal } from "./registry-model.js";
+import { historyView } from "./deal-history-model.js";
 
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const sum = (list) => list.reduce((a, b) => a + b, 0);
@@ -16,6 +18,7 @@ const defined = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v 
 const fromHistory = (r) => defined({ id: r.id, segment: r.segment, source: sourceName(r.source_lane), status: r.status, created: r.created, crmClose: r.close_date, amount: r.amount_cents });
 const fromEvidence = (r) => defined({ id: r.id, segment: r.source_lane.split(";")[0].split("=")[1], source: sourceName(r.source_lane), status: r.outcome, created: r.created, closed: r.closed, amount: r.amount_cents });
 const fromRecord = (r) => defined({ id: r.id, segment: r.segment, source: r.source, region: r.region, sourcing_rep: r.sourcing_rep, campaign: r.campaign, owner: r.owner, created: r.created, status: r.status, closed: r.closed, amount: r.amount_cents });
+const fromRegistry = (r) => defined({ id: r.id, segment: r.lane?.split(";")[0].split("=")[1], source: r.lane ? sourceName(r.lane) : undefined, status: r.status, created: r.created, crmClose: r.close_date, closed: r.closed_on ?? undefined, amount: r.amount_cents });
 const fromDeal = (kind) => (r) => defined({ ...r, kind, source: sourceName(r.source_lane), status: kind === "open" ? "open" : "won", crmClose: r.close_date, amount: r.amount_cents });
 
 const lookups = new WeakMap();
@@ -37,7 +40,13 @@ export function dealLookup(doc) {
   for (const r of doc.funnel?.records?.opportunities ?? []) add(fromRecord, r);
   for (const r of doc.deals.closed_won) add(fromDeal("won"), r);
   for (const r of doc.deals.open) add(fromDeal("open"), r);
-  const find = (key) => byKey.get(slug(key)) ?? null;
+  // the registry holds every deal of the as-of state, so a closed deal the collections above leave out still opens; it fills in under them
+  const find = (key) => {
+    const known = byKey.get(slug(key));
+    const registered = registryDeal(doc, key);
+    if (!registered) return known ?? null;
+    return { kind: "other", ...fromRegistry(registered), ...known };
+  };
   lookups.set(doc, find);
   return find;
 }
@@ -204,13 +213,20 @@ function factsOf(d) {
   ];
 }
 
-function methodOf(doc, d, forecast) {
-  if (!forecast) return [];
+/** The last sentence of the registry's own basis: what a history row is dated by. */
+const historyBasis = (doc) => {
+  const sentence = doc.deal_registry?.basis?.split(/\.\s+/).at(-1);
+  return sentence ? `${capital(sentence)}.` : null;
+};
+
+function methodOf(doc, d, forecast, history) {
+  const basis = history ? [historyBasis(doc)].filter(Boolean) : [];
+  if (!forecast) return basis;
   const f = doc.deal_forecast;
   const split = d.expected_cents_after_reopen_fiscal_year > 0
     ? `Of the ${fmtDollars(d.expected_cents_fiscal_year)} expected this fiscal year, ${fmtDollars(d.expected_cents_current_spell_fiscal_year)} is from winning in its current attempt and ${fmtDollars(d.expected_cents_after_reopen_fiscal_year)} from being lost, reopened and won.`
     : `All of the ${fmtDollars(d.expected_cents_fiscal_year)} expected this fiscal year is from winning in its current attempt.`;
-  return [`${capital(f.basis)}.`, `${capital(f.bases[forecast.row.basis])}.`, split];
+  return [`${capital(f.basis)}.`, `${capital(f.bases[forecast.row.basis])}.`, split, ...basis];
 }
 
 /** What the deal drawer shows for one deal, or `{ missing }` where the document has no such deal. */
@@ -225,6 +241,8 @@ export function dealView(doc, key) {
   const reconcile = reconcileOf(d);
   const boxes = d.kind === "open" ? openBoxes(doc, d, forecast, winLane) : d.kind === "won" ? wonBoxes(d, laneContext) : [{ label: "Amount", ...(num(d.amount) === null ? { text: "None", na: true } : { text: fmtDollars(d.amount) }), note: "" }];
   const passed = d.kind === "open" && d.crmClose < asOf;
+  const registered = registryDeal(doc, d.id);
+  const history = registered ? historyView(registered) : null;
   const chips = [[status], ...(d.kind === "open" ? [[d.stage]] : []), [d.segment, "segment"], [d.source, "lane"], [d.region]].filter(([c]) => c && c !== "Unknown");
   const segment = segmentTarget(doc.funnel, d.segment);
   const targets = { segment, lane: winLane };
@@ -242,6 +260,7 @@ export function dealView(doc, key) {
     forecast: forecast && { months: forecast.months, after: forecast.after, afterLine: forecast.afterLine },
     fact: passed ? `CRM close date ${fmtDate(d.crmClose, true)} has passed.` : null,
     facts: factsOf(d),
-    method: methodOf(doc, d, forecast),
+    history,
+    method: methodOf(doc, d, forecast, history),
   };
 }

@@ -1,5 +1,6 @@
 // The deal drawer, laid out. Every figure and sentence comes from deal-model.js.
 import { esc, figureBox, closeButton, methodBlock } from "./drawer.js";
+import { historySection } from "./deal-history-view.js";
 
 /** The segment goes to the Funnel on its row; the source and the win chance to the lane's win rate. */
 const toLane = (t, key) => `data-action="openlane" data-row="${esc(t.row)}" data-hierarchy="${esc(t.hierarchy)}" data-stage="win_rate" data-key="dchip:${key}"`;
@@ -80,6 +81,6 @@ export function dealDrawerHtml(v, from = null) {
   const head = `<div class="dhead"><div class="grow">${back}<h2 id="dtitle" class="mono">${esc(v.id)}</h2>${v.missing ? "" : chips(v.chips, v.chipLinks)}</div>${closeButton}</div>`;
   const body = v.missing
     ? `<div class="small">${esc(v.missing)}</div>`
-    : `${figures(v.boxes)}${v.span ? spanSection(v.span) : ""}${v.laneContext ? laneSection(v.laneContext) : ""}${v.reconcile ? reconcileSection(v.reconcile) : ""}${v.forecast ? chart(v.forecast) : ""}${v.fact ? `<div class="small dwarn">${esc(v.fact)}</div>` : ""}${record(v)}${methodBlock(v.method.map((t) => `<div class="small">${esc(t)}</div>`).join(""))}`;
+    : `${figures(v.boxes)}${v.span ? spanSection(v.span) : ""}${v.laneContext ? laneSection(v.laneContext) : ""}${v.reconcile ? reconcileSection(v.reconcile) : ""}${v.forecast ? chart(v.forecast) : ""}${v.fact ? `<div class="small dwarn">${esc(v.fact)}</div>` : ""}${record(v)}${v.history ? historySection(v.history) : ""}${methodBlock(v.method.map((t) => `<div class="small">${esc(t)}</div>`).join(""))}`;
   return `<aside class="drawer" role="dialog" aria-modal="false" aria-labelledby="dtitle">${head}${body}</aside>`;
 }

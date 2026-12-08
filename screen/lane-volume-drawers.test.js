@@ -131,7 +131,7 @@ test("the lane drawer: three figures, the outcomes bar with its cohort, the four
   assert.ok(model.lane);
   const text = visibleBlocks(html).join(" | ");
   assert.match(text, /Win rate \| 27\.4% \| 32 of 117 resolved \| modeled 30\.8% \| Modeled cycle \| 80 d \| Open today \| 13 \|/);
-  assert.match(text, /Deal outcomes \| 129 deals, 24 months/);
+  assert.match(text, /Deal outcomes \| Created Aug 1, 2023 to Jul 21, 2025 \| Won \| 32 \| Lost \| 85 \| Unresolved \| 12 \|/); // the cohort window, once, in the header; the counts are the controls
   assert.match(text, /Win rate: lane and parent groups/);
   assert.ok(!/Estimate|Sources in this row/.test(text), "the lane's old figures and one-row table are gone");
   const buttons = [...html.matchAll(/<button[^>]*data-action="openlane"[^>]*>/g)].map((m) => m[0]);

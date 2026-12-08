@@ -530,3 +530,35 @@ details.cfam[open] > summary::before { transform: rotate(45deg); top: 14px; }
 .dflags { display: flex; flex-wrap: wrap; gap: 8px; }
 .dflag { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px 5px 10px; border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--paper); font-size: var(--fs-label); line-height: var(--lh-label); color: var(--ink); }
 .dflag i { width: 8px; height: 8px; box-sizing: border-box; border: 2px solid var(--behind); border-radius: 50%; }
+
+/* deal drawer: recorded history. The step line is stretched over the plot; the marks are boxes placed by --x and --y so they stay round. */
+.dhist .hplot { display: flex; flex-direction: column; }
+.hplot { position: relative; height: 112px; border-bottom: 1px solid var(--line-strong); }
+.hplot .hinner { position: absolute; inset: 24px 10px 12px; }
+.hchart { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.hchart polyline { fill: none; stroke: var(--peak); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.hmark { position: absolute; box-sizing: border-box; width: 10px; height: 10px; margin: 0 0 -5px -5px; left: var(--x); bottom: var(--y); border: 2px solid var(--peak); border-radius: 50%; background: var(--peak); }
+.hmark.other { width: 8px; height: 8px; margin: 0 0 -4px -4px; background: var(--paper); }
+.hamt { position: absolute; left: var(--x); bottom: var(--y); transform: translate(0, -10px); white-space: nowrap; font: 600 var(--text-label) var(--sans); font-variant-numeric: tabular-nums; color: var(--ink); }
+.hamt.end { transform: translate(-100%, -10px); }
+.hx { display: flex; justify-content: space-between; font: 500 var(--text-caption) var(--sans); font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.dsec .key.hkey { margin-top: -4px; align-items: center; }
+.hkey span { display: inline-flex; align-items: center; gap: 6px; }
+.hk-line { width: 14px; height: 0; border-top: 2.5px solid var(--peak); }
+.hk-stage { width: 9px; height: 9px; border-radius: 50%; background: var(--peak); }
+.hk-other { box-sizing: border-box; width: 8px; height: 8px; border: 2px solid var(--peak); border-radius: 50%; background: var(--paper); }
+.hblock { display: flex; flex-direction: column; gap: 8px; }
+.hblock h4 { margin: 0; font: 500 var(--text-caption) var(--sans); font-variant-numeric: tabular-nums; color: var(--ink-3); }
+.hevents { display: flex; flex-wrap: wrap; gap: 8px; }
+.hevent { display: inline-flex; align-items: center; padding: 5px 12px; border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--paper); font: 400 var(--text-label) var(--sans); font-variant-numeric: tabular-nums; color: var(--ink); }
+.hrows { display: flex; flex-direction: column; }
+.hrow { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); font: 400 var(--text-label) var(--sans); font-variant-numeric: tabular-nums; }
+.hdate { color: var(--ink-2); }
+.hwhat { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.hwhat i { font-style: normal; color: var(--ink-2); }
+.hwhat b { font-weight: 600; }
+
+/* outcome counts: the three counts are buttons in the filter style, the pressed one marked; its deals follow below */
+.resolve .counts.seg button { display: inline-flex; align-items: center; gap: 5px; font: inherit; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.resolve .counts.seg button[aria-pressed="true"] { color: var(--ink); }
+.resolve .counts.seg button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }

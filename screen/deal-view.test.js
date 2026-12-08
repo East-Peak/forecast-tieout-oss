@@ -47,9 +47,11 @@ test("the head chips and a back link to the drawer it was opened from", () => {
   assert.ok(!html(passed.id).includes("dealback"));
 });
 
-test("a won deal has no chart and no method; the missing deal is one line", () => {
+test("a won deal has no forecast chart and its method is the registry's one line; the missing deal is one line", () => {
   const w = html(doc.deals.closed_won[0].id);
-  assert.ok(!w.includes("Expected close timing") && !w.includes("<details"));
+  assert.ok(!w.includes("Expected close timing"));
+  assert.equal([...w.matchAll(/<details/g)].length, 1);
+  assert.match(w, /each row is dated by when it was recorded/);
   const m = dealDrawerHtml(dealView(doc, "zzz"), null);
   assert.match(m, /Deal not found/);
   assert.ok(!m.includes("<details"));

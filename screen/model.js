@@ -1856,6 +1856,7 @@ export function itemDrawer(doc, itemId, { active = null } = {}) {
   const observed = toggle?.positions[0];
   return {
     itemId,
+    evidenceId: item.evidence_id ?? null,
     hasEvidence: !!ev,
     title: metricLabel(item.metric),
     subtitle: `${seg ?? "All segments"}${lane ? ` · ${lane}` : ""}`,
