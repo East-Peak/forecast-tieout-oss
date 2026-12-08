@@ -15,14 +15,14 @@ const page = (doc, over = {}) => {
   ui.table = {};
   return pipelineBuildHtml(doc);
 };
-const cards = (html) => [...html.matchAll(/<section class="ov-card[^"]*">[\s\S]*?<\/section>/g)].map((m) => m[0]).filter((c) => !c.startsWith('<section class="ov-card ov-filter">')); // the page filter is its own card, tested with its filter
+const cards = (html) => [...html.matchAll(/<section (?:id="[^"]*" )?class="ov-card[^"]*">[\s\S]*?<\/section>/g)].map((m) => m[0]).filter((c) => !c.startsWith('<section class="ov-card ov-filter">')); // the page filter is its own card, tested with its filter
 const [CHART, PACE, DEALS] = [0, 1, 2]; // the Build tab's three cards, top to bottom
 
 for (const { label, doc } of docs) {
   test(`${label}: two cards, the chart's first, in the Overview's card markup`, () => {
     const [chart, , deals] = cards(page(doc));
     assert.match(chart, /<h2>Pipeline created<\/h2><span class="ov-sub">Amount at creation, by week created<\/span>/);
-    assert.match(deals, /<h2>Created deals<\/h2><span class="ov-sub">Last 13 weeks and a partial week · every outcome<\/span>/);
+    assert.match(deals, /<h2 tabindex="-1">Created deals<\/h2><span class="ov-sub">Last 13 weeks and a partial week · every outcome<\/span>/);
   });
 
   test(`${label}: a column per week is a button with a tip and a label, the partial one muted`, () => {
@@ -190,7 +190,7 @@ for (const { label, doc } of docs) {
     const first = p.rows[0];
     assert.ok(pace.includes(`<b class="od-val">${first.created}</b><span class="od-diff ${first.tone === "neutral" ? "" : first.tone}">${first.diffText} · ${first.modeledText}</span>`));
     assert.ok(pace.includes(p.total.label));
-    assert.ok(html.indexOf("<h2>Pipeline created</h2>") < html.indexOf("<h2>Creation pace</h2>") && html.indexOf("<h2>Creation pace</h2>") < html.indexOf("<h2>Created deals</h2>"));
+    assert.ok(html.indexOf("<h2>Pipeline created</h2>") < html.indexOf("<h2>Creation pace</h2>") && html.indexOf("<h2>Creation pace</h2>") < html.indexOf("Created deals</h2>"));
   });
 
   test(`${label}: the Creation pace card is the same in both grains`, () => {
@@ -219,12 +219,25 @@ for (const { label, doc } of docs) {
     const [chart, , deals] = cards(html);
     assert.match(chart, /<h2>Pipeline reaching Evaluation<\/h2><span class="ov-sub">Amount at Evaluation, by week reached Evaluation<\/span>/);
     assert.ok(chart.includes("No plan models Evaluation."));
-    assert.match(deals, /<h2>Deals reaching Evaluation<\/h2>/);
+    assert.match(deals, /<h2 tabindex="-1">Deals reaching Evaluation<\/h2>/);
     assert.ok(deals.includes("Amount at Evaluation"));
     const b = pipelineBuild(doc, { basis: "evaluation" });
     assert.equal([...chart.matchAll(/<button type="button" class="vt-col/g)].length, b.columns.length);
     const pick = b.columns[3];
     const sel = cards(page(doc, { basis: "evaluation", week: pick.week }))[2];
     assert.equal([...sel.matchAll(/data-deal-row="/g)].length, Math.min(pick.count, 100));
+  });
+}
+
+for (const { label, doc } of docs) {
+  test(`${label}: the tables a click narrows are cards the page can pull to: an id, and a heading that takes focus`, () => {
+    const [, , deals] = cards(page(doc));
+    assert.match(deals, /^<section id="created-deals" class="ov-card pb-card">/);
+    assert.match(deals, /<h2 tabindex="-1">Created deals<\/h2>/);
+    assert.equal(page(doc).split('id="created-deals"').length, 2);
+    for (const tab of ["open", "closed"]) {
+      Object.assign(ui, { page: switchTab(emptyDeals(), tab), filters: {}, menu: null, fsearch: "", table: {} });
+      assert.match(dealsHtml(doc), /<div id="deals-table" class="panel sheet" tabindex="-1">/);
+    }
   });
 }

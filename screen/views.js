@@ -86,7 +86,7 @@ export function dealsHtml(doc) {
   const page = (body) => `<main class="page"><h1>Pipeline</h1>\n    ${tabs}\n    <div class="pb">${filterCard(doc)}${body}</div></main>`; // the page filter sits under the tabs on all three
   if (tab === "build") return page(pipelineBuildHtml(doc));
   const table = cellDrawer(doc, "Total", tab === "closed" ? "closed" : "forecast", { segmentColumn: true, filters: ui.filters ?? {} }).table;
-  return page(`<div class="panel sheet">${renderTable(table, "page")}</div>`);
+  return page(`<div id="deals-table" class="panel sheet" tabindex="-1">${renderTable(table, "page")}</div>`);
 }
 
 export function assumptionsHtml(doc) {

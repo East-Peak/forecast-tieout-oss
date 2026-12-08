@@ -17,8 +17,8 @@ const COLUMNS = [
   { key: "created", label: "Created" },
   { key: "segment", label: "Segment" },
   { key: "source", label: "Source" },
-  { key: "amount", label: "Amount at creation", align: "r" },
-  { key: "today", label: "Amount today", align: "r" },
+  { key: "amount", label: "Amount at creation", align: "r", sum: true },
+  { key: "today", label: "Amount today", align: "r", sum: true },
   { key: "status", label: "Status today" },
 ];
 
@@ -65,6 +65,7 @@ export function createdDeals(doc, { basis = "created", grain = "week", week = nu
     defaultSort: { key: "amount", dir: "desc" },
     filterField: "status",
     noun: ["deal", "deals"],
+    breakdown: (rows) => statusParts(rows).join(" · "),
     fields: [{ id: "status", label: "Status", order: STATUS_ORDER }, BAND_FIELD], // segment and source are the page filter's
   });
   const partial = range.filter((w) => !w.complete).length;
@@ -76,18 +77,24 @@ export function createdDeals(doc, { basis = "created", grain = "week", week = nu
   return { title: reached ? "Deals reaching Evaluation" : "Created deals", heading, table, figures, grain, noun: g.noun, week: picked && grain === "week" ? g.key(picked) : null, month: picked && grain === "month" ? g.key(picked) : null };
 }
 
+/** How the rows stand today, in the tile's words: open, won, lost, and deleted only when there are some. */
+function statusParts(rows) {
+  const count = (s) => rows.filter((r) => r.tags.status === s).length;
+  const deleted = count("Deleted");
+  return [`${count("Open")} open`, `${count("Closed won")} won`, `${count("Closed lost")} lost`, ...(deleted ? [`${deleted} deleted`] : [])];
+}
+
 /** Created, Largest deal, Top three and Status today, over the rows the filters leave. */
 function figuresOf(rows, reached) {
   const cents = rows.map((r) => r.cents ?? 0).sort((a, b) => b - a);
   const total = sum(cents);
   const [largest, top3] = [cents[0] ?? 0, sum(cents.slice(0, 3))];
   const share = (c) => `${total ? Math.round((c / total) * 100) : 0}% of dollars ${reached ? "at Evaluation" : "created"}`;
-  const count = (s) => rows.filter((r) => r.tags.status === s).length;
-  const deleted = count("Deleted");
+  const [open, ...rest] = statusParts(rows);
   return [
     { label: reached ? "Reached Evaluation" : "Created", value: plural(rows.length, "deal", "deals"), note: `${money(total)} at ${reached ? "Evaluation" : "creation"}`, cents: total },
     { label: "Largest deal", value: money(largest), note: share(largest), cents: largest },
     { label: "Top three", value: money(top3), note: share(top3), cents: top3 },
-    { label: "Status today", value: `${count("Open")} open`, note: [`${count("Closed won")} won`, `${count("Closed lost")} lost`, ...(deleted ? [`${deleted} deleted`] : [])].join(" · ") },
+    { label: "Status today", value: open, note: rest.join(" · ") },
   ];
 }

@@ -180,7 +180,7 @@ for (const { label, doc } of docs) {
 import { ui } from "./drawer.js";
 import { emptyDeals } from "./deals-model.js";
 
-const cardsOf = (html) => [...html.matchAll(/<section class="ov-card[^"]*">[\s\S]*?<\/section>/g)].map((m) => m[0]);
+const cardsOf = (html) => [...html.matchAll(/<section (?:id="[^"]*" )?class="ov-card[^"]*">[\s\S]*?<\/section>/g)].map((m) => m[0]);
 const build = (doc, filters = {}, menu = null) => {
   Object.assign(ui, { page: emptyDeals(), filters, menu, fsearch: "", table: {} });
   return dealsHtml(doc);

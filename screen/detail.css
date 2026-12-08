@@ -568,3 +568,5 @@ details.cfam[open] > summary::before { transform: rotate(45deg); top: 14px; }
 .resolve .counts.seg button { display: inline-flex; align-items: center; gap: 5px; font: inherit; font-variant-numeric: tabular-nums; color: var(--ink-2); }
 .resolve .counts.seg button[aria-pressed="true"] { color: var(--ink); }
 .resolve .counts.seg button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+/* the total row closing a page's deal table: a strong rule, medium weight, no fill */
+.deal.foot { border-top: 2px solid var(--ink); margin-top: 4px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--ink); }

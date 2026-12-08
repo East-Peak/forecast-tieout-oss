@@ -57,7 +57,7 @@ function paceCard(p) {
 function dealsCard(c) {
   const action = `build${c.noun}`;
   const clear = c.week || c.month ? `<button type="button" class="tool dashed" data-action="${action}" data-value="" data-key="${action}:clear">Clear ${c.noun}</button>` : "";
-  return `<section class="ov-card pb-card"><div class="ov-head"><h2>${esc(c.title)}</h2><span class="ov-sub">${esc(c.heading)}</span>${clear}</div>
+  return `<section id="created-deals" class="ov-card pb-card"><div class="ov-head"><h2 tabindex="-1">${esc(c.title)}</h2><span class="ov-sub">${esc(c.heading)}</span>${clear}</div>
     <div class="ov-tiles">${c.figures.map(tile).join("")}</div>${renderTable(c.table, "page")}</section>`;
 }
 

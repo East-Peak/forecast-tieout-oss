@@ -803,7 +803,7 @@ export function amountCell(v) {
 const days = (n) => ({ cell: { kind: "value", text: `${n} d` }, sort: n });
 
 /** A table the screen sorts and filters. `rows` hold display cells, a sort value per column, and filter tags. */
-export function makeTable({ columns, rows, defaultSort, filterField, allOption = true, defaultFilter = null, note = null, hasAmount = true, order = [], noun = ["deal", "deals"], summary = null, fields = null }) {
+export function makeTable({ columns, rows, defaultSort, filterField, allOption = true, defaultFilter = null, note = null, hasAmount = true, order = [], noun = ["deal", "deals"], summary = null, fields = null, breakdown = null }) {
   const hasExpected = rows.some((r) => r.expected !== undefined);
   const withExpected = (option, of) => {
     if (!hasExpected) return option;
@@ -826,6 +826,7 @@ export function makeTable({ columns, rows, defaultSort, filterField, allOption =
     barKey: hasExpected ? "expected" : null,
     noun,
     summary,
+    breakdown,
     fields: fields && fields.map((f) => fieldOf(f, rows)),
   };
 }
@@ -839,6 +840,21 @@ function fieldOf({ id, label, order = [], byValue = false, labelOf = String, all
 }
 
 const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * The total row under a page's deal table: how many rows it has, and the sum of each column marked `sum` (an unpriced row
+ * adds nothing). Over every row the filters leave, not just the ones painted. `breakdown` words the status column.
+ */
+function footOf(table, rows) {
+  const sums = Object.fromEntries(table.columns.filter((c) => c.sum).map((c) => [c.key, sum(rows.map((r) => r.sort[c.key] ?? 0))]));
+  const status = table.breakdown?.(rows);
+  return {
+    label: `${rows.length} ${table.noun[rows.length === 1 ? 0 : 1]}`,
+    sums,
+    text: Object.fromEntries(Object.entries(sums).map(([key, cents]) => [key, fmtDollars(cents)])),
+    ...(status ? { status } : {}),
+  };
+}
 
 /** The rows to show: filtered, sorted (rows with no value always last, ties in document order), capped. */
 export function arrangeTable(table, { sortKey, dir, filter, filters, limit } = {}) {
@@ -885,6 +901,7 @@ export function arrangeTable(table, { sortKey, dir, filter, filters, limit } = {
     filterOptions: table.filterOptions,
     bar: table.fields ? filterBar(table, filters ?? {}) : null,
     note: table.note,
+    foot: rows.length ? footOf(table, rows) : null,
     total: {
       count: rows.length,
       cents,
@@ -965,7 +982,7 @@ function closedTable(doc, name, { segmentColumn = false, sources = null, segment
     });
   });
   return makeTable({
-    columns: wideColumns([COL.id, COL.source, COL.created, COL.closed, COL.cycle, { ...COL.amount, label: "Bookings" }], segmentColumn),
+    columns: wideColumns([COL.id, COL.source, COL.created, COL.closed, COL.cycle, { ...COL.amount, label: "Bookings", sum: true }], segmentColumn),
     rows,
     defaultSort: { key: "closed", dir: "desc" },
     filterField: "source",
@@ -1032,7 +1049,7 @@ function openTable(doc, name, { segmentColumn = false, sources = null, segments 
       return { ...row, expected: d.expected_cents_fiscal_year };
     });
   return makeTable({
-    columns: wideColumns([COL.id, COL.source, COL.stage, COL.age, COL.amount, { key: "prob", label: "FY win chance", align: "r", hint: basis, wide: true }, { key: "expected", label: "Forecast", align: "r" }], segmentColumn),
+    columns: wideColumns([COL.id, COL.source, COL.stage, COL.age, { ...COL.amount, sum: true }, { key: "prob", label: "FY win chance", align: "r", hint: basis, wide: true }, { key: "expected", label: "Forecast", align: "r", sum: true }], segmentColumn),
     rows,
     defaultSort: { key: "expected", dir: "desc" },
     filterField: "stage",

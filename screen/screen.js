@@ -9,7 +9,7 @@ import { openTarget } from "./rate-grid-model.js";
 import { dimensionName, moveDimension, nudge, orderText, removeDim, addDim, addChoices, expandAll, expandLabel, expandedChips } from "./pivot-model.js";
 import { applyOrder, moveSibling, nudgeSibling, moveText, siblingsOf, promoteOf, normalizeOrder } from "./lane-order.js";
 import { installTips } from "./tip.js";
-import { decodeRoute, encodeRoute, changesView } from "./route.js";
+import { decodeRoute, encodeRoute, changesView, pullsTo } from "./route.js";
 import { overviewHtml, overviewDrawerHtml } from "./overview-view.js";
 import { drawerFor } from "./overview-model.js";
 import { closesDrawer, opensDealRow, INTERACTIVE } from "./dismiss.js";
@@ -277,7 +277,17 @@ function go(change, { replace = false, keepMenu = false, entry = null } = {}) {
   const hash = encodeRoute(state, funnel);
   history[replace ? "replaceState" : "pushState"](entry, "", hash ? `#${hash}` : location.pathname + location.search);
   render();
-  if (changesView(left, state)) window.scrollTo(0, 0);
+  return land(left);
+}
+
+/** After a draw: pull the reader to the table their click narrowed, else to the top of a new page. True where pulled. */
+function land(left) {
+  const card = document.getElementById(pullsTo(left, state));
+  if (card) {
+    card.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    (card.querySelector("h2") ?? card).focus({ preventScroll: true });
+  } else if (changesView(left, state)) window.scrollTo(0, 0);
+  return !!card;
 }
 
 function closeDrawer() {
@@ -405,8 +415,7 @@ function pickPeriod(el, field) {
   const was = state.deals[field];
   const value = el.dataset.value && el.dataset.value !== was ? el.dataset.value : null;
   ui.table = { ...ui.table, all: false };
-  go({ deals: { ...state.deals, [field]: value } });
-  $app.querySelector(`[data-key="build${field}:${value ?? was}"]`)?.focus();
+  if (!go({ deals: { ...state.deals, [field]: value } })) $app.querySelector(`[data-key="build${field}:${value ?? was}"]`)?.focus();
 }
 
 const actions = {
@@ -945,7 +954,7 @@ window.addEventListener("popstate", (event) => {
   ui.menu = null;
   ui.fsearch = "";
   render();
-  if (changesView(left, state)) window.scrollTo(0, 0); // a link to another page, or Back to one, starts at its top
+  land(left); // a link to another page, or Back to one, starts at its top, or at the table it narrows
 });
 
 // ---- start --------------------------------------------------------------------------------------
@@ -961,6 +970,7 @@ try {
   state = decodeRoute(location.hash, funnel);
   startTable();
   render();
+  land(null); // an address that carries a selection opens on its table
 } catch (err) {
   failed = loaded.error ?? "Data unavailable. Reload to try again.";
   renderFailure();

@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { decodeRoute, encodeRoute, changesView } from "./route.js";
+import { decodeRoute, encodeRoute, changesView, pullsTo } from "./route.js";
+import { emptyDeals, emptyFilters } from "./deals-model.js";
 import { decodeHash, encodeHash } from "./funnel-model.js";
 
 const funnel = JSON.parse(readFileSync(new URL("./data/demand_limited_1.json", import.meta.url))).funnel;
@@ -169,4 +170,35 @@ test("an open flow drawer is the word pair drill-<figure> on the Funnel, round t
   assert.equal(decodeRoute("#drill-won-deal-006sy0000000001", funnel).deal, "006sy0000000001", "a deal opened over the drawer keeps both");
   assert.equal(decodeRoute("#drill-stageproposallost-basis-closed", funnel).basis, "closed", "the word before another word stops at it");
   assert.equal(encodeRoute({ ...decodeRoute("#drill-won", funnel), view: "deals" }, funnel).includes("drill"), false, "no other page carries it");
+});
+
+test("a new week or month on the Build tab pulls the reader to the Created deals card; clearing it, or any other change, does not", () => {
+  const at = (hash) => decodeRoute(hash, funnel);
+  const rest = at("#deals");
+  const wk = (d) => ({ ...rest, deals: { ...rest.deals, ...d } });
+  assert.equal(pullsTo(rest, wk({ week: "20250630" })), "created-deals");
+  assert.equal(pullsTo(wk({ week: "20250630" }), wk({ week: "20250623" })), "created-deals", "another week");
+  assert.equal(pullsTo(wk({ grain: "month" }), wk({ grain: "month", month: "202506" })), "created-deals", "a month");
+  assert.equal(pullsTo(wk({ week: "20250630" }), rest), null, "Clear week");
+  assert.equal(pullsTo(wk({ week: "20250630" }), wk({ week: "20250630", measure: "count" })), null, "the same week under another measure");
+  assert.equal(pullsTo(wk({ week: "20250630" }), wk({ week: "20250630", filters: { ...rest.deals.filters, status: ["open"] } })), null, "the table's own filter");
+  assert.equal(pullsTo(wk({ week: "20250630" }), wk({ week: "20250630", sort: { key: "today", dir: "asc" } })), null, "the table's own sort");
+  assert.equal(pullsTo(rest, { ...rest, filters: { segment: ["smb"] } }), null, "the page filter");
+  assert.equal(pullsTo(wk({ week: "20250630" }), { ...wk({ week: "20250630" }), cell: null, period: "q2" }), null);
+});
+
+test("a link or a first draw that carries a selection lands on its table; one that carries none starts at the top", () => {
+  const at = (hash) => decodeRoute(hash, funnel);
+  const week = encodeRoute({ ...at("#deals"), deals: { ...at("#deals").deals, week: "20250630" } }, funnel);
+  assert.equal(pullsTo(null, at(`#${week}`)), "created-deals", "a deep link to a week");
+  assert.equal(pullsTo(at(""), at(`#${week}`)), "created-deals", "from another page");
+  assert.equal(pullsTo(null, at("#deals")), null, "a first draw with nothing selected");
+  assert.equal(pullsTo(at(""), at("#deals")), null);
+  const stage = encodeRoute({ ...at("#deals"), view: "deals", deals: { ...emptyDeals(), tab: "open", filters: { ...emptyFilters(), stage: ["evaluation"] } } }, funnel);
+  assert.equal(pullsTo(at("#funnel"), at(`#${stage}`)), "deals-table", "the Funnel's stage link into the Open table");
+  assert.equal(pullsTo(null, at(`#${stage}`)), "deals-table");
+  assert.equal(pullsTo(at("#funnel"), at("#deals-closed")), null, "a link that narrows nothing");
+  assert.equal(pullsTo(at("#deals-open-find-0062"), at("#deals-open-find-0063")), null, "typing in the table's search");
+  assert.equal(pullsTo(at("#deals-open-find-0062"), at("#deals-closed-find-0062")), null, "a tab switch keeps its filters and stays put");
+  assert.equal(pullsTo(at("#funnel"), at("#assumptions")), null);
 });

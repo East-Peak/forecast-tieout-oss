@@ -259,3 +259,6 @@ button.od-row:hover, button.od-row:focus-visible { background: var(--hover); }
 .ov-spark-ends { display: flex; justify-content: space-between; font-size: var(--fs-caption); line-height: var(--lh-caption); color: var(--ink-3); }
 .ov-head a.tool { display: inline-flex; align-items: center; margin-left: auto; text-decoration: none; }
 @container ov (max-width: 820px) { .ov-created-body { grid-template-columns: minmax(0, 1fr); } }
+/* a table a click narrows is pulled to just under the sticky top bar */
+#created-deals, #deals-table { scroll-margin-top: 68px; }
+#deals-table:focus, #created-deals h2:focus { outline: none; }
