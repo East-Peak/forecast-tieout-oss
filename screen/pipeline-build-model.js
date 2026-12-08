@@ -3,7 +3,8 @@
 import { fmtThousands, fmtMillions, fmtSignedThousands, fmtSignedMillions, fmtDate } from "./model.js";
 import { toneOf } from "./vintage-model.js";
 import { registryIndex } from "./registry-model.js";
-import { valueLabel } from "./filter-model.js";
+import { valueLabel, FILTER_DIMS } from "./filter-model.js";
+import { subjectOf } from "./overview-filter-model.js";
 import { slug } from "./deals-model.js";
 
 export const NO_LANE = "No lane recorded";
@@ -108,6 +109,21 @@ function evaluationPeriods(doc, grain) {
   return spans.map((s) => ({ ...s, count: s.items.length, cents: sum(s.items.map((i) => i.cents ?? 0)), unpriced: s.items.filter((i) => i.cents === null).length }));
 }
 
+/**
+ * The periods with only the deals the page filter keeps: a deal stays when its lane at creation matches, in every filtered
+ * dimension, one of that dimension's values (values are OR, dimensions AND). Each period's figures are recomputed from what stays.
+ * A deal with no lane matches no value, so it is in the unfiltered view only.
+ */
+export function filterPeriods(periods, filters = {}) {
+  const dims = FILTER_DIMS.filter((d) => filters[d]?.length);
+  if (!dims.length) return periods;
+  const keeps = (i) => i.lane && dims.every((d) => filters[d].includes(i.lane[d]));
+  return periods.map((p) => {
+    const items = p.items.filter(keeps);
+    return { ...p, items, count: items.length, cents: sum(items.map((i) => i.cents ?? 0)), unpriced: items.filter((i) => i.cents === null).length };
+  });
+}
+
 /** The periods a chart shows: the latest complete ones, the partial one after them, and the partial one before them where the history is short enough to reach it. */
 export function shownPeriods(all, grain) {
   const done = all.filter((p) => p.complete);
@@ -133,10 +149,10 @@ function legendFor(weeks, stack, measure) {
 }
 
 /** The Pipeline created card: columns, legend, average marks, figures and words. `week` (compact start date) or `month` (YYYYMM) is the selected column. */
-export function pipelineBuild(doc, { measure = "dollars", stack = "sourcegroup", basis = "created", grain = "week", week = null, month = null } = {}) {
+export function pipelineBuild(doc, { measure = "dollars", stack = "sourcegroup", basis = "created", grain = "week", week = null, month = null, filters = {} } = {}) {
   const g = GRAINS[grain];
   const reached = basis === "evaluation";
-  const all = createdPeriods(doc, grain, basis);
+  const all = filterPeriods(createdPeriods(doc, grain, basis), filters);
   const { done, shown } = shownPeriods(all, grain);
   const pick = grain === "month" ? month : week;
   const of = (w) => (measure === "count" ? w.count : w.cents);
@@ -206,7 +222,7 @@ export function pipelineBuild(doc, { measure = "dollars", stack = "sourcegroup",
 
   return {
     title: reached ? "Pipeline reaching Evaluation" : "Pipeline created",
-    sub: reached ? `Amount at Evaluation, by ${g.noun} reached Evaluation` : `Amount at creation, by ${g.noun} created`,
+    sub: [reached ? `Amount at Evaluation, by ${g.noun} reached Evaluation` : `Amount at creation, by ${g.noun} created`, subjectOf(filters)].filter(Boolean).join(" · "),
     basis,
     measure,
     stack,

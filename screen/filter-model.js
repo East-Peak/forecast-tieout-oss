@@ -108,6 +108,18 @@ export function readFilter(funnel, tokens, i) {
   return { filters: normalizeFilters(funnel, out), used };
 }
 
+/** An old link's segment and source table words (slugs of the values the table showed) as page filters, joined to the ones already there. */
+export function liftTableWords(funnel, filters, words) {
+  const out = { ...filters };
+  for (const dim of ["segment", "source"]) {
+    const wanted = new Set(words[dim] ?? []);
+    if (!wanted.size) continue;
+    const named = dimensionValues(funnel, dim).filter((v) => wanted.has(slug(v)) || wanted.has(slug(valueLabel(dim, v))));
+    out[dim] = [...new Set([...(out[dim] ?? []), ...named])];
+  }
+  return normalizeFilters(funnel, out);
+}
+
 // ---- the selection as sets --------------------------------------------------------------------------------------
 
 // A population is the segments and sources it stands for, and the dimensions it was named by (a set each, or none):

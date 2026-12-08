@@ -4,7 +4,7 @@ import { slug, emptyDeals, encodeDeals, readDealsToken, finishDeals, DEAL_WORDS 
 import { normalizeOrder } from "./lane-order.js";
 import { periodValues, periodWord, readPeriodWord, resolvePeriod, hierarchyView } from "./period-model.js";
 import { ORDERS, DEFAULT_DIMS, dimsWords, readDims, hierarchyOf } from "./orders.js";
-import { filterWords, readFilter, normalizeFilters, shownRows, NOTHING_MATCHES } from "./filter-model.js";
+import { filterWords, readFilter, liftTableWords, normalizeFilters, shownRows, NOTHING_MATCHES } from "./filter-model.js";
 
 export { slug };
 
@@ -420,7 +420,12 @@ export function decodeHash(hash, funnel) {
       if (used > 0) i += used;
     }
   }
+  const tableWords = { segment: state.deals.filters.segment, source: state.deals.filters.source };
   state.deals = finishDeals(state.deals);
+  if (state.deals.tab === "build") { // an older link's table words are the page filter now
+    state.filters = liftTableWords(funnel, state.filters, tableWords);
+    state.deals = { ...state.deals, filters: { ...state.deals.filters, segment: [], source: [] } };
+  }
   const byId = new Map(rowList.map((r) => [r.id, r]));
   const shown = shownRows(funnel, hierarchy, dims.length, state.filters);
   const visible = new Set(shown.map((r) => r.id));

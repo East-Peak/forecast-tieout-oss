@@ -14,7 +14,7 @@ const orList = (values) => (values.length < 2 ? values.join("") : `${values.slic
 const suffixed = (dim, v) => (dim === "segment" || v === "Unknown" ? valueLabel(dim, v) : `${valueLabel(dim, v)}-sourced`);
 
 /** What the selection is called in a headline: "Enterprise", "Marketing-sourced", "Sourced from Paid or Events". */
-function subjectOf(filters) {
+export function subjectOf(filters) {
   return FILTER_DIMS.filter((d) => filters[d])
     .map((dim) => {
       const values = filters[dim];

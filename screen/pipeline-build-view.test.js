@@ -15,7 +15,7 @@ const page = (doc, over = {}) => {
   ui.table = {};
   return pipelineBuildHtml(doc);
 };
-const cards = (html) => [...html.matchAll(/<section class="ov-card[^"]*">[\s\S]*?<\/section>/g)].map((m) => m[0]);
+const cards = (html) => [...html.matchAll(/<section class="ov-card[^"]*">[\s\S]*?<\/section>/g)].map((m) => m[0]).filter((c) => !c.startsWith('<section class="ov-card ov-filter">')); // the page filter is its own card, tested with its filter
 const [CHART, PACE, DEALS] = [0, 1, 2]; // the Build tab's three cards, top to bottom
 
 for (const { label, doc } of docs) {
@@ -97,7 +97,7 @@ for (const { label, doc } of docs) {
   test(`${label}: the deals table has the Open tab's filter bar and sortable headers, and caps its rows`, () => {
     const deals = cards(page(doc))[DEALS];
     assert.match(deals, /<div class="fbar">/);
-    for (const f of ["Segment", "Source", "Status", "Amount"]) assert.ok(deals.includes(`data-field="${f.toLowerCase() === "amount" ? "band" : f.toLowerCase()}"`), f);
+    for (const f of ["Status", "Amount"]) assert.ok(deals.includes(`data-field="${f.toLowerCase() === "amount" ? "band" : f.toLowerCase()}"`), f);
     const heads = [...deals.matchAll(/<button type="button" class="th[^"]*" data-action="sort"[^>]*>([^<]+)<\/button>/g)].map((m) => m[1].replace(/ [↑↓]$/, ""));
     assert.deepEqual(heads, ["Opportunity", "Created", "Segment", "Source", "Amount at creation", "Amount today", "Status today"]);
     const total = createdDeals(doc, {}).table.rows.length;

@@ -61,9 +61,12 @@ test("the Pipeline page opens on Build; its links, and every older one, keep the
   assert.deepEqual(["#deals", "#deals-lanes-enterprise", "#deals-build"].map(tab), ["build", "build", "build"]);
   assert.deepEqual(["#deals-open", "#deals-segment-smb", "#deals-stage-proposal", "#deals-find-0062", "#deals-open-find-0062-stage-proposal"].map(tab), Array(5).fill("open"));
   assert.deepEqual(["#deals-won", "#deals-closed-202502", "#deals-won-sort-closed-desc"].map(tab), Array(3).fill("closed"));
-  for (const hash of ["deals", "deals-open", "deals-won", "deals-build-measure-count-stack-source-week-20250630-segment-smb", "deals-segment-smb-sort-age-desc", "deals-build-segment-smb"]) {
+  for (const hash of ["deals", "deals-open", "deals-won", "deals-build-measure-count-stack-source-week-20250630-filter-segment-smb", "deals-segment-smb-sort-age-desc", "deals-filter-segment-smb"]) {
     assert.equal(encodeRoute(decodeRoute(`#${hash}`, funnel), funnel), hash, hash);
   }
+  // an older Build link's segment word is the page filter now, and says so when written again
+  assert.equal(encodeRoute(decodeRoute("#deals-build-segment-smb", funnel), funnel), "deals-filter-segment-smb");
+  assert.equal(encodeRoute(decodeRoute("#deals-build-measure-count-stack-source-week-20250630-segment-smb", funnel), funnel), "deals-build-measure-count-stack-source-week-20250630-filter-segment-smb");
   assert.equal(encodeRoute(decodeRoute("#deals-measure-count", funnel), funnel), "deals-build-measure-count");
 });
 
@@ -84,7 +87,7 @@ test("the Overview carries the filter in the same words the Funnel uses, so a li
 });
 
 test("Month grain links round-trip, and a month word alone opens Build in months", () => {
-  for (const hash of ["deals-build-grain-month", "deals-build-measure-count-grain-month-month-202504", "deals-build-grain-month-month-202504-segment-smb"]) {
+  for (const hash of ["deals-build-grain-month", "deals-build-measure-count-grain-month-month-202504", "deals-build-grain-month-month-202504-filter-segment-smb"]) {
     assert.equal(encodeRoute(decodeRoute(`#${hash}`, funnel), funnel), hash, hash);
   }
   assert.equal(encodeRoute(decodeRoute("#deals-month-202504", funnel), funnel), "deals-build-grain-month-month-202504");

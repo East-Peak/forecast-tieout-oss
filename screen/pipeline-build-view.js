@@ -4,6 +4,7 @@ import { pipelineBuild } from "./pipeline-build-model.js";
 import { createdDeals } from "./created-deals-model.js";
 import { creationPace } from "./creation-pace-model.js";
 import { trackHtml } from "./overview-drawers-view.js";
+import { filterBarHtml } from "./filter-bar-view.js";
 import { esc, ui, renderTable, methodBlock } from "./drawer.js";
 
 const pct = (n) => `${Number(n.toFixed(2))}%`;
@@ -42,6 +43,7 @@ const tone = (t) => (t === "behind" || t === "ahead" ? t : "");
 
 /** Creation pace: a row per month, created against its modeled creation (the tick), and the complete months in one line. */
 function paceCard(p) {
+  if (p.none) return `<section class="ov-card pb-card"><div class="ov-head"><h2>${esc(p.title)}</h2><span class="ov-sub">${esc(p.sub)}</span></div><div class="ov-sub">${esc(p.none)}</div></section>`;
   const diff = (r) => `<span class="od-diff ${tone(r.tone)}">${esc([r.diffText, r.modeledText].filter(Boolean).join(" · "))}</span>`;
   const row = (r) => `<div class="od-row cp${r.partial ? " muted" : ""}" role="group" aria-label="${esc(r.aria)}" data-tip="${esc(r.tip)}"><span class="od-name">${esc(r.label)}</span>${trackHtml(r.pct, r.planPct, r.partial ? "fc" : "peak")}<b class="od-val">${r.created}</b>${diff(r)}</div>`;
   const total = `<div class="od-row cp total" role="group" aria-label="${esc(`${p.total.label}: ${p.total.created} created, ${p.total.modeledText}`)}"><span class="od-name">${esc(p.total.label)}</span><span></span><b class="od-val">${p.total.created}</b>${diff(p.total)}</div>`;
@@ -59,11 +61,15 @@ function dealsCard(c) {
     <div class="ov-tiles">${c.figures.map(tile).join("")}</div>${renderTable(c.table, "page")}</section>`;
 }
 
-/** The Build tab's three cards (Pipeline created, Creation pace, Created deals), for the state in `ui.page`. */
+/** The page filter, in a card of its own (the Overview's bar, the same words): what every card below is computed from. */
+const filterCard = (doc) => !doc.funnel ? "" : `<section class="ov-card ov-filter">${filterBarHtml({ funnel: doc.funnel, filters: ui.filters ?? {}, menu: ui.menu, search: ui.fsearch })}</section>`;
+
+/** The Build tab's cards (the page filter, Pipeline created, Creation pace, Created deals), for the state in `ui.page` and the filter in `ui.filters`. */
 export function pipelineBuildHtml(doc) {
   const { measure, stack, basis, grain, week, month, filters } = ui.page;
-  const chart = pipelineBuild(doc, { measure, stack, basis, grain, week, month });
-  const deals = createdDeals(doc, { basis, grain, week, month, filters });
-  const pace = creationPace(doc);
-  return `<div class="pb">${chartCard(chart)}${pace ? paceCard(pace) : ""}${dealsCard(deals)}</div>`;
+  const selection = ui.filters ?? {};
+  const chart = pipelineBuild(doc, { measure, stack, basis, grain, week, month, filters: selection });
+  const deals = createdDeals(doc, { basis, grain, week, month, filters, selection });
+  const pace = creationPace(doc, selection);
+  return `<div class="pb">${filterCard(doc)}${chartCard(chart)}${pace ? paceCard(pace) : ""}${dealsCard(deals)}</div>`;
 }

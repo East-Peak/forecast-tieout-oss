@@ -853,7 +853,7 @@ test("the rows part of the hash comes last, so a deals filter after it cannot be
   assert.ok(hash.endsWith("rows-source-segment"), hash);
   const back = decodeHash(hash, real);
   assert.deepEqual(back.dims, ["source", "segment"]);
-  assert.deepEqual(back.deals.filters.segment, ["smb"]);
+  assert.deepEqual(back.filters.segment, ["SMB"]); // on Build, a segment table word is the page filter now
 });
 
 test("splitting the next level opens the shallowest closed lanes, in any order", () => {

@@ -3,7 +3,7 @@
 import { makeTable, amountCell, fmtDate, BAND_FIELD } from "./model.js";
 import { bandOf, filterRows, normalizeFilters, emptyFilters, slug } from "./deals-model.js";
 import { registryIndex } from "./registry-model.js";
-import { createdPeriods, shownPeriods, GRAINS, money } from "./pipeline-build-model.js";
+import { createdPeriods, filterPeriods, shownPeriods, GRAINS, money } from "./pipeline-build-model.js";
 
 const STATUS = { open: "Open", won: "Closed won", lost: "Closed lost", deleted: "Deleted" };
 const STATUS_ORDER = Object.values(STATUS);
@@ -23,11 +23,11 @@ const COLUMNS = [
 ];
 
 /** The deals created in the selected week (its compact start date) or month (YYYYMM), else in the periods the chart shows; the filters only shape the figures. */
-export function createdDeals(doc, { basis = "created", grain = "week", week = null, month = null, filters = emptyFilters() } = {}) {
+export function createdDeals(doc, { basis = "created", grain = "week", week = null, month = null, filters = emptyFilters(), selection = {} } = {}) {
   const reached = basis === "evaluation";
   const { byId, deal } = registryIndex(doc);
   const g = GRAINS[grain];
-  const { done: complete, trailing, shown: range } = shownPeriods(createdPeriods(doc, grain, basis), grain);
+  const { done: complete, trailing, shown: range } = shownPeriods(filterPeriods(createdPeriods(doc, grain, basis), selection), grain);
   const done = complete.slice(-g.shown);
   const key = grain === "month" ? month : week;
   const picked = range.find((w) => g.key(w) === key) ?? null;
@@ -65,7 +65,7 @@ export function createdDeals(doc, { basis = "created", grain = "week", week = nu
     defaultSort: { key: "amount", dir: "desc" },
     filterField: "status",
     noun: ["deal", "deals"],
-    fields: [{ id: "segment", label: "Segment" }, { id: "source", label: "Source" }, { id: "status", label: "Status", order: STATUS_ORDER }, BAND_FIELD],
+    fields: [{ id: "status", label: "Status", order: STATUS_ORDER }, BAND_FIELD], // segment and source are the page filter's
   });
   const partial = range.filter((w) => !w.complete).length;
   const plural = (n) => (n === 1 ? "week" : `${n} weeks`);

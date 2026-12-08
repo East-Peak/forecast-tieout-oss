@@ -57,11 +57,10 @@ for (const { label, doc } of docs) {
     assert.deepEqual(sorted, [...sorted].sort((a, b) => b - a));
   });
 
-  test(`${label}: the filters are Segment, Source, Status and Amount, and No source recorded is named as such`, () => {
+  test(`${label}: the table filters are Status and Amount (segment and source are the page filter), and No source recorded is named as such`, () => {
     const c = createdDeals(doc, {});
-    assert.deepEqual(c.table.fields.map((f) => f.label), ["Segment", "Source", "Status", "Amount"]);
-    const source = c.table.fields.find((f) => f.id === "source");
-    assert.ok(source.values.some((v) => v.label === "No source recorded"));
+    assert.deepEqual(c.table.fields.map((f) => f.label), ["Status", "Amount"]);
+    assert.ok(c.table.rows.some((r) => r.cells.source.text === "No source recorded"));
     assert.ok(!c.table.rows.some((r) => r.cells.source.text === "Unknown"));
     assert.deepEqual(c.table.fields.find((f) => f.id === "status").values.map((v) => v.label).slice(0, 3), ["Open", "Closed won", "Closed lost"]);
   });
