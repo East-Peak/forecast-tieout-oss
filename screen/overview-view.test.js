@@ -18,8 +18,8 @@ test("the page has every section, and no figure is missing or malformed", () => 
 });
 
 test("every mark has a tip and a name, and every mark opens a drawer with something in it", () => {
-  // 4 tiles, 12 months, 6 + 7 + 5 walk columns (the composition's three segment steps open Plan assumptions instead), 27 weeks once, 27 open-pipeline points
-  assert.equal(marks.length, 4 + 12 + 6 + 7 + 5 + 27 + 27);
+  // 4 tiles, 12 months, 6 + 7 + 5 walk columns (the composition's three segment steps open Plan assumptions instead), 27 weeks once, 27 open-pipeline points, 7 forecast vintages
+  assert.equal(marks.length, 4 + 12 + 6 + 7 + 5 + 27 + 27 + 7);
   for (const m of marks) {
     assert.match(m.tag, /data-tip="[^"]{10,}"/, m.id);
     assert.match(m.tag, /aria-label="[^"]+"/, m.id);

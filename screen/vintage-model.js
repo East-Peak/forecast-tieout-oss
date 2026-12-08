@@ -5,14 +5,14 @@ import { PART, plain } from "./overview-model.js";
 
 const HEADROOM = 0.86; // the tallest column leaves this share of the box; the rest is for its label
 /** The parts bottom to top, as the document names them in each vintage's total. */
-const STACK = [
+export const STACK = [
   ["booked", "booked_cents"],
   ["open", "open_deals_cents"],
   ["reopen", "lost_reopening_cents"],
   ["new", "future_pipeline_cents"],
 ];
 const pct = (n) => Number(n.toFixed(2));
-const toneOf = (cents) => (cents < 0 ? "behind" : cents > 0 ? "ahead" : "neutral");
+export const toneOf = (cents) => (cents < 0 ? "behind" : cents > 0 ? "ahead" : "neutral");
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 /** One column per vintage (the plan freeze, then each month end), the signed change in total from the one before, and the shared scale. Null where the document has no vintages. */

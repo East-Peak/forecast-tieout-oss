@@ -298,7 +298,7 @@ const wholeOrLess = (part, whole) => {
 };
 const monthShort = (month) => monthName(month).slice(0, 3);
 /** A part's amount: thousands under $100K, so a small part never reads $0.00M. */
-const fmtPart = (cents) => (Math.abs(cents) < 1e7 ? fmtThousands(cents) : fmtMillions(cents));
+export const fmtPart = (cents) => (Math.abs(cents) < 1e7 ? fmtThousands(cents) : fmtMillions(cents));
 
 /** What the drawer of a part the forecast books but has no deals for shows: its amount, the months it covers, each segment's share, where its inputs live. Null for any other id. */
 export function partView(doc, id) {

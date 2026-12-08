@@ -2,6 +2,7 @@
 import { headline, tiles, burnUp, forecastWalk, weekly, walks } from "./overview-model.js";
 import { esc, head, renderTable, methodBlock } from "./drawer.js";
 import { vintageHtml } from "./vintage-view.js";
+import { vintageDrawerHtml } from "./vintage-drawer-view.js";
 import { monthDrawerHtml, openWeekDrawerHtml, forecastDrawerHtml, partDrawerHtml, gapDrawerHtml } from "./overview-drawers-view.js";
 
 /** A mark: a button that shows its tip on hover and focus, and opens its drawer. `data-key` brings focus back on close. */
@@ -114,6 +115,7 @@ export function overviewDrawerHtml(m) {
   if (m.kind === "openweek") return openWeekDrawerHtml(m);
   if (m.kind === "part") return partDrawerHtml(m);
   if (m.kind === "gap") return gapDrawerHtml(m);
+  if (m.kind === "vintage") return vintageDrawerHtml(m);
   if (m.kind === "forecast") return forecastDrawerHtml(m, renderTable(m.table.table, "drawer"));
   const list = m.list
     ? `<div><h3>${esc(m.list.title)}</h3><ol class="ov-order">${m.list.items.map((i) => `<li${i.cause === m.list.current ? ' class="ov-here" aria-current="true"' : ""}>${esc(i.label)}</li>`).join("")}</ol></div>`

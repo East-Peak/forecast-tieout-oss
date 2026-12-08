@@ -64,11 +64,11 @@
 .ov-col .strong { font-weight: 600; }
 .ov-col .ov-val.behind { color: var(--behind-text); font-weight: 600; }
 .ov-col .ov-val.ahead { color: var(--ahead-text); font-weight: 600; }
-/* forecast by vintage: a stacked column per vintage on one scale, the plan's dashed line across, the Revision row under the as-of labels; a column only shows its tip */
+/* forecast by vintage: a stacked column per vintage on one scale, the plan's dashed line across, the Revision row under the as-of labels; a column is a button to its drawer */
 .vt-cols { display: grid; grid-template-columns: 64px repeat(var(--n), minmax(0, 1fr)); grid-template-rows: auto auto auto; padding-top: 4px; }
-.vt-col { grid-row: 1 / span 3; min-width: 0; display: grid; grid-template-rows: subgrid; row-gap: 4px; text-align: center; border-radius: var(--radius-control); }
-.vt-col:hover { background: var(--mist); }
-.vt-col:hover .vt-total { background: var(--mist); }
+.vt-col { grid-row: 1 / span 3; min-width: 0; display: grid; grid-template-rows: subgrid; row-gap: 4px; text-align: center !important; border-radius: var(--radius-control); }
+.vt-col:hover, .vt-col:focus-visible { background: var(--mist); }
+.vt-col:hover .vt-total, .vt-col:focus-visible .vt-total { background: var(--mist); }
 .vt-box { position: relative; display: block; height: 170px; border-bottom: 1px solid var(--line-strong); }
 .vt-stack { position: absolute; left: 16%; right: 16%; top: 0; bottom: 0; }
 .vt-part { position: absolute; left: 0; right: 0; display: block; }
@@ -163,6 +163,9 @@ button.od-row:hover, button.od-row:focus-visible { background: var(--hover); }
 .od-tick { position: absolute; top: -3px; bottom: -3px; border-left: 2px solid var(--ink); box-shadow: 0 0 0 1px var(--paper); }
 /* deal tables: the deal table's own rows, with a win-chance bar in its cell */
 .od-table { overflow-x: visible; }
+.od-table .behind { color: var(--behind-text); }
+.od-table .ahead { color: var(--ahead-text); }
+.od-table .od-sw { margin-right: 6px; }
 .od-win { display: flex; align-items: center; gap: 8px; }
 .od-wbar { display: block; width: 48px; height: 6px; background: var(--mist); border-radius: var(--radius-bar); flex: none; }
 .od-wbar i { display: block; height: 6px; background: var(--peak); border-radius: var(--radius-bar); }

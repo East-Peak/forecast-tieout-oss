@@ -1,5 +1,5 @@
-// The Forecast by vintage card, laid out. Every figure, label and tip comes from vintage-model.js. A column only shows its
-// tip: nothing on this card opens anything, because the vintages have no drawer of their own.
+// The Forecast by vintage card, laid out. Every figure, label and tip comes from vintage-model.js. A column is a button: it
+// shows its tip on hover and focus, and opens its vintage's drawer.
 import { vintageSeries } from "./vintage-model.js";
 import { esc, methodBlock } from "./drawer.js";
 
@@ -9,9 +9,9 @@ function columnHtml(c, i, plan) {
   const parts = c.parts.map((p) => `<i class="vt-part" style="bottom:${pct(p.bottom)};height:${pct(p.height)};background:${p.color}"></i>`).join("");
   const rev = i === 0 ? "&nbsp;" : c.revision ? esc(c.revision.text) : "Not compared";
   const revCls = c.revision ? c.revision.tone : "none";
-  return `<div class="vt-col${c.muted ? " muted" : ""}" style="grid-column:${i + 2};--top:${pct(c.top)}" data-tip="${esc(c.tip)}" aria-label="${esc(c.aria)}" role="img">
+  return `<button type="button" class="vt-col${c.muted ? " muted" : ""}" style="grid-column:${i + 2};--top:${pct(c.top)}" data-action="ov" data-ov="${esc(c.id)}" data-key="ov:${esc(c.id)}" data-tip="${esc(c.tip)}" aria-label="${esc(c.aria)}">
     <span class="vt-box"><span class="vt-stack">${parts}</span><i class="vt-plan" style="bottom:${pct(plan.bottom)}"></i><span class="vt-total">${esc(c.text)}</span></span>
-    <span class="vt-asof">${esc(c.label)}</span><span class="vt-rev ${revCls}">${rev}</span></div>`;
+    <span class="vt-asof">${esc(c.label)}</span><span class="vt-rev ${revCls}">${rev}</span></button>`;
 }
 
 /** The card: a stacked column per vintage against the plan, the Revision row beneath, one quiet footer line, the basis behind Method. */

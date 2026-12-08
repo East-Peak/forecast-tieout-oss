@@ -1,4 +1,4 @@
-// The Forecast by vintage card as markup: a card, not a control; every column hovers its four parts.
+// The Forecast by vintage card as markup: every column hovers its four parts and is a button that opens its drawer.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { docs, unescape } from "./drawer-sweep.js";
@@ -22,7 +22,7 @@ for (const { label, doc } of docs) {
   });
 
   test(`${label}: a column per vintage with its total above, its as-of label under it and a hover tip of the four parts`, () => {
-    const cols = [...html.matchAll(/<div class="vt-col(?: muted)?"[^>]*>/g)].map((m) => m[0]);
+    const cols = [...html.matchAll(/<button type="button" class="vt-col(?: muted)?"[^>]*>/g)].map((m) => m[0]);
     assert.equal(cols.length, v.columns.length);
     for (const [i, tag] of cols.entries()) {
       assert.match(tag, /data-tip="[^"]{20,}"/);
@@ -34,8 +34,14 @@ for (const { label, doc } of docs) {
     assert.equal([...html.matchAll(/class="vt-plan"/g)].length, v.columns.length, "the plan line crosses every column");
   });
 
-  test(`${label}: a column is not a control: nothing in the card is a button, link or action`, () => {
-    assert.ok(!/<button|<a\b|data-action|data-ov|tabindex/.test(html));
+  test(`${label}: a column is a button that opens its vintage's drawer, and brings focus back on close`, () => {
+    const cols = [...html.matchAll(/<button type="button" class="vt-col(?: muted)?"[^>]*>/g)].map((m) => unescape(m[0]));
+    assert.equal(cols.length, v.columns.length);
+    for (const [i, tag] of cols.entries()) {
+      assert.ok(tag.includes(`data-action="ov" data-ov="${v.columns[i].id}" data-key="ov:${v.columns[i].id}"`), v.columns[i].label);
+      assert.ok(!/role="img"/.test(tag));
+    }
+    assert.ok(!/<a\b|tabindex/.test(html));
   });
 
   test(`${label}: the Revision row, signed and toned; the footer quiet; the basis behind Method`, () => {

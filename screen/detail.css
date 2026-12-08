@@ -378,6 +378,8 @@ details.cfam[open] > summary::before { transform: rotate(45deg); top: 14px; }
 .dchips { padding: 8px 0 0; }
 .dchips .chip.link { cursor: pointer; font-family: inherit; text-decoration: underline transparent; text-underline-offset: 3px; }
 .dchips .chip.link::after { content: " \203A"; color: var(--ink-2); }
+.dchips .chip.link.prev::after { content: none; }
+.dchips .chip.link.prev::before { content: "\2039  "; color: var(--ink-2); }
 .dchips .chip.link:hover { background: var(--paper); text-decoration-color: currentColor; }
 .dchart .mchart { padding-top: 22px; }
 .dchart .mc-bars { align-items: flex-end; }

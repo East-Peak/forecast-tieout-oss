@@ -2,6 +2,7 @@
 // Pure: no DOM, no I/O. Every number comes from the document; money is integer cents.
 import { fmtMillions, fmtSignedMillions, fmtDate, cellDrawer, listedDealsTable, variance } from "./model.js";
 import { monthView, openWeekView, forecastView, partView, gapView } from "./overview-drawers-model.js";
+import { vintageView } from "./vintage-drawer-model.js";
 
 const MINUS = "−";
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -793,6 +794,13 @@ function partDrawer(doc, id) {
   });
 }
 
+/** One forecast vintage: its parts by segment, its revision from the one before, the first sentence of the document's note on how vintages are made. */
+function vintageDrawer(doc, asOf) {
+  const view = vintageView(doc, asOf);
+  if (!view) return null;
+  return base({ kind: "vintage", title: view.title, subtitle: view.subtitle, boxes: view.figures, vintage: view, notes: view.notes, method: [doc.forecast_vintages.basis.split(/(?<=\.)\s/)[0]] });
+}
+
 function gapDrawer(doc) {
   const b = bookings(doc);
   if (!isNumber(b.plan)) return null;
@@ -860,6 +868,8 @@ export function drawerFor(doc, id) {
       if (key === "new" || key === "reopen") return partDrawer(doc, key);
       if (key === "gap" || key === "plan") return gapDrawer(doc);
       return key === "forecast" ? forecastColumnDrawer(doc) : figuresDrawer(doc, key);
+    case "vintage":
+      return vintageDrawer(doc, key);
     case "month":
       return monthDrawer(doc, key);
     case "week":
