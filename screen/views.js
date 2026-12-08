@@ -26,7 +26,7 @@ function renderItem(v, it, d, extra = "") {
   const cls = `item cols${live ? " live" : ""}${extra}`;
   const label = it.hasEvidence ? "Evidence behind" : "Scenario for";
   return it.hasDrawer
-    ? `<button type="button" class="${cls}" data-action="item" data-key="item:${esc(it.itemId)}" data-item-id="${esc(it.itemId)}" aria-label="${label} ${esc(it.name)}, ${esc(it.lane)}">${body}</button>`
+    ? `<button type="button" class="${cls}" data-action="item" data-key="item:${esc(it.itemId)}" data-item-id="${esc(it.itemId)}"${it.ownerSegment ? ` data-segment="${esc(it.ownerSegment)}"` : ""} aria-label="${label} ${esc(it.name)}, ${esc(it.lane)}">${body}</button>`
     : `<div class="${cls}">${body}</div>`;
 }
 
@@ -55,7 +55,7 @@ function renderExpansion(doc, v, r) {
     </div>
     <div class="items">
       <div class="cols thead"><h3>Assumptions</h3><span class="r">Plan</span><span class="r">Evidence</span>
-        <span class="rng"><span>Reduces gap</span><span>Increases gap</span></span><span class="r">Annual impact</span></div>
+        <span class="rng"><span>Below plan</span><span>Above plan</span></span><span class="r">Annual impact</span></div>
       ${items}${smaller}
     </div>
   </div>`;
@@ -72,10 +72,10 @@ export function dealsHtml(doc) {
 
 export function assumptionsHtml(doc) {
   const v = buildView(doc, { active: ui.active });
-  const names = v.rows.filter((r) => !r.isTotal).map((r) => r.name);
+  const names = v.rows.map((r) => r.name); // All segments (the roll-up, read-only) first, then each segment, where its inputs are edited
   const name = names.includes(ui.segment) ? ui.segment : names[0];
   const row = v.rows.find((r) => r.name === name);
-  const tab = (n) => `<button type="button" data-action="segment" data-value="${esc(n)}" data-key="segment:${esc(n)}" aria-pressed="${n === name}">${esc(n)}</button>`;
+  const tab = (n) => `<button type="button" data-action="segment" data-value="${esc(n)}" data-key="segment:${esc(n)}" aria-pressed="${n === name}">${n === "Total" ? "All segments" : esc(n)}</button>`;
   const u = v.unused;
   const unused = `<button type="button" class="link" data-action="unused" data-key="unused" aria-expanded="${ui.unused}">${esc(u.text)}</button>
     ${

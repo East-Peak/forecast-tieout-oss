@@ -14,6 +14,7 @@ import {
   barSegments,
   buildView,
   segmentDetail,
+  variance,
   evidenceView,
   checksView,
   unusedView,
@@ -119,8 +120,8 @@ test("the forecast carries no range: the view says so, with the reason", () => {
 
 test("headline gap equals the document's Total gap", () => {
   const v = buildView(doc);
-  assert.equal(v.headline.gap.cents, doc.grid.Total.gap_cents);
-  assert.equal(v.headline.gap.text, fmtMillions(doc.grid.Total.gap_cents));
+  assert.equal(v.headline.gap.cents, variance(doc.grid.Total.gap_cents));
+  assert.equal(v.headline.gap.text, fmtSignedMillions(variance(doc.grid.Total.gap_cents)));
   assert.equal(v.headline.forecast.cents, doc.grid.Total.forecast_cents);
   assert.equal(v.headline.target.cents, doc.grid.Total.target_cents);
 });
@@ -137,15 +138,15 @@ test("each row's four parts sum to its gap", () => {
   }
 });
 
-test("a negative gap is ahead: green, minus sign, noted ahead", () => {
+test("a surplus is ahead: green, plus sign, noted ahead; a shortfall is short: red, minus sign", () => {
   const mm = row(buildView(doc), "Mid-Market");
   assert.equal(mm.gap.tone, "good");
-  assert.ok(mm.gap.text.startsWith("−$"));
+  assert.ok(mm.gap.text.startsWith("+$"));
   assert.equal(mm.gapNote, "ahead");
   const ent = row(buildView(doc), "Enterprise");
   assert.equal(ent.gap.tone, "bad");
   assert.equal(ent.gapNote, "short");
-  assert.ok(!ent.gap.text.startsWith("−"));
+  assert.ok(ent.gap.text.startsWith("−$"));
 });
 
 test("the focus row is the document's focus segment", () => {
@@ -232,7 +233,7 @@ test("segment detail: four parts in the design's order with the gap total", () =
     ],
   );
   assert.deepEqual([...PARTS].sort(), d.parts.map((p) => p.key).sort());
-  assert.equal(d.total.cents, doc.grid.Enterprise.gap_cents);
+  assert.equal(d.total.cents, variance(doc.grid.Enterprise.gap_cents));
   assert.equal(d.reconciles, true);
 });
 
@@ -242,12 +243,13 @@ test("segment detail items: plan, evidence, and the dollar range removal to add-
   assert.ok(wr);
   assert.equal(wr.plan.text, "28%");
   assert.equal(wr.evidence.text, fmtValue(doc.evidence_by_item[FOCUS].modeled_rate, "ratio"));
-  assert.equal(wr.range.text, "+$425K to +$447K");
-  assert.equal(wr.range.low, 42531100);
-  assert.equal(wr.range.high, 44684204);
+  assert.equal(wr.range.text, "−$447K to −$425K");
+  assert.equal(wr.range.low, -44684204);
+  assert.equal(wr.range.high, -42531100);
+  assert.equal(wr.range.tone, "bad");
   const cyc = d.items.find((i) => i.metric === "sales_cycle_median");
-  assert.equal(cyc.range.low, -20987409);
-  assert.equal(cyc.range.high, -10315161);
+  assert.equal(cyc.range.low, 10315161);
+  assert.equal(cyc.range.high, 20987409);
   assert.equal(cyc.range.tone, "good");
 });
 
@@ -259,8 +261,8 @@ test("segment detail: items sorted by size, the rest folded with the shared rema
   const size = (i) => Math.max(Math.abs(i.range.low), Math.abs(i.range.high));
   const shown = Math.min(...d.items.map(size));
   for (const i of d.smaller.items) assert.ok(size(i) <= shown);
-  assert.equal(d.smaller.range.low, all.add_back_remainder_cents);
-  assert.equal(d.smaller.range.high, all.removal_remainder_cents);
+  assert.equal(d.smaller.range.low, variance(Math.max(all.removal_remainder_cents, all.add_back_remainder_cents)));
+  assert.equal(d.smaller.range.high, variance(Math.min(all.removal_remainder_cents, all.add_back_remainder_cents)));
 });
 
 test("an item opens a drawer when the document has evidence or a scenario for it", () => {
@@ -294,7 +296,7 @@ test("the toggle moves Total forecast by exactly the add-back; reset restores it
   const base = buildView(doc);
   const plan = buildView(doc, { active: FOCUS });
   assert.equal(plan.headline.forecast.cents - base.headline.forecast.cents, SC(FOCUS).add_back_cents);
-  assert.equal(plan.headline.gap.cents, doc.grid.Total.gap_cents - SC(FOCUS).add_back_cents);
+  assert.equal(plan.headline.gap.cents, variance(doc.grid.Total.gap_cents - SC(FOCUS).add_back_cents));
   assert.deepEqual(buildView(doc, { active: null }), base);
   assert.equal(base.headline.forecast.cents, doc.grid.Total.forecast_cents);
 });
@@ -303,7 +305,7 @@ test("the what-if reaches every grid row and says what was held", () => {
   const plan = buildView(doc, { active: FOCUS });
   for (const r of plan.rows) {
     assert.equal(r.forecast.cents, SC(FOCUS).forecast_cents[r.name]);
-    assert.equal(r.gap.cents, SC(FOCUS).gap_cents[r.name]);
+    assert.equal(r.gap.cents, variance(SC(FOCUS).gap_cents[r.name]));
     if (r.forecastWas) assert.equal(r.forecastWas.cents, doc.grid[r.name].forecast_cents);
   }
   assert.equal(plan.scenario.conditional, SC(FOCUS).conditional);
@@ -316,7 +318,7 @@ test("any item with a scenario block drives the grid from its own block", () => 
     const v = buildView(doc, { active: id });
     for (const r of v.rows) {
       assert.equal(r.forecast.cents, SC(id).forecast_cents[r.name], id);
-      assert.equal(r.gap.cents, SC(id).gap_cents[r.name], id);
+      assert.equal(r.gap.cents, variance(SC(id).gap_cents[r.name]), id);
     }
   }
 });
@@ -331,7 +333,7 @@ test("exactly one what-if is active: turning on a second turns the first off", (
   assert.equal(active, other);
   const v = buildView(doc, { active });
   assert.equal(v.headline.forecast.cents, SC(other).forecast_cents.Total);
-  assert.equal(v.headline.gap.cents, SC(other).gap_cents.Total);
+  assert.equal(v.headline.gap.cents, variance(SC(other).gap_cents.Total));
   assert.match(v.scenario.chip, /^Scenario: /);
   assert.match(v.scenario.chip, /at plan$/);
   assert.equal(buildView(doc, { active: FOCUS }).scenario.chip, "Scenario: Enterprise win rate (marketing-sourced) at plan");
@@ -556,7 +558,7 @@ test("the old figure is struck through only where the displayed value differs", 
   }
   const ent = row(plan, "Enterprise");
   assert.equal(ent.forecastWas.text, fmtMillions(doc.grid.Enterprise.forecast_cents));
-  assert.equal(ent.gapWas.text, fmtMillions(doc.grid.Enterprise.gap_cents));
+  assert.equal(ent.gapWas.text, fmtSignedMillions(variance(doc.grid.Enterprise.gap_cents)));
   assert.ok(plan.headline.forecastWas && plan.headline.gapWas);
   for (const r of buildView(doc).rows) assert.equal(r.forecastWas, null);
 });

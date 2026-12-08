@@ -186,7 +186,13 @@ const centsOf = (part) => (isStatus(part) ? (part.cents ?? null) : part);
 
 // ---- tone -------------------------------------------------------------------------------------
 
-const gapTone = (gap) => (gap > 0 ? "bad" : gap < 0 ? "good" : "neutral");
+/**
+ * The one sign convention for the gap to plan: variance = forecast minus plan. A shortfall is negative and bad, an
+ * outperformance positive and good, zero neutral. The document's `gap_cents` is plan minus forecast and does not change;
+ * every figure that shows it passes through here. (`0 -` keeps a zero gap from becoming negative zero.)
+ */
+export const variance = (gapCents) => 0 - gapCents;
+export const varianceTone = (v) => (v < 0 ? "bad" : v > 0 ? "good" : "neutral");
 
 function shareTone(value, target) {
   if (!target || Math.abs(value / target - 1) <= NEAR_TARGET) return "neutral";
@@ -346,10 +352,11 @@ function rangeView(item) {
   return rangeOf(low, high);
 }
 
-function rangeOf(low, high) {
+/** A dollar impact as forecast minus plan, low to high, from the document's ends (which are in the gap's direction). */
+function rangeOf(gapLow, gapHigh) {
+  const [low, high] = [variance(gapHigh), variance(gapLow)];
   const text = low === high ? fmtSignedThousands(low) : `${fmtSignedThousands(low)} to ${fmtSignedThousands(high)}`;
-  const mid = (low + high) / 2;
-  return { kind: "value", text, low, high, tone: mid > 0 ? "bad" : mid < 0 ? "good" : "neutral" };
+  return { kind: "value", text, low, high, tone: varianceTone((low + high) / 2) };
 }
 
 const extent = (r) => (r.low === null ? 0 : Math.max(Math.abs(r.low), Math.abs(r.high)));
@@ -573,7 +580,7 @@ function partRows(doc, name) {
   };
   return LIST_ORDER.map((key) => {
     const part = b.parts[key];
-    const cents = centsOf(part);
+    const cents = centsOf(part) === null ? null : variance(centsOf(part));
     return {
       key,
       color: PART_COLORS[key],
@@ -581,7 +588,7 @@ function partRows(doc, name) {
       note: notes[key],
       cents,
       text: cents === null ? NA : fmtSignedMillions(cents),
-      tone: cents === null ? "neutral" : gapTone(cents),
+      tone: cents === null ? "neutral" : varianceTone(cents),
       substituted: isStatus(part) && part.status === "substituted",
       reason: isStatus(part) ? part.reason : null,
     };
@@ -597,7 +604,7 @@ const LABEL_ROOM = 0.22; // share of the axis kept free past a bar end that carr
  * keeps room past the bar ends for the printed values: a step that widens the gap prints to its right, one that narrows it to its left.
  */
 export function gapSteps(doc, name) {
-  const gap = doc.grid[name].gap_cents;
+  const gap = variance(doc.grid[name].gap_cents);
   let run = 0;
   const steps = partRows(doc, name)
     .filter((p) => p.cents)
@@ -618,7 +625,7 @@ export function gapSteps(doc, name) {
         note: p.note.length <= STEP_NOTE_MAX ? p.note : null,
       };
     });
-  const total = { cents: gap, from: 0, to: gap, text: fmtSignedMillions(gap), tone: gapTone(gap) };
+  const total = { cents: gap, from: 0, to: gap, text: fmtSignedMillions(gap), tone: varianceTone(gap) };
   const all = [...steps, total];
   const ends = [0, ...all.flatMap((s) => [s.from, s.to])];
   const lo = Math.min(...ends);
@@ -635,12 +642,17 @@ export function gapSteps(doc, name) {
 
 const MONTH_FULL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
+/** The segment whose tab owns an input: the one its plan lane names, else the first segment that lists it. */
+function ownerSegment(doc, item) {
+  return planSegment(item.plan_lane) ?? segmentNames(doc).find((n) => doc.bridge[n].assumptions.items.some((i) => i.item_id === item.item_id)) ?? null;
+}
+
 export function segmentDetail(doc, name, { active = null } = {}) {
-  const gap = doc.grid[name].gap_cents;
+  const gap = variance(doc.grid[name].gap_cents);
   const parts = partRows(doc, name);
   const known = parts.map((p) => p.cents ?? 0);
   const a = doc.bridge[name].assumptions;
-  const views = a.items.map((i) => ({ ...itemView(doc, i), live: !!active && i.scenario_id === active }));
+  const views = a.items.map((i) => ({ ...itemView(doc, i), live: !!active && i.scenario_id === active, ownerSegment: name === "Total" ? ownerSegment(doc, i) : null }));
   const ranked = views
     .map((v, i) => ({ v, size: extent(v.range), i }))
     .sort((x, y) => y.size - x.size || x.i - y.i)
@@ -653,13 +665,13 @@ export function segmentDetail(doc, name, { active = null } = {}) {
     Math.min(a.removal_remainder_cents, a.add_back_remainder_cents),
     Math.max(a.removal_remainder_cents, a.add_back_remainder_cents),
   );
-  const state = gap > 0 ? "below plan" : "above plan";
+  const state = gap < 0 ? "below plan" : "above plan";
   const verb = active ? "was " : "";
   return {
     name,
     heading: `${name === "Total" ? "All segments" : name}: ${verb}${fmtMillions(Math.abs(gap))} ${state}`,
     parts,
-    total: { cents: gap, text: fmtMillions(gap), tone: gapTone(gap) },
+    total: { cents: gap, text: fmtSignedMillions(gap), tone: varianceTone(gap) },
     reconciles: sum(known) === gap,
     difference: gap - sum(known),
     items: shown,
@@ -1818,26 +1830,33 @@ function titleOf(doc) {
 }
 
 /** The old figure, only when the what-if is on and the displayed text actually changes. */
-function was(on, before, after) {
-  return on && fmtMillions(before) !== fmtMillions(after) ? { cents: before, text: fmtMillions(before) } : null;
+function was(on, before, after, fmt = fmtMillions) {
+  return on && fmt(before) !== fmt(after) ? { cents: before, text: fmt(before) } : null;
+}
+
+/** The bridge's parts as forecast minus plan: each one's cents flipped, a part that is not available left as it is. */
+function varianceParts(parts) {
+  return Object.fromEntries(Object.entries(parts).map(([k, p]) => [k, isStatus(p) ? (p.cents == null ? p : { ...p, cents: variance(p.cents) }) : variance(p)]));
 }
 
 function rowView(doc, name, { sc, on, unit, shareOf }) {
   const g = doc.grid[name];
   const forecastCents = on ? sc.forecast_cents[name] : g.forecast_cents;
   const gapCents = on ? sc.gap_cents[name] : g.gap_cents;
+  const gapVariance = variance(gapCents);
   const target = g.target_cents;
   const scale = Math.max(target, forecastCents, g.forecast_cents);
   const closed = g.closed_to_date_cents;
   const amount = cellView(g.open_amount_cents, fmtMillions);
   const parts = doc.bridge[name].parts;
+  const vparts = varianceParts(parts);
   const delta = g.plan_implied_cents - target;
-  const gap = { cents: gapCents, text: fmtMillions(gapCents), tone: gapTone(gapCents) };
+  const gap = { cents: gapVariance, text: fmtSignedMillions(gapVariance), tone: varianceTone(gapVariance) };
   return {
     name,
     isTotal: name === "Total",
     focus: name === doc.meta.focus_segment,
-    tone: gapTone(g.gap_cents),
+    tone: varianceTone(variance(g.gap_cents)),
     target: { cents: target, text: fmtMillions(target) },
     targetShare: name === "Total" ? `FY${String(doc.meta.fiscal_year).slice(-2)} bookings` : `${Math.round((target / shareOf) * 100)}% of plan`,
     plan: { cents: g.plan_implied_cents, text: fmtMillions(g.plan_implied_cents), tone: shareTone(g.plan_implied_cents, target) },
@@ -1862,10 +1881,10 @@ function rowView(doc, name, { sc, on, unit, shareOf }) {
       tick: Math.min((target / scale) * 100, TICK_MAX),
     },
     gap,
-    gapNote: gapCents > 0 ? "short" : "ahead",
-    gapWas: was(on, g.gap_cents, gapCents),
-    parts: PARTS.map((key) => ({ key, cents: centsOf(parts[key]) ?? 0 })),
-    bar: barSegments(parts, unit),
+    gapNote: gapVariance < 0 ? "short" : "ahead",
+    gapWas: was(on, variance(g.gap_cents), gapVariance, fmtSignedMillions),
+    parts: PARTS.map((key) => ({ key, cents: centsOf(vparts[key]) ?? 0 })),
+    bar: barSegments(vparts, unit),
     why: whySentence(parts),
   };
 }
@@ -1884,7 +1903,7 @@ export function buildView(doc, { active = null } = {}) {
   const on = !!act;
   const scenarioDoc = on ? act.sc : null;
   const name = act ? itemName(act.item) : "";
-  const unit = barUnit(Object.values(doc.bridge).map((b) => b.parts));
+  const unit = barUnit(Object.values(doc.bridge).map((b) => varianceParts(b.parts)));
   const g = doc.grid.Total;
   const shareOf = g.target_cents;
   const opts = { sc: scenarioDoc, on, unit, shareOf };
@@ -1892,7 +1911,7 @@ export function buildView(doc, { active = null } = {}) {
   const total = rows[0];
   const checks = checksView(doc);
   const m = doc.meta;
-  const shortOf = total.gap.cents > 0;
+  const shortOf = total.gap.cents < 0;
   return {
     alert: checks.failing.length
       ? {

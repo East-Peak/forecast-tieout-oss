@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { gapSteps, segmentDetail, firmnessDots, firmnessTriple, firmness, itemDrawer } from "./model.js";
+import { gapSteps, segmentDetail, variance, firmnessDots, firmnessTriple, firmness, itemDrawer } from "./model.js";
 import { assumptionsHtml } from "./views.js";
 import { ui, drawerHtml, drawerModel } from "./drawer.js";
 
@@ -16,8 +16,8 @@ test("gap steps: the last step ends at the segment gap to the cent, for every se
   for (const { label, doc } of docs) {
     for (const name of segments(doc)) {
       const g = gapSteps(doc, name);
-      const gap = doc.grid[name].gap_cents;
-      if (gap < 0) negative++;
+      const gap = variance(doc.grid[name].gap_cents);
+      if (gap > 0) negative++; // a segment ahead of plan
       assert.equal(g.total.cents, gap, `${label} ${name} total`);
       assert.equal(g.total.from, 0);
       assert.equal(g.total.to, gap);

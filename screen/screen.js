@@ -550,6 +550,7 @@ const actions = {
     $app.querySelector("[data-month-row].sel")?.scrollIntoView({ block: "nearest" });
   },
   item(el) {
+    if (el.dataset.segment) ui.segment = el.dataset.segment; // from All segments: the owning segment's tab, where the input is edited
     ui.month = null;
     ui.item = el.dataset.itemId;
     ui.table = {};
