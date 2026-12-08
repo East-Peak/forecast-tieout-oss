@@ -1,4 +1,6 @@
 // The sidebar shared by the funnel screen and the accuracy page.
+import { CTA } from "./cta.js";
+
 const ICONS = {
   overview: `<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"></rect><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"></rect><path d="M2.5 11h11M2.5 13.5h7"></path>`,
   funnel: `<rect x="2" y="3" width="12" height="10" rx="1.5"></rect><path d="M2 6.5h12M2 10h12M6 3v10"></path>`,
@@ -22,6 +24,11 @@ export function sidebarHtml({ current, href, accuracyHref = "scorecard.html", ch
     ${link("checks", "Checks", checks ? `<span class="count">${checks}</span>${checksNote ? `<span class="nc">${checksNote}</span>` : ""}` : checksPending ? `<span class="count pending" data-checks>&nbsp;</span>` : "")}
     <span class="grow"></span>
     <div class="note">${note}</div>
-    <a class="byline" href="https://eastpeak.cc" target="_blank" rel="noopener">East Peak Advisors</a>
+    <div class="cta">
+      <div class="cta-by">${CTA.byline}</div>
+      <div class="cta-pitch">${CTA.pitch}</div>
+      <a class="tool cta-button" href="${CTA.url}" target="_blank" rel="noopener">${CTA.button}<span aria-hidden="true">→</span></a>
+      <div class="cta-firm"><img src="ep-icon.svg" alt="" width="14">East Peak Advisors</div>
+    </div>
   </nav>`;
 }

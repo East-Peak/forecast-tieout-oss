@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { sidebarHtml } from "./shell.js";
+import { CTA } from "./cta.js";
 
 const hrefs = (view) => `index.html#${view}`;
 
@@ -39,17 +40,43 @@ test("the accuracy link goes where the page says, so the chosen company travels 
   assert.match(sidebarHtml({ current: "funnel", href: hrefs }), /href="scorecard.html"[^>]*data-key="nav:accuracy"/);
 });
 
-test("both pages' sidebars credit East Peak with one link under the note", () => {
+test("both pages' sidebars end with the call to action, one external link under the note", () => {
   for (const current of ["funnel", "accuracy"]) {
     const html = sidebarHtml({ current, href: hrefs, note: "Synthetic company" });
-    assert.match(html, /<div class="note">Synthetic company<\/div>\s*<a class="byline" href="https:\/\/eastpeak\.cc" target="_blank" rel="noopener">East Peak Advisors<\/a>\s*<\/nav>/);
+    assert.match(html, /<div class="note">Synthetic company<\/div>\s*<div class="cta">[\s\S]*<\/div>\s*<\/nav>/);
+    assert.equal(html.match(/target="_blank"/g).length, 1);
   }
 });
 
-test("both pages name the author, and the byline is styled like the note and hidden where the note is", () => {
+test("both pages name the author, and the call to action sits under a hairline and narrows to the button", () => {
   for (const page of ["index.html", "scorecard.html"]) assert.ok(readFileSync(new URL(`./${page}`, import.meta.url), "utf8").includes('<meta name="author" content="East Peak Advisors">'), page);
   const css = readFileSync(new URL("./screen.css", import.meta.url), "utf8");
-  assert.match(css, /\.side \.byline \{[^}]*font-size: var\(--fs-label\)[^}]*color: var\(--ink-3\)[^}]*text-decoration: none/);
-  assert.match(css, /\.side \.byline:hover \{[^}]*text-decoration: underline/);
-  assert.match(css, /\.group, \.side \.note, \.side \.byline, \.side \.grow \{ display: none/);
+  assert.match(css, /\.side \.cta \{[^}]*border-top: 1px solid var\(--line\)/);
+  assert.match(css, /\.group, \.side \.note, \.side \.grow \{ display: none/);
+  assert.match(css, /\.cta-by, \.cta-pitch, \.cta-firm \{ display: none/);
+});
+
+test("the sidebar ends with the call to action, rendered from one constant, and keeps the firm's name beside its mark", () => {
+  const html = sidebarHtml({ current: "funnel", href: hrefs, note: "Synthetic company" });
+  for (const text of [CTA.byline, CTA.pitch, CTA.button, "East Peak Advisors"]) assert.ok(html.includes(text), text);
+  assert.match(html, new RegExp(`<a class="tool cta-button" href="${CTA.url}" target="_blank" rel="noopener">${CTA.button}<span aria-hidden="true">→</span></a>`));
+  assert.match(html, /<img src="ep-icon.svg" alt="" width="14"[^>]*>East Peak Advisors/);
+  assert.ok(html.indexOf("Synthetic company") < html.indexOf(CTA.byline));
+});
+
+test("the call to action's words stay short enough for the 216px sidebar", () => {
+  assert.ok(CTA.byline.length <= 28 && CTA.pitch.length <= 28 && CTA.button.length <= 18);
+  assert.deepEqual([CTA.byline, CTA.pitch, CTA.button, CTA.url], ["Built by Stuart Watson", "Defeat your data spaghetti", "Contact Stuart", "https://eastpeak.cc"]);
+});
+
+test("both pages draw the sidebar from shell.js, so both carry the call to action", () => {
+  for (const file of ["screen.js", "scorecard.js"]) assert.match(readFileSync(new URL(file, import.meta.url), "utf8"), /sidebarHtml\(/, file);
+});
+
+test("the sidebar stays in view while the page scrolls, and goes back in flow when it becomes the top row", () => {
+  const css = readFileSync(new URL("./screen.css", import.meta.url), "utf8");
+  const wide = css.match(/^\.side \{[^}]*\}/m)[0];
+  for (const rule of ["position: sticky", "top: 0", "height: 100vh", "overflow-y: auto", "box-sizing: border-box", "align-self: flex-start"]) assert.ok(wide.includes(rule), rule);
+  const narrow = css.slice(css.indexOf("@media (max-width: 775px)")).match(/\.side \{[^}]*\}/)[0];
+  for (const rule of ["position: static", "height: auto"]) assert.ok(narrow.includes(rule), rule);
 });

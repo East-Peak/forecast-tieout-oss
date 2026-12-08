@@ -8,6 +8,8 @@ dollars, by segment, with the evidence behind every number.
 
 Live demo: https://tieout.eastpeak.cc/ (the screen) and https://tieout.eastpeak.cc/scorecard (how accurate the forecast is).
 
+Built by Stuart Watson, [East Peak Advisors](https://eastpeak.cc).
+
 **Every company shown here is synthetic.** The data comes from this repo's own seeded
 generator. No real business is in the repo, and the numbers say nothing about any real one.
 

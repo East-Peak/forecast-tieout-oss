@@ -51,7 +51,7 @@ function renderSidebar() {
     checks: `${checks.passing} of ${checks.total}`,
     checksNote: checks.notCompared ? `${checks.notCompared} not compared` : "",
     accuracyHref: accuracyHref(),
-    note: company ? [company.label, doc.meta.synthetic ? "Synthetic company" : ""].filter(Boolean).join(". ") : doc.meta.synthetic ? "Demo company" : "",
+    note: company ? [company.label.replace(/\.$/, ""), doc.meta.synthetic ? "Synthetic company" : ""].filter(Boolean).join(". ") : doc.meta.synthetic ? "Demo company" : "",
   });
 }
 
