@@ -1,7 +1,7 @@
 // The document -> view model. Pure: no DOM, no I/O. Money is integer cents throughout.
 import { BANDS, bandOf, slug, normalizeFilters, filterRows, filterBar } from "./deals-model.js";
 import { dealLane } from "./registry-model.js";
-import { laneKept } from "./filter-model.js";
+import { laneKept, valueLabel } from "./filter-model.js";
 
 const MINUS = "−";
 const NA = "not available";
@@ -933,7 +933,7 @@ function dealRow(d, extra) {
     cells: {
       id: { kind: "value", text: d.id },
       segment: { kind: "value", text: d.segment },
-      source: { kind: "value", text: source },
+      source: { kind: "value", text: valueLabel("source", source) },
       created: { kind: "value", text: fmtDate(d.created, true) },
       amount: amt.cell,
       ...extra.cells,
@@ -1057,7 +1057,7 @@ export function opportunitiesTable(records, scope, months) {
       cells: {
         id: { kind: "value", text: r.id },
         segment: { kind: "value", text: r.segment },
-        source: { kind: "value", text: r.source },
+        source: { kind: "value", text: valueLabel("source", r.source) },
         created: counted ? { kind: "value", text: fmtDate(r.created, true), detail: `Counted in ${MONTHS[Number(counted.slice(5, 7)) - 1]} ${counted.slice(0, 4)}`, mark: true } : { kind: "value", text: fmtDate(r.created, true) },
         status: { kind: "value", text: status(r.status) },
         stage: { kind: "value", text: r.stage },

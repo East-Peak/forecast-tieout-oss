@@ -1,7 +1,7 @@
 // The Opportunity flow card: every opportunity created in the history window, entering by source and leaving each stage as
 // moved on, still open, lost or deleted. Pure: no DOM, no I/O. Money is integer cents; a deal's amount is the one on its first image.
 import { registryIndex } from "./registry-model.js";
-import { valueLabel, isFiltered, dimensionValues, normalizeFilters, selectionCells } from "./filter-model.js";
+import { valueLabel, laneKept, dimensionValues, normalizeFilters, selectionCells } from "./filter-model.js";
 import { money } from "./pipeline-build-model.js";
 import { fmtDate } from "./model.js";
 import { emptyDeals, emptyFilters, slug } from "./deals-model.js";
@@ -36,12 +36,10 @@ function cohort(doc) {
   return deals;
 }
 
-/** Whether a deal's lane is one of the filters' values (a value is one of a dimension's, any dimension filtered must match). */
-const kept = (deal, filters) => Object.entries(filters).every(([dim, values]) => deal.lane && values.includes(deal.lane[dim]));
 
 /** The window's counts: the sources in, each stage's split, and the outcomes, narrowed by the page's filters. */
 function tally(doc, filters) {
-  const deals = cohort(doc).filter((d) => !isFiltered(filters) || kept(d, filters));
+  const deals = cohort(doc).filter((d) => laneKept(d.lane, filters));
   const stages = STAGES.map((id) => ({ id, reached: zero(), moved: zero(), open: zero(), lost: zero(), deleted: zero() }));
   const out = { created: zero(), won: zero(), lost: zero(), open: zero(), deleted: zero() };
   const bySource = new Map();
@@ -184,7 +182,7 @@ export function opportunityFlow(doc, { measure = "count", filters = {} } = {}) {
       const h = value(cell) * scale;
       const inset = h > 2 && top > TOP ? SEGMENT_GAP : 0;
       const title = part === "moved" ? `Moved on from ${stage.id}` : text;
-      nodes.push({ id: `stage:${stage.id}:${part}`, kind: "segment", part, x, y: r2(top + inset), w: NODE, h: r2(h - inset), tone, tip: tipOf(title, cell, { ...at, name: `${int(at.count)} reached ${stage.id}` }), href: route ? encodeRoute({ view: "deals", period: "full", lanes: [], deals: { ...emptyDeals(), tab: "open", filters: { ...emptyFilters(), stage: [slug(stage.id)] } } }, funnel) : null });
+      nodes.push({ id: `stage:${stage.id}:${part}`, kind: "segment", part, x, y: r2(top + inset), w: NODE, h: r2(h - inset), tone, tip: tipOf(title, cell, { ...at, name: `${int(at.count)} reached ${stage.id}` }), href: route ? encodeRoute({ view: "deals", period: "full", lanes: [], deals: { ...emptyDeals(), tab: "open", filters: { ...emptyFilters(), stage: [slug(stage.id)] } }, filters: have }, funnel) : null });
       if (text) blocks.push({ column, x: x + 20, y: top + h / 2 + 4, lines: [line(`${text} · ${show(cell)}`, part === "open" ? "detail" : "muted")] });
       top += h;
     }
@@ -202,7 +200,7 @@ export function opportunityFlow(doc, { measure = "count", filters = {} } = {}) {
 
   // closed won
   const wonShare = `${pct(value(flow.won), total)}%`;
-  nodes.push({ id: "won", kind: "won", x: COLUMNS[4], y: TOP, w: NODE, h: r2(value(flow.won) * scale), tone: "won", tip: tipOf("Closed won", flow.won, created), href: encodeRoute({ view: "deals", period: "full", lanes: [], deals: { ...emptyDeals(), tab: "closed" } }, funnel) });
+  nodes.push({ id: "won", kind: "won", x: COLUMNS[4], y: TOP, w: NODE, h: r2(value(flow.won) * scale), tone: "won", tip: tipOf("Closed won", flow.won, created), href: encodeRoute({ view: "deals", period: "full", lanes: [], deals: { ...emptyDeals(), tab: "closed" }, filters: have }, funnel) });
   heads.push({ column: 5, x: COLUMNS[4], y: 38, text: "Closed won", tone: "name" }, { column: 5, x: COLUMNS[4], y: 54, text: `${tally1(flow.won)} · ${wonShare}`, tone: "won" });
 
   const labels = [...heads, ...place(blocks)];

@@ -173,3 +173,10 @@ test("open segments go to the open deals of that stage, the won node to won deal
   assert.equal(href("stage:Discovery:lost"), null);
   assert.equal(href("stage:Discovery:moved"), null);
 });
+
+test("the links carry the page filter, so the Pipeline tab lists the deals the segment counts", () => {
+  const f = opportunityFlow(docs[0].doc, { filters: { segment: ["SMB"] } });
+  const href = (id) => f.nodes.find((n) => n.id === id).href;
+  assert.equal(href("stage:Proposal:open"), "deals-stage-proposal-filter-segment-smb");
+  assert.equal(href("won"), "deals-won-filter-segment-smb");
+});
