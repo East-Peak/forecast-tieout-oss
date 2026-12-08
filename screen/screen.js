@@ -18,10 +18,10 @@ import { loadCompany, companyHref, pickerHtml } from "./company.js";
 import { dealsHtml, assumptionsHtml, checksHtml } from "./views.js";
 import { headCellHtml, legendInfoHtml } from "./funnel-grid-view.js";
 import { forecastUses, cellFigures, cellTitle, drawerFor as funnelDrawerFor, visibleStages, funnelRows, toggleLane, headline, displayLabel, totalLabel, legendLabels, gridLevel, columnScope, hintFor } from "./funnel-model.js";
-import { resolvePeriod, periodList, hierarchyView } from "./period-model.js";
+import { resolvePeriod, hierarchyView } from "./period-model.js";
 import { DEFAULT_DIMS } from "./orders.js";
 import { filteredView, shownRows, normalizeFilters, toggleFilter, clearFilter, selectionText } from "./filter-model.js";
-import { filterBarHtml } from "./filter-bar-view.js";
+import { controlCardHtml, CARET, periodKey } from "./control-card-view.js";
 import { flowHtml } from "./flow-view.js";
 
 installTips();
@@ -53,18 +53,6 @@ function renderSidebar() {
   });
 }
 
-const CARET = `<svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3.5l3 3 3-3"/></svg>`;
-
-/** The period as a button saying what it covers, with the list of periods under it. */
-function periodControl() {
-  const open = ui.menu === "period";
-  const item = (p) => `<button type="button" class="pitem" role="menuitemradio" aria-checked="${p.id === period.id}" data-action="period" data-value="${p.id}" data-key="pitem:${p.id}"><b>${esc(p.name)}</b><span>${esc(p.kind === "month" ? (p.hasAhead ? "forecast" : "") : [p.dates, p.flag].filter(Boolean).join(", "))}</span></button>`;
-  const all = periodList(funnel.window);
-  const group = (title, kind) => `<div class="pgroup ${kind[0]}"><div class="ptitle">${title}</div>${all.filter((p) => kind.includes(p.kind)).map(item).join("")}</div>`;
-  const menu = open ? `<div class="pmenu" role="menu" aria-label="Period">${group("Year", ["todate", "full"])}${group("Fiscal quarter", ["quarter"])}${group("Month", ["month"])}</div>` : "";
-  return `<div class="fwrap pwrap"><button type="button" class="pbtn" data-action="pmenu" data-key="fbtn:period" aria-haspopup="menu" aria-expanded="${open}" aria-label="Period"><b>${esc(period.name)}</b><span>${esc(period.kind === "month" ? (period.hasAhead ? "forecast" : "") : [period.dates, period.flag].filter(Boolean).join(", "))}</span>${CARET}</button>${menu}</div>`;
-}
-
 /** The company chooser, left of the plan chip; without a manifest there is nothing to choose. */
 const companyPicker = () => (manifest ? pickerHtml(manifest, company, { page: "index.html", hash: location.hash, open: ui.menu === "company", caret: CARET }) : "");
 
@@ -75,13 +63,12 @@ function renderTopbar() {
     <div class="planpill">${esc(`FY${String(m.fiscal_year).slice(-2)} plan ${m.plan_version.split("-").pop()}`)} <span>frozen ${esc(fmtDate(m.freeze_date, false))}</span></div>
     <span class="asof">As of ${esc(fmtDate(funnel.window.as_of, true))}</span>
     <span class="grow"></span>
-    ${state.view === "funnel" ? periodControl() : ""}
   </header>`;
 }
 
 const GRIP = `<svg class="grip" aria-hidden="true" width="8" height="14" viewBox="0 0 8 14" fill="currentColor"><circle cx="2" cy="3" r="1.1"/><circle cx="6" cy="3" r="1.1"/><circle cx="2" cy="7" r="1.1"/><circle cx="6" cy="7" r="1.1"/><circle cx="2" cy="11" r="1.1"/><circle cx="6" cy="11" r="1.1"/></svg>`;
 
-/** The pivot: the row dimensions as chips that drag to reorder (and take away, and add back), then one chip per expanded row, then the expand controls. */
+/** The control card: the period and filters, then the pivot: the row dimensions as chips that drag to reorder (and take away, and add back), then one chip per expanded row, then the expand controls. */
 function renderPath() {
   const dimsInUse = state.dims;
   const only = dimsInUse.length === 1;
@@ -93,12 +80,12 @@ function renderPath() {
     .join("");
   const stages = visibleStages(funnel, state.all);
   const expand = expandLabel(grid);
-  return `<div class="path"><div class="psplit"><span class="label">Row splits</span><div class="dims" id="dims">${dims}${addSplit()}</div>${chips}
-    <span class="note" id="pivot-note">${esc(ui.note ?? "")}</span><span class="sr" aria-live="polite">${esc(ui.live ?? "")}</span></div>
-    ${filterBar()}
-    <span class="pathtools">${expand ? `<button type="button" class="textbtn" data-action="expandall" data-key="expandall">${esc(expand)}</button>
+  const splits = `<div class="psplit"><span class="label">Row splits</span><div class="dims" id="dims">${dims}${addSplit()}</div>${chips}
+    <span class="note" id="pivot-note">${esc(ui.note ?? "")}</span><span class="sr" aria-live="polite">${esc(ui.live ?? "")}</span></div>`;
+  const tools = `<span class="pathtools">${expand ? `<button type="button" class="textbtn" data-action="expandall" data-key="expandall">${esc(expand)}</button>
     <button type="button" class="textbtn" data-action="collapse" data-key="collapse">Collapse all</button>` : ""}
-    <button type="button" class="tool" data-action="columns" data-key="columns" aria-pressed="${state.all}">Columns: ${stages.length} of ${funnel.stages.length}</button></span></div>`;
+    <button type="button" class="tool" data-action="columns" data-key="columns" aria-pressed="${state.all}">Columns: ${stages.length} of ${funnel.stages.length}</button></span>`;
+  return controlCardHtml({ funnel, period, filters: state.filters, menu: ui.menu, search: ui.fsearch, splits, tools });
 }
 
 const NO_SPLIT_LEFT = "All three splits are in use. Remove one to add it back in another position.";
@@ -114,7 +101,6 @@ function addSplit() {
   return `<div class="fwrap addwrap"><button type="button" class="addsplit" data-action="addmenu" data-key="fbtn:addsplit" aria-haspopup="menu" aria-expanded="${open}"><span aria-hidden="true">+</span> Add split</button>${open ? `<div class="pmenu addmenu" role="menu" aria-label="Add split">${items}</div>` : ""}</div>`;
 }
 
-const filterBar = () => filterBarHtml({ funnel, filters: state.filters, menu: ui.menu, search: ui.fsearch });
 
 /** A figure whose exclusion differs from its column's (or a missing forecast) carries a faint dot, and its note on hover. */
 const dot = (note) => (note ? ` class="sd" title="${esc(note)}"` : "");
@@ -460,7 +446,7 @@ const actions = {
   period(el) {
     ui.menu = null;
     choosePeriod(el.dataset.value);
-    $app.querySelector('[data-key="fbtn:period"]')?.focus();
+    $app.querySelector(`[data-key="${periodKey(resolvePeriod(funnel.window, el.dataset.value))}"]`)?.focus();
   },
   month: (el) => choosePeriod(state.period === el.dataset.value ? "full" : el.dataset.value),
   records(el) {
@@ -473,9 +459,11 @@ const actions = {
     render();
     if (ui.menu) $app.querySelector('[aria-checked="true"][data-key^="coitem:"]')?.focus();
   },
-  pmenu() {
-    ui.menu = ui.menu === "period" ? null : "period";
+  pmenu(el) {
+    const id = `period:${el.dataset.menu}`;
+    ui.menu = ui.menu === id ? null : id;
     render();
+    if (ui.menu) $app.querySelector('.pwrap [aria-checked="true"], .pwrap .pitem')?.focus();
   },
   cell(el) {
     const { row, stage } = el.dataset;

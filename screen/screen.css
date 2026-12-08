@@ -195,6 +195,12 @@ a.pitem { color: inherit; }
 .fchip .fvmenu { left: -10px; }
 .pathtools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 
+/* the control card: the period and filters on one row, the splits and table tools under a hairline */
+.funnel-page .ctl { margin-top: 16px; gap: 0; }
+.ctl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0; }
+.ctl-row + .ctl-row { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.ctl .vdiv { align-self: stretch; width: 1px; margin: 0 4px; background: var(--line-strong); }
+
 /* the lanes: a grip on the label, drag to reorder among siblings or to the top band */
 .lane[data-lane] { cursor: grab; user-select: none; }
 .lane .lgrip { flex: none; display: inline-flex; margin-left: auto; padding: 8px 0 8px 6px; color: var(--ink-3); opacity: 0; touch-action: none; }
