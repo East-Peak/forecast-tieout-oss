@@ -171,7 +171,7 @@ export function opportunityFlow(doc, { measure = "count", basis = "created", fil
     const lines = s.mql
       ? mql
         ? [line("MQLs", "name"), line(`${int(mql.opportunities)} opportunities`), line(`${mql.percent}% of ${int(mql.total)} in period`)]
-        : closed ? [line("MQLs", "name"), line(`${int(s.count)} closed deals`)]
+        : closed ? [line("Marketing", "name"), line(`${int(s.count)} closed deals`)]
         : [line(`MQLs · ${show(s)} ${dollars ? "" : "opportunities"}`.trim(), "name")]
       : [line(`${name} · ${show(s)}`)];
     const centre = y + h / 2;
@@ -233,7 +233,7 @@ export function opportunityFlow(doc, { measure = "count", basis = "created", fil
     tile(closed ? "closed" : "created", closed ? "Closed" : "Created", flow.created, "", "neutral"),
     tile("won", "Closed won", flow.won, `${pct(value(flow.won), total)}%`, "ahead"),
     tile("lost", "Closed lost", flow.lost, `${pct(value(flow.lost), total)}%`, "neutral"),
-    closed ? { id: "winrate", label: "Win rate", value: rate, delta: "", tone: "neutral", note: dollars ? "by deal count" : "won over closed" } : tile("open", "Still open", flow.open, `${pct(value(flow.open), total)}%`, "neutral"),
+    closed ? { id: "winrate", label: "Closed-deal win rate", value: rate, delta: "", tone: "neutral", note: `${dollars ? "by deal count" : "won over closed"} · grid rate is modeled` } : tile("open", "Still open", flow.open, `${pct(value(flow.open), total)}%`, "neutral"),
   ];
 
   const worst = flow.stages.reduce((a, s) => (value(s.lost) > value(a.lost) ? s : a), flow.stages[0]);

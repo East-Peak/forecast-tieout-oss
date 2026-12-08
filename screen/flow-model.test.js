@@ -333,16 +333,16 @@ test("the first demo company's closed basis, figure by figure", () => {
   assert.deepEqual([f.created.count, f.won.count, f.lost.count], [802, 212, 590]);
   assert.equal(f.sub, "Deals closed Feb 1 to Jul 31, 2025, by the stage they left from");
   assert.equal(closed(docs[0].doc, { measure: "dollars" }).sub, `${f.sub} · amounts at creation`);
-  assert.deepEqual(f.tiles.map((t) => t.label), ["Closed", "Closed won", "Closed lost", "Win rate"]);
+  assert.deepEqual(f.tiles.map((t) => t.label), ["Closed", "Closed won", "Closed lost", "Closed-deal win rate"]);
   assert.equal(f.tiles[0].value, "802");
   assert.equal(f.tiles[1].delta, "26%");
   assert.equal(f.tiles[3].value, "26.4%");
-  assert.equal(f.tiles[3].note, "won over closed");
+  assert.equal(f.tiles[3].note, "won over closed · grid rate is modeled");
   assert.equal(f.winsNote, "Wins tie to Won deals in the grid (212).");
   assert.match(f.takeaway, /^Largest loss: \w+\. \d+ of \d+ closed deals lost there \(\d+%\)\.$/);
   assert.equal(f.heads?.[0] ?? f.labels.find((l) => l.column === 1 && l.tone === "name").text, "Closed deals");
   const d = closed(docs[0].doc, { measure: "dollars" });
-  assert.equal(d.tiles[3].note, "by deal count");
+  assert.equal(d.tiles[3].note, "by deal count · grid rate is modeled");
   assert.equal(d.tiles[3].value, "26.4%");
   assert.match(d.tiles[0].note, /^802 deals$/);
 });
@@ -353,4 +353,11 @@ test("the tie to the grid is not claimed when the two differ", () => {
   const row = doc.deal_registry.deals.find((r) => r[c.status] === "won" && r[c.closed_on] >= doc.history.window.start);
   row[c.closed_on] = "2020-01-01";
   assert.equal(closed(doc).winsNote, null);
+});
+
+test("closed basis: marketing-sourced deals are named Marketing, never MQLs (no lead link, no period ratio)", () => {
+  const f = opportunityFlow(docs[0].doc, { basis: "closed" });
+  const text = f.labels.map((l) => l.text).join(" ") + " " + JSON.stringify(f.nodes ?? []) + JSON.stringify(f.links ?? []);
+  assert.doesNotMatch(text, /MQL/);
+  assert.match(f.labels.map((l) => l.text).join(" "), /Marketing 528 closed deals/);
 });
