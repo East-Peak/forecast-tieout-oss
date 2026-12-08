@@ -190,7 +190,7 @@ function renderPage() {
   if (state.view === "deals") return dealsHtml(doc);
   if (state.view === "assumptions") return assumptionsHtml(doc);
   if (state.view === "checks") return checksHtml(doc);
-  return `<main class="page funnel-page"><h1>${esc(headline(grid, period, selectionText(state.filters)))}</h1>${renderPath()}${flowHtml(doc, { measure: state.flow ?? "count", filters: state.filters })}${renderGrid()}${renderLegend()}</main>`;
+  return `<main class="page funnel-page"><h1>${esc(headline(grid, period, selectionText(state.filters), state.filters))}</h1>${renderPath()}${flowHtml(doc, { measure: state.flow ?? "count", filters: state.filters })}${renderGrid()}${renderLegend()}</main>`;
 }
 
 /** The open drawer and what it needs: from the open cell in the hash, or an assumption opened in the bridge view. */

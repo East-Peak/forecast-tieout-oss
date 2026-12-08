@@ -2,7 +2,7 @@
 // Pure: no DOM, no I/O. Figures are the engine's own rows (or their sums), picked by the Funnel's selection logic.
 import { fmtMillions } from "./model.js";
 import { standing, standWords, delta, TONE, pipelineTile } from "./overview-model.js";
-import { FILTER_DIMS, selectionCells, filterChips, valueLabel, laneKept, NOTHING_MATCHES } from "./filter-model.js";
+import { FILTER_DIMS, selectionCells, planKind, filterChips, valueLabel, laneKept, NOTHING_MATCHES } from "./filter-model.js";
 import { dealLane } from "./registry-model.js";
 
 /** What a filter leaves out of the page is said once, in one card that names the cards. */
@@ -31,13 +31,6 @@ function contribution(filters) {
   const only = chips.length === 1 && chips[0].values.length === 1 ? chips[0] : null;
   if (only && only.values[0] !== "No source recorded") return `${only.values[0]}'s contribution to the company forecast · full year`;
   return `Contribution to the company forecast · ${chips.map((c) => orList(c.values)).join(" · ")} · full year`;
-}
-
-/** A plan is a stated target only for segments; a plan at any source grain is the model's, whatever its basis says. */
-export function planKind(filters, cell) {
-  if (!isNumber(cell.plan) || cell.plan_basis === "absent") return "none";
-  const bySource = Boolean(filters.source_group || filters.source);
-  return !bySource && (cell.plan_basis === "stated" || cell.plan_basis === "derived") ? "stated" : "modeled";
 }
 
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);

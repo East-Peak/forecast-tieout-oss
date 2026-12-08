@@ -1169,3 +1169,12 @@ test("the sentence says so when the selection has no plan", () => {
   const none = filteredView(real, "segment", 1, { source_group: ["Sales"], source: ["Paid"] });
   assert.equal(headline(none, "full", "Sales · Paid"), "No matching rows");
 });
+
+test("the sentence calls a plan stated only where it is: modeled at any source grain, as the Overview says", () => {
+  const say = (f) => headline(filteredView(real, "segment", 1, f), "full", selectionText(f), f);
+  assert.equal(headline(real, "full", null, {}), "Bookings: $12.20M forecast vs $13.57M plan, 10% behind");
+  assert.equal(say({ segment: ["Enterprise"] }), "Bookings for Enterprise: $2.37M forecast vs $5.48M plan, 57% behind");
+  assert.equal(say({ source_group: ["Marketing"] }), "Bookings for Marketing: $8.60M forecast vs $8.88M modeled plan, 3% behind");
+  assert.equal(say({ source: ["Inbound"] }), "Bookings for Inbound: $1.66M forecast vs $1.49M modeled plan, 11% ahead");
+  assert.equal(say({ segment: ["Enterprise"], source_group: ["Marketing"] }), "Bookings for Enterprise · Marketing: $1.46M forecast vs $1.86M modeled plan, 21% behind");
+});

@@ -4,7 +4,7 @@ import { slug, emptyDeals, encodeDeals, readDealsToken, finishDeals, DEAL_WORDS 
 import { normalizeOrder } from "./lane-order.js";
 import { periodValues, periodWord, readPeriodWord, resolvePeriod, hierarchyView } from "./period-model.js";
 import { ORDERS, DEFAULT_DIMS, dimsWords, readDims, hierarchyOf } from "./orders.js";
-import { filterWords, readFilter, liftTableWords, normalizeFilters, shownRows, NOTHING_MATCHES } from "./filter-model.js";
+import { filterWords, readFilter, liftTableWords, normalizeFilters, shownRows, planKind, NOTHING_MATCHES } from "./filter-model.js";
 
 export { slug };
 
@@ -473,8 +473,8 @@ export function drawerFor(row, stageId, known) {
 // ---- the sentence -----------------------------------------------------------------------------
 
 
-/** One sentence on bookings against plan for the period: the forecast or the actual, the plan, how far apart. */
-export function headline(funnel, period, selection = null) {
+/** One sentence on bookings against plan for the period: the forecast or the actual, the plan (modeled under a source filter), how far apart. */
+export function headline(funnel, period, selection = null, filters = {}) {
   const p = asPeriod(period);
   const bookings = funnel.stages.find((s) => s.id === "bookings");
   const total = funnel.rows.find((r) => r.level === "total");
@@ -490,7 +490,8 @@ export function headline(funnel, period, selection = null) {
   if (t.verdict === "none") return `${lead}, no ${p.kind === "todate" ? "plan to date" : sub ? `plan for ${p.short}` : "annual plan"}${selection ? " for this selection" : ""}`;
   const share = Math.abs(Math.round((held / pv.plan - 1) * 100));
   const standing = share === 0 ? "on plan" : `${share}% ${held < pv.plan ? "behind" : "ahead"}`;
-  return `${lead} vs ${show(pv.plan, "cents")} plan, ${standing}`;
+  const word = planKind(filters, total.cells.bookings) === "modeled" ? "modeled plan" : "plan"; // the Overview's rule: a plan by source is the model's
+  return `${lead} vs ${show(pv.plan, "cents")} ${word}, ${standing}`;
 }
 
 /**
