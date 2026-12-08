@@ -59,7 +59,8 @@ test("plan and evidence are formatted by unit; a null evidence is the quiet not-
 
 test("the mark compares evidence with the matched plan when there is one, else the plan", () => {
   // matched .28: .29 is above it though below the plan .30
-  const above = overallDoc(() => ({ win_rate: { evidence_value: 0.29 } }));
+  const up = { removal_sum_cents: -100_000_00, add_back_sum_cents: -150_000_00 }; // lane dollars that sum above plan, as the direction says
+  const above = overallDoc(() => ({ win_rate: { evidence_value: 0.29, ...up } }));
   assert.equal(row("win_rate", above).direction, "above");
   assert.equal(row("win_rate", above).tone, "good");
   const plain = overallDoc(() => ({ win_rate: { evidence_value: 0.29, plan_value_matched: undefined } }));
@@ -70,7 +71,8 @@ test("the mark compares evidence with the matched plan when there is one, else t
 test("higher is above plan for win rate, average deal and conversion", () => {
   assert.equal(row("win_rate").direction, "below");
   assert.equal(row("average_deal").direction, "above");
-  assert.equal(row("average_deal").tone, "good");
+  const agree = overallDoc(() => ({ average_deal: { removal_sum_cents: -100_000_00, add_back_sum_cents: -150_000_00 } }));
+  assert.equal(row("average_deal", agree).tone, "good");
   assert.equal(row("mql_to_opportunity").direction, "below");
   const equal = overallDoc(() => ({ win_rate: { evidence_value: 0.28 } }));
   assert.equal(row("win_rate", equal).direction, "at");
@@ -94,7 +96,8 @@ test("annual impact is the two sums as forecast minus plan, low to high, signed 
   assert.equal(r.range.low, -addBack);
   assert.equal(r.range.high, -removal);
   assert.equal(r.impactSub, "sum of lanes");
-  assert.equal(row("mql_to_opportunity").range.tone, "bad"); // the mark takes the direction of evidence against plan
+  assert.equal(row("win_rate").range.tone, "bad"); // the mark takes the direction of evidence against plan when the dollars agree
+  assert.equal(row("mql_to_opportunity").range.tone, "neutral"); // evidence below plan but the lane dollars sum positive: no color claims either
 });
 
 test("a null sum is the quiet not-available cell, and the row still stands", () => {
@@ -167,7 +170,7 @@ const cycleEntry = (b, over = {}) => ({
   metric: "sales_cycle_median", unit: "days", label: "Sales cycle", basis: "median of the lanes' win-time curves at plan mix, weighted by expected wins",
   plan_value: 250, plan_value_matched: 250, evidence_value: 165, comparable: true, comparable_reason: null, coverage: { members: 5, of: 5 }, evidence_coverage: { members: 5, of: 5 },
   items: b.assumptions.items.filter((i) => i.metric === "sales_cycle_median").map((i) => i.item_id),
-  removal_sum_cents: 100_000_00, add_back_sum_cents: 150_000_00, impact_basis: "sum of isolated lane what-ifs, not additive", ...over,
+  removal_sum_cents: -100_000_00, add_back_sum_cents: -150_000_00, impact_basis: "sum of isolated lane what-ifs, not additive", ...over,
 });
 const withCycle = (over = {}) => {
   const d = overallDoc();
@@ -192,7 +195,6 @@ test("a shorter cycle than plan is above plan and good; a longer one is below an
   assert.equal(short.tone, "good");
   const long = row("sales_cycle_median", withCycle({ evidence_value: 300 }));
   assert.equal(long.direction, "below");
-  assert.equal(long.tone, "bad");
   assert.equal(row("sales_cycle_median", withCycle({ evidence_value: 250 })).direction, "at");
 });
 
@@ -207,4 +209,12 @@ test("choosing sales cycle keeps only its lane items", () => {
 test("an entry's method note rides on the row, for the name's hover", () => {
   assert.equal(row("sales_cycle_median", withCycle({ method_note: "Both figures are medians." })).methodNote, "Both figures are medians.");
   assert.equal(row("win_rate").methodNote, null);
+});
+
+test("a longer cycle whose lane dollars still sum positive gets a neutral mark, not a colored contradiction", () => {
+  const r = row("sales_cycle_median", withCycle({ evidence_value: 300 }));
+  assert.equal(r.direction, "below");
+  assert.equal(r.impactTone, "good");
+  assert.equal(r.range.tone, "neutral");
+  assert.equal(r.tone, "neutral");
 });

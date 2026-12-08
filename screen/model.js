@@ -678,6 +678,13 @@ function overallDirection(e) {
 
 const DIRECTION_TONE = { above: "good", below: "bad", at: "neutral" };
 
+/** The mark's color: the evidence's direction against plan, unless the lane dollars sum the other way, where no color claims either. */
+function markTone(direction, range) {
+  if (!direction || range.kind !== "value") return range.tone;
+  const tone = DIRECTION_TONE[direction];
+  return tone !== "neutral" && range.tone !== "neutral" && tone !== range.tone ? "neutral" : tone;
+}
+
 function overallSublabel(e) {
   if (e.metric === "average_deal") return "full-year forecast";
   const c = e.coverage;
@@ -715,8 +722,8 @@ export function overallRows(doc, name, { selected = null } = {}) {
       methodNote: e.method_note ?? null,
       direction,
       impactTone: range.tone, // the figure's own sign, as on a lane row; the mark takes the evidence's direction
-      tone: direction && range.kind === "value" ? DIRECTION_TONE[direction] : range.tone,
-      range: direction && range.kind === "value" ? { ...range, tone: DIRECTION_TONE[direction] } : range,
+      tone: markTone(direction, range),
+      range: { ...range, tone: markTone(direction, range) },
       impactSub: "sum of lanes",
       itemIds: e.items ?? [],
       selected: e.metric === selected,
