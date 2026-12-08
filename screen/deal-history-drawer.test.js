@@ -49,7 +49,7 @@ test("the chart is named and carries three legend keys; the Changes list has a r
   assert.match(h, /<svg class="hchart"[^>]*role="img" aria-label="Amount as recorded, 4 changes"/);
   for (const key of ["amount as recorded", "stage change", "other change"]) assert.ok(h.includes(`>${key}<`), key);
   assert.equal([...h.matchAll(/class="hrow"/g)].length, 4);
-  assert.match(h, /<span class="hdate">[^<]+<\/span><span class="hwhat"><b>Created<\/b>/);
+  assert.match(h, /<span class="hdate">[^<]+<\/span><span class="hwhat"><b>Created · sales accepted<\/b>/);
   assert.match(h, /Stage <i>[^<]*<\/i> → <b>/);
 });
 

@@ -99,6 +99,13 @@ function daysBetween(a, b) {
   return Math.round((t(b) - t(a)) / 864e5);
 }
 
+/** What a metric's name means on the plan assumptions page, where the page has not been given a note for it: the rate and the cycle start at sales acceptance. */
+const METRIC_TIPS = {
+  win_rate: "Modeled: won share of resolved opportunities, from sales acceptance, adjusted for deals still open.",
+  sales_cycle_median: "Time from sales acceptance to a win.",
+};
+export const metricTip = (metric) => METRIC_TIPS[metric] ?? null;
+
 const METRIC_NAMES = {
   win_rate: "Win rate",
   mql_to_opportunity: "MQL to opportunity",
@@ -386,6 +393,7 @@ function itemView(doc, item) {
     metric: item.metric,
     planLane: item.plan_lane,
     name: metricLabel(item.metric),
+    nameTip: metricTip(item.metric),
     lane: laneLabel(item.plan_lane),
     owner: item.owner,
     plan: { text: fmtValue(item.plan_value, item.unit) },
@@ -713,6 +721,7 @@ export function overallRows(doc, name, { selected = null } = {}) {
       evidenceSub: todate === null ? "" : `${todate} to date`,
       notLikeForLike: notLikeOf(e),
       methodNote: e.method_note ?? null,
+      nameTip: e.method_note ?? metricTip(e.metric),
       direction,
       impactTone: range.tone, // the figure's own sign, as on a lane row; the mark takes the evidence's direction
       tone: markTone(direction, range),

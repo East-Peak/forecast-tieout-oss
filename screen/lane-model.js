@@ -91,7 +91,7 @@ export function laneView(doc, grid, row) {
   const months = grid.rows.find((r) => r.id === row.id)?.cells.win_rate.aggregate?.window?.recency_months;
   return {
     figures: [
-      { label: "Win rate", text: pct(mine), subs: [`${lane.won} of ${lane.won + lane.lost} resolved`, ...(modeled ? [`modeled ${pct(lane.win)}`] : [])] },
+      { label: "Win rate", text: pct(mine), subs: [`observed: ${lane.won} of ${lane.won + lane.lost} resolved`, ...(modeled ? [`modeled ${pct(lane.win)}`] : [])] },
       { label: "Modeled cycle", text: lane.cycle === null || lane.cycle === undefined ? "–" : show(lane.cycle, "days"), subs: [] },
       { label: "Open today", text: String(deals.today.length), subs: [`${fmtMillions(expected)} expected this year`] },
     ],

@@ -133,7 +133,7 @@ test("the facts list: created, age, CRM close date, owner, sourced by, campaign;
   const { doc } = docs[0];
   const o = doc.deals.open.find((d) => d.sourcing_rep === "Unknown") ?? doc.deals.open[0];
   const facts = dealView(doc, o.id).facts;
-  assert.deepEqual(facts.map((f) => f.label), ["Created", "Age", "CRM close date", "Owner", "Sourced by", "Campaign"]);
+  assert.deepEqual(facts.map((f) => f.label), ["Created · sales accepted", "Age", "CRM close date", "Owner", "Sourced by", "Campaign"]);
   assert.equal(facts[0].text, fmtDate(o.created, true));
   assert.equal(facts[1].text, `${o.age_days} days`);
   const rep = facts.find((f) => f.label === "Sourced by");
@@ -153,7 +153,7 @@ test("a won deal: bookings, sales cycle, and the recorded amount only where it d
   assert.equal(a.boxes[0].text, fmtDollars(same.amount_cents));
   assert.equal(a.boxes[1].text, `${same.cycle_days} days`);
   assert.equal(a.forecast, null);
-  assert.equal(a.facts.map((f) => f.label).join(), "Created,Closed,Cycle,Owner,Sourced by,Campaign");
+  assert.equal(a.facts.map((f) => f.label).join(), "Created · sales accepted,Closed,Cycle,Owner,Sourced by,Campaign");
   const b = dealView(doc, differs.id);
   assert.deepEqual(b.boxes.map((x) => x.label), ["Bookings", "Sales cycle"]);
   assert.equal(b.reconcile.recordedText, fmtDollars(differs.recorded_amount_cents));

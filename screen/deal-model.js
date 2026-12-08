@@ -201,13 +201,16 @@ function flagsOf(d, asOf, reconcile) {
   ];
 }
 
+/** Where the deal's clock starts: an opportunity exists only once sales has accepted the lead. */
+const CREATED = "Created · sales accepted";
+
 function factsOf(d) {
   const person = [fact("Owner", d.owner ?? "Unknown"), fact("Sourced by", d.sourcing_rep ?? "Unknown"), fact("Campaign", d.campaign ?? "None")];
   const known = (label, text) => (text ? [fact(label, text)] : []);
-  if (d.kind === "open") return [fact("Created", fmtDate(d.created, true)), fact("Age", plural(d.age_days, "day")), fact("CRM close date", fmtDate(d.crmClose, true)), ...person];
-  if (d.kind === "won") return [fact("Created", fmtDate(d.created, true)), fact("Closed", fmtDate(d.closed, true)), fact("Cycle", plural(d.cycle_days, "day")), ...person];
+  if (d.kind === "open") return [fact(CREATED, fmtDate(d.created, true)), fact("Age", plural(d.age_days, "day")), fact("CRM close date", fmtDate(d.crmClose, true)), ...person];
+  if (d.kind === "won") return [fact(CREATED, fmtDate(d.created, true)), fact("Closed", fmtDate(d.closed, true)), fact("Cycle", plural(d.cycle_days, "day")), ...person];
   return [
-    ...known("Created", d.created && fmtDate(d.created, true)),
+    ...known(CREATED, d.created && fmtDate(d.created, true)),
     ...known(d.closed ? "Closed" : "Close date", (d.closed ?? d.crmClose) && fmtDate(d.closed ?? d.crmClose, true)),
     ...(d.owner ? person : []),
   ];

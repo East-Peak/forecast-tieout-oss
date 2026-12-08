@@ -81,7 +81,7 @@ test("on the Overall tab no two rows share a name and sublabel; each sublabel na
     const html = assumptionsHtml(d);
     ui.small = false;
     ui.segment = null;
-    const rows = [...html.matchAll(/<span class="nm[^"]*">([^<]*)<\/span>[\s\S]*?<span class="imeta">([^<]*)<\/span>/g)].map((m) => `${m[1]} / ${m[2]}`);
+    const rows = [...html.matchAll(/<span class="nm[^"]*"[^>]*>([^<]*)<\/span>[\s\S]*?<span class="imeta">([^<]*)<\/span>/g)].map((m) => `${m[1]} / ${m[2]}`);
     assert.ok(rows.length > 10, `${label} rows`);
     assert.deepEqual(rows.filter((r, i) => rows.indexOf(r) !== i), [], label);
     assert.ok(/ · /.test(rows[0].split(" / ")[1]), `${label} first row names its segment`);

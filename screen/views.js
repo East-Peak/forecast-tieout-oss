@@ -18,7 +18,7 @@ function renderItem(v, it, d, extra = "") {
   const count = `<span class="imeta">${it.count ? esc(it.count) : ""}</span>`; // always there, so the count line is reserved
   const evNote = it.evidence.note ? ` title="${esc(it.evidence.note)}"` : "";
   const unlike = it.notLikeForLike ? `<span class="pill" title="${esc(it.notLikeForLike.reason)}">${esc(it.notLikeForLike.text)}</span>` : "";
-  const body = `<span class="iname"><span><span class="nm${it.hasDrawer ? " opens" : ""}">${esc(it.name)}</span>${unlike}</span><span class="imeta">${esc(it.lane)}</span></span>
+  const body = `<span class="iname"><span><span class="nm${it.hasDrawer ? " opens" : ""}"${it.nameTip ? ` title="${esc(it.nameTip)}"` : ""}>${esc(it.name)}</span>${unlike}</span><span class="imeta">${esc(it.lane)}</span></span>
     <span class="r plan">${esc(it.plan.text)}</span>
     <span class="r"><b${evNote}>${it.evidence.kind === "na" ? show(it.evidence) : esc(it.evidence.text)}</b>${count}</span>
     <span class="ibarcell">${bar}</span>
@@ -37,7 +37,7 @@ function renderOverall(r) {
   const unlike = r.notLikeForLike ? `<span class="pill" title="${esc(r.notLikeForLike.reason)}">${esc(r.notLikeForLike.text)}</span>` : "";
   const tone = r.impactTone === "neutral" ? "" : ` ${r.impactTone}`;
   return `<button type="button" class="item cols${r.selected ? " sel" : ""}" data-action="overall" data-value="${esc(r.metric)}" data-key="overall:${esc(r.metric)}" aria-pressed="${r.selected}">
-    <span class="iname"><span><span class="nm"${r.methodNote ? ` title="${esc(r.methodNote)}"` : ""}>${esc(r.name)}</span>${unlike}</span><span class="imeta">${esc(r.lane)}</span></span>
+    <span class="iname"><span><span class="nm"${r.nameTip ? ` title="${esc(r.nameTip)}"` : ""}>${esc(r.name)}</span>${unlike}</span><span class="imeta">${esc(r.lane)}</span></span>
     <span class="r plan">${esc(r.plan.text)}</span>
     <span class="r"><b>${r.evidence.kind === "na" ? show(r.evidence) : esc(r.evidence.text)}</b><span class="imeta">${esc(r.evidenceSub)}</span></span>
     <span class="ibarcell">${bar}</span>

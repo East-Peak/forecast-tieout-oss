@@ -45,7 +45,7 @@ test("every tab starts with the overall rows, in order, set apart by quiet group
 
 test("an overall row has the lane row's columns: name, sublabel, plan, evidence, mark, annual impact", () => {
   const [win, deal, mql] = overallRowsOf(render(doc));
-  assert.match(win, /<span class="nm">Win rate<\/span>/);
+  assert.match(win, /<span class="nm" title="Modeled: [^"]*">Win rate<\/span>/);
   assert.match(win, /<span class="imeta">at plan mix<\/span>/);
   assert.match(win, /<span class="r plan">30%<\/span>/);
   assert.match(win, /<b>25%<\/b>/);
@@ -146,5 +146,22 @@ test("a row with a method note carries it on the name's hover", () => {
   const d = overallDoc((name) => ({ win_rate: { method_note: "Lane rates at one mix." } }));
   const [first] = overallRowsOf(render(d));
   assert.match(first, /<span class="nm" title="Lane rates at one mix\.">Win rate<\/span>/);
-  assert.ok(!overallRowsOf(render(doc))[0].includes("title="));
+  assert.ok(overallRowsOf(render(doc))[0].includes('title="Modeled: won share of resolved opportunities'));
+});
+
+const WIN_TIP = "Modeled: won share of resolved opportunities, from sales acceptance, adjusted for deals still open.";
+const CYCLE_TIP = "Time from sales acceptance to a win.";
+const laneRowOf = (html, metric) => [...html.matchAll(/<(?:button type="button"|div) class="item cols[^"]*"[^>]*data-item-id="[^"]*"[\s\S]*?<\/(?:button|div)>/g)].map((m) => m[0]).find((r) => r.includes(`>${metric}</span>`));
+
+test("a win rate row with no method note says what the rate is on its name's hover", () => {
+  const html = render(doc);
+  assert.ok(overallRowsOf(html)[0].includes(`<span class="nm" title="${WIN_TIP}">Win rate</span>`));
+  assert.match(laneRowOf(html, "Win rate"), new RegExp(`<span class="nm[^"]*" title="${WIN_TIP}">Win rate</span>`));
+});
+
+test("a sales cycle lane row says what the cycle runs from, and a win rate method note stays the only hover on its name", () => {
+  assert.match(laneRowOf(render(doc), "Sales cycle"), new RegExp(`<span class="nm[^"]*" title="${CYCLE_TIP}">Sales cycle</span>`));
+  const noted = overallDoc(() => ({ win_rate: { method_note: "Lane rates at one mix." } }));
+  const [first] = overallRowsOf(render(noted));
+  assert.ok(first.includes(`title="Lane rates at one mix."`) && !first.includes(WIN_TIP));
 });

@@ -23,7 +23,7 @@ const change = (c) => (c.from === null ? "Other change" : `${esc(c.field)} <i>${
 
 const changesHtml = (h) =>
   `<div class="hblock"><h4>Changes</h4><div class="hrows">${h.rows
-    .map((r) => `<div class="hrow${r.afterClose ? " late" : ""}"><span class="hdate">${esc(r.date)}</span><span class="hwhat">${r.created ? "<b>Created</b>" : r.changes.map((c) => `<span>${change(c)}</span>`).join("")}</span></div>`)
+    .map((r) => `<div class="hrow${r.afterClose ? " late" : ""}"><span class="hdate">${esc(r.date)}</span><span class="hwhat">${r.created ? "<b>Created · sales accepted</b>" : r.changes.map((c) => `<span>${change(c)}</span>`).join("")}</span></div>`)
     .join("")}</div></div>`;
 
 /** The section, in the deal drawer's own section frame: the count at the right of the heading. */

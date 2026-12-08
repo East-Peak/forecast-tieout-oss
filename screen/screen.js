@@ -16,6 +16,7 @@ import { closesDrawer, opensDealRow, INTERACTIVE } from "./dismiss.js";
 import { sidebarHtml } from "./shell.js";
 import { loadCompany, companyHref, pickerHtml } from "./company.js";
 import { dealsHtml, assumptionsHtml, checksHtml } from "./views.js";
+import { headCellHtml, legendInfoHtml } from "./funnel-grid-view.js";
 import { forecastUses, cellFigures, cellTitle, drawerFor as funnelDrawerFor, visibleStages, funnelRows, toggleLane, headline, displayLabel, totalLabel, legendLabels, gridLevel, columnScope, hintFor } from "./funnel-model.js";
 import { resolvePeriod, periodList, hierarchyView } from "./period-model.js";
 import { DEFAULT_DIMS } from "./orders.js";
@@ -183,7 +184,7 @@ function renderGrid() {
   // an exclusion most rows of a column share is said once, by a faint dot beside the column's name
   const head = (s) => {
     const note = [cols[s.id].forecast?.text, cols[s.id].plan?.text].filter(Boolean).join(" ");
-    return `<span>${esc(s.label)}${note ? `<i class="sd cmark" tabindex="0" title="${esc(note)}"></i>` : ""}</span>`;
+    return headCellHtml(s, note);
   };
   return `<div class="gridbox" id="gridbox"><div class="gridinner" style="--n:${stages.length}">
     <div class="row head"><span></span>${stages.map(head).join("")}</div>
@@ -198,10 +199,7 @@ function renderLegend() {
     ${names.period ? `<b class="lper">${esc(names.period)}</b>` : ""}${item("", names.actual)}${item("hatch", names.forecast)}${item("track", names.plan)}
     <span><i class="key-dot" style="background:var(--ahead)"></i>On track</span>
     <span><i class="key-dot" style="background:var(--behind)"></i>Behind ≥5%</span>
-    <details class="info"><summary aria-label="Grid key">i</summary><div class="pop">
-      <p>Counts and bookings: the percent compares actuals to date plus forecast for months ahead with the plan.</p>
-      <p>Rates and days compare the model estimate with the stated plan, and have one figure for the year (FY). Fewer days is better. On track means less than 5% worse than plan, or better.</p>
-</div></details>
+    ${legendInfoHtml()}
   </div>`;
 }
 
