@@ -229,6 +229,38 @@ button.od-row:hover, button.od-row:focus-visible { background: var(--hover); }
 .ov-key.pb-key { margin-left: 0; flex-wrap: wrap; gap: 6px 14px; }
 .ov-key .ov-sw.cut { background-image: repeating-linear-gradient(135deg, var(--paper) 0 2px, transparent 2px 5px); outline: 1px dashed var(--ink-3); outline-offset: -1px; }
 .ov-head .tool { margin-left: auto; }
+/* the Funnel's Opportunity flow: one card of the Build tab's kind above the grid, a picture drawn in the brand's tokens */
+.pb.fl { max-width: none; margin: 12px 0 0; }
+.fl-measure { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
+.fl-scroll { overflow-x: auto; }
+.fl-plot { min-width: 980px; }
+.fl-plot svg { width: 100%; height: auto; display: block; font-family: var(--sans); }
+.fl-peak, .fl-mkt { --fl: var(--peak); }
+.fl-sales { --fl: var(--series-2); }
+.fl-partner { --fl: var(--series-3); }
+.fl-none, .fl-lost { --fl: var(--line-strong); }
+.fl-deleted { --fl: var(--ink-3); }
+.fl-won { --fl: var(--ahead); }
+.ov-sw.fl-peak, .ov-sw.fl-mkt, .ov-sw.fl-sales, .ov-sw.fl-partner, .ov-sw.fl-none, .ov-sw.fl-lost, .ov-sw.fl-deleted, .ov-sw.fl-won { background: var(--fl); }
+.ov-sw.fl-open { border: 1px solid var(--peak); background: repeating-linear-gradient(160deg, var(--peak) 0 2px, var(--paper) 2px 4px); }
+.fl-n { fill: var(--fl); }
+.fl-n.fl-open { fill: url(#fl-hatch); stroke: var(--peak); stroke-width: .6; }
+.fl-hatch-bg { fill: var(--paper); }
+.fl-hatch-line { fill: var(--peak); }
+.fl-rb { fill: var(--fl); fill-opacity: .3; }
+.fl-rb.fl-peak { fill-opacity: .16; }
+.fl-rb.fl-mkt { fill-opacity: .22; }
+.fl-rb.fl-won { fill-opacity: .35; }
+.fl-stub { fill: none; stroke: var(--line-strong); stroke-dasharray: 3 3; }
+.fl-link { cursor: pointer; }
+.fl-link:hover .fl-n, .fl-link:focus-visible .fl-n { stroke: var(--ink); stroke-width: 1.5; }
+.fl-t { fill: var(--ink-2); font-size: var(--fs-label); }
+.fl-t-name { fill: var(--ink); font-size: var(--fs-body); font-weight: 600; }
+.fl-t-muted { fill: var(--ink-3); }
+.fl-t-won { fill: var(--ahead-text); font-weight: 600; }
+.fl-take { display: flex; flex-wrap: wrap; gap: 4px 16px; border-top: 1px solid var(--line); padding-top: 12px; font-size: var(--fs-label); line-height: var(--lh-body); color: var(--ink-2); }
+.fl-take b { color: var(--ink); }
+.fl-muted { color: var(--ink-3); }
 
 /* the filter bar and what a filter leaves of the page */
 .ov-filter { overflow: visible; }

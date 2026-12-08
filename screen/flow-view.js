@@ -1,0 +1,35 @@
+// The Opportunity flow card, laid out: figures, the Deals | Dollars switch, one Sankey picture, the takeaway and the method.
+// Every figure, label, tip and shape comes from flow-model.js; this file only writes it down.
+import { opportunityFlow } from "./flow-model.js";
+import { tile, segmented } from "./pipeline-build-view.js";
+import { esc, methodBlock } from "./drawer.js";
+
+const HATCH = `<defs><pattern id="fl-hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(70)"><rect class="fl-hatch-bg" width="5" height="5"/><rect class="fl-hatch-line" width="2" height="5"/></pattern></defs>`;
+const SEEN = 1.5; // the shortest a part is drawn, so a lone deleted deal still shows
+
+function nodeHtml(n) {
+  const h = Math.max(n.h, SEEN);
+  if (n.kind === "stub") return `<rect class="fl-stub" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="2"/>`;
+  const rect = `<rect class="fl-n fl-${n.tone}" x="${n.x}" y="${n.y}" width="${n.w}" height="${h}"${n.tone === "open" ? "" : ' rx="2"'} data-tip="${esc(n.tip)}"/>`;
+  return n.href ? `<a class="fl-link" href="#${esc(n.href)}" aria-label="${esc(n.tip.replace("\n", ". "))}">${rect}</a>` : rect;
+}
+
+const labelHtml = (l) => `<text class="fl-t fl-t-${l.tone}" x="${l.x}" y="${l.y}">${esc(l.text)}</text>`;
+
+function picture(f) {
+  const ribbons = f.ribbons.map((r) => `<path class="fl-rb fl-${r.tone}" d="${r.d}" data-tip="${esc(r.tip)}"/>`).join("");
+  return `<div class="fl-scroll"><div class="fl-plot"><svg viewBox="-2 0 ${f.width} ${f.height}" role="img" aria-label="${esc(f.aria)}">${HATCH}${f.nodes.filter((n) => n.kind === "stub").map(nodeHtml).join("")}${ribbons}${f.nodes.filter((n) => n.kind !== "stub").map(nodeHtml).join("")}${f.labels.map(labelHtml).join("")}</svg></div></div>`;
+}
+
+/** The card for the window's opportunities, in `measure` (count or dollars), narrowed by the page's filters. */
+export function flowHtml(doc, { measure = "count", filters = {} } = {}) {
+  const f = opportunityFlow(doc, { measure, filters });
+  const key = f.legend.map((l) => `<span><i class="ov-sw fl-${l.tone}"></i>${esc(l.label)}</span>`).join("");
+  const read = f.takeaway ? `<span><b>${esc(f.takeLead)}</b> ${esc(f.takeRest)}</span>` : "";
+  const wins = f.winsNote ? `<span class="fl-muted">${esc(f.winsNote)}</span>` : "";
+  const body = f.empty
+    ? `<div class="ov-sub">No opportunities created for this selection.</div>`
+    : `<span class="ov-key pb-key">${key}</span>${picture(f)}<div class="fl-take">${read}${wins}</div>`;
+  return `<div class="pb fl"><section class="ov-card pb-card fl-card"><div class="ov-head"><h2>${esc(f.title)}</h2><span class="ov-sub">${esc(f.sub)}</span><span class="fl-measure">${segmented("Measure", "flowmeasure", measure, [["count", "Deals"], ["dollars", "Dollars"]])}</span></div>
+    <div class="ov-tiles">${f.tiles.map(tile).join("")}</div>${body}${methodBlock(f.method.map((n) => `<p class="ov-note">${esc(n)}</p>`).join(""))}</section></div>`;
+}

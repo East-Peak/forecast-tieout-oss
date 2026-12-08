@@ -22,6 +22,7 @@ import { resolvePeriod, periodList, hierarchyView } from "./period-model.js";
 import { DEFAULT_DIMS } from "./orders.js";
 import { filteredView, shownRows, normalizeFilters, toggleFilter, clearFilter, selectionText } from "./filter-model.js";
 import { filterBarHtml } from "./filter-bar-view.js";
+import { flowHtml } from "./flow-view.js";
 
 installTips();
 
@@ -189,7 +190,7 @@ function renderPage() {
   if (state.view === "deals") return dealsHtml(doc);
   if (state.view === "assumptions") return assumptionsHtml(doc);
   if (state.view === "checks") return checksHtml(doc);
-  return `<main class="page funnel-page"><h1>${esc(headline(grid, period, selectionText(state.filters)))}</h1>${renderPath()}${renderGrid()}${renderLegend()}</main>`;
+  return `<main class="page funnel-page"><h1>${esc(headline(grid, period, selectionText(state.filters)))}</h1>${renderPath()}${flowHtml(doc, { measure: state.flow ?? "count", filters: state.filters })}${renderGrid()}${renderLegend()}</main>`;
 }
 
 /** The open drawer and what it needs: from the open cell in the hash, or an assumption opened in the bridge view. */
@@ -563,6 +564,7 @@ const actions = {
   buildstack: (el) => go({ deals: { ...state.deals, stack: el.dataset.value } }),
   buildbasis: (el) => go({ deals: { ...state.deals, basis: el.dataset.value, week: null, month: null } }),
   buildgrain: (el) => go({ deals: { ...state.deals, grain: el.dataset.value, week: null, month: null } }), // another grain's columns are not the selected one's
+  flowmeasure: (el) => go({ flow: el.dataset.value }), // the Funnel's Opportunity flow: deals or dollars
   buildweek: (el) => pickPeriod(el, "week"),
   buildmonth: (el) => pickPeriod(el, "month"),
   // the lane drawer's deals: Open, Won or Lost, held by the drawer and not the hash

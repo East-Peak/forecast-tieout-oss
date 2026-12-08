@@ -93,3 +93,17 @@ test("Month grain links round-trip, and a month word alone opens Build in months
   }
   assert.equal(encodeRoute(decodeRoute("#deals-month-202504", funnel), funnel), "deals-build-grain-month-month-202504");
 });
+
+test("the Opportunity flow's dollars measure is the word flow-dollars on the Funnel; deals is the default and writes nothing", () => {
+  const rest = decodeRoute("#funnel", funnel);
+  assert.equal(rest.flow ?? "count", "count");
+  assert.equal(encodeRoute(rest, funnel), "funnel");
+  assert.equal(encodeRoute({ ...rest, flow: "dollars" }, funnel), "flow-dollars");
+  const busy = decodeRoute("#lanes-enterprise-flow-dollars-filter-segment-smb-period-q2", funnel);
+  assert.equal(busy.flow, "dollars");
+  assert.deepEqual(busy.filters, { segment: ["SMB"] });
+  assert.deepEqual(decodeRoute(`#${encodeRoute(busy, funnel)}`, funnel), busy);
+  assert.equal(decodeRoute("#flow-dollars-cell-enterprise-bookings", funnel).cell.stage, "bookings");
+  assert.equal(decodeRoute("#flow-sideways", funnel).flow ?? "count", "count");
+  assert.equal(encodeRoute({ ...busy, view: "deals" }, funnel).includes("flow"), false, "no other page carries it");
+});

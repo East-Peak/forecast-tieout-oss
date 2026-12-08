@@ -10,12 +10,12 @@ import { esc, ui, renderTable, methodBlock } from "./drawer.js";
 const pct = (n) => `${Number(n.toFixed(2))}%`;
 
 /** A figure: the Overview's tile, as plain text (nothing here opens a drawer). The value stays plain ink; the delta beside it carries the gain or shortfall tone. */
-const tile = (t) => `<div class="ov-tile"><span class="ov-tlabel">${esc(t.label)}</span>
+export const tile = (t) => `<div class="ov-tile"><span class="ov-tlabel">${esc(t.label)}</span>
   <span class="ov-tvalue"><b>${esc(t.value)}</b>${t.delta ? `<span class="ov-delta ${t.tone ?? "neutral"}">${esc(t.delta)}</span>` : ""}</span>
   <span class="ov-tnote">${esc(t.note)}</span></div>`;
 
 /** A segmented control in the page's own markup (the chart switch of the monthly drawers). */
-const segmented = (name, action, current, options) =>
+export const segmented = (name, action, current, options) =>
   `<span class="ov-sub">${name}</span><div class="period mc-mode" role="group" aria-label="${name}">${options
     .map(([value, text]) => `<button type="button" data-action="${action}" data-value="${value}" data-key="${action}:${value}" aria-pressed="${current === value}">${text}</button>`)
     .join("")}</div>`;
