@@ -3,7 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { docs } from "./drawer-sweep.js";
 import { opportunityFlow, flowDrawer } from "./flow-model.js";
-import { dimensionValues } from "./filter-model.js";
+import { dimensionValues, normalizeFilters } from "./filter-model.js";
+import { cellDrawer } from "./model.js";
 import { slug } from "./deals-model.js";
 
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
@@ -94,4 +95,53 @@ test("a Pipeline link stays only where the Pipeline page lists the same deals: c
   assert.equal(d("stage:Discovery:open", { period: "q2" }), null);
   assert.equal(d("won", { basis: "closed", period: "q2" }), null);
   assert.equal(d("tile:open"), null);
+});
+
+// ---- the Pipeline link opens exactly the drawer's deals ----------------------------------------------------------
+
+const ids = (rows) => [...rows.map((r) => r.id)].sort();
+const SELECTIONS = (doc) => [{}, ...["segment", "source_group"].flatMap((dim) => dimensionValues(doc.funnel, dim).map((v) => ({ [dim]: [v] })))];
+
+for (const { label, doc } of docs) {
+  test(`${label}: wherever an open stage's drawer has a Pipeline link, the Pipeline Open table lists the same deals`, () => {
+    for (const filters of SELECTIONS(doc)) {
+      const table = cellDrawer(doc, "Total", "forecast", { filters: normalizeFilters(doc.funnel, filters) }).table;
+      for (const stage of ["Discovery", "Evaluation", "Proposal", "Negotiation"]) {
+        const d = flowDrawer(doc, { id: `stage:${stage}:open`, basis: "created", period: "full", filters });
+        if (!d || !d.href) continue;
+        assert.deepEqual(ids(table.rows.filter((r) => r.tags.stage === stage)), [...d.dealIds].sort(), `${stage} ${JSON.stringify(filters)}`);
+      }
+    }
+  });
+
+  test(`${label}: wherever closed won has a Pipeline link, the Pipeline Closed table lists the same deals`, () => {
+    for (const filters of SELECTIONS(doc)) {
+      const table = cellDrawer(doc, "Total", "closed", { filters: normalizeFilters(doc.funnel, filters) }).table;
+      for (const id of ["won", "tile:won"]) {
+        const d = flowDrawer(doc, { id, basis: "closed", period: "full", filters });
+        if (!d?.href) continue;
+        assert.deepEqual(ids(table.rows), [...d.dealIds].sort(), `${id} ${JSON.stringify(filters)}`);
+      }
+    }
+  });
+}
+
+test("Six Chairs' Open in Negotiation drawer has no Pipeline link: the Pipeline lists a deal created before the year", () => {
+  const { doc } = docs[1];
+  const d = flowDrawer(doc, { id: "stage:Negotiation:open", basis: "created", period: "full", filters: {} });
+  assert.equal(d.count, 15);
+  assert.equal(d.href, null);
+});
+
+test("closed won loses its Pipeline link when a win falls after the last completed month", () => {
+  const { doc } = docs[0];
+  const link = (d) => flowDrawer(d, { id: "won", basis: "closed", period: "full", filters: {} }).href;
+  assert.ok(link(doc));
+  const mid = JSON.parse(JSON.stringify(doc));
+  mid.funnel.window.as_of = "2025-06-14";
+  mid.history.window.as_of = "2025-06-14";
+  for (const rows of Object.values(mid.monthly)) for (const m of rows) if (m.month > "2025-05") m.closed = false;
+  const d = flowDrawer(mid, { id: "won", basis: "closed", period: "full", filters: {} });
+  assert.ok(d.count > 0 && d.rows.some((r) => r.date.startsWith("Jun")));
+  assert.equal(d.href, null);
 });

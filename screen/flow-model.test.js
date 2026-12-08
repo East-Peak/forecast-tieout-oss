@@ -452,3 +452,39 @@ test("a narrowed period has no Pipeline link or earlier-deals line: the Pipeline
   for (const basis of ["created", "closed"]) for (const n of f.nodes.filter((x) => x.drill)) assert.equal(flowDrawer(doc, { id: n.id, basis, period: "q2" })?.href ?? null, null, n.id);
   assert.ok(f.nodes.every((n) => !n.tip.includes("Pipeline also lists")));
 });
+
+// ---- a range the grid's actuals do not cover -----------------------------------------------------------------------
+
+import { gridCovers } from "./period-model.js";
+
+test("the grid's actuals cover a range when it is the year to date or ends on a month's last day", () => {
+  const w = { fiscal_year_start: "2025-02-01", as_of: "2025-06-14", fiscal_year_end: "2026-01-31" };
+  const covers = (id) => { const p = resolvePeriod(w, id); return gridCovers(periodRange(w, p), p); };
+  assert.equal(covers("todate"), true);
+  assert.equal(covers("full"), true);
+  assert.equal(covers("q1"), true);
+  assert.equal(covers("202505"), true);
+  assert.equal(covers("q2"), false);
+  assert.equal(covers("202506"), false);
+  const end = { ...w, as_of: "2025-07-31" };
+  assert.equal(gridCovers(periodRange(end, resolvePeriod(end, "q2")), resolvePeriod(end, "q2")), true);
+});
+
+test("a mid-month as-of date prints no MQL percent and no wins note for a quarter or month; the shipped documents are unchanged", () => {
+  const { doc } = docs[0];
+  const mid = JSON.parse(JSON.stringify(doc));
+  mid.funnel.window.as_of = "2025-06-14";
+  mid.history.window.as_of = "2025-06-14";
+  for (const basis of ["created", "closed"]) {
+    const f = opportunityFlow(mid, { period: "q2", basis });
+    assert.equal(f.mql, null);
+    assert.equal(f.winsNote, null);
+  }
+  const m = opportunityFlow(mid, { period: "q2" }).labels.filter((l) => l.column === 0).map((l) => l.text);
+  assert.ok(m.some((t) => /^MQLs · \d+ opportunities$/.test(t)));
+  const whole = opportunityFlow(mid, { period: "full" });
+  assert.ok(whole.mql && whole.winsNote, "the year to date is the grid's own figure to the as-of date");
+  const shipped = opportunityFlow(doc, { period: "q2" });
+  assert.ok(shipped.mql && shipped.winsNote);
+  assert.equal(opportunityFlow(doc).winsNote, "The 153 wins are this cohort only. Won deals this year (212) also count deals created earlier.");
+});

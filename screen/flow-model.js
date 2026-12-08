@@ -3,9 +3,9 @@
 import { registryIndex } from "./registry-model.js";
 import { valueLabel, laneKept, dimensionValues, normalizeFilters, selectionCells } from "./filter-model.js";
 import { money } from "./pipeline-build-model.js";
-import { fmtDate, fmtDollars } from "./model.js";
+import { fmtDate, fmtDollars, cellDrawer } from "./model.js";
 import { subjectOf } from "./overview-filter-model.js";
-import { resolvePeriod, periodRange, periodValues } from "./period-model.js";
+import { resolvePeriod, periodRange, periodValues, gridCovers } from "./period-model.js";
 import { emptyDeals, emptyFilters, slug } from "./deals-model.js";
 import { encodeRoute } from "./route.js";
 
@@ -164,7 +164,8 @@ export function opportunityFlow(doc, { measure = "count", basis = "created", per
   // the MQL figure: the period's, for what the filters leave of the Marketing group
   const marketing = flow.sources.find((s) => s.mql);
   const figure = (stageId, filter) => periodValues(selectionCells(funnel, filter), funnel.stages.find((s) => s.id === stageId), chosen).value;
-  const mqls = marketing && funnel && dimensionValues(funnel, "source_group").includes("Marketing")
+  const covered = gridCovers(range, chosen); // a figure of completed months says nothing of a range cut mid-month
+  const mqls = marketing && funnel && covered && dimensionValues(funnel, "source_group").includes("Marketing")
     ? figure("mqls", normalizeFilters(funnel, { ...have, source_group: ["Marketing"] }))
     : null;
   const mql = !closed && marketing && typeof mqls === "number" && mqls > 0
@@ -260,7 +261,7 @@ export function opportunityFlow(doc, { measure = "count", basis = "created", per
   const lead = value(worst.lost) ? `Largest loss: ${worst.id}.` : null;
   const rest = lead && closed ? `${show(worst.lost)} of ${show(flow.created)} closed deals lost there (${pct(value(worst.lost), total)}%).` : lead && `${show(worst.lost)} of ${show(worst.reached)} lost before ${i === flow.stages.length - 1 ? "Closed won" : flow.stages[i + 1].id} (${pct(value(worst.lost), value(worst.reached))}%).`;
   const takeaway = lead && `${lead} ${rest}`;
-  const wins = funnel ? figure("won_deals", have) : null;
+  const wins = funnel && covered ? figure("won_deals", have) : null;
   const wonIn = typeof wins === "number" ? (narrowed ? `Won deals in ${chosen.short} (${int(wins)})` : `Won deals this year (${int(wins)})`) : "";
   const winsNote = closed ? (wins === flow.won.count ? `Wins tie to Won deals in the grid (${int(wins)}).` : null) : typeof wins === "number" ? `The ${int(flow.won.count)} wins are this cohort only. ${wonIn} ${narrowed ? "count by close date" : "also count deals created earlier"}.` : null;
   const dates = range ? `${fmtDate(range.start)} to ${fmtDate(range.end, true)}` : chosen.short;
@@ -308,13 +309,16 @@ function figureOf(id) {
   return null;
 }
 
-/** The Pipeline page's own list of the same deals, as an address: only where it lists exactly them (closed won in the closed basis, an open stage, over the whole year). */
-function pipelineRoute(id, basis, narrowed, have, funnel) {
+/** The Pipeline page's own list of the same deals, as an address: only where its table, under the page filter, lists exactly these deals (closed won in the closed basis, an open stage, over the whole year). */
+function pipelineRoute(doc, id, basis, narrowed, have, funnel, dealIds) {
   if (narrowed) return null;
   const view = (deals) => encodeRoute({ view: "deals", period: "full", lanes: [], deals, filters: have }, funnel);
-  if (id === "won" || id === "tile:won") return basis === "closed" ? view({ ...emptyDeals(), tab: "closed" }) : null;
+  const same = (rows) => rows.length === dealIds.length && rows.every((r) => dealIds.includes(r.id));
+  if (id === "won" || id === "tile:won") return basis === "closed" && same(cellDrawer(doc, "Total", "closed", { filters: have }).table.rows) ? view({ ...emptyDeals(), tab: "closed" }) : null;
   const [kind, stage, part] = id.split(":");
-  return kind === "stage" && part === "open" ? view({ ...emptyDeals(), tab: "open", filters: { ...emptyFilters(), stage: [slug(stage)] } }) : null;
+  if (kind !== "stage" || part !== "open") return null;
+  const open = cellDrawer(doc, "Total", "forecast", { filters: have }).table.rows.filter((r) => r.tags.stage === stage);
+  return same(open) ? view({ ...emptyDeals(), tab: "open", filters: { ...emptyFilters(), stage: [slug(stage)] } }) : null;
 }
 
 /**
@@ -348,6 +352,6 @@ export function flowDrawer(doc, { id, basis = "created", period = "full", filter
     columns: [{ key: "id", label: "Opportunity" }, { key: "source", label: "Source" }, { key: "status", label: "Status" }, { key: "date", label: closed ? "Closed" : "Created" }, { key: "amount", label: "Amount", align: "r" }],
     rows,
     dealIds: rows.map((r) => r.id),
-    href: pipelineRoute(key, basis, narrowed, have, funnel),
+    href: pipelineRoute(doc, key, basis, narrowed, have, funnel, rows.map((r) => r.id)),
   };
 }

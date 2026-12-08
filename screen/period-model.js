@@ -73,6 +73,12 @@ export function periodRange(window, period) {
   return { start, end: last < window.as_of ? last : window.as_of };
 }
 
+/** Whether the grid's actual for the period covers every day of the range: the year to date and the full year are the cell's own, a quarter or month counts completed months only. */
+export function gridCovers(range, period) {
+  if (!range || (period.kind !== "quarter" && period.kind !== "month")) return true;
+  return range.end === lastDay(range.end.slice(0, 7));
+}
+
 // ---- what a cell holds for a period ---------------------------------------------------------------
 
 const sumAll = (values) => (values.some((v) => v === null || v === undefined) ? null : values.reduce((a, b) => a + b, 0));
