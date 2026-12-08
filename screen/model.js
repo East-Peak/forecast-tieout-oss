@@ -642,17 +642,79 @@ export function gapSteps(doc, name) {
 
 const MONTH_FULL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
+// ---- overall rows: the plan's own targets for a name, above the lane rows -------------------------------
+
+const OVERALL_ORDER = ["win_rate", "average_deal", "mql_to_opportunity"];
+const AT_PLAN_MIX = "at plan mix";
+
+/** Which way the evidence sits against the plan it is compared with (the matched plan when there is one). Higher is above plan for every overall metric. */
+function overallDirection(e) {
+  const ref = e.plan_value_matched ?? e.plan_value;
+  if (e.evidence_value === null || e.evidence_value === undefined || ref === null || ref === undefined) return null;
+  return e.evidence_value > ref ? "above" : e.evidence_value < ref ? "below" : "at";
+}
+
+const DIRECTION_TONE = { above: "good", below: "bad", at: "neutral" };
+
+function overallSublabel(e) {
+  if (e.metric === "average_deal") return "full-year forecast";
+  const c = e.coverage;
+  return c && c.members < c.of ? `${AT_PLAN_MIX} · ${c.members} of ${c.of} lanes` : AT_PLAN_MIX;
+}
+
+function overallRange(e) {
+  const sums = [e.removal_sum_cents, e.add_back_sum_cents];
+  if (!sums.every((x) => typeof x === "number")) return { kind: "na", text: NA, reason: "a lane's dollars are not available", low: null, high: null, tone: "neutral" };
+  return rangeView({ removal_cents: sums[0], add_back_cents: sums[1] });
+}
+
+/** The state of the overall filter after a click on an entry: that entry, or none when it was already the one. */
+export const toggleOverall = (current, metric) => (current === metric ? null : metric);
+
+/** The overall rows of a name, display-ready, in the order win rate, average deal, MQL to opportunity. Empty when the document has none. */
+export function overallRows(doc, name, { selected = null } = {}) {
+  const list = (doc.bridge[name].assumptions.overall ?? []).filter((e) => OVERALL_ORDER.includes(e.metric));
+  const entries = [...list].sort((a, b) => OVERALL_ORDER.indexOf(a.metric) - OVERALL_ORDER.indexOf(b.metric));
+  const ranges = entries.map(overallRange);
+  const unit = itemUnit(ranges);
+  return entries.map((e, i) => {
+    const text = fmtValue(e.evidence_value, e.unit);
+    const todate = e.metric === "average_deal" ? fmtValue(e.actual_to_date, e.unit) : null;
+    const direction = overallDirection(e);
+    const range = placeRange(ranges[i], unit);
+    return {
+      metric: e.metric,
+      name: e.label,
+      lane: overallSublabel(e),
+      plan: { text: fmtValue(e.plan_value, e.unit) },
+      evidence: text === null ? { kind: "na", text: NA, reason: e.evidence_note ?? "no evidence value" } : { kind: "value", text },
+      evidenceSub: todate === null ? "" : `${todate} to date`,
+      notLikeForLike: notLikeOf(e),
+      direction,
+      impactTone: range.tone, // the figure's own sign, as on a lane row; the mark takes the evidence's direction
+      tone: direction && range.kind === "value" ? DIRECTION_TONE[direction] : range.tone,
+      range: direction && range.kind === "value" ? { ...range, tone: DIRECTION_TONE[direction] } : range,
+      impactSub: "sum of lanes",
+      itemIds: e.items ?? [],
+      selected: e.metric === selected,
+    };
+  });
+}
+
 /** The segment whose tab owns an input: the one its plan lane names, else the first segment that lists it. */
 function ownerSegment(doc, item) {
   return planSegment(item.plan_lane) ?? segmentNames(doc).find((n) => doc.bridge[n].assumptions.items.some((i) => i.item_id === item.item_id)) ?? null;
 }
 
-export function segmentDetail(doc, name, { active = null } = {}) {
+export function segmentDetail(doc, name, { active = null, overall = null } = {}) {
   const gap = variance(doc.grid[name].gap_cents);
   const parts = partRows(doc, name);
   const known = parts.map((p) => p.cents ?? 0);
   const a = doc.bridge[name].assumptions;
-  const views = a.items.map((i) => {
+  const overallList = overallRows(doc, name, { selected: overall });
+  const picked = overallList.find((r) => r.selected);
+  const keep = picked ? new Set(picked.itemIds) : null;
+  const views = a.items.filter((i) => !keep || keep.has(i.item_id)).map((i) => {
     const v = itemView(doc, i);
     const owner = name === "Total" ? ownerSegment(doc, i) : null;
     // on the roll-up the same input appears once per segment: the sublabel names the segment so no two rows read alike
@@ -674,17 +736,20 @@ export function segmentDetail(doc, name, { active = null } = {}) {
   const verb = active ? "was " : "";
   return {
     name,
-    heading: `${name === "Total" ? "All segments" : name}: ${verb}${fmtMillions(Math.abs(gap))} ${state}`,
+    heading: `${name === "Total" ? "Overall" : name}: ${verb}${fmtMillions(Math.abs(gap))} ${state}`,
     parts,
     total: { cents: gap, text: fmtSignedMillions(gap), tone: varianceTone(gap) },
     reconciles: sum(known) === gap,
     difference: gap - sum(known),
+    overall: overallList,
+    laneGroup: overallList.length ? (picked ? `By lane · ${picked.name}` : "By lane") : null,
     items: shown,
     smaller: {
       items: rest,
       count: rest.length,
-      range: remainder,
-      text: `${rest.length} smaller items + shared effects`,
+      // the document's range is the shared remainder alone, not a sum over these items: under a filter there is none, so the count stands alone
+      range: keep ? null : remainder,
+      text: keep ? `${rest.length} smaller items` : `${rest.length} smaller items + shared effects`,
     },
     itemLeft: ITEM_ZERO,
   };

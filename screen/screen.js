@@ -1,5 +1,5 @@
 // Rendering and events. Every figure comes from the view models; this file only lays them out.
-import { buildView, checksView, fmtDate, toggleScenario } from "./model.js";
+import { buildView, checksView, fmtDate, toggleScenario, toggleOverall } from "./model.js";
 import { toggleValue, clearField, setQuery, emptyFilters, switchTab, slug } from "./deals-model.js";
 import { dealView } from "./deal-model.js";
 import { dealDrawerHtml } from "./deal-view.js";
@@ -572,7 +572,14 @@ const actions = {
   },
   segment(el) {
     ui.segment = el.dataset.value;
+    ui.overall = null; // the filter belongs to the tab it was set on
     render();
+  },
+  /** An overall row: filters the lanes beneath to its items; again, clears it. */
+  overall(el) {
+    ui.overall = toggleOverall(ui.overall, el.dataset.value);
+    render();
+    $app.querySelector(`[data-key="overall:${CSS.escape(el.dataset.value)}"]`)?.focus();
   },
   small() {
     ui.small = !ui.small;

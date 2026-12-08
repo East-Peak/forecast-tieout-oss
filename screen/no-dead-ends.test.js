@@ -54,6 +54,7 @@ const ACTIONS = {
   reset: [INERT, "clears the what-if; exists only beside one"],
   // controls of a page, not of a drawer
   segment: [PAGE, "Plan assumptions segment tab"],
+  overall: [PAGE, "Plan assumptions overall row filters the lanes"],
   deals: [PAGE, "Pipeline Closed/Open tab"],
   lane: [PAGE, "expands a Funnel row's split"],
   expandall: [PAGE, "Funnel"],

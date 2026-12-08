@@ -118,16 +118,16 @@ test("the assumptions table's axis reads Below plan on the left and Above plan o
 
 // ---- All segments -----------------------------------------------------------------------------------------------
 
-test("All segments is the first tab and selects the Total roll-up; it is the default", () => {
+test("Overall is the first tab and selects the Total roll-up; it is the default", () => {
   for (const { doc } of docs) {
     ui.segment = null;
     ui.active = null;
     const html = assumptionsHtml(doc);
     const tabs = [...html.matchAll(/<button type="button" data-action="segment" data-value="([^"]+)" data-key="[^"]+" aria-pressed="(true|false)">([^<]+)<\/button>/g)];
     assert.deepEqual(tabs.map((t) => t[1]), ["Total", ...segments(doc)]);
-    assert.equal(tabs[0][3], "All segments");
+    assert.equal(tabs[0][3], "Overall");
     assert.deepEqual(tabs.map((t) => t[2]), ["true", "false", "false", "false"]);
-    assert.match(html, /<h3>All segments: \$[\d.]+M (below|above) plan<\/h3>/);
+    assert.match(html, /<h3>Overall: \$[\d.]+M (below|above) plan<\/h3>/);
   }
 });
 

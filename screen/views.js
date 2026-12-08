@@ -30,8 +30,22 @@ function renderItem(v, it, d, extra = "") {
     : `<div class="${cls}">${body}</div>`;
 }
 
+/** An overall row: the lane row's columns for the plan's own target, pressed to filter the lanes beneath to its items. */
+function renderOverall(r) {
+  const rg = r.range;
+  const bar = rg.kind === "na" ? "" : `<span class="ibar"><i class="zero"></i><i class="rg ${rg.tone}" style="${pctStyle(rg.left, rg.width)}"></i></span>`;
+  const unlike = r.notLikeForLike ? `<span class="pill" title="${esc(r.notLikeForLike.reason)}">${esc(r.notLikeForLike.text)}</span>` : "";
+  const tone = r.impactTone === "neutral" ? "" : ` ${r.impactTone}`;
+  return `<button type="button" class="item cols${r.selected ? " sel" : ""}" data-action="overall" data-value="${esc(r.metric)}" data-key="overall:${esc(r.metric)}" aria-pressed="${r.selected}">
+    <span class="iname"><span><span class="nm">${esc(r.name)}</span>${unlike}</span><span class="imeta">${esc(r.lane)}</span></span>
+    <span class="r plan">${esc(r.plan.text)}</span>
+    <span class="r"><b>${r.evidence.kind === "na" ? show(r.evidence) : esc(r.evidence.text)}</b><span class="imeta">${esc(r.evidenceSub)}</span></span>
+    <span class="ibarcell">${bar}</span>
+    <span class="rangetext${tone}">${rg.kind === "na" ? show(rg) : esc(rg.text)}<span class="imeta">${esc(r.impactSub)}</span></span></button>`;
+}
+
 function renderExpansion(doc, v, r) {
-  const d = segmentDetail(doc, r.name, { active: ui.active });
+  const d = segmentDetail(doc, r.name, { active: ui.active, overall: ui.overall });
   const g = gapSteps(doc, r.name);
   const pc = (n) => `${Number((n * 100).toFixed(2))}%`;
   const row = (s, cls, name, swatch) => {
@@ -43,9 +57,11 @@ function renderExpansion(doc, v, r) {
   const parts =
     g.steps.map((s) => row(s, "step", s.label, `<i class="sw" style="background:${s.color}"></i>`)).join("") + row(g.total, "step sum", "Gap to plan", "");
   const reconcile = d.reconciles ? "" : `Unreconciled: ${esc(d.difference)} cents`;
+  const group = (label) => (d.laneGroup ? `<div class="group">${esc(label)}</div>` : "");
+  const overall = d.overall.length ? group("Overall") + d.overall.map(renderOverall).join("") + group(d.laneGroup) : "";
   const items = d.items.map((it) => renderItem(v, it, d)).join("");
   const smaller = d.smaller.count
-    ? `<button type="button" class="smaller" data-action="small" aria-expanded="${ui.small}"><span>${esc(d.smaller.text)}</span><span>${show(d.smaller.range)}</span></button>
+    ? `<button type="button" class="smaller" data-action="small" aria-expanded="${ui.small}"><span>${esc(d.smaller.text)}</span><span>${d.smaller.range ? show(d.smaller.range) : ""}</span></button>
        ${ui.small ? `<div class="smalllist">${d.smaller.items.map((it) => renderItem(v, it, d)).join("")}</div>` : ""}`
     : "";
   return `<div class="expand">
@@ -56,7 +72,7 @@ function renderExpansion(doc, v, r) {
     <div class="items">
       <div class="cols thead"><h3>Assumptions</h3><span class="r">Plan</span><span class="r">Evidence</span>
         <span class="rng"><span>Below plan</span><span>Above plan</span></span><span class="r">Annual impact</span></div>
-      ${items}${smaller}
+      ${overall}${items}${smaller}
     </div>
   </div>`;
 }
@@ -72,10 +88,10 @@ export function dealsHtml(doc) {
 
 export function assumptionsHtml(doc) {
   const v = buildView(doc, { active: ui.active });
-  const names = v.rows.map((r) => r.name); // All segments (the roll-up, read-only) first, then each segment, where its inputs are edited
+  const names = v.rows.map((r) => r.name); // Overall (the roll-up, read-only) first, then each segment, where its inputs are edited
   const name = names.includes(ui.segment) ? ui.segment : names[0];
   const row = v.rows.find((r) => r.name === name);
-  const tab = (n) => `<button type="button" data-action="segment" data-value="${esc(n)}" data-key="segment:${esc(n)}" aria-pressed="${n === name}">${n === "Total" ? "All segments" : esc(n)}</button>`;
+  const tab = (n) => `<button type="button" data-action="segment" data-value="${esc(n)}" data-key="segment:${esc(n)}" aria-pressed="${n === name}">${n === "Total" ? "Overall" : esc(n)}</button>`;
   const u = v.unused;
   const unused = `<button type="button" class="link" data-action="unused" data-key="unused" aria-expanded="${ui.unused}">${esc(u.text)}</button>
     ${

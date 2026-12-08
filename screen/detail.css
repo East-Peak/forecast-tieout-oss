@@ -21,11 +21,13 @@
 .item { min-height: 56px; border-top: 1px solid var(--line); padding: 8px 8px; width: 100%; background: transparent; border-left: 0; border-right: 0; border-bottom: 0; text-align: left; }
 button.item { cursor: pointer; }
 button.item:hover, button.item:focus-visible { background: var(--mist); outline: none; }
-.item.live { background: var(--mist); box-shadow: inset 3px 0 0 var(--peak); }
+.item.live, .item.sel { background: var(--mist); box-shadow: inset 3px 0 0 var(--peak); }
 .item .r { text-align: right; }
 .item .imeta, .imeta { display: block; min-height: var(--lh-caption); font-size: var(--fs-caption); line-height: var(--lh-caption); font-weight: 400; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item .nm { font-weight: 500; }
-.item.live .nm { font-weight: 600; }
+.item.live .nm, .item.sel .nm { font-weight: 600; }
+.items .group { padding: 12px 8px 4px; font: 500 var(--text-caption) var(--sans); font-variant-numeric: tabular-nums; color: var(--ink-3); }
+.rangetext .imeta { text-align: right; font-weight: 400; }
 .item .plan { color: var(--ink-2); }
 .iname { display: flex; flex-direction: column; min-width: 0; }
 .ibarcell { display: block; padding: 0 4px; }

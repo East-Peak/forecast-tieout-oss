@@ -73,7 +73,7 @@ test("a page-filter chip carries a short tooltip", () => {
   assert.match(html, /<span class="chip fixed" title="Page-level filter">/);
 });
 
-test("on the All segments tab no two rows share a name and sublabel; each sublabel names its segment", () => {
+test("on the Overall tab no two rows share a name and sublabel; each sublabel names its segment", () => {
   for (const { label, doc: d } of docs) {
     ui.segment = "Total";
     ui.small = true;

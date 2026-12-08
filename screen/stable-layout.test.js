@@ -39,7 +39,11 @@ test("every assumption row has the count line, with or without a count", () => {
   const html = assumptionsHtml(doc);
   const items = html.split(/<(?:button|div) type="button" class="item |<div class="item /).slice(1);
   assert.ok(items.length > 3);
-  for (const it of items) assert.equal((it.match(/<span class="imeta">/g) ?? []).length, 2, "lane line and count line");
+  for (const it of items) {
+    const lines = (it.match(/<span class="imeta">/g) ?? []).length;
+    // an overall row also has the impact sublabel
+    assert.equal(lines, /^cols[^>]*data-action="overall"/.test(it) ? 3 : 2, "lane line and count line");
+  }
 });
 
 test("an assumption row keeps one left inset in every state", () => {
