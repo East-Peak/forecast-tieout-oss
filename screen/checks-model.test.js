@@ -49,7 +49,7 @@ test("failed families sort first and open; a check that compared nothing is not 
   assert.deepEqual(f.map((x) => x.status), ["failed", "ok", "ok"]);
   assert.deepEqual(f.map((x) => x.open), [true, false, false]);
   assert.deepEqual([f[0].passed, f[0].total], [1, 2]);
-  assert.deepEqual(notCompared(items), [{ label: "C · X", reason: "no data" }]);
+  assert.deepEqual(notCompared(items), [{ raw: "c:x", label: "C · X", reason: "no data" }]);
   assert.deepEqual(notCompared([item("a:x")]), []);
 });
 
@@ -93,4 +93,30 @@ test("the real document with one failure: that family leads, open, and counts on
   assert.equal(families[0].status, "failed");
   assert.equal(families[0].open, true);
   assert.equal(families[0].passed, families[0].total - 1);
+});
+
+test("a name that carries a metric after a colon reads as words, not as engine syntax", () => {
+  assert.equal(memberLabel("scenario_segments_sum_to_total:forecast@win_rate|segment=Enterprise;source.group=Marketing"), "Forecast win rate · Enterprise · Marketing");
+  assert.equal(memberLabel("scenario_segments_sum_to_total:gap@mql_to_opportunity|source=Paid"), "Gap MQL to opportunity · Paid");
+  assert.equal(memberLabel("scenario_segments_sum_to_total:forecast@sales_cycle_median|segment=Mid-Market;source.group=Sales"), "Forecast sales cycle · Mid-Market · Sales");
+});
+
+test("no check on any company shows engine syntax in a label, and each label keeps its raw key", () => {
+  for (const f of ["demand_limited_1", "capacity_constrained_9", "demand_limited_4"]) {
+    const d = JSON.parse(readFileSync(new URL(`./data/${f}.json`, import.meta.url)));
+    const c = checksView(d);
+    for (const fam of checkFamilies(c.items)) {
+      for (const m of fam.members) {
+        assert.ok(!/[|=@;_]/.test(m.label), `${f}: ${m.label}`);
+        assert.ok(c.items.some((i) => i.raw === m.raw), `${f}: ${m.raw}`);
+      }
+    }
+    const skipped = notCompared(c.items);
+    assert.equal(skipped.length, c.items.filter((i) => i.status === "skipped").length);
+    for (const n of skipped) assert.ok(!/[|=@;_]/.test(n.label) && n.raw, `${f}: ${n.label}`);
+  }
+});
+
+test("a name that carries only a lane reads as its values", () => {
+  assert.equal(memberLabel("registry_cohort_equals_lane_count:segment=Enterprise;source=Paid"), "Enterprise · Paid");
 });

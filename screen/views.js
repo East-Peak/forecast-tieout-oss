@@ -118,8 +118,16 @@ const CHECK_WORD = { ok: "Passed", failed: "Failed", skipped: "Skipped" };
 /** The checks that compared nothing, in their own quiet group, each with why. */
 const notComparedHtml = (list) =>
   list.length
-    ? `<div class="cfams quiet"><details class="cfam quiet"><summary class="csum"><span class="cl">Not compared (${list.length})</span><span class="cn"></span><span class="cs"></span></summary><ul class="cmem">${list.map((n) => `<li class="nc"><span>${esc(n.label)}</span><span class="cd">${esc(n.reason)}</span></li>`).join("")}</ul></details></div>`
+    ? `<div class="cfams quiet"><details class="cfam quiet" id="not-compared" tabindex="-1"><summary class="csum"><span class="cl">Not compared (${list.length})</span><span class="cn"></span><span class="cs"></span></summary><ul class="cmem">${list.map((n) => `<li class="nc"><span title="${esc(n.raw)}">${esc(n.label)}</span><span class="cd">${esc(n.reason)}</span></li>`).join("")}</ul></details></div>`
     : "";
+
+/** The header sentence; its not-compared count goes to the list of those checks, which opens. */
+function headerHtml(c) {
+  const [lead, ...rest] = c.text.split(" · ");
+  const last = rest.at(-1)?.match(/^(\d+) not compared$/);
+  if (!last) return esc(c.text);
+  return `${esc([lead, ...rest.slice(0, -1)].join(" · "))} · <button type="button" class="inline" data-action="jump" data-target="not-compared" data-key="jump:not-compared" aria-label="Show the ${last[1]} checks that compared nothing">${esc(rest.at(-1))}</button>`;
+}
 
 /** The checks, grouped into families: one row each with how many passed; failed and skipped ones lead, open. */
 export function checksHtml(doc) {
@@ -127,13 +135,13 @@ export function checksHtml(doc) {
   const detail = (m) =>
     m.status === "failed" ? `differs by ${esc(m.difference)} ${esc(m.unit)}` : m.status === "skipped" ? `skipped${m.reason ? `, ${esc(m.reason)}` : ""}` : "";
   const member = (m) =>
-    `<li class="${m.status === "ok" ? "" : m.status}"${m.basis ? ` title="${esc(m.basis)}"` : ""}><span>${esc(m.label)}${m.kind === "independent" ? ` <i class="indep" title="Compares two separately calculated sources">independent</i>` : ""}</span><span class="cd">${detail(m)}</span></li>`;
+    `<li class="${m.status === "ok" ? "" : m.status}"${m.basis ? ` title="${esc(m.basis)}"` : ""}><span title="${esc(m.raw)}">${esc(m.label)}${m.kind === "independent" ? ` <i class="indep" title="Compares two separately calculated sources">independent</i>` : ""}</span><span class="cd">${detail(m)}</span></li>`;
   const family = (f) => {
     const row = `<span class="cl">${esc(f.label)}</span><span class="cn">${f.passed} of ${f.total}</span><span class="cs ${f.status}">${CHECK_WORD[f.status]}</span>`;
     if (f.total === 1 && f.members[0].label === "All") return `<div class="cfam single ${f.status}"><div class="csum">${row}</div></div>`;
     return `<details class="cfam ${f.status}"${f.open ? " open" : ""}><summary class="csum">${row}</summary><ul class="cmem">${f.members.map(member).join("")}</ul></details>`;
   };
-  return `<main class="page"><h1>${esc(c.text)}.</h1>
+  return `<main class="page"><h1>${headerHtml(c)}.</h1>
     <p class="small" style="margin-top:8px">${c.independent} independent source comparisons</p>
     <div class="cfams">${checkFamilies(c.items).map(family).join("")}</div>${notComparedHtml(notCompared(c.items))}</main>`;
 }

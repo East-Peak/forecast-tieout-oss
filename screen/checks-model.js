@@ -8,6 +8,12 @@ const WORDS = { mqls: "MQLs", target: "plan" };
 const capital = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 const plain = (token) => token.replace(/_/g, " ");
 
+const words = (metric) => {
+  const text = metricLabel(metric);
+  return /^[A-Z][A-Z]/.test(text) ? text : `${text.charAt(0).toLowerCase()}${text.slice(1)}`; // "win rate", but "MQL to opportunity" keeps its capitals
+};
+const pairValues = (pairs) => pairs.split(";").filter(Boolean).map((pair) => pair.split("=").pop());
+
 /** The varying part of a check's name as a short path: "Win rate · Enterprise · Marketing", "Bookings · actual". */
 export function memberLabel(raw) {
   const stem = checkStem(raw);
@@ -15,9 +21,15 @@ export function memberLabel(raw) {
   if (!rest) return "All";
   if (rest.startsWith("@")) {
     const [metric, pairs = ""] = rest.slice(1).split("|");
-    const values = pairs.split(";").filter(Boolean).map((pair) => pair.split("=").pop());
-    return [capital(metricLabel(metric)), ...values].join(" · ");
+    return [capital(metricLabel(metric)), ...pairValues(pairs)].join(" · ");
   }
+  if (rest.includes("@")) {
+    // ":forecast@win_rate|segment=Enterprise;source.group=Marketing": the measure, the metric it is of, then where
+    const [head, tail] = rest.slice(1).split("@");
+    const [metric, pairs = ""] = tail.split("|");
+    return [`${capital(WORDS[head] ?? plain(head))} ${words(metric)}`, ...pairValues(pairs)].join(" · ");
+  }
+  if (rest.includes("=")) return pairValues(rest.slice(1)).join(" · "); // ":segment=Enterprise;source=Paid": where, as the values
   const tokens = rest.slice(1).split(":");
   return tokens.map((t, i) => (i === 0 ? capital(WORDS[t] ?? plain(t)) : (WORDS[t] ?? plain(t)))).join(" · ");
 }
@@ -41,7 +53,7 @@ export function checkFamilies(items) {
   }
   const families = [...byStem].map(([stem, list]) => {
     const members = list
-      .map((it, i) => ({ label: memberLabel(it.raw), status: it.status, kind: it.kind, reason: it.reason ?? null, basis: it.basis ?? null, difference: it.difference, unit: it.unit, i }))
+      .map((it, i) => ({ label: memberLabel(it.raw), raw: it.raw, status: it.status, kind: it.kind, reason: it.reason ?? null, basis: it.basis ?? null, difference: it.difference, unit: it.unit, i }))
       .sort((a, b) => RANK[a.status] - RANK[b.status] || a.i - b.i)
       .map(({ i, ...m }) => m);
     const status = members.some((m) => m.status === "failed") ? "failed" : "ok";
@@ -52,5 +64,5 @@ export function checkFamilies(items) {
 
 /** The checks that compared nothing, each with what it was about and why, for their own quiet group. */
 export function notCompared(items) {
-  return items.filter((it) => it.status === "skipped").map((it) => ({ label: [familyLabel(checkStem(it.raw)), memberLabel(it.raw)].filter((l) => l !== "All").join(" · "), reason: it.reason ?? "nothing was compared" }));
+  return items.filter((it) => it.status === "skipped").map((it) => ({ raw: it.raw, label: [familyLabel(checkStem(it.raw)), memberLabel(it.raw)].filter((l) => l !== "All").join(" · "), reason: it.reason ?? "nothing was compared" }));
 }

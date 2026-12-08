@@ -581,3 +581,8 @@ button.step.jump:hover, button.step.jump:focus-visible { background: var(--mist)
 /* the smaller-items row is a disclosure: a chevron that turns when it is open */
 .smaller .chev { display: inline-block; width: 6px; height: 6px; margin: 0 10px 2px 2px; border-right: 1.4px solid var(--ink-3); border-bottom: 1.4px solid var(--ink-3); transform: rotate(-45deg); transition: transform 120ms ease; }
 .smaller[aria-expanded="true"] .chev { transform: rotate(45deg); }
+
+/* a figure in a sentence that leads somewhere */
+button.inline { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; text-decoration: underline dotted var(--ink-3); text-decoration-thickness: 1px; text-underline-offset: 4px; }
+button.inline:hover { text-decoration-style: solid; }
+button.inline:focus-visible { outline: 2px solid var(--peak); outline-offset: 2px; }

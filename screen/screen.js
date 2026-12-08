@@ -285,7 +285,8 @@ function landOn(id, { focus = true } = {}) {
   const target = document.getElementById(id);
   if (!target) return;
   target.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-  if (focus) target.focus({ preventScroll: true });
+  if (target.tagName === "DETAILS") target.open = true; // a closed list opens where it is jumped to
+  if (focus) (target.querySelector?.(":scope > summary") ?? target).focus({ preventScroll: true });
 }
 
 /** After a draw: pull the reader to the table their click narrowed, else to the top of a new page. True where pulled. */
