@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { filteredOverview, heldTitles, bridgeNarrower, forecastScope, vintageDoc, HELD_TITLE, HELD_SUB } from "./overview-filter-model.js";
 import { walks, forecastWalk, pipelineTile } from "./overview-model.js";
 import { vintageSeries } from "./vintage-model.js";
+import { dealLane } from "./registry-model.js";
 import { universe, normalizeFilters, filterWords, readFilter } from "./filter-model.js";
 import { decodeRoute, encodeRoute } from "./route.js";
 
@@ -155,6 +156,14 @@ test("what stays held under a filter: segments bring back the forecast's parts, 
   assert.deepEqual(heldTitles(doc, { segment: ["Enterprise"], source: ["Paid"] }), ["Bookings burn-up", "Forecast composition", "Forecast by vintage", "Pipeline build by week"]);
   assert.equal(forecastScope(doc, { source: ["Paid"] }), null);
   assert.equal(vintageDoc(doc, { source_group: ["Sales"] }), null);
+});
+
+test("a filtered walk keeps the count of the selection's deals left out for having no amount", () => {
+  const b = structuredClone(doc.history.bridges[0].bridge);
+  const idOf = (segment) => b.closing.items.find((i) => dealLane(doc, i.id)?.segment === segment).id;
+  b.without_amount = { opening: 1, closing: 2, deals: [idOf("Enterprise"), idOf("SMB")] };
+  assert.deepEqual(bridgeNarrower(doc, { segment: ["Enterprise"] })(b).without_amount, { opening: 1, closing: 1, deals: [idOf("Enterprise")] });
+  assert.deepEqual(bridgeNarrower(doc, { segment: ["Enterprise", "SMB"] })(b).without_amount, b.without_amount);
 });
 
 test("Hasty Hare, Enterprise: the quarter walks and the open pipeline are the segment's own deals", () => {

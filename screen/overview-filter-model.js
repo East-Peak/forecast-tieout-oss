@@ -52,14 +52,15 @@ export const heldTitles = (doc, filters) => ["Bookings burn-up", ...(segmentsOnl
 export function bridgeNarrower(doc, filters) {
   const cut = (items, cents) => {
     const kept = items.filter((i) => laneKept(dealLane(doc, i.id), filters));
-    return { items: kept, count: kept.length, [cents]: sum(kept.map((i) => i[cents] ?? 0)), noAmount: kept.filter((i) => i[cents] == null).length };
+    return { items: kept, count: kept.length, [cents]: sum(kept.map((i) => i[cents] ?? 0)) };
   };
-  const side = (s) => { const { noAmount, ...rest } = cut(s.items, "face_cents"); return [{ ...s, ...rest }, noAmount]; };
+  const side = (s) => ({ ...s, ...cut(s.items, "face_cents") });
   const cause = (c) => { const { items, count, cents } = cut(c.items, "cents"); return { ...c, items, deals: count, cents, amount_differs: null }; };
   return (b) => {
-    const [opening, o] = side(b.opening);
-    const [closing, c] = side(b.closing);
-    return { ...b, opening, closing, causes: b.causes.map(cause), unexplained: b.unexplained && cause(b.unexplained), without_amount: { opening: o, closing: c } };
+    // the lists hold priced deals only: the deals left out for having no amount are named apart, and the selection's are the ones its lanes keep
+    const unpriced = (b.without_amount?.deals ?? []).filter((id) => laneKept(dealLane(doc, id), filters));
+    const without_amount = { opening: Math.min(b.without_amount?.opening ?? 0, unpriced.length), closing: Math.min(b.without_amount?.closing ?? 0, unpriced.length), deals: unpriced };
+    return { ...b, opening: side(b.opening), closing: side(b.closing), causes: b.causes.map(cause), unexplained: b.unexplained && cause(b.unexplained), without_amount };
   };
 }
 
