@@ -1,4 +1,10 @@
 {
+  "git": {
+    "deploymentEnabled": {
+      "chore/**": false,
+      "dependabot/**": false
+    }
+  },
   "ignoreCommand": "git cat-file -e \"${VERCEL_GIT_PREVIOUS_SHA:-HEAD^}^{commit}\" 2>/dev/null && git diff --quiet \"${VERCEL_GIT_PREVIOUS_SHA:-HEAD^}\" HEAD -- . ../engine/tieout_core ../engine/data-v2 ../engine/config/profiles || exit 1",
   "rewrites": [
     {
