@@ -204,7 +204,12 @@ export function installTips(doc = document) {
   }, true);
   doc.addEventListener("focusout", hide);
   doc.addEventListener("mousedown", () => held || hide());
-  doc.addEventListener("scroll", hide, true);
-  doc.addEventListener("keydown", (e) => e.key === "Escape" && hide());
+  // dismissed, not pressed again: the next tap starts over
+  const dismiss = () => {
+    tapped = null;
+    hide();
+  };
+  doc.addEventListener("scroll", dismiss, true);
+  doc.addEventListener("keydown", (e) => e.key === "Escape" && dismiss());
   doc.documentElement.addEventListener("mouseleave", hide);
 }

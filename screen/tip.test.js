@@ -227,3 +227,19 @@ test("a tip in a table or list the page can focus still gets a stop; one inside 
   sheet.control = true;
   assert.equal(needsStop(cell), false);
 });
+
+test("a tip hidden by scrolling is asked for again: the next tap shows it and does not open the deal", async () => {
+  const { doc, fire, tip, Element } = fakeDocument();
+  installTips(doc);
+  const row = new Element();
+  row.row = true;
+  const date = new Element("Overdue");
+  date.parent = row;
+  assert.equal(press(fire, date), true);
+  await soon();
+  fire("scroll");
+  assert.equal(tip().hidden, true);
+  assert.equal(press(fire, date), true);
+  await soon();
+  assert.equal(tip().hidden, false);
+});

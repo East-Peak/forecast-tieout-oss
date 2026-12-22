@@ -274,12 +274,13 @@ function render() {
 // ---- events -------------------------------------------------------------------------------------
 
 /** Change the state, write it to the hash (a new history entry unless `replace`), and draw. An open filter menu closes unless `keepMenu`. */
-function go(change, { replace = false, keepMenu = false, entry = null } = {}) {
+function go(change, { replace = false, keepMenu = false, entry = null, opener = null } = {}) {
   const left = state;
   state = { ...state, ...change };
   if (!keepMenu) ui.menu = null;
+  if (focusAfter(left, state)) ui.opener = opener; // the mark that opened the drawer now on show
   const hash = encodeRoute(state, funnel);
-  history[replace ? "replaceState" : "pushState"](entry, "", hash ? `#${hash}` : location.pathname + location.search);
+  history[replace ? "replaceState" : "pushState"]({ ...entry, opener: ui.opener }, "", hash ? `#${hash}` : location.pathname + location.search);
   render();
   return land(left);
 }
@@ -307,20 +308,27 @@ function pull(card) {
   (card.querySelector("h2") ?? card).focus({ preventScroll: true });
 }
 
-/** The key of the mark that opened the drawer a state shows: where focus returns when it closes. */
-function openerOf(s) {
-  if (s.deal) return ui.dealOpener && `deal:${ui.dealOpener}`;
+/** The page's usual mark for the drawer a state shows: where focus returns when the one that opened it is not known (a shared link). */
+function markOf(s) {
+  const like = (attr, word) => [...$app.querySelectorAll(`[data-${attr}]`)].find((el) => el.tabIndex === 0 && slug(el.getAttribute(`data-${attr}`)) === word)?.dataset.key;
+  if (s.deal) return like("deal-id", s.deal);
   if (s.item) return `item:${itemOf(doc, s.item)}`;
-  if (s.ov) return ui.ovOpener ?? `ov:${s.ov}`;
-  if (s.drill) return ui.flowOpener ?? [...$app.querySelectorAll("main [data-drill]")].find((el) => el.tabIndex === 0 && slug(el.dataset.drill) === s.drill)?.dataset.key;
+  if (s.ov) return `ov:${s.ov}`;
+  if (s.drill) return like("drill", s.drill);
   return s.cell && `cell:${s.cell.row}:${s.cell.stage}`;
 }
 
-const focusKey = (key) => (key ? $app.querySelector(`[data-key="${CSS.escape(key)}"]`) : null)?.focus();
+/** Focus the first of these marks that is on the page. */
+function focusMark(...keys) {
+  const mark = keys.filter(Boolean).map((key) => $app.querySelector(`[data-key="${CSS.escape(key)}"]`)).find(Boolean);
+  mark?.focus();
+  return !!mark;
+}
 
 function closeDrawer() {
-  const key = openerOf(state);
-  if (!key && !state.deal && !state.drill) return;
+  const left = state;
+  const opener = ui.opener;
+  if (!focusAfter(null, state)) return;
   ui.table = {};
   ui.month = null;
   if (state.deal) {
@@ -330,8 +338,7 @@ function closeDrawer() {
   else if (state.ov) go({ ov: null });
   else if (state.drill) go({ drill: null });
   else go({ cell: null });
-  ui.ovOpener = null;
-  focusKey(key);
+  focusMark(opener, markOf(left));
 }
 
 const redraw = () => render();
@@ -340,14 +347,13 @@ const redraw = () => render();
  * Open a deal in the drawer. It is a new history entry, so Back returns to what was open; a deal opened over a deal
  * is a new entry too. The entry holds the one thing the address does not say: the drawer the deal was opened from.
  */
-function openDeal(id) {
+function openDeal(id, opener = `deal:${id}`) {
   const switching = !!state.deal;
   const title = $app.querySelector(".drawer #dtitle")?.textContent;
   const plan = dealEntries({ switching, title, from: ui.from });
-  history.replaceState(plan.leaving, "");
+  history.replaceState({ ...history.state, ...plan.leaving }, "");
   ui.from = plan.from;
-  ui.dealOpener = id;
-  go({ deal: slug(id) }, { replace: plan.replace, entry: { from: ui.from } });
+  go({ deal: slug(id) }, { replace: plan.replace, entry: { from: ui.from }, opener });
   const drawer = $app.querySelector(".drawer");
   if (drawer) drawer.scrollTop = 0;
   $app.querySelector(".close")?.focus();
@@ -398,7 +404,7 @@ function openFunnelCell(row, stage, periodId) {
 
 /** Leave the open deal drawer for the Funnel: the entry left remembers what the deal was opened from, so Back brings it back. */
 function leaveDeal() {
-  history.replaceState({ from: ui.from }, "");
+  history.replaceState({ ...history.state, from: ui.from }, "");
   ui.from = null;
 }
 
@@ -507,13 +513,13 @@ const actions = {
     go({ view: "funnel", hierarchy: "segment", dims: [...DEFAULT_DIMS], lanes: toggleLane(funnel, [], el.dataset.row), order: [], filters: {}, deal: null, drill: null, item: null, ov: null, cell: null });
   },
   close: closeDrawer,
-  deal: (el) => openDeal(el.dataset.dealId),
+  deal: (el) => openDeal(el.dataset.dealId, el.dataset.key),
   dealback: () => history.back(),
   ov(el) {
-    if (!el.closest(".drawer")) ui.ovOpener = el.dataset.key; // where focus returns: a chart can draw one figure twice
+    const opener = el.closest(".drawer") ? ui.opener : el.dataset.key; // where focus returns: a chart can draw one figure twice
     if (state.deal) leaveDeal();
     Object.assign(ui, freshDrawer(), { table: openingSort(el.dataset.ov) });
-    go({ ov: el.dataset.ov, deal: null });
+    go({ ov: el.dataset.ov, deal: null }, { opener });
     $app.querySelector(".close")?.focus();
   },
   /** A segment's row in the month drawer: the Funnel, open on that segment's bookings for the month. Back returns to the drawer. */
@@ -562,8 +568,8 @@ const actions = {
     if (state.deal) leaveDeal();
     const same = state.drill === word && !state.deal;
     Object.assign(ui, freshDrawer());
-    if (!el.closest(".drawer")) ui.flowOpener = el.dataset.key;
-    go({ drill: same ? null : word, cell: null, deal: null, item: null });
+    const opener = el.closest(".drawer") ? ui.opener : el.dataset.key;
+    go({ drill: same ? null : word, cell: null, deal: null, item: null }, { opener });
     if (!same) $app.querySelector(".close")?.focus();
   },
   flowmeasure: (el) => go({ flow: el.dataset.value }), // the Funnel's Opportunity flow: deals or dollars
@@ -953,13 +959,11 @@ function startTable() {
   ui.table = state.ov ? openingSort(state.ov) : state.cell ? openingTable(state.cell.stage, resolvePeriod(funnel.window, state.period)) : {};
 }
 
-/** Back, Forward, a link and a reload leave focus where a click would. */
-function settleFocus(left) {
+/** Back, Forward, a link and a reload leave focus where a click would: in the drawer that opened, or on the mark (`opener`) of the one that closed. */
+function settleFocus(left, opener = null) {
   const to = focusAfter(left, state);
-  const mark = to === "opener" ? openerOf(left) : null;
-  if (state.ov !== left?.ov) ui.ovOpener = null; // the mark remembered opened another drawer
-  if (state.drill !== left?.drill) ui.flowOpener = null;
-  if (to) (($app.querySelector(mark ? `[data-key="${CSS.escape(mark)}"]` : ".close")) ?? $app.querySelector(".close"))?.focus({ preventScroll: true });
+  if (!to || (to === "opener" && focusMark(opener, markOf(left)))) return;
+  $app.querySelector(".close")?.focus({ preventScroll: true });
 }
 
 window.addEventListener("popstate", (event) => {
@@ -972,12 +976,14 @@ window.addEventListener("popstate", (event) => {
     startTable();
   }
   if (tabOf(state) !== tabOf(left)) ui.overall = null; // the filter belongs to the tab it was set on
+  const opener = ui.opener;
+  ui.opener = event.state?.opener ?? null;
   ui.from = event.state?.from ?? null;
   ui.menu = null;
   ui.fsearch = "";
   render();
   land(left); // a link to another page, or Back to one, starts at its top, or at the table it narrows
-  settleFocus(left);
+  settleFocus(left, opener);
 });
 
 // ---- start --------------------------------------------------------------------------------------
@@ -991,6 +997,7 @@ try {
   funnel = doc.funnel;
   if (!funnel) throw new Error("The data has no funnel block");
   state = decodeRoute(location.hash, funnel);
+  ui.opener = history.state?.opener ?? null; // a reload keeps the entry
   startTable();
   render();
   land(null); // an address that carries a selection opens on its table
