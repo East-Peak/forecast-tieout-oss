@@ -170,8 +170,10 @@ test("the click table has the new toggle once, and the lane's tab choice is clea
   assert.equal([...src.matchAll(/^  lanedeals\(el\) \{/gm)].length, 1);
   for (const name of ["cell", "openlane"]) {
     const at = src.indexOf(`  ${name}(el) {`);
-    assert.ok(src.slice(at, src.indexOf("\n  },", at)).includes("ui.laneDeals = null"), name);
+    assert.ok(src.slice(at, src.indexOf("\n  },", at)).includes("Object.assign(ui, freshDrawer()"), name);
   }
+  const { freshDrawer } = await import("./drawer.js");
+  assert.equal(freshDrawer().laneDeals, null);
 });
 
 // ---- the volume drawer's rows by source -----------------------------------------------------------------------------------

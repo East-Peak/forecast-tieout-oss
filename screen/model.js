@@ -661,14 +661,15 @@ export function labelSide({ cents, left, width, zero, chars }) {
 }
 
 const HUNDREDTH = 1e6; // cents in the $0.01M the bridge prints to
+const hundredths = (cents) => Math.sign(cents) * Math.round(Number(millions(cents)) * 100); // as printed, also at an exact half
 
 /**
  * The parts' figures to $0.01M so that what is printed adds up to the printed total: each rounded on its own, then the one nearest the
  * next hundredth moved over, until they tie. The cents behind them are untouched.
  */
-function tiedCents(parts, total) {
-  const out = parts.map((c) => Math.round(c / HUNDREDTH));
-  for (let off = Math.round(total / HUNDREDTH) - out.reduce((n, x) => n + x, 0); off; off -= Math.sign(off)) {
+export function tiedCents(parts, total) {
+  const out = parts.map(hundredths);
+  for (let off = hundredths(total) - out.reduce((n, x) => n + x, 0); off; off -= Math.sign(off)) {
     const lag = parts.map((c, i) => (c / HUNDREDTH - out[i]) * Math.sign(off));
     out[lag.indexOf(Math.max(...lag))] += Math.sign(off);
   }

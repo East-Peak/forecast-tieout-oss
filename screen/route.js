@@ -31,7 +31,8 @@ export function decodeRoute(hash, funnel) {
     if (segment) state.segment = segment;
   }
   if (item) state.item = item;
-  if (show && state.view === "overview") state.ov = drawerId(show);
+  const filtered = Object.values(state.filters ?? {}).some((v) => v.length);
+  if (show && state.view === "overview" && !filtered) state.ov = drawerId(show); // the drawers hold company figures
   return state;
 }
 

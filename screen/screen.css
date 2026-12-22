@@ -177,7 +177,7 @@ a.pitem { color: inherit; }
 .dim .grip { color: var(--ink-3); }
 .dim.dragging { background: var(--hover); border-style: dashed; }
 .dims.moving, .dims.moving .dim { cursor: grabbing; }
-.dims.moving::after { content: ""; position: absolute; left: var(--drop); top: -3px; bottom: -3px; width: 2px; background: var(--peak); border-radius: var(--radius-bar); }
+.dims.moving::after { content: ""; position: absolute; left: var(--drop); top: calc(var(--drop-top) - 3px); height: calc(var(--drop-height) + 6px); width: 2px; background: var(--peak); border-radius: var(--radius-bar); }
 .dim .nudge { display: none; gap: 2px; margin-left: 2px; }
 .dim:focus-visible .nudge, .dim:focus-within .nudge { display: inline-flex; }
 .dim .nudge i { display: block; width: 16px; height: 18px; border-radius: var(--radius-mark); font-style: normal; font-size: var(--fs-figure-small); line-height: 16px; text-align: center; color: var(--ink-2); cursor: pointer; }

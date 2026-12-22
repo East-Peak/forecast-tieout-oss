@@ -92,7 +92,7 @@ test("a drawer that is not a win rate has no outcome controls", () => {
   assert.ok(!itemHtml(cycle).includes('data-action="outcome"'));
 });
 
-test("the click table has the two actions, and every drawer-opening action clears the choice", () => {
+test("the click table has the two actions, and every drawer-opening action clears the choice", async () => {
   const src = readFileSync(new URL("./screen.js", import.meta.url), "utf8");
   const start = src.indexOf("const actions = {");
   const table = src.slice(start, src.indexOf("\n};", start));
@@ -100,8 +100,10 @@ test("the click table has the two actions, and every drawer-opening action clear
   assert.match(table, /^  showoutcome\(\) \{/m);
   for (const name of ["cell", "openlane", "item"]) {
     const at = table.indexOf(`  ${name}(el) {`);
-    assert.ok(table.slice(at, table.indexOf("\n  },", at)).includes("ui.outcome = null"), name);
+    assert.ok(table.slice(at, table.indexOf("\n  },", at)).includes("Object.assign(ui, freshDrawer()"), name);
   }
+  const { freshDrawer } = await import("./drawer.js");
+  assert.equal(freshDrawer().outcome, null);
 });
 
 test("the evidence drawer lists its deals once: the outcome section follows By source and no second deals table is drawn", () => {

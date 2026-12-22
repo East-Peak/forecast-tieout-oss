@@ -4,16 +4,16 @@ import { toggleValue, clearField, setQuery, emptyFilters, switchTab, slug } from
 import { pickPaceMonth } from "./creation-pace-model.js";
 import { dealView } from "./deal-model.js";
 import { dealDrawerHtml } from "./deal-view.js";
-import { ui, esc, drawerModel, drawerHtml, withBackdrop } from "./drawer.js";
+import { ui, freshDrawer, esc, drawerModel, drawerHtml, withBackdrop } from "./drawer.js";
 import { openingTable } from "./series-drawer.js";
 import { openTarget } from "./rate-grid-model.js";
-import { dimensionName, moveDimension, nudge, orderText, removeDim, addDim, addChoices, expandAll, expandLabel, expandedChips } from "./pivot-model.js";
+import { dimensionName, moveDimension, nudge, orderText, removeDim, dropSpot, addDim, addChoices, expandAll, expandLabel, expandedChips } from "./pivot-model.js";
 import { applyOrder, moveSibling, nudgeSibling, moveText, siblingsOf, promoteOf, normalizeOrder } from "./lane-order.js";
 import { installTips } from "./tip.js";
 import { decodeRoute, encodeRoute, changesView, pullsTo, tabOf, itemOf } from "./route.js";
 import { overviewHtml, overviewDrawerHtml } from "./overview-view.js";
 import { drawerFor } from "./overview-model.js";
-import { closesDrawer, opensDealRow, menuFocusKey, dealEntries, INTERACTIVE } from "./dismiss.js";
+import { closesDrawer, opensDealRow, menuFocusKey, dealEntries, focusAfter, INTERACTIVE } from "./dismiss.js";
 import { sidebarHtml, installSkip } from "./shell.js";
 import { loadCompany, companyHref, pickerHtml } from "./company.js";
 import { dealsHtml, assumptionsHtml, checksHtml } from "./views.js";
@@ -307,43 +307,31 @@ function pull(card) {
   (card.querySelector("h2") ?? card).focus({ preventScroll: true });
 }
 
+/** The key of the mark that opened the drawer a state shows: where focus returns when it closes. */
+function openerOf(s) {
+  if (s.deal) return ui.dealOpener && `deal:${ui.dealOpener}`;
+  if (s.item) return `item:${itemOf(doc, s.item)}`;
+  if (s.ov) return ui.ovOpener ?? `ov:${s.ov}`;
+  if (s.drill) return ui.flowOpener ?? [...$app.querySelectorAll("main [data-drill]")].find((el) => el.tabIndex === 0 && slug(el.dataset.drill) === s.drill)?.dataset.key;
+  return s.cell && `cell:${s.cell.row}:${s.cell.stage}`;
+}
+
+const focusKey = (key) => (key ? $app.querySelector(`[data-key="${CSS.escape(key)}"]`) : null)?.focus();
+
 function closeDrawer() {
-  if (state.deal) {
-    const key = ui.dealOpener ? `deal:${ui.dealOpener}` : null;
-    ui.from = null;
-    ui.table = {};
-    go({ deal: null, cell: null, drill: null, item: null, ov: null });
-    if (key) $app.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
-    return;
-  }
-  if (state.item) {
-    const key = `item:${itemOf(doc, state.item)}`;
-    ui.month = null;
-    ui.table = {};
-    go({ item: null });
-    $app.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
-    return;
-  }
-  if (state.ov) {
-    const key = ui.ovOpener ?? `ov:${state.ov}`;
-    ui.ovOpener = null;
-    ui.table = {};
-    go({ ov: null });
-    $app.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
-    return;
-  }
-  if (state.drill) {
-    const key = ui.flowOpener ? `flow:${ui.flowOpener}` : null;
-    ui.table = {};
-    go({ drill: null });
-    if (key) $app.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
-    return;
-  }
-  if (!state.cell) return;
-  const key = `cell:${state.cell.row}:${state.cell.stage}`;
+  const key = openerOf(state);
+  if (!key && !state.deal && !state.drill) return;
   ui.table = {};
-  go({ cell: null });
-  $app.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
+  ui.month = null;
+  if (state.deal) {
+    ui.from = null;
+    go({ deal: null, cell: null, drill: null, item: null, ov: null });
+  } else if (state.item) go({ item: null });
+  else if (state.ov) go({ ov: null });
+  else if (state.drill) go({ drill: null });
+  else go({ cell: null });
+  ui.ovOpener = null;
+  focusKey(key);
 }
 
 const redraw = () => render();
@@ -496,30 +484,17 @@ const actions = {
   },
   cell(el) {
     const { row, stage } = el.dataset;
-    const same = !state.item && state.cell?.row === row && state.cell.stage === stage; // under an open assumption, the cell comes back
-    ui.table = openingTable(stage, period);
-    ui.records = null;
-    ui.laneDeals = null;
-    ui.outcome = null;
-    ui.outcomeAll = false;
-    ui.outcomeSource = null;
-    ui.how = false;
-    ui.support = false;
-    go({ cell: same ? null : { row, stage }, drill: null, item: null });
+    if (state.deal) leaveDeal();
+    const same = !state.item && !state.deal && state.cell?.row === row && state.cell.stage === stage; // under an open assumption, the cell comes back
+    Object.assign(ui, freshDrawer(), { table: openingTable(stage, period) });
+    go({ cell: same ? null : { row, stage }, deal: null, drill: null, item: null });
     if (!same) $app.querySelector(".close")?.focus();
   },
   // a lane, source or segment of a rate's grid: the same rate's drawer for that row (its row order and splits open with it)
   openlane(el) {
     if (state.deal) leaveDeal();
     const { row, hierarchy, stage } = el.dataset;
-    ui.table = openingTable(stage, period);
-    ui.records = null;
-    ui.laneDeals = null;
-    ui.outcome = null;
-    ui.outcomeAll = false;
-    ui.outcomeSource = null;
-    ui.how = false;
-    ui.support = false;
+    Object.assign(ui, freshDrawer(), { table: openingTable(stage, period) });
     go({ ...openTarget(state, funnel, { row, hierarchy }, stage), deal: null, drill: null, item: null, ov: null });
     const panel = $app.querySelector(".drawer");
     if (panel) panel.scrollTop = 0;
@@ -535,9 +510,10 @@ const actions = {
   deal: (el) => openDeal(el.dataset.dealId),
   dealback: () => history.back(),
   ov(el) {
-    if (!state.ov) ui.ovOpener = el.dataset.key; // where focus returns: a chart can draw one figure twice
-    ui.table = openingSort(el.dataset.ov);
-    go({ ov: el.dataset.ov });
+    if (!el.closest(".drawer")) ui.ovOpener = el.dataset.key; // where focus returns: a chart can draw one figure twice
+    if (state.deal) leaveDeal();
+    Object.assign(ui, freshDrawer(), { table: openingSort(el.dataset.ov) });
+    go({ ov: el.dataset.ov, deal: null });
     $app.querySelector(".close")?.focus();
   },
   /** A segment's row in the month drawer: the Funnel, open on that segment's bookings for the month. Back returns to the drawer. */
@@ -563,15 +539,10 @@ const actions = {
     $app.querySelector("[data-month-row].sel")?.scrollIntoView({ block: "nearest" });
   },
   item(el) {
-    ui.outcome = null;
-    ui.outcomeAll = false;
-    ui.outcomeSource = null;
-    ui.month = null;
-    ui.table = {};
-    ui.how = false;
-    ui.support = false;
+    if (state.deal) leaveDeal();
+    Object.assign(ui, freshDrawer());
     // from All segments: the owning segment's tab, where the input is edited
-    go({ item: slug(el.dataset.itemId), ...(el.dataset.segment ? { segment: el.dataset.segment } : {}) });
+    go({ item: slug(el.dataset.itemId), deal: null, ...(el.dataset.segment ? { segment: el.dataset.segment } : {}) });
     $app.querySelector(".close")?.focus();
   },
   deals(el) {
@@ -589,9 +560,9 @@ const actions = {
   flowdrill(el) {
     const word = slug(el.dataset.drill);
     if (state.deal) leaveDeal();
-    const same = state.drill === word;
-    ui.table = {};
-    ui.flowOpener = same ? null : el.dataset.drill;
+    const same = state.drill === word && !state.deal;
+    Object.assign(ui, freshDrawer());
+    if (!el.closest(".drawer")) ui.flowOpener = el.dataset.key;
     go({ drill: same ? null : word, cell: null, deal: null, item: null });
     if (!same) $app.querySelector(".close")?.focus();
   },
@@ -640,7 +611,10 @@ const actions = {
   },
   segment(el) {
     ui.overall = null; // the filter belongs to the tab it was set on
-    go({ segment: el.dataset.value });
+    if (el.dataset.value === tabOf(state)) return render();
+    if (state.deal) leaveDeal();
+    Object.assign(ui, freshDrawer());
+    go({ segment: el.dataset.value, item: null, deal: null }); // the open assumption is the other tab's
   },
   /** An overall row: filters the lanes beneath to its items; again, clears it. */
   overall(el) {
@@ -792,14 +766,14 @@ document.addEventListener("pointermove", (event) => {
     drag.chip.classList.add("dragging");
     document.getElementById("dims").classList.add("moving");
   }
-  const others = chipsOf().filter((c) => c !== drag.chip);
-  drag.to = others.filter((c) => {
-    const r = c.getBoundingClientRect();
-    return r.left + r.width / 2 < event.clientX;
-  }).length;
-  const box = document.getElementById("dims").getBoundingClientRect();
-  const edge = drag.to === 0 ? others[0].getBoundingClientRect().left - 4 : others[drag.to - 1].getBoundingClientRect().right + 4;
-  document.getElementById("dims").style.setProperty("--drop", `${edge - box.left}px`);
+  const strip = document.getElementById("dims");
+  const box = strip.getBoundingClientRect();
+  const spot = dropSpot(chipsOf().filter((c) => c !== drag.chip).map((c) => c.getBoundingClientRect()), { x: event.clientX, y: event.clientY });
+  if (!spot) return;
+  drag.to = spot.to;
+  strip.style.setProperty("--drop", `${spot.edge - box.left}px`);
+  strip.style.setProperty("--drop-top", `${spot.top - box.top}px`);
+  strip.style.setProperty("--drop-height", `${spot.bottom - spot.top}px`);
 });
 
 function endDrag(event, apply) {
@@ -979,20 +953,31 @@ function startTable() {
   ui.table = state.ov ? openingSort(state.ov) : state.cell ? openingTable(state.cell.stage, resolvePeriod(funnel.window, state.period)) : {};
 }
 
+/** Back, Forward, a link and a reload leave focus where a click would. */
+function settleFocus(left) {
+  const to = focusAfter(left, state);
+  const mark = to === "opener" ? openerOf(left) : null;
+  if (state.ov !== left?.ov) ui.ovOpener = null; // the mark remembered opened another drawer
+  if (state.drill !== left?.drill) ui.flowOpener = null;
+  if (to) (($app.querySelector(mark ? `[data-key="${CSS.escape(mark)}"]` : ".close")) ?? $app.querySelector(".close"))?.focus({ preventScroll: true });
+}
+
 window.addEventListener("popstate", (event) => {
   if (failed) return;
-  const drawerOf = (s) => JSON.stringify([s.cell, s.item, s.ov]);
+  const drawerOf = (s) => JSON.stringify([s.cell, s.item, s.ov, s.drill]); // a deal opened over a drawer leaves that drawer's picks alone
   const left = state;
   state = decodeRoute(location.hash, funnel);
-  if (drawerOf(state) !== drawerOf(left)) startTable(); // the same drawer keeps its sort and filters
-  if (state.drill !== left.drill) ui.table = {};
-  if (state.item !== left.item) ui.month = null;
+  if (drawerOf(state) !== drawerOf(left)) {
+    Object.assign(ui, freshDrawer()); // the same drawer keeps its sort, filters and picks
+    startTable();
+  }
   if (tabOf(state) !== tabOf(left)) ui.overall = null; // the filter belongs to the tab it was set on
   ui.from = event.state?.from ?? null;
   ui.menu = null;
   ui.fsearch = "";
   render();
   land(left); // a link to another page, or Back to one, starts at its top, or at the table it narrows
+  settleFocus(left);
 });
 
 // ---- start --------------------------------------------------------------------------------------
@@ -1009,6 +994,7 @@ try {
   startTable();
   render();
   land(null); // an address that carries a selection opens on its table
+  settleFocus(null);
 } catch (err) {
   failed = loaded.error ?? "Data unavailable. Reload to try again.";
   renderFailure();

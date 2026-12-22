@@ -252,11 +252,11 @@ test("every assumption a page can open round-trips, over a tab, a filter, a deal
   assert.ok(!("item" in decodeRoute("#assumptions", funnel)));
 });
 
-test("every drawer the Overview can open round-trips, with a filter and a deal beside it", () => {
+test("every drawer the Overview can open round-trips, with a deal beside it", () => {
   for (const doc of docs) {
     const ids = new Set([...overviewHtml(doc).matchAll(/data-ov="([^"]+)"/g)].map((m) => m[1]));
     assert.ok(ids.size > 30);
-    for (const ov of ids) for (const from of ["#overview", "#overview-filter-segment-enterprise", "#overview-deal-006sy0000003244"]) {
+    for (const ov of ids) for (const from of ["#overview", "#overview-deal-006sy0000003244"]) {
       const state = { ...decodeRoute(from, funnel), ov };
       const hash = encodeRoute(state, funnel);
       assert.match(hash, /^[a-z0-9.~_+-]+$/, "a plain address");
@@ -284,4 +284,19 @@ test("opening another figure's drawer puts an open assumption away, so the drawe
   const src = readFileSync(new URL("./screen.js", import.meta.url), "utf8");
   const body = (name) => src.slice(src.indexOf(`\n  ${name}(el) {`), src.indexOf("\n  },", src.indexOf(`\n  ${name}(el) {`)));
   for (const name of ["cell", "openlane", "flowdrill", "assump", "dealsegment"]) assert.match(body(name), /item: null/, name);
+});
+
+test("a filtered Overview opens no drawer: its drawers hold company figures", () => {
+  assert.equal(decodeRoute("#overview-show-tile.booked-filter-segment-enterprise", funnel).ov ?? null, null);
+  assert.equal(decodeRoute("#overview-show-tile.booked", funnel).ov, "tile:booked");
+});
+
+test("whatever opens a drawer puts away the deal over it, and another segment's tab closes the assumption", () => {
+  const src = readFileSync(new URL("./screen.js", import.meta.url), "utf8");
+  const body = (name) => src.slice(src.indexOf(`\n  ${name}(el) {`), src.indexOf("\n  },", src.indexOf(`\n  ${name}(el) {`)));
+  for (const name of ["cell", "openlane", "flowdrill", "ov", "item", "segment"]) {
+    assert.match(body(name), /leaveDeal\(\)/, name);
+    assert.match(body(name), /deal: null/, name);
+  }
+  assert.match(body("segment"), /item: null/);
 });

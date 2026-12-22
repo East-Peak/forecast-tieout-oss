@@ -115,13 +115,17 @@ test("the card follows the page period: its subtitle names the range, and a peri
 });
 
 for (const { label, doc } of docs) {
-  test(`${label}: every figure of the flow that opens a drawer has a keyboard stop, and only one`, () => {
+  test(`${label}: every figure of the flow that opens a drawer has one keyboard stop, a tile's button included, and says its stage`, () => {
     for (const basis of ["created", "closed"]) {
       const html = flowHtml(doc, { basis });
-      const stops = [...html.matchAll(/tabindex="0" data-action="flowdrill" data-drill="([^"]+)"/g)].map((m) => m[1]);
-      const all = [...html.matchAll(/<g class="fl-link"[^>]*data-drill="([^"]+)"/g)].map((m) => m[1]);
-      assert.deepEqual([...new Set(stops)].sort(), [...new Set(all)].sort(), basis);
+      const drills = (re) => [...html.matchAll(re)].map((m) => m[1]);
+      const tiles = drills(/<button type="button" class="ov-tile"[^>]*data-drill="([^"]+)"/g);
+      const stops = drills(/tabindex="0" data-action="flowdrill" data-drill="([^"]+)"/g);
+      const all = drills(/<g class="fl-link"[^>]*data-drill="([^"]+)"/g);
+      assert.deepEqual([...new Set([...tiles, ...stops])].sort(), [...new Set([...tiles, ...all])].sort(), basis);
       assert.equal(new Set(stops).size, stops.length, basis);
+      assert.deepEqual(stops.filter((d) => tiles.includes(d) && !/<rect/.test(html.split(`tabindex="0" data-action="flowdrill" data-drill="${d}"`)[1].slice(0, 400))), [], "no second stop for a tile's figure");
+      for (const [, stage, name] of html.matchAll(/tabindex="0" data-action="flowdrill" data-drill="stage:([^:"]+):reached"[^>]*aria-label="([^"]+)"/g)) assert.ok(name.startsWith(`Reached ${stage}: `), name);
     }
   });
 }

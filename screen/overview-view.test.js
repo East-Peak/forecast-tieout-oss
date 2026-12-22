@@ -130,5 +130,7 @@ test("the forecast card draws two titled walks; the two Forecast columns open on
 test("closing a drawer returns focus to the mark that opened it, though two marks open the forecast's", () => {
   const src = readFileSync(new URL("./screen.js", import.meta.url), "utf8");
   assert.match(src, /ui\.ovOpener = el\.dataset\.key/);
-  assert.match(src, /const key = ui\.ovOpener \?\? /);
+  assert.match(src, /ui\.ovOpener \?\? `ov:/);
+  assert.match(src, /if \(state\.ov !== left\?\.ov\) ui\.ovOpener = null/, "a drawer Back brings returns focus to its own mark");
+  assert.match(src, /if \(state\.drill !== left\?\.drill\) ui\.flowOpener = null/);
 });

@@ -29,3 +29,18 @@ export function expandedChips(grid, lanes) {
   const chips = drillChips(grid, lanes).filter((c) => c.id);
   return chips.map((c, i) => ({ ...c, last: i === chips.length - 1 }));
 }
+
+/** Where a dragged chip would land among the others' boxes: its place in reading order, and the marker's edge on the pointer's own line. */
+export function dropSpot(boxes, { x, y }) {
+  if (!boxes.length) return null;
+  const mid = (b) => (b.top + b.bottom) / 2;
+  const near = boxes.reduce((best, b) => (Math.abs(mid(b) - y) < Math.abs(mid(best) - y) ? b : best));
+  const line = boxes.filter((b) => mid(b) > near.top && mid(b) < near.bottom);
+  const passed = line.filter((b) => (b.left + b.right) / 2 < x);
+  return {
+    to: boxes.filter((b) => mid(b) <= near.top).length + passed.length,
+    edge: passed.length ? passed.at(-1).right + 4 : line[0].left - 4,
+    top: near.top,
+    bottom: near.bottom,
+  };
+}

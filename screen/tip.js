@@ -2,7 +2,8 @@
 // bars and chart marks were close to unreachable. This shows the same text at once: on hover, on keyboard focus and on a tap.
 
 const TIPPED = "[title], [data-tip]";
-const STOP = "a[href], button, input, select, textarea, summary, [tabindex]";
+const CONTROL = 'a[href], button, input, select, textarea, summary, [role="button"]';
+export const HOLD = 450; // milliseconds a finger rests on a control before its tip shows
 const DENSE = 3; // more tips than this in one group are one tab stop, walked with the arrow keys
 
 /** The tab index of each tip, given the group each is in. */
@@ -24,6 +25,9 @@ export function walk(key, at, n) {
   return key === "Home" ? 0 : key === "End" ? n - 1 : null;
 }
 
+/** Whether a tip needs a stop of its own: not where a control around it already is one. A place the page only jumps to (tabindex -1) is no control. */
+export const needsStop = (el) => !el.closest(CONTROL);
+
 /** Give every tip that is not inside a control a keyboard stop. A table's or a list's cells are one group; elsewhere the parent is. */
 function installReach(doc) {
   const members = new WeakMap(); // a stop to the group it is walked in
@@ -31,14 +35,14 @@ function installReach(doc) {
     const loose = [];
     const groups = [];
     for (const el of doc.querySelectorAll(TIPPED)) {
-      if (el.closest(STOP) || el.closest("svg")) continue;
+      if (!needsStop(el) || (el.hasAttribute("tabindex") && !el.hasAttribute("data-reach"))) continue;
       loose.push(el);
       groups.push(el.closest(".dtable, .cmem") ?? el.parentElement);
-      el.tabIndex = -1; // a tip inside this one is not a second stop
     }
     const stops = stopsFor(groups);
     const lists = new Map();
     loose.forEach((el, i) => {
+      el.setAttribute("data-reach", "");
       el.tabIndex = stops[i];
       if (!el.textContent.trim() && !el.hasAttribute("role")) el.setAttribute("role", "img");
       if (!lists.has(groups[i])) lists.set(groups[i], []);
@@ -46,11 +50,12 @@ function installReach(doc) {
       members.set(el, lists.get(groups[i]));
     });
   };
-  new MutationObserver(reach).observe(doc.body, { childList: true, subtree: true });
+  // the tip's own text changes as it shows: nothing to do, and the walk through a group keeps its place
+  new MutationObserver((changes) => changes.some((c) => c.target.id !== "tip") && reach()).observe(doc.body, { childList: true, subtree: true });
   reach();
   doc.addEventListener("keydown", (e) => {
     const list = members.get(e.target);
-    if (!list || list.length <= DENSE) return;
+    if (!list || list.length <= DENSE || e.altKey || e.ctrlKey || e.metaKey) return;
     const to = walk(e.key, list.indexOf(e.target), list.length);
     if (to === null) return;
     e.preventDefault();
@@ -146,24 +151,59 @@ export function installTips(doc = document) {
   // leaving the page through an edge, or to another window, enters no element on the way out
   doc.addEventListener("mouseout", (e) => !e.relatedTarget && hide());
   doc.defaultView?.addEventListener("blur", hide);
+  /** The element to explain and its words: a tip's own, or for a control without one, what the marks inside it say. */
+  const explain = (target) => {
+    const own = find(target);
+    if (own) return [own, null];
+    const control = target.closest?.(CONTROL);
+    const inner = control ? [...new Set([...control.querySelectorAll(TIPPED)].map((x) => x.getAttribute("title") ?? x.dataset.tip))].join("\n") : "";
+    return inner ? [control, inner] : [null, null];
+  };
   doc.addEventListener("focusin", (e) => {
     if (!e.target.matches?.(":focus-visible")) return;
-    const el = find(e.target) ?? e.target;
-    // a control with no tip of its own says what the marks inside it do
-    const inner = find(e.target) ? null : [...new Set([...e.target.querySelectorAll(TIPPED)].map((x) => x.getAttribute("title") ?? x.dataset.tip))].join("\n");
-    if (inner === "") return;
-    show(el, null, inner);
+    const [el, text] = explain(e.target);
+    if (!el) return;
+    show(el, null, text);
     if (anchor === el && !el.hasAttribute("aria-describedby")) el.setAttribute("aria-describedby", tip.id);
   });
-  // a finger has no hover: a tap shows the tip, unless the tap did something else and the page was drawn again
+  // A finger has no hover. A tap shows a figure's tip; in a deal's row the next tap opens the deal. On a control, which a tap presses, a long press shows it.
   let touch = false;
-  doc.addEventListener("pointerdown", (e) => (touch = e.pointerType === "touch"), true);
+  let held = false;
+  let tapped = null;
+  let timer = 0;
+  doc.addEventListener("pointerdown", (e) => {
+    touch = e.pointerType === "touch";
+    held = false;
+    clearTimeout(timer);
+    if (!touch) return;
+    timer = setTimeout(() => {
+      const [el, text] = explain(e.target);
+      if (!el) return;
+      held = true;
+      show(el, null, text);
+    }, HOLD);
+  }, true);
+  for (const end of ["pointerup", "pointercancel"]) doc.addEventListener(end, () => clearTimeout(timer), true);
   doc.addEventListener("click", (e) => {
-    const el = touch ? find(e.target) : null;
-    if (el) setTimeout(() => el.isConnected && show(el));
+    if (!touch) return;
+    if (held) {
+      held = false;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
+    const el = find(e.target);
+    const first = el !== tapped;
+    tapped = el;
+    if (!el) return;
+    if (first && el.closest("[data-deal-row]") && !e.target.closest(CONTROL)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+    setTimeout(() => el.isConnected && show(el));
   }, true);
   doc.addEventListener("focusout", hide);
-  doc.addEventListener("mousedown", hide);
+  doc.addEventListener("mousedown", () => held || hide());
   doc.addEventListener("scroll", hide, true);
   doc.addEventListener("keydown", (e) => e.key === "Escape" && hide());
   doc.documentElement.addEventListener("mouseleave", hide);
