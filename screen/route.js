@@ -1,22 +1,53 @@
 // Which page an address opens. The Overview is the empty address; the Funnel's own word keeps it reachable at rest,
 // and every older Funnel link (which had no page word) still opens the Funnel.
 import { decodeHash, encodeHash } from "./funnel-model.js";
-import { filterWords, normalizeFilters } from "./filter-model.js";
+import { slug } from "./deals-model.js";
+import { dimensionValues, filterWords, normalizeFilters } from "./filter-model.js";
+
+// What a page has open comes right after its word: "assumptions-tab-smb-item-winratesegmentsmb", "overview-show-month.2025~08".
+const OPEN = /^(overview|funnel|deals|assumptions|checks)(?:-tab-([a-z0-9]+))?(?:-item-([a-z0-9]+))?(?:-show-([\w.~]+))?(?=-|$)/;
+const drawerWord = (id) => id.replaceAll("-", "~").replaceAll(":", ".");
+const drawerId = (word) => word.replaceAll("~", "-").replaceAll(".", ":");
+
+const tabAtRest = (filters) => (filters?.segment?.length === 1 ? filters.segment[0] : "Total");
+/** The tab of Plan assumptions on show: the one chosen, else the one segment the page filter names, else Overall. */
+export const tabOf = (state) => state.segment ?? tabAtRest(state.filters);
+
+/** The assumption an address names, or null where this company has none by that word. */
+export function itemOf(doc, word) {
+  const wanted = slug(word);
+  if (!wanted) return null;
+  return [...Object.keys(doc.evidence_by_item ?? {}), ...Object.keys(doc.scenario_by_item ?? {})].find((id) => slug(id) === wanted) ?? null;
+}
 
 export function decodeRoute(hash, funnel) {
-  const state = decodeHash(hash, funnel);
-  const words = hash.replace(/^#/, "").split("-").filter(Boolean);
-  if (!words.length || words.includes("overview")) return { ...state, view: "overview" };
+  const text = hash.replace(/^#/, "");
+  const [, page, tab, item, show] = text.match(OPEN) ?? [];
+  const state = decodeHash(text.replace(OPEN, page ?? ""), funnel);
+  const words = text.split("-").filter(Boolean);
+  if (!words.length || words.includes("overview")) state.view = "overview";
+  if (tab && state.view === "assumptions") {
+    const segment = tab === "overall" ? "Total" : dimensionValues(funnel, "segment").find((s) => slug(s) === tab);
+    if (segment) state.segment = segment;
+  }
+  if (item) state.item = item;
+  const filtered = Object.values(state.filters ?? {}).some((v) => v.length);
+  if (show && state.view === "overview" && !filtered) state.ov = drawerId(show); // the drawers hold company figures
   return state;
 }
 
 export function encodeRoute(state, funnel) {
-  if (state.view === "overview") {
-    const parts = [...filterWords(normalizeFilters(funnel, state.filters ?? {})), ...(state.deal ? ["deal", state.deal] : [])];
-    return parts.length ? ["overview", ...parts].join("-") : "";
-  }
-  const hash = encodeHash(state, funnel);
-  return state.view === "funnel" && !hash ? "funnel" : hash;
+  const { view } = state;
+  const tab = view === "assumptions" ? tabOf(state) : null;
+  const open = [
+    ...(tab && tab !== tabAtRest(state.filters) ? ["tab", tab === "Total" ? "overall" : slug(tab)] : []),
+    ...(state.item ? ["item", slug(state.item)] : []),
+    ...(state.ov && view === "overview" ? ["show", drawerWord(state.ov)] : []),
+  ];
+  const rest = view === "overview" ? [...filterWords(normalizeFilters(funnel, state.filters ?? {})), ...(state.deal ? ["deal", state.deal] : [])].join("-") : encodeHash(state, funnel);
+  if (view === "funnel") return open.length ? ["funnel", ...open, rest].filter(Boolean).join("-") : rest || "funnel";
+  if (view === "overview") return open.length || rest ? ["overview", ...open, rest].filter(Boolean).join("-") : "";
+  return [view, ...open].join("-") + rest.slice(view.length);
 }
 
 /** Whether going from one state to the next leaves the page the reader is on: only then does the view start at the top. */

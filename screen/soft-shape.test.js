@@ -229,3 +229,8 @@ test("narrow screens: the drawer goes back to full bleed with no inset and no ra
 test("no new transition is longer than 150ms", () => {
   for (const [, ms] of all.matchAll(/transition[^;}]*?(\d+)ms/g)) assert.ok(Number(ms) <= 150, `${ms}ms`);
 });
+
+test("the Creation pace rows are the page's rows, not the browser's gray buttons", () => {
+  const css = readFileSync(new URL("./overview.css", import.meta.url), "utf8");
+  assert.match(css, /\.pb button\.od-row \{ border: 0; background: transparent; font: inherit;/);
+});

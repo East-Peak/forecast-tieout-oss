@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { orderOf, hierarchyOf, moveDimension, nudge, expandAll, expandedChips, expandLabel, orderText } from "./pivot-model.js";
+import { orderOf, hierarchyOf, moveDimension, nudge, expandAll, expandedChips, expandLabel, orderText, dropSpot } from "./pivot-model.js";
 import { hierarchyView } from "./period-model.js";
 import { funnelRows } from "./funnel-model.js";
 
@@ -74,4 +74,15 @@ test("group then source then segment opens group, then its sources, then each so
   assert.equal(expandLabel(view), "Expand all to source");
   const rows = funnelRows(view, ["source_group-source-segment:Marketing", "source_group-source-segment:Marketing/Paid"]).map((r) => [r.id, r.indent]);
   assert.deepEqual(rows.slice(0, 4), [["source_group-source-segment:total", 0], ["source_group-source-segment:Marketing", 0], ["source_group-source-segment:Marketing/Paid", 1], ["source_group-source-segment:Marketing/Paid/Enterprise", 2]]);
+});
+
+test("a chip dropped where the chips wrap lands after the ones on its own line, not after those below", () => {
+  const box = (left, top) => ({ left, right: left + 100, top, bottom: top + 28 });
+  const others = [box(110, 0), box(0, 34)]; // Source group beside the dragged Segment, Source on the next line
+  assert.deepEqual(dropSpot(others, { x: 180, y: 14 }), { to: 1, edge: 214, top: 0, bottom: 28 });
+  assert.deepEqual(dropSpot(others, { x: 20, y: 14 }), { to: 0, edge: 106, top: 0, bottom: 28 });
+  assert.deepEqual(dropSpot(others, { x: 90, y: 50 }), { to: 2, edge: 104, top: 34, bottom: 62 });
+  assert.deepEqual(dropSpot(others, { x: 10, y: 50 }), { to: 1, edge: -4, top: 34, bottom: 62 });
+  assert.equal(dropSpot([], { x: 1, y: 1 }), null, "the only chip has nowhere to go");
+  assert.equal(dropSpot([box(0, 0), box(110, 0)], { x: 100, y: 200 }).to, 1, "one line reads as it always did, however far the pointer strays");
 });

@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { decodeRoute, encodeRoute, changesView, pullsTo } from "./route.js";
+import { decodeRoute, encodeRoute, changesView, pullsTo, tabOf, itemOf } from "./route.js";
+import { overviewHtml } from "./overview-view.js";
 import { emptyDeals, emptyFilters } from "./deals-model.js";
 import { decodeHash, encodeHash } from "./funnel-model.js";
 
@@ -202,4 +203,100 @@ test("a link or a first draw that carries a selection lands on its table; one th
   assert.equal(pullsTo(at("#deals-open-find-0062"), at("#deals-open-find-0063")), null, "typing in the table's search");
   assert.equal(pullsTo(at("#deals-open-find-0062"), at("#deals-closed-find-0062")), null, "a tab switch keeps its filters and stays put");
   assert.equal(pullsTo(at("#funnel"), at("#assumptions")), null);
+});
+
+// ---- the segment tab and the open drawers ------------------------------------------------------------------------------
+
+const COMPANIES = JSON.parse(readFileSync(new URL("./data/companies.json", import.meta.url)));
+const docs = (COMPANIES.companies ?? COMPANIES).map((c) => JSON.parse(readFileSync(new URL(`./data/${c.file}`, import.meta.url))));
+const trip = (state) => decodeRoute(`#${encodeRoute(state, funnel)}`, funnel);
+
+test("a segment tab of Plan assumptions is a word of the address; Overall is the page at rest", () => {
+  const rest = decodeRoute("#assumptions", funnel);
+  assert.equal(tabOf(rest), "Total");
+  assert.equal(encodeRoute({ ...rest, segment: "Total" }, funnel), "assumptions");
+  const mm = { ...rest, segment: "Mid-Market" };
+  assert.equal(encodeRoute(mm, funnel), "assumptions-tab-midmarket");
+  assert.equal(tabOf(trip(mm)), "Mid-Market");
+  assert.equal(tabOf(decodeRoute("#assumptions-tab-nonsense", funnel)), "Total");
+});
+
+test("a filter on one segment opens that segment's tab, and another tab can still be chosen", () => {
+  const ent = decodeRoute("#assumptions-filter-segment-enterprise", funnel);
+  assert.equal(tabOf(ent), "Enterprise");
+  assert.equal(encodeRoute(ent, funnel), "assumptions-filter-segment-enterprise");
+  for (const segment of ["Total", "SMB"]) {
+    const s = trip({ ...ent, segment });
+    assert.equal(tabOf(s), segment);
+    assert.deepEqual(s.filters, ent.filters, "the filter stays for the other pages");
+  }
+  assert.equal(tabOf(decodeRoute("#assumptions-filter-segment-enterprise+smb", funnel)), "Total", "two segments have no tab of their own");
+  assert.equal(tabOf(decodeRoute("#assumptions-filter-source-paid", funnel)), "Total");
+});
+
+test("every assumption a page can open round-trips, over a tab, a filter, a deal and the Funnel's own words", () => {
+  for (const doc of docs) {
+    const ids = [...new Set([...Object.keys(doc.evidence_by_item), ...Object.keys(doc.scenario_by_item ?? {})])];
+    assert.ok(ids.length > 20);
+    for (const id of ids) {
+      for (const from of ["#assumptions", "#assumptions-tab-smb-filter-segment-enterprise", "#assumptions-deal-006sy0000003244", "#lanes-enterprise-cell-enterprise-bookings-todate", "#funnel", "#deals-won-sort-closed-desc"]) {
+        const state = { ...decodeRoute(from, funnel), item: id };
+        const back = trip(state);
+        assert.equal(itemOf(doc, back.item), id, `${from} ${encodeRoute(state, funnel)}`);
+        assert.deepEqual({ ...back, item: null }, { ...state, item: null }, from);
+      }
+    }
+  }
+  assert.equal(itemOf(docs[0], "nonsense"), null);
+  assert.equal(itemOf(docs[0], undefined), null);
+  assert.ok(!("item" in decodeRoute("#assumptions", funnel)));
+});
+
+test("every drawer the Overview can open round-trips, with a deal beside it", () => {
+  for (const doc of docs) {
+    const ids = new Set([...overviewHtml(doc).matchAll(/data-ov="([^"]+)"/g)].map((m) => m[1]));
+    assert.ok(ids.size > 30);
+    for (const ov of ids) for (const from of ["#overview", "#overview-deal-006sy0000003244"]) {
+      const state = { ...decodeRoute(from, funnel), ov };
+      const hash = encodeRoute(state, funnel);
+      assert.match(hash, /^[a-z0-9.~_+-]+$/, "a plain address");
+      assert.deepEqual(decodeRoute(`#${hash}`, funnel), state, hash);
+    }
+  }
+});
+
+test("a drawer belongs to its page: the Overview's never reaches another page's address, nor a tab the Overview's", () => {
+  const s = { ...decodeRoute("#overview", funnel), ov: "wf:booked", segment: "SMB" };
+  assert.equal(encodeRoute({ ...s, view: "assumptions" }, funnel), "assumptions-tab-smb");
+  assert.equal(encodeRoute({ ...s, view: "funnel" }, funnel), "funnel");
+  assert.equal(encodeRoute({ ...s, ov: null }, funnel), "");
+});
+
+test("the screen keeps no drawer or tab outside the address, so Back and a shared link both reach them", () => {
+  const src = readFileSync(new URL("./screen.js", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /ui\.(item|ov)\b/);
+  const body = (name) => src.slice(src.indexOf(`\n  ${name}(el) {`), src.indexOf("\n  },", src.indexOf(`\n  ${name}(el) {`)));
+  for (const name of ["ov", "item", "segment"]) assert.match(body(name), /\bgo\(\{/, name);
+  assert.match(src, /href: \(view\) => `#\$\{encodeRoute\(\{ \.\.\.state, view, cell: null, deal: null, drill: null, item: null, ov: null \}/, "a page link closes what is open");
+});
+
+test("opening another figure's drawer puts an open assumption away, so the drawer asked for is the one on show", () => {
+  const src = readFileSync(new URL("./screen.js", import.meta.url), "utf8");
+  const body = (name) => src.slice(src.indexOf(`\n  ${name}(el) {`), src.indexOf("\n  },", src.indexOf(`\n  ${name}(el) {`)));
+  for (const name of ["cell", "openlane", "flowdrill", "assump", "dealsegment"]) assert.match(body(name), /item: null/, name);
+});
+
+test("a filtered Overview opens no drawer: its drawers hold company figures", () => {
+  assert.equal(decodeRoute("#overview-show-tile.booked-filter-segment-enterprise", funnel).ov ?? null, null);
+  assert.equal(decodeRoute("#overview-show-tile.booked", funnel).ov, "tile:booked");
+});
+
+test("whatever opens a drawer puts away the deal over it, and another segment's tab closes the assumption", () => {
+  const src = readFileSync(new URL("./screen.js", import.meta.url), "utf8");
+  const body = (name) => src.slice(src.indexOf(`\n  ${name}(el) {`), src.indexOf("\n  },", src.indexOf(`\n  ${name}(el) {`)));
+  for (const name of ["cell", "openlane", "flowdrill", "ov", "item", "segment"]) {
+    assert.match(body(name), /leaveDeal\(\)/, name);
+    assert.match(body(name), /deal: null/, name);
+  }
+  assert.match(body("segment"), /item: null/);
 });

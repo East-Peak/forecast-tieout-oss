@@ -4,17 +4,17 @@ import { toggleValue, clearField, setQuery, emptyFilters, switchTab, slug } from
 import { pickPaceMonth } from "./creation-pace-model.js";
 import { dealView } from "./deal-model.js";
 import { dealDrawerHtml } from "./deal-view.js";
-import { ui, esc, drawerModel, drawerHtml, withBackdrop } from "./drawer.js";
+import { ui, freshDrawer, esc, drawerModel, drawerHtml, withBackdrop } from "./drawer.js";
 import { openingTable } from "./series-drawer.js";
 import { openTarget } from "./rate-grid-model.js";
-import { dimensionName, moveDimension, nudge, orderText, removeDim, addDim, addChoices, expandAll, expandLabel, expandedChips } from "./pivot-model.js";
+import { dimensionName, moveDimension, nudge, orderText, removeDim, dropSpot, addDim, addChoices, expandAll, expandLabel, expandedChips } from "./pivot-model.js";
 import { applyOrder, moveSibling, nudgeSibling, moveText, siblingsOf, promoteOf, normalizeOrder } from "./lane-order.js";
 import { installTips } from "./tip.js";
-import { decodeRoute, encodeRoute, changesView, pullsTo } from "./route.js";
+import { decodeRoute, encodeRoute, changesView, pullsTo, tabOf, itemOf } from "./route.js";
 import { overviewHtml, overviewDrawerHtml } from "./overview-view.js";
 import { drawerFor } from "./overview-model.js";
-import { closesDrawer, opensDealRow, menuFocusKey, dealEntries, INTERACTIVE } from "./dismiss.js";
-import { sidebarHtml } from "./shell.js";
+import { closesDrawer, opensDealRow, menuFocusKey, dealEntries, focusAfter, INTERACTIVE } from "./dismiss.js";
+import { sidebarHtml, installSkip } from "./shell.js";
 import { loadCompany, companyHref, pickerHtml } from "./company.js";
 import { dealsHtml, assumptionsHtml, checksHtml } from "./views.js";
 import { headCellHtml, legendInfoHtml } from "./funnel-grid-view.js";
@@ -28,6 +28,7 @@ import { flowDrawer } from "./flow-model.js";
 import { flowDrawerHtml } from "./flow-drawer-view.js";
 
 installTips();
+installSkip();
 
 const $app = document.getElementById("app");
 let doc = null;
@@ -48,7 +49,7 @@ function renderSidebar() {
   const checks = checksView(doc);
   return sidebarHtml({
     current: state.view,
-    href: (view) => `#${encodeRoute({ ...state, view, cell: null, deal: null, drill: null }, funnel)}`,
+    href: (view) => `#${encodeRoute({ ...state, view, cell: null, deal: null, drill: null, item: null, ov: null }, funnel)}`,
     checks: `${checks.passing} of ${checks.total}`,
     checksNote: checks.notCompared ? `${checks.notCompared} not compared` : "",
     accuracyHref: accuracyHref(),
@@ -182,15 +183,16 @@ function renderPage() {
   return `<main class="page funnel-page"><h1>${esc(headline(grid, period, selectionText(state.filters), state.filters))}</h1>${renderPath()}${flowHtml(doc, { measure: state.flow ?? "count", basis: state.basis ?? "created", period, filters: state.filters })}${renderGrid()}${renderLegend()}</main>`;
 }
 
-/** The open drawer and what it needs: from the open cell in the hash, or an assumption opened in the bridge view. */
+/** The open drawer and what it needs, all of it from the address. */
 function currentDrawer() {
   if (state.deal) return { drawer: { kind: "deal" }, model: dealView(doc, state.deal), ctx: {} };
-  if (ui.item) {
-    const drawer = { kind: "item", id: ui.item };
+  const item = itemOf(doc, state.item);
+  if (item) {
+    const drawer = { kind: "item", id: item };
     return { drawer, model: drawerModel(doc, grid, drawer, {}), ctx: {} };
   }
   if (state.view === "overview") {
-    const model = ui.ov ? drawerFor(doc, ui.ov) : null;
+    const model = state.ov ? drawerFor(doc, state.ov) : null;
     return model ? { drawer: { kind: "overview" }, model, ctx: {} } : null;
   }
   const flow = state.drill && state.view === "funnel" ? flowDrawer(doc, { id: state.drill, basis: state.basis ?? "created", period: state.period, filters: state.filters }) : null;
@@ -246,6 +248,7 @@ function render() {
   ui.page = state.deals;
   ui.filters = state.filters;
   ui.chart = state.chart;
+  ui.segment = tabOf(state);
   const focus = document.activeElement?.dataset?.key;
   const old = document.getElementById("gridbox");
   const keep = { grid: old?.scrollLeft ?? 0, room: old?.style.getPropertyValue("--room") ?? "", drawer: $app.querySelector(".drawer")?.scrollTop ?? 0 };
@@ -271,12 +274,13 @@ function render() {
 // ---- events -------------------------------------------------------------------------------------
 
 /** Change the state, write it to the hash (a new history entry unless `replace`), and draw. An open filter menu closes unless `keepMenu`. */
-function go(change, { replace = false, keepMenu = false, entry = null } = {}) {
+function go(change, { replace = false, keepMenu = false, entry = null, opener = null } = {}) {
   const left = state;
   state = { ...state, ...change };
   if (!keepMenu) ui.menu = null;
+  if (opener || focusAfter(left, state)) ui.opener = opener; // the mark that opened the drawer now on show
   const hash = encodeRoute(state, funnel);
-  history[replace ? "replaceState" : "pushState"](entry, "", hash ? `#${hash}` : location.pathname + location.search);
+  history[replace ? "replaceState" : "pushState"]({ ...entry, opener: ui.opener }, "", hash ? `#${hash}` : location.pathname + location.search);
   render();
   return land(left);
 }
@@ -304,63 +308,52 @@ function pull(card) {
   (card.querySelector("h2") ?? card).focus({ preventScroll: true });
 }
 
+/** The page's usual mark for the drawer a state shows: where focus returns when the one that opened it is not known (a shared link). */
+function markOf(s) {
+  const like = (attr, word) => [...$app.querySelectorAll(`[data-${attr}]`)].find((el) => el.tabIndex === 0 && slug(el.getAttribute(`data-${attr}`)) === word)?.dataset.key;
+  if (s.deal) return like("deal-id", s.deal);
+  if (s.item) return `item:${itemOf(doc, s.item)}`;
+  if (s.ov) return `ov:${s.ov}`;
+  if (s.drill) return like("drill", s.drill);
+  return s.cell && `cell:${s.cell.row}:${s.cell.stage}`;
+}
+
+/** Focus the first of these marks that is on the page. */
+function focusMark(...keys) {
+  const mark = keys.filter(Boolean).map((key) => $app.querySelector(`[data-key="${CSS.escape(key)}"]`)).find(Boolean);
+  mark?.focus();
+  return !!mark;
+}
+
 function closeDrawer() {
-  if (state.deal) {
-    const key = ui.dealOpener ? `deal:${ui.dealOpener}` : null;
-    ui.item = null;
-    ui.ov = null;
-    ui.from = null;
-    ui.table = {};
-    go({ deal: null, cell: null, drill: null });
-    if (key) $app.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
-    return;
-  }
-  if (ui.ov) {
-    const key = ui.ovOpener ?? `ov:${ui.ov}`;
-    ui.ovOpener = null;
-    ui.ov = null;
-    ui.table = {};
-    render();
-    $app.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
-    return;
-  }
-  if (ui.item) {
-    const key = `item:${ui.item}`;
-    ui.item = null;
-    ui.month = null;
-    ui.table = {};
-    render();
-    $app.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
-    return;
-  }
-  if (state.drill) {
-    const key = ui.flowOpener ? `flow:${ui.flowOpener}` : null;
-    ui.table = {};
-    go({ drill: null });
-    if (key) $app.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
-    return;
-  }
-  if (!state.cell) return;
-  const key = `cell:${state.cell.row}:${state.cell.stage}`;
+  const left = state;
+  const opener = ui.opener;
+  if (!focusAfter(null, state)) return;
   ui.table = {};
-  go({ cell: null });
-  $app.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
+  ui.month = null;
+  if (state.deal) {
+    ui.from = null;
+    go({ deal: null, cell: null, drill: null, item: null, ov: null });
+  } else if (state.item) go({ item: null });
+  else if (state.ov) go({ ov: null });
+  else if (state.drill) go({ drill: null });
+  else go({ cell: null });
+  focusMark(opener, markOf(left));
 }
 
 const redraw = () => render();
 
 /**
- * Open a deal in the drawer. It is a new history entry, so Back returns to what was open (the entry it leaves remembers
- * the open assumption or overview drawer, which are not in the address); a deal opened over a deal is a new entry too.
+ * Open a deal in the drawer. It is a new history entry, so Back returns to what was open; a deal opened over a deal
+ * is a new entry too. The entry holds the one thing the address does not say: the drawer the deal was opened from.
  */
-function openDeal(id) {
+function openDeal(id, opener = `deal:${id}`) {
   const switching = !!state.deal;
   const title = $app.querySelector(".drawer #dtitle")?.textContent;
   const plan = dealEntries({ switching, title, from: ui.from });
-  history.replaceState({ item: ui.item, ov: ui.ov, ...plan.leaving }, "");
+  history.replaceState({ ...history.state, ...plan.leaving }, "");
   ui.from = plan.from;
-  ui.dealOpener = id;
-  go({ deal: slug(id) }, { replace: plan.replace, entry: { item: ui.item, ov: ui.ov, from: ui.from } });
+  go({ deal: slug(id) }, { replace: plan.replace, entry: { from: ui.from }, opener });
   const drawer = $app.querySelector(".drawer");
   if (drawer) drawer.scrollTop = 0;
   $app.querySelector(".close")?.focus();
@@ -380,10 +373,10 @@ function setTable(scope, change, options = {}) {
 /** New filters: the grid follows; open lanes, the open cell and a sibling order stay where their rows still are, and go quietly where not. */
 function setFilters(filters, options = {}) {
   const next = normalizeFilters(funnel, filters);
-  if (state.view === "overview") ui.ov = null; // a drawer behind the page holds company figures
   const rows = shownRows(funnel, state.hierarchy, state.dims.length, next);
   const here = new Set(rows.map((r) => r.id));
   go({
+    ov: null, // a drawer behind the page holds company figures
     filters: next,
     lanes: state.lanes.filter((id) => here.has(id) && rows.some((r) => r.parent === id)),
     cell: state.cell && here.has(state.cell.row) ? state.cell : null,
@@ -397,30 +390,21 @@ function choosePeriod(id) {
   go({ period: id });
 }
 
-/** Leave the open Overview drawer for another page: the entry left remembers the drawer, so Back brings it back. */
-function leaveOverviewDrawer() {
-  history.replaceState({ item: ui.item, ov: ui.ov, from: null }, "");
-  ui.ov = null;
-  ui.from = null;
-}
-
-/** Leave the open Overview drawer for the Funnel, open on one row's cell for a stage over a period. */
+/** Leave the open Overview drawer for the Funnel, open on one row's cell for a stage over a period. Its address keeps the drawer, so Back brings it back. */
 function openFunnelCell(row, stage, periodId) {
   const period = resolvePeriod(funnel.window, periodId);
-  leaveOverviewDrawer();
+  ui.from = null;
   ui.table = openingTable(stage, period);
   ui.records = null;
   ui.how = false;
   ui.support = false;
-  go({ view: "funnel", hierarchy: "segment", dims: [...DEFAULT_DIMS], lanes: [], order: [], filters: {}, deal: null, drill: null, period: period.id, cell: { row, stage } });
+  go({ view: "funnel", hierarchy: "segment", dims: [...DEFAULT_DIMS], lanes: [], order: [], filters: {}, deal: null, drill: null, item: null, ov: null, period: period.id, cell: { row, stage } });
   $app.querySelector(".close")?.focus();
 }
 
-/** Leave the open deal drawer for the Funnel: the entry left remembers the deal's drawer and what it was opened from, so Back brings it back. */
+/** Leave the open deal drawer for the Funnel: the entry left remembers what the deal was opened from, so Back brings it back. */
 function leaveDeal() {
-  history.replaceState({ item: ui.item, ov: ui.ov, from: ui.from }, "");
-  ui.item = null;
-  ui.ov = null;
+  history.replaceState({ ...history.state, from: ui.from }, "");
   ui.from = null;
 }
 
@@ -506,31 +490,18 @@ const actions = {
   },
   cell(el) {
     const { row, stage } = el.dataset;
-    const same = state.cell?.row === row && state.cell.stage === stage;
-    ui.table = openingTable(stage, period);
-    ui.records = null;
-    ui.laneDeals = null;
-    ui.outcome = null;
-    ui.outcomeAll = false;
-    ui.outcomeSource = null;
-    ui.how = false;
-    ui.support = false;
-    go({ cell: same ? null : { row, stage }, drill: null });
+    if (state.deal) leaveDeal();
+    const same = !state.item && !state.deal && state.cell?.row === row && state.cell.stage === stage; // under an open assumption, the cell comes back
+    Object.assign(ui, freshDrawer(), { table: openingTable(stage, period) });
+    go({ cell: same ? null : { row, stage }, deal: null, drill: null, item: null });
     if (!same) $app.querySelector(".close")?.focus();
   },
   // a lane, source or segment of a rate's grid: the same rate's drawer for that row (its row order and splits open with it)
   openlane(el) {
     if (state.deal) leaveDeal();
     const { row, hierarchy, stage } = el.dataset;
-    ui.table = openingTable(stage, period);
-    ui.records = null;
-    ui.laneDeals = null;
-    ui.outcome = null;
-    ui.outcomeAll = false;
-    ui.outcomeSource = null;
-    ui.how = false;
-    ui.support = false;
-    go({ ...openTarget(state, funnel, { row, hierarchy }, stage), deal: null, drill: null });
+    Object.assign(ui, freshDrawer(), { table: openingTable(stage, period) });
+    go({ ...openTarget(state, funnel, { row, hierarchy }, stage), deal: null, drill: null, item: null, ov: null });
     const panel = $app.querySelector(".drawer");
     if (panel) panel.scrollTop = 0;
     $app.querySelector(".close")?.focus();
@@ -539,16 +510,16 @@ const actions = {
   dealsegment(el) {
     leaveDeal();
     ui.table = {};
-    go({ view: "funnel", hierarchy: "segment", dims: [...DEFAULT_DIMS], lanes: toggleLane(funnel, [], el.dataset.row), order: [], filters: {}, deal: null, drill: null, cell: null });
+    go({ view: "funnel", hierarchy: "segment", dims: [...DEFAULT_DIMS], lanes: toggleLane(funnel, [], el.dataset.row), order: [], filters: {}, deal: null, drill: null, item: null, ov: null, cell: null });
   },
   close: closeDrawer,
-  deal: (el) => openDeal(el.dataset.dealId),
+  deal: (el) => openDeal(el.dataset.dealId, el.dataset.key),
   dealback: () => history.back(),
   ov(el) {
-    if (!ui.ov) ui.ovOpener = el.dataset.key; // where focus returns: a chart can draw one figure twice
-    ui.ov = el.dataset.ov;
-    ui.table = { sort: drawerFor(doc, ui.ov)?.table?.sort };
-    render();
+    const opener = el.closest(".drawer") ? ui.opener : el.dataset.key; // where focus returns: a chart can draw one figure twice
+    if (state.deal) leaveDeal();
+    Object.assign(ui, freshDrawer(), { table: openingSort(el.dataset.ov) });
+    go({ ov: el.dataset.ov, deal: null }, { opener });
     $app.querySelector(".close")?.focus();
   },
   /** A segment's row in the month drawer: the Funnel, open on that segment's bookings for the month. Back returns to the drawer. */
@@ -557,10 +528,9 @@ const actions = {
   funnelcell: (el) => openFunnelCell(el.dataset.row, el.dataset.stage, "full"),
   /** A segment's row in the forecast drawer: Plan assumptions, on that segment's tab. Back returns to the drawer. */
   assump(el) {
-    leaveOverviewDrawer();
-    ui.segment = el.dataset.value;
+    ui.from = null;
     ui.table = {};
-    go({ view: "assumptions", cell: null, deal: null });
+    go({ view: "assumptions", segment: el.dataset.value, cell: null, deal: null, item: null, ov: null });
   },
   /** A month's column in an assumption drawer: marks that month and its table row; again, clears it. */
   pickmonth(el) {
@@ -575,16 +545,10 @@ const actions = {
     $app.querySelector("[data-month-row].sel")?.scrollIntoView({ block: "nearest" });
   },
   item(el) {
-    ui.outcome = null;
-    ui.outcomeAll = false;
-    ui.outcomeSource = null;
-    if (el.dataset.segment) ui.segment = el.dataset.segment; // from All segments: the owning segment's tab, where the input is edited
-    ui.month = null;
-    ui.item = el.dataset.itemId;
-    ui.table = {};
-    ui.how = false;
-    ui.support = false;
-    render();
+    if (state.deal) leaveDeal();
+    Object.assign(ui, freshDrawer());
+    // from All segments: the owning segment's tab, where the input is edited
+    go({ item: slug(el.dataset.itemId), deal: null, ...(el.dataset.segment ? { segment: el.dataset.segment } : {}) });
     $app.querySelector(".close")?.focus();
   },
   deals(el) {
@@ -602,10 +566,10 @@ const actions = {
   flowdrill(el) {
     const word = slug(el.dataset.drill);
     if (state.deal) leaveDeal();
-    const same = state.drill === word;
-    ui.table = {};
-    ui.flowOpener = same ? null : el.dataset.drill;
-    go({ drill: same ? null : word, cell: null, deal: null });
+    const same = state.drill === word && !state.deal;
+    Object.assign(ui, freshDrawer());
+    const opener = el.closest(".drawer") ? ui.opener : el.dataset.key;
+    go({ drill: same ? null : word, cell: null, deal: null, item: null }, { opener });
     if (!same) $app.querySelector(".close")?.focus();
   },
   flowmeasure: (el) => go({ flow: el.dataset.value }), // the Funnel's Opportunity flow: deals or dollars
@@ -652,9 +616,11 @@ const actions = {
     render();
   },
   segment(el) {
-    ui.segment = el.dataset.value;
     ui.overall = null; // the filter belongs to the tab it was set on
-    render();
+    if (el.dataset.value === tabOf(state)) return render();
+    if (state.deal) leaveDeal();
+    Object.assign(ui, freshDrawer());
+    go({ segment: el.dataset.value, item: null, deal: null }); // the open assumption is the other tab's
   },
   /** An overall row: filters the lanes beneath to its items; again, clears it. */
   overall(el) {
@@ -806,14 +772,14 @@ document.addEventListener("pointermove", (event) => {
     drag.chip.classList.add("dragging");
     document.getElementById("dims").classList.add("moving");
   }
-  const others = chipsOf().filter((c) => c !== drag.chip);
-  drag.to = others.filter((c) => {
-    const r = c.getBoundingClientRect();
-    return r.left + r.width / 2 < event.clientX;
-  }).length;
-  const box = document.getElementById("dims").getBoundingClientRect();
-  const edge = drag.to === 0 ? others[0].getBoundingClientRect().left - 4 : others[drag.to - 1].getBoundingClientRect().right + 4;
-  document.getElementById("dims").style.setProperty("--drop", `${edge - box.left}px`);
+  const strip = document.getElementById("dims");
+  const box = strip.getBoundingClientRect();
+  const spot = dropSpot(chipsOf().filter((c) => c !== drag.chip).map((c) => c.getBoundingClientRect()), { x: event.clientX, y: event.clientY });
+  if (!spot) return;
+  drag.to = spot.to;
+  strip.style.setProperty("--drop", `${spot.edge - box.left}px`);
+  strip.style.setProperty("--drop-top", `${spot.top - box.top}px`);
+  strip.style.setProperty("--drop-height", `${spot.bottom - spot.top}px`);
 });
 
 function endDrag(event, apply) {
@@ -986,26 +952,38 @@ document.addEventListener("keydown", (event) => {
   closeDrawer();
 });
 
+const openingSort = (ov) => ({ sort: drawerFor(doc, ov)?.table?.sort });
+
 /** A drawer that opens from the address (a reload, the back button) starts its list as a click would. */
 function startTable() {
-  ui.table = state.cell ? openingTable(state.cell.stage, resolvePeriod(funnel.window, state.period)) : {};
+  ui.table = state.ov ? openingSort(state.ov) : state.cell ? openingTable(state.cell.stage, resolvePeriod(funnel.window, state.period)) : {};
+}
+
+/** Back, Forward, a link and a reload leave focus where a click would: in the drawer that opened, or on the mark (`opener`) of the one that closed. */
+function settleFocus(left, opener = null) {
+  const to = focusAfter(left, state);
+  if (!to || (to === "opener" && focusMark(opener, markOf(left)))) return;
+  $app.querySelector(".close")?.focus({ preventScroll: true });
 }
 
 window.addEventListener("popstate", (event) => {
   if (failed) return;
-  const was = JSON.stringify(state.cell);
+  const drawerOf = (s) => JSON.stringify([s.cell, s.item, s.ov, s.drill]); // a deal opened over a drawer leaves that drawer's picks alone
   const left = state;
   state = decodeRoute(location.hash, funnel);
-  if (JSON.stringify(state.cell) !== was) startTable(); // the same drawer keeps its sort and filters
-  if (state.drill !== left.drill) ui.table = {};
-  // the drawers that are not in the address come back from the entry that was left
-  ui.item = event.state?.item ?? null;
-  ui.ov = event.state?.ov ?? null;
+  if (drawerOf(state) !== drawerOf(left)) {
+    Object.assign(ui, freshDrawer()); // the same drawer keeps its sort, filters and picks
+    startTable();
+  }
+  if (tabOf(state) !== tabOf(left)) ui.overall = null; // the filter belongs to the tab it was set on
+  const opener = ui.opener;
+  ui.opener = event.state?.opener ?? null;
   ui.from = event.state?.from ?? null;
   ui.menu = null;
   ui.fsearch = "";
   render();
   land(left); // a link to another page, or Back to one, starts at its top, or at the table it narrows
+  settleFocus(left, opener);
 });
 
 // ---- start --------------------------------------------------------------------------------------
@@ -1019,9 +997,11 @@ try {
   funnel = doc.funnel;
   if (!funnel) throw new Error("The data has no funnel block");
   state = decodeRoute(location.hash, funnel);
+  ui.opener = history.state?.opener ?? null; // a reload keeps the entry
   startTable();
   render();
   land(null); // an address that carries a selection opens on its table
+  settleFocus(null);
 } catch (err) {
   failed = loaded.error ?? "Data unavailable. Reload to try again.";
   renderFailure();

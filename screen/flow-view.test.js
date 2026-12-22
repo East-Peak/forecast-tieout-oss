@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { docs, unescape } from "./drawer-sweep.js";
 import { flowHtml } from "./flow-view.js";
+import { dimensionValues, normalizeFilters } from "./filter-model.js";
 import { opportunityFlow } from "./flow-model.js";
 
 for (const { label, doc } of docs) {
@@ -54,7 +55,7 @@ for (const { label, doc } of docs) {
       const extra = [...f.ribbons, ...f.labels.filter((l) => l.drill)];
       assert.equal(svg.match(/data-action="flowdrill"/g).length, drills.length + extra.length);
       for (const r of f.ribbons) assert.ok(svg.includes(`<g class="fl-link" role="button" tabindex="-1" data-action="flowdrill" data-drill="${r.drill}" data-key="flow:ribbon:${r.id}" aria-label="${r.tip.replaceAll("\n", ". ")}"><path class="fl-rb`), r.id);
-      for (const l of f.labels.filter((l) => l.drill)) assert.ok(new RegExp(`<g class="fl-link" role="button" tabindex="-1" data-action="flowdrill" data-drill="${l.drill}" data-key="flow:label:\\d+" aria-label="[^"]+"><text[^>]*>${l.text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/&/g, "&amp;")}</text></g>`).test(svg), l.text);
+      for (const l of f.labels.filter((l) => l.drill)) assert.ok(new RegExp(`<g class="fl-link" role="button" tabindex="(?:0|-1)" data-action="flowdrill" data-drill="${l.drill}" data-key="flow:label:\\d+" aria-label="[^"]+"><text[^>]*>${l.text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/&/g, "&amp;")}</text></g>`).test(svg), l.text);
       assert.ok(svg.includes("</text>") && !/<text[^>]*data-action/.test(svg), "the action sits on the group");
       assert.ok(!svg.includes("<a "), "no links in the picture");
       assert.ok(!/<g[^>]*fl-link[^>]*stub/.test(svg));
@@ -112,4 +113,30 @@ test("the card follows the page period: its subtitle names the range, and a peri
   assert.ok(ahead.includes("No deals yet in Q4."));
   assert.ok(ahead.includes('data-action="flowmeasure"'));
   assert.ok(flowHtml(doc, { period: "202511", basis: "closed", filters: {} }).includes("No deals yet in Nov 2025."));
+});
+
+for (const { label, doc } of docs) {
+  test(`${label}: every figure of the flow that opens a drawer has one keyboard stop, a tile's button included, and says its stage`, () => {
+    for (const basis of ["created", "closed"]) {
+      const html = flowHtml(doc, { basis });
+      const drills = (re) => [...html.matchAll(re)].map((m) => m[1]);
+      const tiles = drills(/<button type="button" class="ov-tile"[^>]*data-drill="([^"]+)"/g);
+      const stops = drills(/tabindex="0" data-action="flowdrill" data-drill="([^"]+)"/g);
+      const all = drills(/<g class="fl-link"[^>]*data-drill="([^"]+)"/g);
+      assert.deepEqual([...new Set([...tiles, ...stops])].sort(), [...new Set([...tiles, ...all])].sort(), basis);
+      assert.equal(new Set(stops).size, stops.length, basis);
+      assert.deepEqual(stops.filter((d) => tiles.includes(d) && !/<rect/.test(html.split(`tabindex="0" data-action="flowdrill" data-drill="${d}"`)[1].slice(0, 400))), [], "no second stop for a tile's figure");
+      for (const [, stage, name] of html.matchAll(/tabindex="0" data-action="flowdrill" data-drill="stage:([^:"]+):reached"[^>]*aria-label="([^"]+)"/g)) assert.ok(name.startsWith(`Reached ${stage}: `), name);
+    }
+  });
+}
+
+test("one deal is a deal and one opportunity an opportunity, under every single source and segment", () => {
+  for (const { label, doc } of docs) {
+    const filters = [["segment", ...dimensionValues(doc.funnel, "segment")], ["source", ...dimensionValues(doc.funnel, "source")]].flatMap(([dim, ...values]) => values.map((v) => ({ [dim]: [v] })));
+    for (const f of filters) for (const basis of ["created", "closed"]) for (const period of ["full", "202502", "202505"]) {
+      const html = flowHtml(doc, { basis, period, filters: normalizeFilters(doc.funnel, f) });
+      assert.doesNotMatch(html, /(?<![\d.,])1 (?:closed |deleted )?(?:deals|opportunities|wins)\b/, `${label} ${JSON.stringify(f)} ${basis} ${period}`);
+    }
+  }
 });

@@ -100,3 +100,9 @@ test("the sidebar stays in view while the page scrolls, and goes back in flow wh
   const narrow = css.slice(css.indexOf("@media (max-width: 775px)")).match(/\.side \{[^}]*\}/)[0];
   for (const rule of ["position: static", "height: auto"]) assert.ok(narrow.includes(rule), rule);
 });
+
+test("the first stop on every page skips the sidebar", () => {
+  const html = sidebarHtml({ current: "funnel", href: hrefs });
+  assert.match(html, /^<button type="button" class="skip" data-skip>Skip to content<\/button>\s*<nav class="side"/);
+  for (const page of ["screen.js", "scorecard.js"]) assert.match(readFileSync(new URL(`./${page}`, import.meta.url), "utf8"), /installSkip\(\)/, page);
+});

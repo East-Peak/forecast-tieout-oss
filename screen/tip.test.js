@@ -80,8 +80,10 @@ function fakeDocument() {
     append() {}
     getBoundingClientRect() { return { left: 0, right: 0, top: 0, bottom: 0, width: 10, height: 10 }; }
     contains(other) { for (let n = other; n; n = n.parent) if (n === this) return true; return false; }
-    closest() { for (let n = this; n; n = n.parent) if (n.dataset.tip) return n; return null; }
-    matches() { return true; }
+    is(sel) { return sel.includes("[data-tip]") ? !!this.dataset.tip : sel.includes("[data-deal-row]") ? !!this.row : sel.includes("button") ? !!this.control : false; }
+    closest(sel) { for (let n = this; n; n = n.parent) if (n.is(sel)) return n; return null; }
+    matches(sel) { return sel === ":focus-visible" || this.is(sel); }
+    querySelectorAll() { return this.inside ?? []; }
   };
   const listeners = {};
   const on = (name, fn) => (listeners[name] ??= []).push(fn);
@@ -127,4 +129,117 @@ test("a tip closes when the window loses focus", () => {
   assert.equal(tip().hidden, false);
   fire("blur");
   assert.equal(tip().hidden, true);
+});
+
+// ---- reaching a tip without a mouse -------------------------------------------------------------------------------
+
+import { HOLD, needsStop, stopsFor, walk } from "./tip.js";
+
+test("a loose tip is a tab stop of its own; a dense group is one stop, walked with the arrow keys", () => {
+  const few = { id: "head" };
+  const many = { id: "strip" };
+  assert.deepEqual(stopsFor([few, few, many, many, many, many]), [0, 0, 0, -1, -1, -1]);
+  assert.deepEqual([walk("ArrowDown", 0, 4), walk("ArrowRight", 3, 4), walk("ArrowUp", 0, 4), walk("ArrowLeft", 2, 4), walk("End", 0, 4), walk("Home", 3, 4), walk("Tab", 1, 4)], [1, 3, 0, 1, 3, 0, null]);
+});
+
+test("a tap on a figure with a tip shows it, once the press that hides tips has passed; a mouse click does not", async () => {
+  const { doc, fire, tip, Element } = fakeDocument();
+  installTips(doc);
+  const bar = new Element("Not comparable");
+  fire("pointerdown", { pointerType: "mouse", target: bar });
+  fire("mousedown");
+  fire("click", { target: bar });
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(tip().hidden, true);
+  fire("pointerdown", { pointerType: "touch", target: bar });
+  fire("mousedown");
+  fire("click", { target: bar });
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(tip().hidden, false);
+  assert.equal(tip().textContent, "Not comparable");
+});
+
+const press = (fire, target, type = "touch") => {
+  let stopped = false;
+  const event = { target, pointerType: type, preventDefault() {}, stopImmediatePropagation() { stopped = true; } };
+  fire("pointerdown", event);
+  fire("pointerup", event);
+  fire("mousedown", event);
+  fire("click", event);
+  return stopped;
+};
+const soon = (ms = 5) => new Promise((r) => setTimeout(r, ms));
+
+test("focus on a section of the page gathers no tips; a control says what the marks inside it do", () => {
+  const { doc, fire, tip, Element } = fakeDocument();
+  installTips(doc);
+  const main = new Element();
+  main.inside = [new Element("one"), new Element("two")];
+  fire("focusin", { target: main });
+  assert.equal(tip().hidden, true);
+  const button = new Element();
+  button.control = true;
+  button.inside = main.inside;
+  fire("focusin", { target: button });
+  assert.equal(tip().textContent, "one\ntwo");
+});
+
+test("in a deal's row the first tap shows a figure's tip and the second opens the deal; the row's own button opens it at once", async () => {
+  const { doc, fire, tip, Element } = fakeDocument();
+  installTips(doc);
+  const row = new Element();
+  row.row = true;
+  const amount = new Element("Listed amount");
+  amount.parent = row;
+  assert.equal(press(fire, amount), true);
+  await soon();
+  assert.equal(tip().hidden, false);
+  assert.equal(press(fire, amount), false);
+  const id = new Element("Opens the deal");
+  id.control = true;
+  id.parent = row;
+  assert.equal(press(fire, id), false);
+  assert.equal(press(fire, amount, "mouse"), false);
+});
+
+test("a long press on a control shows its tip and does not press it", async () => {
+  const { doc, fire, tip, Element } = fakeDocument();
+  installTips(doc);
+  const bar = new Element("Jul 2025: 40 created");
+  bar.control = true;
+  fire("pointerdown", { target: bar, pointerType: "touch" });
+  await soon(HOLD + 30);
+  assert.equal(tip().hidden, false);
+  let stopped = false;
+  fire("pointerup", {});
+  fire("mousedown", { target: bar });
+  fire("click", { target: bar, preventDefault() {}, stopImmediatePropagation() { stopped = true; } });
+  assert.equal(stopped, true);
+  assert.equal(tip().hidden, false);
+});
+
+test("a tip in a table or list the page can focus still gets a stop; one inside a control does not", () => {
+  const { Element } = fakeDocument();
+  const sheet = new Element(); // tabindex -1: a place the page jumps to, not a control
+  const cell = new Element("Listed amount");
+  cell.parent = sheet;
+  assert.equal(needsStop(cell), true);
+  sheet.control = true;
+  assert.equal(needsStop(cell), false);
+});
+
+test("a tip hidden by scrolling is asked for again: the next tap shows it and does not open the deal", async () => {
+  const { doc, fire, tip, Element } = fakeDocument();
+  installTips(doc);
+  const row = new Element();
+  row.row = true;
+  const date = new Element("Overdue");
+  date.parent = row;
+  assert.equal(press(fire, date), true);
+  await soon();
+  fire("scroll");
+  assert.equal(tip().hidden, true);
+  assert.equal(press(fire, date), true);
+  await soon();
+  assert.equal(tip().hidden, false);
 });

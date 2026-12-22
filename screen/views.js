@@ -18,14 +18,14 @@ function renderItem(v, it, d, extra = "") {
   const ring = it.soft ? `<i class="soft" role="img" aria-label="Sensitive estimate" title="This input’s dollar impact is sensitive to company-history weighting."></i>` : "";
   const rangeText =
     live && rg.kind !== "na"
-      ? `<span class="rangetext good">${ring}${esc(v.scenario.addBack.text)} to the forecast</span>`
-      : `<span class="rangetext ${rg.tone === "neutral" ? "" : rg.tone}">${ring}${rg.kind === "na" ? show(rg) : esc(rg.text)}</span>`;
+      ? `<span class="rangetext good" data-col="What-if impact">${ring}${esc(v.scenario.addBack.text)} to the forecast</span>`
+      : `<span class="rangetext ${rg.tone === "neutral" ? "" : rg.tone}" data-col="What-if impact">${ring}${rg.kind === "na" ? show(rg) : esc(rg.text)}</span>`;
   const count = `<span class="imeta">${it.count ? esc(it.count) : ""}</span>`; // always there, so the count line is reserved
   const evNote = it.evidence.note ? ` title="${esc(it.evidence.note)}"` : "";
   const unlike = it.notLikeForLike ? `<span class="pill">${esc(it.notLikeForLike.text)}</span>` : "";
   const body = `<span class="iname"><span><span class="nm${it.hasDrawer ? " opens" : ""}"${it.nameTip ? ` title="${esc(it.nameTip)}"` : ""}>${esc(it.name)}</span>${unlike}</span><span class="imeta">${esc(it.lane)}</span>${basisHtml(it.basis)}</span>
-    <span class="r plan">${esc(it.plan.text)}</span>
-    <span class="r"><b${evNote}>${it.evidence.kind === "na" ? show(it.evidence) : esc(it.evidence.text)}</b>${count}</span>
+    <span class="r plan" data-col="Plan">${esc(it.plan.text)}</span>
+    <span class="r" data-col="Evidence"><b${evNote}>${it.evidence.kind === "na" ? show(it.evidence) : esc(it.evidence.text)}</b>${count}</span>
     <span class="ibarcell">${bar}</span>
     ${rangeText}`;
   const cls = `item cols${live ? " live" : ""}${extra}`;
@@ -43,10 +43,10 @@ function renderOverall(r) {
   const tone = r.impactTone === "neutral" ? "" : ` ${r.impactTone}`;
   return `<button type="button" class="item cols${r.selected ? " sel" : ""}" data-action="overall" data-value="${esc(r.metric)}" data-key="overall:${esc(r.metric)}" aria-pressed="${r.selected}" aria-label="${esc(spoken(`${r.selected ? "Show all lanes instead of" : "Show the lanes behind"} ${r.name}`, r, rg.text))}">
     <span class="iname"><span><span class="nm"${r.nameTip ? ` title="${esc(r.nameTip)}"` : ""}>${esc(r.name)}</span>${unlike}</span><span class="imeta">${esc(r.lane)}</span>${basisHtml(r.basis)}</span>
-    <span class="r plan">${esc(r.plan.text)}</span>
-    <span class="r"><b>${r.evidence.kind === "na" ? show(r.evidence) : esc(r.evidence.text)}</b><span class="imeta">${esc(r.evidenceSub)}</span></span>
+    <span class="r plan" data-col="Plan">${esc(r.plan.text)}</span>
+    <span class="r" data-col="Evidence"><b>${r.evidence.kind === "na" ? show(r.evidence) : esc(r.evidence.text)}</b><span class="imeta">${esc(r.evidenceSub)}</span></span>
     <span class="ibarcell">${bar}</span>
-    <span class="rangetext${tone}">${rg.kind === "na" ? show(rg) : esc(rg.text)}<span class="imeta">${esc(r.impactSub)}</span></span></button>`;
+    <span class="rangetext${tone}" data-col="What-if impact">${rg.kind === "na" ? show(rg) : esc(rg.text)}<span class="imeta">${esc(r.impactSub)}</span></span></button>`;
 }
 
 function renderExpansion(doc, v, r, footer = "") {

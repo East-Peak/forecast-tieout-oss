@@ -47,7 +47,7 @@ test("an overall row has the lane row's columns: name, sublabel, plan, evidence,
   const [win, deal, mql] = overallRowsOf(render(doc));
   assert.match(win, /<span class="nm" title="Modeled: [^"]*">Win rate<\/span>/);
   assert.match(win, /<span class="imeta">at plan mix<\/span>/);
-  assert.match(win, /<span class="r plan">30%<\/span>/);
+  assert.match(win, /<span class="r plan"[^>]*>30%<\/span>/);
   assert.match(win, /<b>25%<\/b>/);
   assert.match(win, /<span class="ibarcell"><span class="ibar">/);
   assert.match(win, /sum of lanes/);
@@ -127,7 +127,7 @@ test("sign rule: a positive impact is never red and a negative one never green, 
   const d = overallDoc(() => ({ win_rate: { removal_sum_cents: 5_000_000, add_back_sum_cents: 9_000_000 } })); // evidence below plan, impact negative of the gap = shown as -; flip below
   for (const segment of Object.keys(d.bridge)) {
     for (const r of overallRowsOf(render(d, { segment }))) {
-      const m = r.match(/<span class="rangetext([^"]*)">([^<]*)</);
+      const m = r.match(/<span class="rangetext([^"]*)"[^>]*>([^<]*)</);
       if (!m) continue;
       if (/^\+/.test(m[2])) assert.doesNotMatch(m[1], /bad/, m[2]);
       if (/^−/.test(m[2])) assert.doesNotMatch(m[1], /good/, m[2]);

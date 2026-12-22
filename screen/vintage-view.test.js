@@ -16,7 +16,7 @@ for (const { label, doc } of docs) {
   test(`${label}: the card sits after Forecast composition, in a card with its title, subtitle and legend`, () => {
     assert.ok(html, "card found");
     assert.ok(page.indexOf("Forecast composition") < page.indexOf("Forecast by vintage") && page.indexOf("Forecast by vintage") < page.indexOf("Pipeline created"));
-    assert.match(html, /<h2 tabindex="-1">Forecast by vintage<\/h2><span class="ov-sub">Full year, as run at each month end<\/span>/);
+    assert.match(html, /<h2 tabindex="-1">Forecast by vintage<\/h2><span class="ov-sub">Full year, each month end re-run with today's model<\/span>/);
     for (const name of ["Booked", "Open deals", "Lost deals reopening", "Future pipeline"]) assert.ok(html.includes(`</i>${name}</span>`), name);
     assert.ok(html.includes(v.plan.text));
   });

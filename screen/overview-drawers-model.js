@@ -47,7 +47,7 @@ function topOpenDeals(doc, month, at) {
   return {
     kind: "open",
     title: `Top expected deals, ${monthName(month)}`,
-    right: `${doc.deal_forecast.deals.length} open deals`,
+    right: `${doc.deal_forecast.deals.length} open ${doc.deal_forecast.deals.length === 1 ? "deal" : "deals"}`,
     columns: [{ key: "id", label: "Opportunity" }, { key: "segment", label: "Segment" }, { key: "source", label: "Source" }, { key: "stage", label: "Stage" }, { key: "amount", label: "Amount", align: "r" }, { key: "win", label: `Win chance in ${name}` }, { key: "expected", label: `Expected in ${name}`, align: "r" }],
     rows,
   };
@@ -62,7 +62,7 @@ function wonDeals(doc, month) {
   return {
     kind: "won",
     title: `Deals won in ${monthName(month)}`,
-    right: `${rows.length} deals, ${fmtMillions(sum(rows.map((r) => r.cents ?? 0)))}`,
+    right: `${rows.length} ${rows.length === 1 ? "deal" : "deals"}, ${fmtMillions(sum(rows.map((r) => r.cents ?? 0)))}`,
     columns: [{ key: "id", label: "Opportunity" }, { key: "segment", label: "Segment" }, { key: "source", label: "Source" }, { key: "closed", label: "Close date" }, { key: "bookings", label: "Bookings", align: "r" }],
     rows,
   };

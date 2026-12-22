@@ -127,8 +127,12 @@ test("the forecast card draws two titled walks; the two Forecast columns open on
   assert.equal(new Set(keys).size, keys.length, keys.join(" "));
 });
 
-test("closing a drawer returns focus to the mark that opened it, though two marks open the forecast's", () => {
+test("the mark that opened a drawer is kept with its history entry, so Close and Back both return to that mark", () => {
   const src = readFileSync(new URL("./screen.js", import.meta.url), "utf8");
-  assert.match(src, /ui\.ovOpener = el\.dataset\.key/);
-  assert.match(src, /const key = ui\.ovOpener \?\? /);
+  assert.match(src, /if \(opener \|\| focusAfter\(left, state\)\) ui\.opener = opener;/, "the last mark pressed is the opener, also where two marks open one drawer");
+  assert.match(src, /\{ \.\.\.entry, opener: ui\.opener \}/, "written with the entry");
+  assert.match(src, /ui\.opener = event\.state\?\.opener \?\? null/, "read back from it");
+  assert.match(src, /openDeal\(el\.dataset\.dealId, el\.dataset\.key\)/, "a chart dot is its deal's opener");
+  assert.doesNotMatch(src, /ovOpener|flowOpener|dealOpener/);
+  assert.doesNotMatch(src, /replaceState\(\{ from/, "leaving an entry keeps its opener");
 });

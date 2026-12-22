@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { assumptionsHtml } from "./views.js";
-import { gapSteps, overallRows, segmentDetail, unusedView } from "./model.js";
+import { gapSteps, overallRows, segmentDetail, unusedView, tiedCents, fmtSignedMillions } from "./model.js";
 import { ui } from "./drawer.js";
 import { docs, unescape } from "./drawer-sweep.js";
 
@@ -124,4 +124,18 @@ test("a screen reader hears what a row shows: its figures, its impact and its li
     const step = gapSteps(doc, name).steps.find((s) => s.id === "assumptions_not_holding");
     if (jump) for (const text of [step.note, step.text]) assert.ok(unescape(jump[1]).includes(text), `${where} ${text}`);
   });
+});
+
+test("the gap's visible parts add up to its visible total, each within a hundredth of its own figure; the cents stay exact", () => {
+  const hundredths = (text) => Math.round(Number(text.replace("−", "-").replace(/[+$M]/g, "")) * 100);
+  every((doc, name, where) => {
+    const { steps, total } = gapSteps(doc, name);
+    assert.equal(steps.reduce((n, s) => n + hundredths(s.text), 0), hundredths(total.text), `${where} ${steps.map((s) => s.text)} ${total.text}`);
+    assert.equal(steps.reduce((n, s) => n + s.cents, 0), total.cents, where);
+    for (const s of steps) assert.ok(Math.abs(hundredths(s.text) - s.cents / 1e6) < 1, `${where} ${s.text} for ${s.cents}`);
+  });
+});
+
+test("the bridge rounds as the figures print, also at an exact half", () => {
+  for (const c of [-500_000, 500_000, 1_500_000, -100_500_000]) assert.deepEqual(tiedCents([c], c).map(fmtSignedMillions), [fmtSignedMillions(c)], String(c));
 });

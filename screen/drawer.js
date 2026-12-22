@@ -18,7 +18,9 @@ const CAP = 100; // rows painted before "show all"
  * What the open drawer remembers between renders: its table's sort and filters, the what-if, the open "how".
  * `page` and `chart` mirror the URL hash (screen.js sets them before each render); `menu` is the open filter menu.
  */
-export const ui = { table: {}, how: false, support: false, active: null, overall: null, small: false, unused: false, item: null, segment: null, page: null, chart: "monthly", records: null, month: null, menu: null, ov: null, ovOpener: null, from: null, dealOpener: null, flowOpener: null, laneDeals: null, outcome: null, outcomeAll: false, outcomeSource: null };
+export const ui = { table: {}, how: false, support: false, active: null, overall: null, small: false, unused: false, segment: null, page: null, chart: "monthly", records: null, month: null, menu: null, opener: null, from: null, laneDeals: null, outcome: null, outcomeAll: false, outcomeSource: null };
+/** What a drawer holds of its own (its list, its picks, its disclosures), at rest: each drawer opens on this, by a click or by Back. */
+export const freshDrawer = () => ({ table: {}, records: null, laneDeals: null, month: null, outcome: null, outcomeAll: false, outcomeSource: null, how: false, support: false });
 
 export const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
