@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { docs, unescape } from "./drawer-sweep.js";
 import { flowHtml } from "./flow-view.js";
+import { dimensionValues, normalizeFilters } from "./filter-model.js";
 import { opportunityFlow } from "./flow-model.js";
 
 for (const { label, doc } of docs) {
@@ -129,3 +130,13 @@ for (const { label, doc } of docs) {
     }
   });
 }
+
+test("one deal is a deal and one opportunity an opportunity, under every single source and segment", () => {
+  for (const { label, doc } of docs) {
+    const filters = [["segment", ...dimensionValues(doc.funnel, "segment")], ["source", ...dimensionValues(doc.funnel, "source")]].flatMap(([dim, ...values]) => values.map((v) => ({ [dim]: [v] })));
+    for (const f of filters) for (const basis of ["created", "closed"]) for (const period of ["full", "202502", "202505"]) {
+      const html = flowHtml(doc, { basis, period, filters: normalizeFilters(doc.funnel, f) });
+      assert.doesNotMatch(html, /(?<![\d.,])1 (?:closed |deleted )?(?:deals|opportunities|wins)\b/, `${label} ${JSON.stringify(f)} ${basis} ${period}`);
+    }
+  }
+});

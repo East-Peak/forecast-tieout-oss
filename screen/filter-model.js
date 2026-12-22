@@ -302,7 +302,7 @@ export function laneCell(funnel, S, C, stageId, window) {
   const [deals, won, lost, unresolved] = ["deals", "won", "lost", "unresolved"].map((k) => total(have.map((l) => l[k])));
   const left = total(gone.map((l) => l.deals));
   const needWon = stageId === "sales_cycle_median" ? floors.won_deals_for_cycle : null;
-  const why = !have.length && left ? `Deals with no source are not estimated: ${left} deals`
+  const why = !have.length && left ? `Deals with no source are not estimated: ${left} ${left === 1 ? "deal" : "deals"}`
     : deals < floors.deals ? `Too few deals for an estimate: ${deals} of the ${floors.deals} needed`
     : needWon && won < needWon ? `Too few won deals for a cycle: ${won} of the ${needWon} needed`
     : null; // fmt: skip

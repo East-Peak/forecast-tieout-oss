@@ -151,6 +151,8 @@ function frame(doc, period, filters) {
   return { funnel, chosen, range: periodRange(window, chosen), narrowed, have: funnel ? normalizeFilters(funnel, filters) : filters };
 }
 
+const counted = (n, one, many) => `${int(n)} ${n === 1 ? one : many}`;
+
 /** The flow of the opportunities created (or the deals closed) in the page period's days so far, narrowed by the page's filters, laid out for one measure. `period` is a resolved period or its id; none is the full year. */
 export function opportunityFlow(doc, { measure = "count", basis = "created", period = "full", filters = {} } = {}) {
   const { funnel, chosen, range, narrowed, have } = frame(doc, period, filters);
@@ -198,9 +200,9 @@ export function opportunityFlow(doc, { measure = "count", basis = "created", per
     ribbons.push(ribbon(`ribbon:${id}`, { x: NODE, y0: y, y1: y + h }, { x: COLUMNS[0], y0: into, y1: into + h }, tone, tip, id, s));
     const lines = s.mql
       ? mql
-        ? [line("MQLs", "name"), line(`${int(mql.opportunities)} opportunities`), line(`${mql.percent}% of ${int(mql.total)} in period`)]
-        : closed ? [line("Marketing", "name"), line(`${int(s.count)} closed deals`)]
-        : [line(`MQLs · ${show(s)} ${dollars ? "" : "opportunities"}`.trim(), "name")]
+        ? [line("MQLs", "name"), line(counted(mql.opportunities, "opportunity", "opportunities")), line(`${mql.percent}% of ${int(mql.total)} in period`)]
+        : closed ? [line("Marketing", "name"), line(counted(s.count, "closed deal", "closed deals"))]
+        : [line(`MQLs · ${show(s)} ${dollars ? "" : s.count === 1 ? "opportunity" : "opportunities"}`.trim(), "name")]
       : [line(`${name} · ${show(s)}`)];
     const centre = y + h / 2;
     blocks.push({ column: 0, x: 20, y: centre + 4 - ((lines.length - 1) * PITCH) / 2, lines, drill: of(id, s) });
@@ -272,13 +274,13 @@ export function opportunityFlow(doc, { measure = "count", basis = "created", per
   const worst = flow.stages.reduce((a, s) => (value(s.lost) > value(a.lost) ? s : a), flow.stages[0]);
   const i = flow.stages.indexOf(worst);
   const lead = value(worst.lost) ? `Largest loss: ${worst.id}.` : null;
-  const rest = lead && closed ? `${show(worst.lost)} of ${show(flow.created)} closed deals lost there (${pct(value(worst.lost), total)}%).` : lead && `${show(worst.lost)} of ${show(worst.reached)} lost before ${i === flow.stages.length - 1 ? "Closed won" : flow.stages[i + 1].id} (${pct(value(worst.lost), value(worst.reached))}%).`;
+  const rest = lead && closed ? `${show(worst.lost)} of ${show(flow.created)} closed ${!dollars && flow.created.count === 1 ? "deal" : "deals"} lost there (${pct(value(worst.lost), total)}%).` : lead && `${show(worst.lost)} of ${show(worst.reached)} lost before ${i === flow.stages.length - 1 ? "Closed won" : flow.stages[i + 1].id} (${pct(value(worst.lost), value(worst.reached))}%).`;
   const takeaway = lead && `${lead} ${rest}`;
   const takeFigure = lead && show(worst.lost); // the loss's own figure, which opens the deals lost there
   const takeTail = lead && rest.slice(takeFigure.length);
   const wins = funnel && covered ? figure("won_deals", have) : null;
   const wonIn = typeof wins === "number" ? (narrowed ? `Won deals in ${chosen.short} (${int(wins)})` : `Won deals this year (${int(wins)})`) : "";
-  const winsNote = closed ? (wins === flow.won.count ? `Wins tie to Won deals in the grid (${int(wins)}).` : null) : typeof wins === "number" ? `The ${int(flow.won.count)} wins are this cohort only. ${wonIn} ${narrowed ? "count by close date" : "also count deals created earlier"}.` : null;
+  const winsNote = closed ? (wins === flow.won.count ? `Wins tie to Won deals in the grid (${int(wins)}).` : null) : typeof wins === "number" ? `The ${flow.won.count === 1 ? "1 win is" : `${int(flow.won.count)} wins are`} this cohort only. ${wonIn} ${narrowed ? "count by close date" : "also count deals created earlier"}.` : null;
   const dates = range ? `${fmtDate(range.start)} to ${fmtDate(range.end, true)}` : chosen.short;
   const method = [
     closed ? `Deals closed in the window, whatever their creation date. A deal sits at the stage it left from: its last stage before closing if lost. It counts as having moved on from every stage before that. Amounts are those on each deal's first record.` : `Every opportunity created ${dates}, from the deal registry. A deal sits at the stage it left from: its stage today if open, its last stage before closing if lost. It counts as having moved on from every stage before that. Amounts are those on each deal's first record.`,
@@ -287,7 +289,7 @@ export function opportunityFlow(doc, { measure = "count", basis = "created", per
     "The page filters narrow the cohort before anything is counted.",
   ];
   const reach = flow.stages.slice(1).map((s) => `${int(s.reached.count)} reached ${s.id}`).join(", ");
-  const aria = closed ? `Opportunity flow of ${int(flow.created.count)} deals closed ${dates}: ${reach}, ${int(flow.won.count)} closed won; ${int(flow.lost.count)} lost` : `Opportunity flow of ${int(flow.created.count)} opportunities created ${dates}: ${reach}, ${int(flow.won.count)} closed won; ${int(flow.lost.count)} lost, ${int(flow.open.count)} still open${flow.deleted.count ? `, ${int(flow.deleted.count)} deleted` : ""}`;
+  const aria = closed ? `Opportunity flow of ${counted(flow.created.count, "deal", "deals")} closed ${dates}: ${reach}, ${int(flow.won.count)} closed won; ${int(flow.lost.count)} lost` : `Opportunity flow of ${counted(flow.created.count, "opportunity", "opportunities")} created ${dates}: ${reach}, ${int(flow.won.count)} closed won; ${int(flow.lost.count)} lost, ${int(flow.open.count)} still open${flow.deleted.count ? `, ${int(flow.deleted.count)} deleted` : ""}`;
 
   return {
     ...flow, measure, basis, key, scale, mql, nodes, ribbons, labels, tiles, takeaway, takeLead: lead, takeRest: rest, takeFigure, takeTail, takeDrill: lead && `stage:${worst.id}:lost`, takeTitle: lead && `Lost in ${worst.id}: ${takeFigure}`, takeCell: lead && worst.lost, winsNote, method, aria,
