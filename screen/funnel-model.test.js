@@ -1233,3 +1233,20 @@ test("a plan the engine models from the plan's inputs is marked modeled in the g
   }
   assert.ok(Object.values(seen).every((n) => n > 50), JSON.stringify(seen));
 });
+
+test("a plan of zero is a plan: the cell states it, modeled or not, with no ratio against it", () => {
+  let seen = 0;
+  for (const { file } of JSON.parse(readFileSync(new URL("./data/companies.json", import.meta.url)))) {
+    const d = JSON.parse(readFileSync(new URL(`./data/${file}`, import.meta.url)));
+    for (const row of d.funnel.rows) for (const st of d.funnel.stages) {
+      const cell = row.cells[st.id];
+      if (cell.plan !== 0) continue;
+      const f = cellFigures(cell, st, "full", row.level, row.cells);
+      if (f.text === "–") continue;
+      seen++;
+      assert.match(f.right, cell.plan_basis === "implied" ? /^modeled plan \$?0/ : /^plan \$?0/, `${row.id} ${st.id} ${f.right}`);
+      assert.equal(f.bar, null);
+    }
+  }
+  assert.ok(seen > 0);
+});

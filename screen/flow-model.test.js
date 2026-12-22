@@ -561,3 +561,15 @@ for (const { label, doc: d } of docs) {
     }
   });
 }
+
+test("a window that closed deals and won none booked $0, and says so", () => {
+  let seen = 0;
+  for (const month of ["202502", "202503", "202504", "202505", "202506", "202507"]) for (const segment of ["Enterprise", "Mid-Market", "SMB"]) {
+    const t = wonTile(docs[0].doc, { basis: "closed", period: month, filters: { segment: [segment] } });
+    if (t.count !== 0) continue;
+    seen++;
+    assert.equal(t.bookedCents, 0);
+    assert.match(t.note, /\$0 booked/);
+  }
+  assert.ok(seen > 0);
+});

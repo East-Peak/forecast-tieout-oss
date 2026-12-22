@@ -36,7 +36,7 @@ test("every overall row says what it does, and a pressed one says it shows all l
   const rows = [...html.matchAll(/<button type="button" class="item cols[^"]*" data-action="overall"[^>]*>/g)].map((m) => m[0]);
   assert.equal(rows.length, 4);
   for (const r of rows) assert.match(r, /aria-label="Show the lanes behind [^"]+"/);
-  assert.match(render("Total", { overall: "win_rate" }), /aria-label="Show all lanes instead of Win rate"/);
+  assert.match(render("Total", { overall: "win_rate" }), /aria-label="Show all lanes instead of Win rate: plan [^"]+"/);
 });
 
 test("no button on the page lacks a name", () => {
@@ -48,7 +48,7 @@ test("no button on the page lacks a name", () => {
 
 test("the bridge row for assumptions leads to the assumptions table; the rows with no exact destination stay plain", () => {
   const html = render("Enterprise");
-  assert.match(html, /<button type="button" class="step jump"[^>]*data-action="jump" data-target="assumption-items"[^>]*aria-label="Show the assumptions behind Plan assumptions vs evidence"/);
+  assert.match(html, /<button type="button" class="step jump"[^>]*data-action="jump" data-target="assumption-items"[^>]*aria-label="Show the assumptions behind Plan assumptions vs evidence: [^"]+"/);
   assert.match(html, /<[a-z0-9]+ [^>]*id="assumption-items"[^>]*tabindex="-1"/);
   for (const name of ["Modeled plan vs target", "Results &amp; pipeline", "Estimates outside the plan", "Gap to plan"]) assert.doesNotMatch(html, new RegExp(`data-action="jump"[^>]*>[^]{0,200}?${name}`), name);
 });

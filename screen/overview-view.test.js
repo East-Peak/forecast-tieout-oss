@@ -126,3 +126,9 @@ test("the forecast card draws two titled walks; the two Forecast columns open on
   const keys = [...card.matchAll(/data-key="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(new Set(keys).size, keys.length, keys.join(" "));
 });
+
+test("closing a drawer returns focus to the mark that opened it, though two marks open the forecast's", () => {
+  const src = readFileSync(new URL("./screen.js", import.meta.url), "utf8");
+  assert.match(src, /ui\.ovOpener = el\.dataset\.key/);
+  assert.match(src, /const key = ui\.ovOpener \?\? /);
+});

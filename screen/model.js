@@ -398,12 +398,14 @@ const BASIS_LINE = {
 };
 
 /**
- * Why a lane row's dollars can point against its two figures. Open deals per AE set how fast a team's deals close, so a lower
- * capacity can raise the forecast (a ceiling alone could only lower it); a ramp's dollars come from its whole curve, not its days.
+ * Why a lane row's dollars can point against its two figures. In the model, open deals per AE above a
+ * knot slow every close, so a lower capacity can raise the forecast (a ceiling alone could only lower it); a ramp's dollars come from
+ * its whole curve, not its days; an MQL rate's evidence is a source's own across the company, its dollars one segment's.
  */
 const AGAINST_LINE = {
-  provisional_carrying_capacity_per_ae: "Fewer open deals, faster closes",
+  provisional_carrying_capacity_per_ae: "Model: higher load, slower closes",
   provisional_ramp_days: "Impact from the full curve",
+  mql_to_opportunity: "Company-wide evidence, segment impact",
 };
 
 const LOWER_IS_BETTER = new Set(["sales_cycle_median", "provisional_ramp_days", "provisional_hire_slip_days"]);
@@ -740,12 +742,14 @@ function segmentPull(doc, metric) {
   return up.length && down.length ? `${up.join(", ")} up; ${down.join(", ")} down` : null;
 }
 
+const FROM_LANES = "Impact from each lane's estimate"; // true whichever lanes the reader has filtered to
+
 /** The lines under an overall row's name: how its two figures differ in measure, and where its dollars come from when not from them. */
 function overallBasis(doc, name, e, against) {
-  if (e.metric === "average_deal") return ["Impact from lane estimates below"];
+  if (e.metric === "average_deal") return [FROM_LANES];
   const unlike = notLikeOf(e);
   const pull = against && (name === "Total" ? segmentPull(doc, e.metric) : null);
-  return [unlike && (BASIS_LINE[e.metric] ?? unlike.reason), against && (pull ?? "Impact from lane estimates below")].filter(Boolean);
+  return [unlike && (BASIS_LINE[e.metric] ?? unlike.reason), against && (pull ?? FROM_LANES)].filter(Boolean);
 }
 
 /** The mark's color: the evidence's direction against plan, unless the lane dollars sum the other way, where no color claims either. */

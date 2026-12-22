@@ -299,11 +299,11 @@ export const PART = {
   reopen: { label: "Lost deals reopening", color: "#c16bc6" },
 };
 
-/** Each segment's gap to plan as the document states it, signed forecast minus plan; null unless the segments add up to the company-wide gap. */
+/** Each segment's gap to plan as the document states it, signed forecast minus plan; null unless each is its own forecast less its plan and together they are the company-wide gap. */
 function segmentGaps(doc, b, only = null) {
   const names = Object.keys(doc.grid ?? {}).filter((k) => k !== "Total" && (!only || only.includes(k)));
   const gaps = names.map((name) => ({ id: `gap:${name}`, label: name, segment: name, signed: variance(doc.grid[name].gap_cents), forecast: doc.grid[name].forecast_cents, plan: doc.grid[name].target_cents }));
-  const whole = gaps.length && gaps.every((g) => isNumber(g.signed) && isNumber(g.plan));
+  const whole = gaps.length && gaps.every((g) => isNumber(g.signed) && isNumber(g.plan) && g.forecast - g.plan === g.signed);
   return whole && sum(gaps.map((g) => g.signed)) === b.forecast - b.plan ? gaps : null;
 }
 
@@ -338,6 +338,9 @@ function gapStep(g, level, b) {
 /** What the company's walk stands on: the composition's total, the bookings cell, the open deals, every segment, and a plan where the cell has one. */
 const companyScope = (doc) => ({ c: doc.forecast_composition.Total, b: bookings(doc), open: doc.history?.open_balance?.as_of ?? { count: doc.deals.open.length, face_cents: sum(doc.deals.open.map((d) => d.amount_cents ?? 0)) }, segments: null, stated: isNumber(bookings(doc).plan) });
 
+/** Millions, or the dollars and cents of an amount too small to show there. */
+const fine = (cents) => (Math.abs(cents) >= 500000 ? fmtMillions(cents) : `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2 })}`);
+
 /**
  * The full-year forecast as two walks that both end on it, on one scale: booked plus the forecast's own parts, and (with a plan)
  * the plan plus each segment's variance. For the company, or a `scope` of chosen segments.
@@ -352,15 +355,16 @@ export function forecastWalk(doc, scope = companyScope(doc)) {
   ];
   const itemized = sum(steps.map((s) => s.cents));
   const rest = b.forecast - itemized;
-  if (rest !== 0) steps.push({ id: "unitemized", label: "Unexplained difference", cents: rest, color: GRAY, sub: "In the forecast, not in the breakdown", tip: "Forecast less the listed parts" });
+  if (rest !== 0) steps.push({ id: "unitemized", label: "Unexplained difference", cents: rest, color: GRAY, sub: rest > 0 ? "In the forecast, not in the parts" : "In the parts, not in the forecast", text: `${rest > 0 ? "+" : "−"}${fine(Math.abs(rest))}`, tip: "Forecast less the listed parts" });
+  const gap = rest > 0 ? `leave ${fine(rest)} of the forecast unexplained.` : `exceed the forecast by ${fine(-rest)}.`;
   const cols = [];
   let run = 0;
   for (const s of steps) {
-    const text = s.total ? fmtMillions(s.cents) : fmtSignedMillions(s.cents);
+    const text = s.text ?? (s.total ? fmtMillions(s.cents) : fmtSignedMillions(s.cents));
     cols.push({ ...s, from: s.total ? 0 : run, to: run + s.cents, kind: s.total ? "total" : "step", text, tone: "neutral", tip: s.tip ?? `${s.label}: ${text}` });
     run += s.cents;
   }
-  const forecast = { id: "forecast", label: "Forecast", cents: b.forecast, from: 0, to: b.forecast, total: true, kind: "total", color: PART.booked.color, text: fmtMillions(b.forecast), sub: "Full year", tone: "neutral", tip: rest === 0 ? "Booked to date plus the three expected parts" : `The parts before it leave ${fmtMillions(Math.abs(rest))} unexplained.` };
+  const forecast = { id: "forecast", label: "Forecast", cents: b.forecast, from: 0, to: b.forecast, total: true, kind: "total", color: PART.booked.color, text: fmtMillions(b.forecast), sub: "Full year", tone: "neutral", tip: rest === 0 ? "Booked to date plus the three expected parts" : `The parts ${gap}` };
   cols.push(forecast);
   const split = cols.length;
   if (scope.stated) {
@@ -383,7 +387,7 @@ export function forecastWalk(doc, scope = companyScope(doc)) {
       { title: "Plan to forecast", columns: columns.slice(split) },
     ].filter((w) => w.columns.length),
     reconciled: rest === 0,
-    note: rest === 0 ? "" : `The parts leave ${fmtMillions(Math.abs(rest))} of the forecast unexplained.`,
+    note: rest === 0 ? "" : `The parts ${gap}`,
     columns,
   };
 }

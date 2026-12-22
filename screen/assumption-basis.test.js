@@ -43,18 +43,19 @@ test("no row's dollars point against its figures without a line that says why", 
     for (const m of rowModels(segmentDetail(doc, name))) {
       if (!m.against) continue;
       against++;
-      assert.ok(m.basis.length > 0, `${where} ${m.name} ${m.lane}: ${m.evidence.text} against ${m.plan.text}, ${m.range.text}`);
+      const why = m.basis.length - (m.notLikeForLike ? 1 : 0); // what the measures are does not say why the dollars differ
+      assert.ok(why > 0, `${where} ${m.name} ${m.lane}: ${m.evidence.text} against ${m.plan.text}, ${m.range.text}`);
     }
   });
   assert.ok(against >= 6, `${against}`);
 });
 
-test("Six Chairs Mid-Market: less capacity per AE with a higher forecast names the cause, faster closes", () => {
+test("Six Chairs Mid-Market: less capacity per AE with a higher forecast names the model rule behind it", () => {
   const row = segmentDetail(docs[1].doc, "Mid-Market").items.find((i) => i.metric === "provisional_carrying_capacity_per_ae");
   assert.equal(row.plan.text, "15");
   assert.equal(row.evidence.text, "13.33");
   assert.equal(row.range.text, "+$109K to +$117K");
-  assert.deepEqual(row.basis, ["Ramped AEs counted differently", "Fewer open deals, faster closes"]);
+  assert.deepEqual(row.basis, ["Ramped AEs counted differently", "Model: higher load, slower closes"]);
   // where capacity and dollars point the same way the cause is not claimed
   const smb = rowModels(segmentDetail(docs[2].doc, "SMB")).find((i) => i.metric === "provisional_carrying_capacity_per_ae");
   assert.deepEqual(smb.basis, ["Ramped AEs counted differently"]);
@@ -64,7 +65,7 @@ test("the overall average deal says its dollars come from the lane estimates, no
   every((doc, name, where) => {
     const row = overallRows(doc, name).find((r) => r.metric === "average_deal");
     assert.equal(row.lane, "full-year forecast", where);
-    assert.deepEqual(row.basis, ["Impact from lane estimates below"], where);
+    assert.deepEqual(row.basis, ["Impact from each lane's estimate"], where); // true whichever lanes a filter leaves on show
   });
 });
 
@@ -90,7 +91,7 @@ test("each part of the gap carries its explanation in sight, and the modeled pla
     // the document lists an input once for the freeze and once for today; the modeled plan is the freeze run
     const unused = new Set(doc.unused_plan_inputs.filter((u) => u.when === "freeze").map((u) => `${u.metric}|${u.lane}`)).size;
     assert.equal(unusedView(doc).unusedAtFreeze, unused, where);
-    if (steps.some((s) => s.id === "plan_never_tied")) assert.ok(text.includes(`${unused} inputs unused at freeze`), where);
+    if (steps.some((s) => s.id === "plan_never_tied")) assert.ok(text.includes(`${unused} inputs unused at freeze, company-wide`), where);
   });
 });
 
@@ -107,5 +108,20 @@ test("no gap row or basis mark on Plan assumptions is explained by a hover alone
     const html = render(doc, name);
     assert.doesNotMatch(html, /<span class="pill"[^>]*title=/, where);
     assert.doesNotMatch(html, /<span class="sl"[^>]*title=/, where);
+  });
+});
+
+test("a screen reader hears what a row shows: its figures, its impact and its lines, and a gap part's note", () => {
+  every((doc, name, where) => {
+    const html = render(doc, name);
+    const names = [...html.matchAll(/<button[^>]*class="item cols[^>]*aria-label="([^"]*)"/g)].map((m) => unescape(m[1]));
+    const models = rowModels(segmentDetail(doc, name));
+    assert.equal(names.length, models.length, where);
+    models.forEach((m, i) => {
+      for (const text of [m.name, m.plan.text, m.evidence.text, m.range.text, ...m.basis]) assert.ok(names[i].includes(text), `${where} ${names[i]}: ${text}`);
+    });
+    const jump = html.match(/data-target="assumption-items"[^>]*aria-label="([^"]*)"/);
+    const step = gapSteps(doc, name).steps.find((s) => s.id === "assumptions_not_holding");
+    if (jump) for (const text of [step.note, step.text]) assert.ok(unescape(jump[1]).includes(text), `${where} ${text}`);
   });
 });

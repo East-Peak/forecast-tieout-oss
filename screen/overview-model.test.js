@@ -537,7 +537,7 @@ test("a forecast the parts do not explain shows an unexplained difference and sa
   assert.equal(w.reconciled, false);
   assert.equal(w.columns.find((c) => c.id === "unitemized").label, "Unexplained difference");
   assert.match(w.note, /leave \$0\.01M of the forecast unexplained/);
-  assert.match(w.columns.find((c) => c.id === "forecast").tip, /leave \$0\.01M unexplained/);
+  assert.match(w.columns.find((c) => c.id === "forecast").tip, /leave \$0\.01M of the forecast unexplained/);
   assert.match(drawerFor(d, "wf:forecast").notes.join(" "), /of the forecast unexplained/);
   const ok = forecastWalk(doc);
   assert.equal(ok.reconciled, true);
@@ -774,3 +774,23 @@ test("the forecast parts are named Open deals and Future pipeline in the walk, i
   assert.equal(drawerFor(doc, "wf:reopen").title, "Lost deals reopening");
 });
 
+
+test("segments whose own forecast, plan and gap disagree are not drawn, even when the gaps still add up", () => {
+  const d = structuredClone(doc);
+  d.grid.Enterprise.gap_cents += 10000000;
+  d.grid.SMB.gap_cents -= 10000000;
+  assert.deepEqual(forecastWalk(d).columns.filter((c) => c.kind === "gap").map((c) => c.id), ["gap"]);
+});
+
+test("an unexplained remainder names its direction, and a cent of it is not written as nothing", () => {
+  const off = (cents) => {
+    const d = structuredClone(doc);
+    d.forecast_composition.Total.from_open_deals_cents -= cents;
+    const w = forecastWalk(d);
+    return { rest: w.columns.find((c) => c.id === "unitemized"), note: w.note };
+  };
+  assert.deepEqual([off(1).rest.text, off(1).rest.sub], ["+$0.01", "In the forecast, not in the parts"]);
+  assert.match(off(1).note, /^The parts leave \$0\.01 of the forecast unexplained\.$/);
+  assert.deepEqual([off(-10000000).rest.text, off(-10000000).rest.sub], ["−$0.10M", "In the parts, not in the forecast"]);
+  assert.match(off(-10000000).note, /^The parts exceed the forecast by \$0\.10M\.$/);
+});

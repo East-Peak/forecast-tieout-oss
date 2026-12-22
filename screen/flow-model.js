@@ -64,10 +64,10 @@ function sourceOf(d) {
   return { label, group, key: group === "Marketing" ? "Marketing" : label };
 }
 
-/** The booked amount of a cell's won deals, from the document's closed-won list; null unless the list holds every one of them. */
+/** The booked amount of a cell's won deals, from the document's closed-won list; zero where none were won, null unless the list holds every one of them. */
 function bookedCents(doc, won) {
   const amounts = new Map((doc.deals?.closed_won ?? []).map((d) => [d.id, d.amount_cents]));
-  return won.count && won.ids.every((id) => typeof amounts.get(id) === "number") ? won.ids.reduce((n, id) => n + amounts.get(id), 0) : null;
+  return won.ids.every((id) => typeof amounts.get(id) === "number") ? won.ids.reduce((n, id) => n + amounts.get(id), 0) : null;
 }
 
 /** The window's counts: the sources in, each stage's split, and the outcomes, narrowed by the page's filters. */
