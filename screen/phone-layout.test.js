@@ -53,3 +53,9 @@ test("an assumption row stacks on a phone, each figure under its own word, with 
     for (const r of rows) for (const col of ["Plan", "Evidence", "What-if impact"]) assert.ok(r.includes(`data-col="${col}"`), col);
   }
 });
+
+test("on a phone a Forecast accuracy card is a white panel, and its range figure takes a line of its own", () => {
+  const narrow = css("scorecard.css").split("@media (max-width: 600px)")[1];
+  assert.match(narrow, /\.sgrid \.row \{ display: block; background: var\(--paper\);/);
+  assert.match(narrow, /\.sfigs \{ grid-template-columns: repeat\(2, minmax\(0, 1fr\)\); gap: 8px 12px; \} \.sfig:nth-child\(3\) \{ grid-column: 1 \/ -1; \}/);
+});
