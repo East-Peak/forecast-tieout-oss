@@ -278,7 +278,7 @@ function go(change, { replace = false, keepMenu = false, entry = null, opener = 
   const left = state;
   state = { ...state, ...change };
   if (!keepMenu) ui.menu = null;
-  if (focusAfter(left, state)) ui.opener = opener; // the mark that opened the drawer now on show
+  if (opener || focusAfter(left, state)) ui.opener = opener; // the mark that opened the drawer now on show
   const hash = encodeRoute(state, funnel);
   history[replace ? "replaceState" : "pushState"]({ ...entry, opener: ui.opener }, "", hash ? `#${hash}` : location.pathname + location.search);
   render();
