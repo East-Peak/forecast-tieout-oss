@@ -316,7 +316,8 @@ function closeDrawer() {
     return;
   }
   if (ui.ov) {
-    const key = `ov:${ui.ov}`;
+    const key = ui.ovOpener ?? `ov:${ui.ov}`;
+    ui.ovOpener = null;
     ui.ov = null;
     ui.table = {};
     render();
@@ -544,6 +545,7 @@ const actions = {
   deal: (el) => openDeal(el.dataset.dealId),
   dealback: () => history.back(),
   ov(el) {
+    if (!ui.ov) ui.ovOpener = el.dataset.key; // where focus returns: a chart can draw one figure twice
     ui.ov = el.dataset.ov;
     ui.table = { sort: drawerFor(doc, ui.ov)?.table?.sort };
     render();

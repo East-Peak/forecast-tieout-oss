@@ -81,6 +81,10 @@
 /* a vintage with lanes missing is not comparable: the same colors, hatched and quiet, as a cut week is */
 .vt-col.muted .vt-part { background-image: repeating-linear-gradient(135deg, var(--paper) 0 2px, transparent 2px 5px); outline: 1px dashed var(--ink-3); outline-offset: -1px; }
 .vt-col.muted .vt-total, .vt-col.muted .vt-asof { color: var(--ink-3); }
+/* the forecast's two walks, side by side on one scale */
+.ov-ends { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); column-gap: 28px; row-gap: 20px; }
+.ov-ends > div { min-width: 0; }
+.ov-ends h3 { font: 500 var(--text-label) var(--sans); font-variant-numeric: tabular-nums; color: var(--ink-2); }
 /* the paired quarter walks share rows: title, subtitle, chart, notes */
 .ov-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 12px; row-gap: 12px; }
 .ov-pair > .ov-card { display: grid; grid-row: span 4; grid-template-rows: subgrid; align-content: start; }

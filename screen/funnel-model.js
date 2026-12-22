@@ -180,8 +180,10 @@ export function cellFigures(cell, stage, period, level = "source", cells = null,
     planSig: has && plan !== null ? scopeSig(cell.plan_scope) : null,
     noForecastNote: noForecast && cell.forecast_scope?.excluded?.length ? scopeText("forecast", cell.forecast_scope, stage) : null,
   };
-  if (notCompared) return { ...out, right: plan === null ? "no plan" : `plan ${brief(plan, stage.unit)}`, why: cell.evidence_scope.comparable_reason ?? out.why };
-  if (!has || plan === null || plan === 0) return out;
+  const stated = plan === null ? "no plan" : `${cell.plan_basis === "implied" ? "modeled plan" : "plan"} ${brief(plan, stage.unit)}`;
+  if (notCompared) return { ...out, right: stated, why: cell.evidence_scope.comparable_reason ?? out.why };
+  if (has && plan === 0) return { ...out, right: stated }; // a plan of zero is a plan; there is no ratio against it
+  if (!has || plan === null) return out;
   const open = pv.open;
   const shown = open ? pv.forecast : value;
   const ratio = shown / plan;
@@ -191,7 +193,7 @@ export function cellFigures(cell, stage, period, level = "source", cells = null,
     pct: signedPct(ratio),
     verdict: better <= -BEHIND_AT + 1e-9 ? "behind" : "ahead",
     bar: { solid: aheadOnly ? 0 : round1(Math.min(100, (value / plan) * 100)), hatch: open ? round1(Math.min(100, (pv.forecast / plan) * 100)) : 0 },
-    right: `plan ${brief(plan, stage.unit)}`,
+    right: stated,
   };
 }
 

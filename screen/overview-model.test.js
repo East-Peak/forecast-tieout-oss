@@ -136,28 +136,30 @@ const forecastOf = (d) => d.funnel.rows.find((r) => r.level === "total").cells.b
 const planOf = (d) => d.funnel.rows.find((r) => r.level === "total").cells.bookings.plan;
 const slimDoc = () => ({ ...doc, funnel: { ...doc.funnel, rows: structuredClone(doc.funnel.rows.filter((r) => r.level === "total")) }, forecast_composition: structuredClone(doc.forecast_composition) });
 
-test("the forecast walk lists booked, open, not yet created, reopening, forecast, one gap step per segment and plan", () => {
+test("the forecast card is two walks that both end on the forecast: its four parts, and the plan with one step per segment", () => {
   const w = forecastWalk(doc);
-  assert.deepEqual(w.columns.map((c) => c.id), ["booked", "open", "new", "reopen", "forecast", "gap:Enterprise", "gap:Mid-Market", "gap:SMB", "plan"]);
-  assert.deepEqual(w.columns.map((c) => c.label), ["Booked", "Open deals", "Future pipeline", "Lost deals reopening", "Forecast", "Enterprise", "Mid-Market", "SMB", "Plan"]);
-  assert.deepEqual(w.columns.map((c) => c.text), ["$5.82M", "+$2.84M", "+$3.50M", "+$0.03M", "$12.20M", "−$3.11M", "+$1.28M", "+$0.45M", "$13.57M"]);
-  assert.deepEqual(w.columns.slice(5, 8).map((c) => [c.sub, c.tone]), [["Below plan", "behind"], ["Above plan", "ahead"], ["Above plan", "ahead"]]);
+  assert.deepEqual(w.columns.map((c) => c.id), ["booked", "open", "new", "reopen", "forecast", "plan", "gap:Enterprise", "gap:Mid-Market", "gap:SMB", "forecast"]);
+  assert.deepEqual(w.columns.map((c) => c.label), ["Booked", "Open deals", "Future pipeline", "Lost deals reopening", "Forecast", "Plan", "Enterprise", "Mid-Market", "SMB", "Forecast"]);
+  assert.deepEqual(w.columns.map((c) => c.text), ["$5.82M", "+$2.84M", "+$3.50M", "+$0.03M", "$12.20M", "$13.57M", "−$3.11M", "+$1.28M", "+$0.45M", "$12.20M"]);
+  assert.deepEqual(w.walks.map((x) => [x.title, x.columns.length]), [["Booked to forecast", 5], ["Plan to forecast", 5]]);
+  assert.deepEqual(w.walks.flatMap((x) => x.columns), w.columns);
+  assert.deepEqual(w.columns.slice(6, 9).map((c) => [c.sub, c.tone]), [["Below plan", "behind"], ["Above plan", "ahead"], ["Above plan", "ahead"]]);
   assert.equal(w.columns[1].sub, "151 open deals, $7.50M face value");
   for (const c of w.columns) assert.ok(c.tip.length > 10 && c.aria.includes(c.label), c.id);
 });
 
-test("ties: the steps add up to the forecast, and the forecast less the segments' signed gaps is the plan", () => {
+test("ties: the steps add up to the forecast, and the plan plus the segments' signed gaps is the forecast", () => {
   const w = forecastWalk(doc);
   const by = Object.fromEntries(w.columns.map((c) => [c.id, c]));
   assert.equal(by.booked.cents + by.open.cents + by.new.cents + by.reopen.cents, by.forecast.cents);
   assert.equal(by.forecast.cents, forecastOf(doc));
-  assert.equal(by.forecast.cents - sum(w.columns.filter((c) => c.kind === "gap").map((c) => c.signed)), by.plan.cents);
+  assert.equal(by.plan.cents + sum(w.columns.filter((c) => c.kind === "gap").map((c) => c.signed)), by.forecast.cents);
   assert.equal(by.plan.cents, planOf(doc));
   assert.equal(w.columns.filter((c) => c.id === "unitemized").length, 0);
 });
 
 for (const { label, doc: d } of docs) {
-  test(`${label}: each segment step is that segment's own forecast less its plan, and the steps land the forecast on the plan to the cent`, () => {
+  test(`${label}: each segment step is that segment's own forecast less its plan, and the steps land the plan on the forecast to the cent`, () => {
     const w = forecastWalk(d);
     const steps = w.columns.filter((c) => c.kind === "gap");
     const names = Object.keys(d.grid).filter((k) => k !== "Total");
@@ -173,36 +175,39 @@ for (const { label, doc: d } of docs) {
     const by = Object.fromEntries(w.columns.map((c) => [c.id, c]));
     assert.equal(sum(steps.map((s) => s.signed)), by.forecast.cents - by.plan.cents, "reconciles to the total gap");
     assert.equal(sum(steps.map((s) => s.signed)), variance(d.grid.Total.gap_cents));
-    // the bars walk from the forecast to the plan: each starts where the one before ended
-    let level = by.forecast.cents;
+    // the bars walk from the plan to the forecast: each starts where the one before ended, and moves the way its sign says
+    let level = by.plan.cents;
     for (const s of steps) {
       assert.equal(s.from, level, s.label);
-      level -= s.signed;
+      level += s.signed;
       assert.equal(s.to, level, s.label);
+      assert.equal(Math.sign(s.to - s.from), Math.sign(s.signed), `${s.label} ${s.text} moves with its sign`);
     }
-    assert.equal(level, by.plan.cents);
+    assert.equal(level, by.forecast.cents);
+    const ends = w.walks.map((x) => x.columns.at(-1));
+    assert.deepEqual(ends.map((c) => [c.label, c.cents, c.height, c.connOn]), [["Forecast", by.forecast.cents, ends[0].height, 0], ["Forecast", by.forecast.cents, ends[0].height, 0]], "one figure, drawn to one scale");
   });
 }
 
-test("a segment above plan and another below: the steps go up and down, each bar between its two levels, inside the box", () => {
+test("a segment above plan and another below: the shortfall's bar goes down and the lead's goes up, each between its two levels, inside the box", () => {
   const w = forecastWalk(doc);
   const [ent, mm] = w.columns.filter((c) => c.kind === "gap");
-  assert.ok(ent.to > ent.from, "a shortfall climbs toward the plan");
-  assert.ok(mm.to < mm.from, "a lead steps back down");
+  assert.ok(ent.to < ent.from, "a shortfall steps down from the plan");
+  assert.ok(mm.to > mm.from, "a lead climbs");
   for (const c of [ent, mm]) {
     assert.ok(c.bottom >= 0 && c.bottom + c.height <= 100, c.id);
     assert.ok(c.labelBottom <= 100);
   }
-  assert.ok(Math.abs(mm.bottom + mm.height - (ent.bottom + ent.height)) < 0.01, "the lead starts where the shortfall ended");
+  assert.ok(Math.abs(mm.bottom - ent.bottom) < 0.01, "the lead starts where the shortfall ended");
   assert.ok(ent.color !== mm.color, "short and ahead are drawn apart");
 });
 
-test("segments that do not add up to the total gap fall back to the one gap step, so the walk still lands on the plan", () => {
+test("segments that do not add up to the total gap fall back to the one gap step, so the walk still lands on the forecast", () => {
   const d = structuredClone(slimDoc());
   d.grid = structuredClone(doc.grid);
   d.grid.Enterprise.gap_cents += 1;
   const w = forecastWalk(d);
-  assert.deepEqual(w.columns.slice(4).map((c) => c.id), ["forecast", "gap", "plan"]);
+  assert.deepEqual(w.columns.slice(4).map((c) => c.id), ["forecast", "plan", "gap", "forecast"]);
 });
 
 test("a forecast above plan reads Ahead of plan, drawn between plan and forecast", () => {
@@ -532,7 +537,7 @@ test("a forecast the parts do not explain shows an unexplained difference and sa
   assert.equal(w.reconciled, false);
   assert.equal(w.columns.find((c) => c.id === "unitemized").label, "Unexplained difference");
   assert.match(w.note, /leave \$0\.01M of the forecast unexplained/);
-  assert.match(w.columns.find((c) => c.id === "forecast").tip, /leave \$0\.01M unexplained/);
+  assert.match(w.columns.find((c) => c.id === "forecast").tip, /leave \$0\.01M of the forecast unexplained/);
   assert.match(drawerFor(d, "wf:forecast").notes.join(" "), /of the forecast unexplained/);
   const ok = forecastWalk(doc);
   assert.equal(ok.reconciled, true);
@@ -769,3 +774,23 @@ test("the forecast parts are named Open deals and Future pipeline in the walk, i
   assert.equal(drawerFor(doc, "wf:reopen").title, "Lost deals reopening");
 });
 
+
+test("segments whose own forecast, plan and gap disagree are not drawn, even when the gaps still add up", () => {
+  const d = structuredClone(doc);
+  d.grid.Enterprise.gap_cents += 10000000;
+  d.grid.SMB.gap_cents -= 10000000;
+  assert.deepEqual(forecastWalk(d).columns.filter((c) => c.kind === "gap").map((c) => c.id), ["gap"]);
+});
+
+test("an unexplained remainder names its direction, and a cent of it is not written as nothing", () => {
+  const off = (cents) => {
+    const d = structuredClone(doc);
+    d.forecast_composition.Total.from_open_deals_cents -= cents;
+    const w = forecastWalk(d);
+    return { rest: w.columns.find((c) => c.id === "unitemized"), note: w.note };
+  };
+  assert.deepEqual([off(1).rest.text, off(1).rest.sub], ["+$0.01", "In the forecast, not in the parts"]);
+  assert.match(off(1).note, /^The parts leave \$0\.01 of the forecast unexplained\.$/);
+  assert.deepEqual([off(-10000000).rest.text, off(-10000000).rest.sub], ["−$0.10M", "In the parts, not in the forecast"]);
+  assert.match(off(-10000000).note, /^The parts exceed the forecast by \$0\.10M\.$/);
+});

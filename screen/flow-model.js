@@ -64,13 +64,19 @@ function sourceOf(d) {
   return { label, group, key: group === "Marketing" ? "Marketing" : label };
 }
 
+/** The booked amount of a cell's won deals, from the document's closed-won list; zero where none were won, null unless the list holds every one of them. */
+function bookedCents(doc, won) {
+  const amounts = new Map((doc.deals?.closed_won ?? []).map((d) => [d.id, d.amount_cents]));
+  return won.ids.every((id) => typeof amounts.get(id) === "number") ? won.ids.reduce((n, id) => n + amounts.get(id), 0) : null;
+}
+
 /** The window's counts: the sources in, each stage's split, and the outcomes, narrowed by the page's filters. */
 function tally(doc, filters, basis, range) {
   const { deals: all, earlier } = cohort(doc, basis, range);
   const deals = all.filter((d) => laneKept(d.lane, filters));
   const stages = STAGES.map((id) => ({ id, reached: zero(), moved: zero(), open: zero(), lost: zero(), deleted: zero(), earlier: 0 }));
   for (const d of earlier) if (laneKept(d.lane, filters)) stages[d.step].earlier += 1;
-  const out = { created: zero(), won: zero(), lost: zero(), open: zero(), deleted: zero() };
+  const out = { created: zero(), won: { ...zero(), ids: [] }, lost: zero(), open: zero(), deleted: zero() };
   const bySource = new Map();
   for (const d of deals) {
     add(out.created, d);
@@ -83,6 +89,7 @@ function tally(doc, filters, basis, range) {
     if (d.status === "won") {
       for (const s of stages) add(s.moved, d);
       add(out.won, d);
+      out.won.ids.push(d.id);
     } else {
       for (let i = 0; i < last; i++) add(stages[i].moved, d);
       const exit = d.status === "open" ? "open" : d.status === "lost" ? "lost" : "deleted";
@@ -250,10 +257,14 @@ export function opportunityFlow(doc, { measure = "count", basis = "created", per
 
   // the words and figures
   const tile = (id, label, cell, delta, tone) => ({ id, label, value: show(cell), count: cell.count, cents: cell.cents, drill: true, delta, tone, note: dollars ? `${int(cell.count)} ${cell.count === 1 ? "deal" : "deals"}` : `${money(cell.cents)} at creation` });
+  // the same won deals carry two amounts: the one on their first record, which the flow draws, and the one they booked
+  const booked = closed ? bookedCents(doc, flow.won) : null;
+  const wonTile = tile("won", "Closed won", flow.won, `${pct(value(flow.won), total)}%`, "ahead");
+  if (booked !== null) Object.assign(wonTile, { bookedCents: booked, note: dollars ? `at creation · ${money(booked)} booked · ${wonTile.note}` : `${wonTile.note} · ${money(booked)} booked` });
   const rate = flow.created.count ? `${((flow.won.count / flow.created.count) * 100).toFixed(1)}%` : "";
   const tiles = [
     tile(closed ? "closed" : "created", closed ? "Closed" : "Created", flow.created, "", "neutral"),
-    tile("won", "Closed won", flow.won, `${pct(value(flow.won), total)}%`, "ahead"),
+    wonTile,
     tile("lost", "Closed lost", flow.lost, `${pct(value(flow.lost), total)}%`, "neutral"),
     closed ? { id: "winrate", label: "Closed-deal win rate", value: rate, count: flow.created.count, cents: flow.created.cents, drill: true, delta: "", tone: "neutral", note: `${dollars ? "by deal count" : "won over closed"} · grid rate is modeled` } : tile("open", "Still open", flow.open, `${pct(value(flow.open), total)}%`, "neutral"),
   ];

@@ -536,3 +536,40 @@ test("a stage's reached deals are a drawer: the deals that got that far", () => 
     assert.equal(d.href, null);
   }
 });
+
+// ---- the two totals of the same won deals ------------------------------------------------------------------------
+
+const wonTile = (d, options) => opportunityFlow(d, options).tiles.find((t) => t.id === "won");
+const millions = (cents) => `$${(cents / 1e8).toFixed(2)}M`;
+
+for (const { label, doc: d } of docs) {
+  test(`${label}: closed won in the closed basis shows both totals of the same deals, at creation and booked`, () => {
+    const bookings = d.funnel.rows.find((r) => r.level === "total").cells.bookings.actual;
+    for (const measure of ["count", "dollars"]) {
+      const won = wonTile(d, { basis: "closed", measure });
+      assert.equal(won.bookedCents, bookings, "the grid's and the Overview's Booked");
+      assert.notEqual(won.cents, bookings, "the same deals, at another amount");
+      const booked = `${millions(bookings)} booked`;
+      assert.equal(won.note, measure === "count" ? `${millions(won.cents)} at creation · ${booked}` : `at creation · ${booked} · ${won.count} deals`);
+    }
+    assert.doesNotMatch(wonTile(d, { basis: "created" }).note, /booked/, "the created basis is another set of deals");
+  });
+
+  test(`${label}: a segment's booked figure in the flow is that segment's own bookings`, () => {
+    for (const name of Object.keys(d.grid).filter((n) => n !== "Total")) {
+      assert.equal(wonTile(d, { basis: "closed", filters: { segment: [name] } }).bookedCents, d.grid[name].closed_to_date_cents, name);
+    }
+  });
+}
+
+test("a window that closed deals and won none booked $0, and says so", () => {
+  let seen = 0;
+  for (const month of ["202502", "202503", "202504", "202505", "202506", "202507"]) for (const segment of ["Enterprise", "Mid-Market", "SMB"]) {
+    const t = wonTile(docs[0].doc, { basis: "closed", period: month, filters: { segment: [segment] } });
+    if (t.count !== 0) continue;
+    seen++;
+    assert.equal(t.bookedCents, 0);
+    assert.match(t.note, /\$0 booked/);
+  }
+  assert.ok(seen > 0);
+});

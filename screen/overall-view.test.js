@@ -56,7 +56,7 @@ test("an overall row has the lane row's columns: name, sublabel, plan, evidence,
   assert.ok(win.match(/class="rangetext[^"]*"/));
   assert.match(win, /−\$676K to −\$632K/);
   assert.doesNotMatch(win, /class="pill"/);
-  assert.match(mql, /<span class="pill" title="the evidence is a flow estimate">Different basis<\/span>/);
+  assert.match(mql, /<span class="pill">Different basis<\/span>[\s\S]*<span class="ibasis">Cohort rate vs monthly flow<\/span>/);
 });
 
 test("a null evidence is the quiet empty cell, a null sum too", () => {
