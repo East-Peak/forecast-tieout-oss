@@ -4,6 +4,9 @@ import { ui, esc, show, pctStyle, renderTable } from "./drawer.js";
 import { checkFamilies, notCompared } from "./checks-model.js";
 import { pipelineBuildHtml, filterCard } from "./pipeline-build-view.js";
 
+/** What a row's figures and dollars rest on, where that is not plain from the figures: one short line each, always in sight. */
+const basisHtml = (lines) => lines.map((l) => `<span class="ibasis">${esc(l)}</span>`).join("");
+
 function renderItem(v, it, d, extra = "") {
   const live = it.live;
   const rg = it.range;
@@ -18,8 +21,8 @@ function renderItem(v, it, d, extra = "") {
       : `<span class="rangetext ${rg.tone === "neutral" ? "" : rg.tone}">${ring}${rg.kind === "na" ? show(rg) : esc(rg.text)}</span>`;
   const count = `<span class="imeta">${it.count ? esc(it.count) : ""}</span>`; // always there, so the count line is reserved
   const evNote = it.evidence.note ? ` title="${esc(it.evidence.note)}"` : "";
-  const unlike = it.notLikeForLike ? `<span class="pill" title="${esc(it.notLikeForLike.reason)}">${esc(it.notLikeForLike.text)}</span>` : "";
-  const body = `<span class="iname"><span><span class="nm${it.hasDrawer ? " opens" : ""}"${it.nameTip ? ` title="${esc(it.nameTip)}"` : ""}>${esc(it.name)}</span>${unlike}</span><span class="imeta">${esc(it.lane)}</span></span>
+  const unlike = it.notLikeForLike ? `<span class="pill">${esc(it.notLikeForLike.text)}</span>` : "";
+  const body = `<span class="iname"><span><span class="nm${it.hasDrawer ? " opens" : ""}"${it.nameTip ? ` title="${esc(it.nameTip)}"` : ""}>${esc(it.name)}</span>${unlike}</span><span class="imeta">${esc(it.lane)}</span>${basisHtml(it.basis)}</span>
     <span class="r plan">${esc(it.plan.text)}</span>
     <span class="r"><b${evNote}>${it.evidence.kind === "na" ? show(it.evidence) : esc(it.evidence.text)}</b>${count}</span>
     <span class="ibarcell">${bar}</span>
@@ -35,10 +38,10 @@ function renderItem(v, it, d, extra = "") {
 function renderOverall(r) {
   const rg = r.range;
   const bar = rg.kind === "na" ? "" : `<span class="ibar"><i class="zero"></i><i class="rg ${rg.tone}" style="${pctStyle(rg.left, rg.width)}"></i></span>`;
-  const unlike = r.notLikeForLike ? `<span class="pill" title="${esc(r.notLikeForLike.reason)}">${esc(r.notLikeForLike.text)}</span>` : "";
+  const unlike = r.notLikeForLike ? `<span class="pill">${esc(r.notLikeForLike.text)}</span>` : "";
   const tone = r.impactTone === "neutral" ? "" : ` ${r.impactTone}`;
   return `<button type="button" class="item cols${r.selected ? " sel" : ""}" data-action="overall" data-value="${esc(r.metric)}" data-key="overall:${esc(r.metric)}" aria-pressed="${r.selected}" aria-label="${r.selected ? `Show all lanes instead of ${esc(r.name)}` : `Show the lanes behind ${esc(r.name)}`}">
-    <span class="iname"><span><span class="nm"${r.nameTip ? ` title="${esc(r.nameTip)}"` : ""}>${esc(r.name)}</span>${unlike}</span><span class="imeta">${esc(r.lane)}</span></span>
+    <span class="iname"><span><span class="nm"${r.nameTip ? ` title="${esc(r.nameTip)}"` : ""}>${esc(r.name)}</span>${unlike}</span><span class="imeta">${esc(r.lane)}</span>${basisHtml(r.basis)}</span>
     <span class="r plan">${esc(r.plan.text)}</span>
     <span class="r"><b>${r.evidence.kind === "na" ? show(r.evidence) : esc(r.evidence.text)}</b><span class="imeta">${esc(r.evidenceSub)}</span></span>
     <span class="ibarcell">${bar}</span>
@@ -53,9 +56,10 @@ function renderExpansion(doc, v, r, footer = "") {
     const edge = s.side === "left" ? `right:${pc(1 - s.labelAt)}` : `left:${pc(s.labelAt)}`;
     const tone = s.tone === "neutral" ? "" : ` ${s.tone}`;
     const open = jump ? `<button type="button" class="${cls} jump" data-action="jump" data-target="${jump}" data-key="jump:${jump}" aria-label="Show the assumptions behind ${esc(name)}">` : `<div class="${cls}">`;
-    return `${open}<span class="sl"${s.note ? ` title="${esc(s.note)}"` : ""}><span>${esc(name)}</span></span>
+    return `${open}<span class="sl"><span>${esc(name)}</span>${[s.note, s.id === "plan_never_tied" ? unused : ""].filter(Boolean).map((n) => `<span class="snote">${esc(n)}</span>`).join("")}</span>
       <span class="strack"><i class="szero" style="left:${pc(g.zero)}"></i><i class="sbar${toned ? tone : ""}" style="left:${pc(s.left)};width:${pc(s.width)}"></i><span class="sval${tone}" style="${edge}"${s.reason ? ` title="${esc(s.reason)}"` : ""}>${esc(s.text)}${s.substituted ? "*" : ""}</span></span>${jump ? "</button>" : "</div>"}`;
   };
+  const unused = v.unused.unusedAtFreeze ? `${v.unused.unusedAtFreeze} inputs unused at freeze` : "";
   const parts =
     g.steps.map((s) => row(s, "step", s.label, true, s.id === "assumptions_not_holding" ? "assumption-items" : null)).join("") +
     row(g.total, "step sum", "Gap to plan", false) +

@@ -191,7 +191,7 @@ export function cellFigures(cell, stage, period, level = "source", cells = null,
     pct: signedPct(ratio),
     verdict: better <= -BEHIND_AT + 1e-9 ? "behind" : "ahead",
     bar: { solid: aheadOnly ? 0 : round1(Math.min(100, (value / plan) * 100)), hatch: open ? round1(Math.min(100, (pv.forecast / plan) * 100)) : 0 },
-    right: `plan ${brief(plan, stage.unit)}`,
+    right: `${cell.plan_basis === "implied" ? "modeled plan" : "plan"} ${brief(plan, stage.unit)}`,
   };
 }
 

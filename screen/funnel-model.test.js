@@ -1216,3 +1216,20 @@ test("the drawer's plan label follows the same rule as the hover", () => {
   assert.equal(label(stated, "todate"), "Plan to date");
   assert.equal(figuresDrawer(fixture, fixture.rows.find((r) => r.id === "Enterprise/Marketing"), stage("bookings"), "full").boxes.at(-1).label, "Modeled plan", "an implied plan stays modeled");
 });
+
+test("a plan the engine models from the plan's inputs is marked modeled in the grid; a stated target and a sum of them are not", () => {
+  const seen = { implied: 0, stated: 0, derived: 0 };
+  for (const { file } of JSON.parse(readFileSync(new URL("./data/companies.json", import.meta.url)))) {
+    const d = JSON.parse(readFileSync(new URL(`./data/${file}`, import.meta.url)));
+    for (const row of d.funnel.rows) {
+      for (const st of d.funnel.stages) {
+        const cell = row.cells[st.id];
+        const f = cellFigures(cell, st, "full", row.level, row.cells);
+        if (!f.bar) continue;
+        seen[cell.plan_basis]++;
+        assert.equal(f.right.startsWith("modeled plan "), cell.plan_basis === "implied", `${row.id} ${st.id} ${f.right}`);
+      }
+    }
+  }
+  assert.ok(Object.values(seen).every((n) => n > 50), JSON.stringify(seen));
+});

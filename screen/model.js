@@ -339,6 +339,7 @@ export function unusedView(doc) {
     text: `Unused inputs (${count})`,
     items,
     notes: [...doc.notes],
+    unusedAtFreeze: items.filter((i) => i.when !== "now").length, // what the modeled plan, a run at the freeze, never read
   };
 }
 
@@ -384,6 +385,41 @@ function notLikeOf(ev) {
   return ev && ev.comparable === false ? { text: "Different basis", reason: ev.comparable_reason } : null;
 }
 
+/** The two measures behind a "Different basis" mark, plan's first, as the row's own line. The document's full sentence is in the drawer. */
+const BASIS_LINE = {
+  mql_to_opportunity: "Cohort rate vs monthly flow",
+  sales_cycle_median: "Closed-won median vs modeled median",
+  provisional_ramp_days: "Step ramp vs fitted curve",
+  provisional_carrying_capacity_per_ae: "Ramped AEs counted differently",
+  provisional_bdr_opps_per_ramped_month: "Ramped months vs tenured months",
+  provisional_ae_self_sourced_per_ramped_month: "Ramped months vs tenured months",
+  provisional_planned_heads: "No single evidence figure",
+  provisional_hire_slip_days: "No evidence median",
+};
+
+/**
+ * Why a lane row's dollars can point against its two figures. Open deals per AE set how fast a team's deals close, so a lower
+ * capacity can raise the forecast (a ceiling alone could only lower it); a ramp's dollars come from its whole curve, not its days.
+ */
+const AGAINST_LINE = {
+  provisional_carrying_capacity_per_ae: "Fewer open deals, faster closes",
+  provisional_ramp_days: "Impact from the full curve",
+};
+
+const LOWER_IS_BETTER = new Set(["sales_cycle_median", "provisional_ramp_days", "provisional_hire_slip_days"]);
+
+/** Which way evidence sits against the plan: "above" is the favorable side, so a shorter sales cycle is above plan; null without both. */
+function directionOf(metric, evidence, plan) {
+  if (typeof evidence !== "number" || typeof plan !== "number") return null;
+  const d = (evidence - plan) * (LOWER_IS_BETTER.has(metric) ? -1 : 1);
+  return d > 0 ? "above" : d < 0 ? "below" : "at";
+}
+
+const DIRECTION_TONE = { above: "good", below: "bad", at: "neutral" };
+
+/** True where a row's dollars do not follow from its figures: they point the other way, or the figures match and the dollars do not. */
+const isAgainst = (direction, range) => !!direction && range.kind === "value" && range.tone !== "neutral" && DIRECTION_TONE[direction] !== range.tone;
+
 function itemView(doc, item) {
   const evidenceText = fmtValue(item.evidence_value, item.unit);
   const evidence =
@@ -391,6 +427,9 @@ function itemView(doc, item) {
       ? { kind: "na", text: NA, reason: item.evidence_note ?? "no evidence value" }
       : { kind: "value", text: evidenceText, note: item.evidence_note };
   const whole = (x) => x !== null && Number.isInteger(x);
+  const range = rangeView(item);
+  const against = isAgainst(directionOf(item.metric, item.evidence_value, item.plan_value), range);
+  const notLikeForLike = notLikeOf(evidenceOf(doc, item));
   return {
     metric: item.metric,
     planLane: item.plan_lane,
@@ -405,14 +444,16 @@ function itemView(doc, item) {
       item.metric === "win_rate" && whole(item.evidence_count) && whole(item.evidence_exposure)
         ? `${item.evidence_count} won of ${item.evidence_exposure} deals`
         : "",
-    range: rangeView(item),
+    range,
+    against,
+    basis: [notLikeForLike && (BASIS_LINE[item.metric] ?? notLikeForLike.reason), against && AGAINST_LINE[item.metric]].filter(Boolean),
     itemId: item.item_id,
     evidenceId: item.evidence_id ?? null,
     scenarioId: item.scenario_id ?? null,
     hasEvidence: !!evidenceOf(doc, item),
     hasDrawer: !!evidenceOf(doc, item) || !!scenarioOf(doc, item),
     live: false,
-    notLikeForLike: notLikeOf(evidenceOf(doc, item)),
+    notLikeForLike,
     firmGrade: rowGrade(doc, item),
     soft: rowGrade(doc, item) === "soft",
   };
@@ -564,16 +605,14 @@ function rowGrade(doc, item) {
 function partRows(doc, name) {
   const b = doc.bridge[name];
   const g = doc.grid[name];
-  const first = name === "Total" ? "the plan" : name;
   const items = b.assumptions.items;
   const largest = [...items].sort((x, y) => extent(rangeView(y)) - extent(rangeView(x)))[0];
-  const touching = `${items.length} touch ${name === "Total" ? "the plan" : first}`;
   const notes = {
     plan_never_tied: `Target ${fmtMillions(b.runs.A)}; modeled plan ${fmtMillions(b.runs.B)} at freeze.`,
     state_against_phasing: `${fmtMillions(g.closed_to_date_cents)} bookings; ${g.open_deal_count} open deals, ${
       isStatus(g.open_amount_cents) ? "amount unavailable" : `${fmtMillions(g.open_amount_cents)} listed`
     }.`,
-    assumptions_not_holding: `${touching}.${largest ? ` ${metricLabel(largest.metric)} is the largest.` : ""}`,
+    assumptions_not_holding: `${items.length} inputs${largest ? `; largest: ${metricLabel(largest.metric)}` : ""}.`,
     evidence_refresh_of_unstated_inputs: "Inputs the plan left open, updated to today's evidence.",
   };
   const titles = {
@@ -599,7 +638,6 @@ function partRows(doc, name) {
   });
 }
 
-const STEP_NOTE_MAX = 60;
 export const LABEL_CHAR = 0.03; // share of the track one printed character takes
 export const LABEL_GAP = 0.02; // share of the track kept between a label and its bar or the axis
 const LABEL_ROOM = 0.27; // share of the axis kept free past a bar end that carries its printed value: eight characters and a gap
@@ -645,7 +683,7 @@ export function gapSteps(doc, name, { active = null } = {}) {
         tone: p.tone,
         substituted: p.substituted,
         reason: p.reason,
-        note: p.note.length <= STEP_NOTE_MAX ? p.note : null,
+        note: p.note,
       };
     });
   const total = { cents: gap, from: 0, to: gap, text: fmtSignedMillions(gap), tone: varianceTone(gap) };
@@ -684,18 +722,31 @@ export function scenarioGap(doc, name, active) {
 // ---- overall rows: the plan's own targets for a name, above the lane rows -------------------------------
 
 const OVERALL_ORDER = ["win_rate", "sales_cycle_median", "average_deal", "mql_to_opportunity"];
-const LOWER_IS_BETTER = new Set(["sales_cycle_median"]);
 const AT_PLAN_MIX = "at plan mix";
 
-/** Which way the evidence sits against the plan it is compared with (the matched plan when there is one): "above" is the favorable side, so a shorter sales cycle is above plan. */
-function overallDirection(e) {
-  const ref = e.plan_value_matched ?? e.plan_value;
-  if (e.evidence_value === null || e.evidence_value === undefined || ref === null || ref === undefined) return null;
-  const d = (e.evidence_value - ref) * (LOWER_IS_BETTER.has(e.metric) ? -1 : 1);
-  return d > 0 ? "above" : d < 0 ? "below" : "at";
+/** The evidence's direction against the plan it is compared with: the matched plan when there is one. */
+const overallDirection = (e) => directionOf(e.metric, e.evidence_value, e.plan_value_matched ?? e.plan_value);
+
+/** The segments whose own dollars on a metric go up and down: what a company row that points against its figures is made of. */
+function segmentPull(doc, metric) {
+  const up = [];
+  const down = [];
+  for (const name of segmentNames(doc)) {
+    const e = (doc.bridge[name].assumptions.overall ?? []).find((x) => x.metric === metric);
+    const tone = e && overallRange(e).tone;
+    if (tone === "good") up.push(name);
+    if (tone === "bad") down.push(name);
+  }
+  return up.length && down.length ? `${up.join(", ")} up; ${down.join(", ")} down` : null;
 }
 
-const DIRECTION_TONE = { above: "good", below: "bad", at: "neutral" };
+/** The lines under an overall row's name: how its two figures differ in measure, and where its dollars come from when not from them. */
+function overallBasis(doc, name, e, against) {
+  if (e.metric === "average_deal") return ["Impact from lane estimates below"];
+  const unlike = notLikeOf(e);
+  const pull = against && (name === "Total" ? segmentPull(doc, e.metric) : null);
+  return [unlike && (BASIS_LINE[e.metric] ?? unlike.reason), against && (pull ?? "Impact from lane estimates below")].filter(Boolean);
+}
 
 /** The mark's color: the evidence's direction against plan, unless the lane dollars sum the other way, where no color claims either. */
 function markTone(direction, range) {
@@ -730,6 +781,7 @@ export function overallRows(doc, name, { selected = null } = {}) {
     const todate = e.metric === "average_deal" ? fmtValue(e.actual_to_date, e.unit) : null;
     const direction = overallDirection(e);
     const range = placeRange(ranges[i], unit);
+    const against = isAgainst(direction, range);
     return {
       metric: e.metric,
       name: e.label,
@@ -741,6 +793,8 @@ export function overallRows(doc, name, { selected = null } = {}) {
       methodNote: e.method_note ?? null,
       nameTip: e.method_note ?? metricTip(e.metric),
       direction,
+      against,
+      basis: overallBasis(doc, name, e, against),
       impactTone: range.tone, // the figure's own sign, as on a lane row; the mark takes the evidence's direction
       tone: markTone(direction, range),
       range: { ...range, tone: markTone(direction, range) },

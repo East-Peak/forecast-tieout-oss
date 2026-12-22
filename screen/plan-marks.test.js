@@ -51,9 +51,9 @@ test("gap steps: existing order, names and colors; zero parts left out; position
   assert.ok(!gapSteps(zeroed, "Enterprise").steps.some((s) => s.id === "plan_never_tied"));
 });
 
-test("gap steps: a title on the row label only when the sentence is 60 characters or fewer", () => {
+test("gap steps: every step has a note, short enough to stand under its label", () => {
   for (const { doc } of docs) {
-    for (const name of segments(doc)) for (const s of gapSteps(doc, name).steps) if (s.note !== null) assert.ok(s.note.length <= 60);
+    for (const name of segments(doc)) for (const s of gapSteps(doc, name).steps) assert.ok(s.note && s.note.length <= 90, `${name} ${s.id}: ${s.note}`);
   }
 });
 

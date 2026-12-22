@@ -5,7 +5,7 @@
 .xhead { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 8px; }
 .steps { display: flex; flex-direction: column; }
 .step { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.4fr); gap: 10px; align-items: center; border-top: 1px solid var(--line); padding: 7px 0; }
-.step .sl { display: flex; align-items: center; gap: 10px; font-weight: 500; min-width: 0; }
+.step .sl { display: block; font-weight: 500; min-width: 0; }
 .step .strack { position: relative; height: 22px; }
 .step .szero { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px solid var(--ink-3); }
 .step .sbar { position: absolute; top: 4px; bottom: 4px; min-width: 2px; border-radius: var(--radius-mark); background: var(--ink); }
@@ -26,6 +26,8 @@ button.item:hover, button.item:focus-visible { background: var(--mist); outline:
 .item.live, .item.sel { background: var(--mist); box-shadow: inset 3px 0 0 var(--peak); }
 .item .r { text-align: right; }
 .item .imeta, .imeta { display: block; min-height: var(--lh-caption); font-size: var(--fs-caption); line-height: var(--lh-caption); font-weight: 400; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.iname .imeta:empty { min-height: 0; }
+.ibasis, .snote { display: block; font-size: var(--fs-caption); line-height: var(--lh-caption); font-weight: 400; color: var(--ink-2); }
 .item .nm { font-weight: 500; }
 .item.live .nm, .item.sel .nm { font-weight: 600; }
 .items .group { padding: 12px 8px 4px; font: 500 var(--text-caption) var(--sans); font-variant-numeric: tabular-nums; color: var(--ink-3); }
@@ -100,7 +102,7 @@ button.srcrow:hover, button.srcrow:focus-visible, button.srcrow[aria-pressed="tr
 details.method { margin-top: 16px; padding-top: 8px; border-top: 1px solid var(--line); }
 details.method > summary { font-size: var(--fs-caption); line-height: var(--lh-caption); color: var(--ink-3); cursor: pointer; }
 details.method[open] > summary { margin-bottom: 4px; }
-.pill { display: inline-block; margin-left: 6px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-pill); font-size: var(--fs-caption); line-height: var(--lh-caption); font-weight: 400; color: var(--ink-3); white-space: nowrap; cursor: help; }
+.pill { display: inline-block; margin-left: 6px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-pill); font-size: var(--fs-caption); line-height: var(--lh-caption); font-weight: 400; color: var(--ink-3); white-space: nowrap; }
 
 /* the cell and item drawers */
 .rates.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
