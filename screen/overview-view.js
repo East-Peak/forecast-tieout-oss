@@ -10,8 +10,8 @@ import { filteredOverview, heldTitles, cardId, bridgeNarrower, forecastScope, vi
 import { monthDrawerHtml, forecastDrawerHtml, partDrawerHtml, gapDrawerHtml } from "./overview-drawers-view.js";
 
 /** A mark: a button that shows its tip on hover and focus, and opens its drawer. `data-key` brings focus back on close. */
-const mark = (id, tip, label, cls, style, inner = "") =>
-  `<button type="button" class="${cls}" style="${style}" data-action="ov" data-ov="${esc(id)}" data-key="ov:${esc(id)}" data-tip="${esc(tip)}" aria-label="${esc(label)}">${inner}</button>`;
+const mark = (id, tip, label, cls, style, inner = "", key = id) =>
+  `<button type="button" class="${cls}" style="${style}" data-action="ov" data-ov="${esc(id)}" data-key="ov:${esc(key)}" data-tip="${esc(tip)}" aria-label="${esc(label)}">${inner}</button>`;
 
 const pct = (n) => `${Number(n.toFixed(2))}%`;
 
@@ -75,7 +75,7 @@ function walkColumns(w, height, idOf, cls = "", scoped = false) {
       const bar = `<i class="ov-bar${c.bottom > 0 ? "" : " base"}" style="bottom:${pct(c.bottom)};height:${pct(c.height)};background:${c.color};${c.outline ? `box-shadow:inset 0 0 0 1px ${c.outline}` : ""}"></i>
         <i class="ov-conn" style="bottom:${pct(c.conn)};opacity:${c.connOn}"></i><span class="ov-val${c.weight >= 600 ? " strong" : ""}${c.kind === "gap" && c.tone !== "neutral" ? ` ${c.tone}` : ""}" style="bottom:${pct(c.labelBottom)}">${esc(c.text)}</span>`;
       const body = `<span class="ov-box" style="height:${height}px">${w.zero ? `<i class="ov-zero" style="bottom:${pct(w.zero)}"></i>` : ""}${bar}</span><span class="ov-cl${c.weight >= 600 ? " strong" : ""}">${esc(c.label)}</span><span class="ov-cs">${esc(c.sub)}</span>`;
-      return c.segment ? segmentStep(c, body) : scoped ? still(c.tip, "", body) : mark(idOf(c), c.tip, c.aria, "ov-col", "", body);
+      return c.segment ? segmentStep(c, body) : scoped ? still(c.tip, "", body) : mark(idOf(c), c.tip, c.aria, "ov-col", "", body, c.again ? `${idOf(c)}:again` : idOf(c));
     })
     .join("");
   return `<div class="ov-cols ${cls}" style="--n:${w.columns.length}">${cols}</div>`;
@@ -83,8 +83,8 @@ function walkColumns(w, height, idOf, cls = "", scoped = false) {
 
 function forecastWalkHtml(doc, scope) {
   const w = forecastWalk(doc, scope);
-  return `<section class="ov-card" id="${cardId("Forecast composition")}"><div class="ov-head"><h2 tabindex="-1">Forecast composition</h2><span class="ov-sub">Booked to plan, full year</span></div>
-    <div role="group" aria-label="Forecast composition, booked to plan">${walkColumns(w, 170, (c) => `wf:${c.id}`, "long", Boolean(scope))}</div>${w.note ? `<div class="ov-sub warn">${esc(w.note)}</div>` : ""}</section>`;
+  return `<section class="ov-card" id="${cardId("Forecast composition")}"><div class="ov-head"><h2 tabindex="-1">Forecast composition</h2><span class="ov-sub">Full year</span></div>
+    <div class="ov-ends">${w.walks.map((x) => `<div><h3>${esc(x.title)}</h3><div role="group" aria-label="Forecast composition, ${esc(x.title.toLowerCase())}">${walkColumns({ ...x, zero: w.zero }, 170, (c) => `wf:${c.id}`, "long", Boolean(scope))}</div></div>`).join("")}</div>${w.note ? `<div class="ov-sub warn">${esc(w.note)}</div>` : ""}</section>`;
 }
 
 /** Pipeline created: the Build tab's first two figures, a plain column per shown week (partial weeks hatched), and the way to the Build tab. */

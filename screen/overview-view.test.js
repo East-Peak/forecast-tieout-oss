@@ -19,8 +19,8 @@ test("the page has every section, and no figure is missing or malformed", () => 
 });
 
 test("every mark has a tip and a name, and every mark opens a drawer with something in it", () => {
-  // 4 tiles, 12 months, 6 + 7 + 5 walk columns (the composition's three segment steps open Plan assumptions instead), 7 forecast vintages, 1 end label
-  assert.equal(marks.length, 4 + 12 + 6 + 7 + 5 + 7 + 1); // and the burn-up's forecast end label
+  // 4 tiles, 12 months, 7 + 7 + 5 walk columns (the composition ends on the forecast twice; its three segment steps open Plan assumptions instead), 7 forecast vintages, 1 end label
+  assert.equal(marks.length, 4 + 12 + 7 + 7 + 5 + 7 + 1); // and the burn-up's forecast end label
   for (const m of marks) {
     assert.match(m.tag, /data-tip="[^"]{10,}"/, m.id);
     assert.match(m.tag, /aria-label="[^"]+"/, m.id);
@@ -114,4 +114,15 @@ test("the Pipeline created card's bars and tiles are links into the Build tab", 
   const tiles = [...html.matchAll(/<a class="ov-tile" href="#([^"]*)">/g)];
   assert.equal(tiles.length, 2);
   for (const m of tiles) assert.equal(m[1], c.href);
+});
+
+test("the forecast card draws two titled walks; the two Forecast columns open one drawer, each with a key of its own", () => {
+  const html = overviewHtml(doc);
+  const card = html.slice(html.indexOf('id="ov-card-forecast-composition"'), html.indexOf('id="ov-card-forecast-by-vintage"'));
+  assert.deepEqual([...card.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map((m) => m[1]), ["Booked to forecast", "Plan to forecast"]);
+  assert.match(card, /role="group" aria-label="Forecast composition, booked to forecast"/);
+  assert.match(card, /role="group" aria-label="Forecast composition, plan to forecast"/);
+  assert.equal((card.match(/data-ov="wf:forecast"/g) ?? []).length, 2);
+  const keys = [...card.matchAll(/data-key="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(new Set(keys).size, keys.length, keys.join(" "));
 });

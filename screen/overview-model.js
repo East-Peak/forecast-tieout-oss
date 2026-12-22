@@ -309,7 +309,7 @@ function segmentGaps(doc, b, only = null) {
 
 const SHORT = { color: "#fdecea", outline: "#e23b37" };
 const AHEAD = { color: "#e9f7ef", outline: "#42c17e" };
-/** One step from the running level toward the plan: a signed gap (forecast less plan), its bar between the level it starts and ends at. */
+/** One step from the plan toward the forecast: a signed gap (forecast less plan), its bar moving from the running level the way its sign says. */
 function gapStep(g, level, b) {
   const signed = g.signed;
   const tone = signed < 0 ? "behind" : signed > 0 ? "ahead" : "neutral";
@@ -325,7 +325,7 @@ function gapStep(g, level, b) {
     cents: Math.abs(signed),
     signed,
     from: level,
-    to: level - signed,
+    to: level + signed,
     kind: "gap",
     ...(signed < 0 ? SHORT : signed > 0 ? AHEAD : { color: GRAY }),
     tone,
@@ -338,7 +338,10 @@ function gapStep(g, level, b) {
 /** What the company's walk stands on: the composition's total, the bookings cell, the open deals, every segment, and a plan where the cell has one. */
 const companyScope = (doc) => ({ c: doc.forecast_composition.Total, b: bookings(doc), open: doc.history?.open_balance?.as_of ?? { count: doc.deals.open.length, face_cents: sum(doc.deals.open.map((d) => d.amount_cents ?? 0)) }, segments: null, stated: isNumber(bookings(doc).plan) });
 
-/** The booked-to-plan walk of the full-year forecast, and the gap to plan, from the forecast's own composition (or a `scope` of chosen segments). */
+/**
+ * The full-year forecast as two walks that both end on it, on one scale: booked plus the forecast's own parts, and (with a plan)
+ * the plan plus each segment's variance. For the company, or a `scope` of chosen segments.
+ */
 export function forecastWalk(doc, scope = companyScope(doc)) {
   const { c, b, open } = scope;
   const steps = [
@@ -357,23 +360,31 @@ export function forecastWalk(doc, scope = companyScope(doc)) {
     cols.push({ ...s, from: s.total ? 0 : run, to: run + s.cents, kind: s.total ? "total" : "step", text, tone: "neutral", tip: s.tip ?? `${s.label}: ${text}` });
     run += s.cents;
   }
-  cols.push({ id: "forecast", label: "Forecast", cents: b.forecast, from: 0, to: b.forecast, total: true, kind: "total", color: PART.booked.color, text: fmtMillions(b.forecast), sub: "Full year", tone: "neutral", tip: rest === 0 ? "Booked to date plus the three expected parts" : `The parts before it leave ${fmtMillions(Math.abs(rest))} unexplained.` });
+  const forecast = { id: "forecast", label: "Forecast", cents: b.forecast, from: 0, to: b.forecast, total: true, kind: "total", color: PART.booked.color, text: fmtMillions(b.forecast), sub: "Full year", tone: "neutral", tip: rest === 0 ? "Booked to date plus the three expected parts" : `The parts before it leave ${fmtMillions(Math.abs(rest))} unexplained.` };
+  cols.push(forecast);
+  const split = cols.length;
   if (scope.stated) {
+    cols.push({ id: "plan", label: "Plan", cents: b.plan, from: 0, to: b.plan, total: true, kind: "total", color: GRAY, text: fmtMillions(b.plan), sub: "Full year", tone: "neutral", tip: `Plan: ${fmtMillions(b.plan)}` });
     const segments = segmentGaps(doc, b, scope.segments);
-    let level = b.forecast;
+    let level = b.plan;
     for (const g of segments ?? [{ id: "gap", label: null, signed: b.forecast - b.plan }]) {
       const step = gapStep(g, level, b);
       cols.push(step);
       level = step.to;
     }
-    cols.push({ id: "plan", label: "Plan", cents: b.plan, from: 0, to: b.plan, total: true, kind: "total", color: GRAY, text: fmtMillions(b.plan), sub: "Full year", tone: "neutral", tip: `Plan: ${fmtMillions(b.plan)}` });
+    cols.push({ ...forecast, tip: segments ? "Plan plus each segment's variance" : "Plan plus the variance", again: true });
   }
-  const { columns, zero } = walkGeometry(cols);
+  const { columns: placed, zero } = walkGeometry(cols);
+  const columns = placed.map((col, i) => ({ ...col, connOn: i === split - 1 ? 0 : col.connOn, aria: `${col.label} ${col.text}, ${col.sub}` }));
   return {
     zero,
+    walks: [
+      { title: "Booked to forecast", columns: columns.slice(0, split) },
+      { title: "Plan to forecast", columns: columns.slice(split) },
+    ].filter((w) => w.columns.length),
     reconciled: rest === 0,
     note: rest === 0 ? "" : `The parts leave ${fmtMillions(Math.abs(rest))} of the forecast unexplained.`,
-    columns: columns.map((col) => ({ ...col, aria: `${col.label} ${col.text}, ${col.sub}` })),
+    columns,
   };
 }
 
