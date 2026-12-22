@@ -92,7 +92,7 @@ test("on Plan assumptions no positive figure is red and no negative figure is gr
   for (const { label, name, html } of pages()) {
     const figures = [
       ...[...html.matchAll(/<span class="sval( good| bad)?"[^>]*>([^<]*)<\/span>/g)].map((m) => ({ tone: (m[1] ?? "").trim(), text: m[2] })),
-      ...[...html.matchAll(/<span class="rangetext( good| bad)?">(?:<i[^>]*><\/i>)?([^<]*)<\/span>/g)]
+      ...[...html.matchAll(/<span class="rangetext( good| bad)?"[^>]*>(?:<i[^>]*><\/i>)?([^<]*)<\/span>/g)]
         .filter((m) => !m[2].endsWith("to the forecast"))
         .map((m) => ({ tone: (m[1] ?? "").trim(), text: m[2] })),
     ];

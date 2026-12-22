@@ -24,6 +24,8 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 export const money = (cents) => (Math.abs(cents) < 1e7 ? fmtThousands(cents) : fmtMillions(cents));
 export const signedMoney = (cents) => (Math.abs(cents) < 1e7 ? fmtSignedThousands(cents) : fmtSignedMillions(cents));
 const signedCount = (n) => (n === 0 ? "0" : `${n < 0 ? MINUS : "+"}${Math.abs(n)}`);
+/** A change in deals: "+1 deal", "−12 deals". */
+export const dealCount = (n) => `${signedCount(n)} ${Math.abs(n) === 1 ? "deal" : "deals"}`;
 const signedPct = (n) => (n === 0 ? "0%" : `${n < 0 ? MINUS : "+"}${Math.abs(n)}%`); // a change that rounds to nothing takes no sign
 
 const DIMENSIONS = {
@@ -264,9 +266,9 @@ function tilesFor(done, stack, measure, home, g) {
     : {
         id: "against",
         label: g.against,
-        value: deals ? `${signedCount(dn)} deals` : signedMoney(dc),
+        value: deals ? dealCount(dn) : signedMoney(dc),
         delta: share(deals ? dn : dc, deals ? count(prior) : cents(prior)),
-        note: deals ? signedMoney(dc) : `${signedCount(dn)} deals`,
+        note: deals ? signedMoney(dc) : dealCount(dn),
         cents: dc,
         tone: toneOf(deals ? dn : dc),
       };
@@ -302,7 +304,7 @@ function moverTile(last, prior, stack, deals, home) {
   const moves = [...new Set([...a.keys(), ...p.keys()])]
     .map((name) => ({ name, cents: (a.get(name) ?? 0) - (p.get(name) ?? 0) }))
     .sort((x, y) => Math.abs(y.cents) - Math.abs(x.cents) || x.name.localeCompare(y.name));
-  const show = (m) => (deals ? `${signedCount(m.cents)} deals` : signedMoney(m.cents));
+  const show = (m) => (deals ? dealCount(m.cents) : signedMoney(m.cents));
   const [top, ...rest] = moves;
   return {
     id: "mover",

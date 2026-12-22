@@ -21,7 +21,7 @@ export function vintageHtml(doc, { scoped = false } = {}) {
   const v = vintageSeries(doc);
   if (!v) return "";
   const key = v.legend.map((l) => `<span><i class="ov-sw" style="background:${l.color}"></i>${esc(l.label)}</span>`).join("");
-  return `<section class="ov-card vt-card" id="${cardId("Forecast by vintage")}"><div class="ov-head"><h2 tabindex="-1">Forecast by vintage</h2><span class="ov-sub">Full year, as run at each month end</span>
+  return `<section class="ov-card vt-card" id="${cardId("Forecast by vintage")}"><div class="ov-head"><h2 tabindex="-1">Forecast by vintage</h2><span class="ov-sub">Full year, each month end re-run with today's model</span>
     <span class="ov-key">${key}<span><i class="ov-ln plan"></i>${esc(v.plan.text)}</span></span></div>
     <div role="group" aria-label="Forecast by vintage, full year, by part">
     <div class="vt-cols" style="--n:${v.columns.length}">${v.columns.map((c, i) => columnHtml(c, i, v.plan, scoped)).join("")}<span class="vt-rlabel">Revision</span></div></div>

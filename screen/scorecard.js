@@ -1,12 +1,13 @@
 // Rendering for the accuracy page. Every figure comes from the view model; this file only lays it out.
 import { installTips } from "./tip.js";
-import { sidebarHtml } from "./shell.js";
+import { sidebarHtml, installSkip } from "./shell.js";
 import { buildScorecard } from "./scorecard-model.js";
 import { pageHtml, topbar } from "./scorecard-view.js";
 import { checksView, SCHEMA_VERSION } from "./model.js";
 import { loadManifest, resolveCompany, parseCompanyId, companyHref, companyFile } from "./company.js";
 
 installTips();
+installSkip();
 
 const DATA = "data/scorecard.json";
 

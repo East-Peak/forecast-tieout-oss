@@ -12,6 +12,17 @@ const ICONS = {
 
 export const icon = (name) => `<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">${ICONS[name]}</svg>`;
 
+/** The first stop on the page: past the sidebar, to the page itself. A button, because the address after # is the route. */
+const SKIP = `<button type="button" class="skip" data-skip>Skip to content</button>`;
+export function installSkip(doc = document) {
+  doc.addEventListener("click", (e) => {
+    const main = e.target.closest?.("[data-skip]") && doc.querySelector("main");
+    if (!main) return;
+    main.tabIndex = -1;
+    main.focus();
+  });
+}
+
 /** `href(view)` gives the address of a view on the funnel page; `checks` is the count text, when the page has it. */
 const NEW_TAB = ` target="_blank" rel="noopener"`;
 
@@ -27,7 +38,7 @@ const contactLink = ({ icon: mark, name, href }) => `<a class="tool cta-button" 
 export function sidebarHtml({ current, href, accuracyHref = "scorecard.html", checks = "", checksNote = "", checksPending = false, note = "" }) {
   const link = (view, label, extra = "") =>
     `<a class="nav${extra.includes('class="nc"') ? " has-nc" : ""}" href="${href(view)}"${current === view ? ' aria-current="page"' : ""} data-key="nav:${view}">${icon(view)}${label}${extra}</a>`;
-  return `<nav class="side" aria-label="Views">
+  return `${SKIP}<nav class="side" aria-label="Views">
     <div class="wordmark"><img src="ep-icon.svg" alt="">Forecast Tieout</div>
     ${link("overview", "Overview")}${link("funnel", "Funnel")}${link("deals", "Pipeline")}${link("assumptions", "Plan assumptions")}
     <div class="group">Validation</div>

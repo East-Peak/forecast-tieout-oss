@@ -1,6 +1,11 @@
 /* The funnel screen: sidebar, top bar, the grid, the drill path, the drawer's shell. Tokens are in tokens.css. */
 .shell { position: relative; min-height: 100vh; display: flex; flex-wrap: wrap; align-items: stretch; }
 
+/* seen only while it has the focus */
+.skip { position: absolute; left: 8px; top: 8px; z-index: 9; padding: 6px 12px; border: 1px solid var(--peak); border-radius: var(--radius-pill); background: var(--paper); color: var(--ink); font: 500 var(--text-body) var(--sans); font-variant-numeric: tabular-nums; }
+.skip:not(:focus) { width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
+main:focus { outline: none; }
+
 /* the sidebar */
 .side { flex: 0 0 216px; background: var(--mist); border-right: 1px solid var(--line); padding: 14px 12px; display: flex; flex-direction: column; gap: 4px; position: sticky; top: 0; align-self: flex-start; height: 100vh; overflow-y: auto; box-sizing: border-box; }
 .wordmark { display: flex; align-items: center; gap: 8px; padding: 2px 8px 14px; font: 600 var(--text-figure-small) var(--display); font-variant-numeric: tabular-nums; color: var(--peak); }
@@ -153,8 +158,20 @@ a.pitem { color: inherit; }
 .pgroup.month .ptitle { grid-column: 1 / -1; }
 .pgroup.month .pitem { gap: 6px; }
 
+/* a control keeps its words on one line; the row it is in wraps */
+.period button, .dim, .addsplit, .textbtn, .tool { white-space: nowrap; }
+@media (max-width: 480px) {
+  .fl-measure { flex-wrap: wrap; margin-left: 0; }
+  .pathtools { flex-wrap: wrap; }
+  .period button { padding: 0 8px; }
+  .ov-tvalue { flex-wrap: wrap; row-gap: 0; }
+  .legend { position: relative; } /* the grid key opens across the legend, not off the page's side */
+  .legend .info { position: static; }
+  .legend .info .pop { right: 0; width: auto; max-width: none; }
+}
+
 /* the pivot: dimension chips (drag to reorder), expanded-row chips after a divider */
-.dims { position: relative; display: flex; align-items: center; gap: 6px; }
+.dims { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .dim { position: relative; display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px 0 7px; border: 1px solid var(--line-strong); border-radius: var(--radius-pill); background: var(--paper); box-shadow: var(--shadow-control); font-size: var(--fs-body); line-height: var(--lh-body); font-weight: 500; cursor: grab; touch-action: none; user-select: none; }
 .dim:hover { background: var(--hover); }
 .dim .grip { color: var(--ink-3); }

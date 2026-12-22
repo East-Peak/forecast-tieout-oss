@@ -145,7 +145,7 @@ export function pipelineTile(doc, narrow = null) {
     id: "pipeline",
     label: `Open, CRM close date ${fmtDate(next.quarter.start)} to ${fmtDate(next.quarter.end)}`,
     value: fmtMillions(closing.face_cents),
-    delta: `${closing.count} deals`,
+    delta: plural(closing.count, "deal", "deals"),
     tone: "neutral",
     note: left,
     more: [`Full, unweighted value of every open deal with a CRM close date in ${next.quarter.label}, as of ${fmtDate(next.bridge.window.closing_date, true)}.`],

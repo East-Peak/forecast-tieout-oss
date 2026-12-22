@@ -14,7 +14,7 @@ import { decodeRoute, encodeRoute, changesView, pullsTo, tabOf, itemOf } from ".
 import { overviewHtml, overviewDrawerHtml } from "./overview-view.js";
 import { drawerFor } from "./overview-model.js";
 import { closesDrawer, opensDealRow, menuFocusKey, dealEntries, INTERACTIVE } from "./dismiss.js";
-import { sidebarHtml } from "./shell.js";
+import { sidebarHtml, installSkip } from "./shell.js";
 import { loadCompany, companyHref, pickerHtml } from "./company.js";
 import { dealsHtml, assumptionsHtml, checksHtml } from "./views.js";
 import { headCellHtml, legendInfoHtml } from "./funnel-grid-view.js";
@@ -28,6 +28,7 @@ import { flowDrawer } from "./flow-model.js";
 import { flowDrawerHtml } from "./flow-drawer-view.js";
 
 installTips();
+installSkip();
 
 const $app = document.getElementById("app");
 let doc = null;

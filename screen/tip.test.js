@@ -128,3 +128,31 @@ test("a tip closes when the window loses focus", () => {
   fire("blur");
   assert.equal(tip().hidden, true);
 });
+
+// ---- reaching a tip without a mouse -------------------------------------------------------------------------------
+
+import { stopsFor, walk } from "./tip.js";
+
+test("a loose tip is a tab stop of its own; a dense group is one stop, walked with the arrow keys", () => {
+  const few = { id: "head" };
+  const many = { id: "strip" };
+  assert.deepEqual(stopsFor([few, few, many, many, many, many]), [0, 0, 0, -1, -1, -1]);
+  assert.deepEqual([walk("ArrowDown", 0, 4), walk("ArrowRight", 3, 4), walk("ArrowUp", 0, 4), walk("ArrowLeft", 2, 4), walk("End", 0, 4), walk("Home", 3, 4), walk("Tab", 1, 4)], [1, 3, 0, 1, 3, 0, null]);
+});
+
+test("a tap on a figure with a tip shows it, once the press that hides tips has passed; a mouse click does not", async () => {
+  const { doc, fire, tip, Element } = fakeDocument();
+  installTips(doc);
+  const bar = new Element("Not comparable");
+  fire("pointerdown", { pointerType: "mouse", target: bar });
+  fire("mousedown");
+  fire("click", { target: bar });
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(tip().hidden, true);
+  fire("pointerdown", { pointerType: "touch", target: bar });
+  fire("mousedown");
+  fire("click", { target: bar });
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(tip().hidden, false);
+  assert.equal(tip().textContent, "Not comparable");
+});

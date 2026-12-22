@@ -279,6 +279,16 @@ button.item, button.inrow { cursor: pointer; }
   .items .cols { min-width: 600px; }
 }
 .item .r .imeta { text-align: right; }
+/* a phone: each assumption stacks, its name over its figures, each under the word its column had */
+@media (max-width: 640px) {
+  .step { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .items .cols { min-width: 0; grid-template-columns: minmax(0, 0.7fr) minmax(0, 1fr) max-content; gap: 8px 12px; }
+  .items .thead > :not(h3), .items .thead .rng, .item > .ibarcell { display: none; }
+  .item > .iname, .items .thead h3 { grid-column: 1 / -1; }
+  .item .imeta { white-space: normal; }
+  .item .r, .item .r .imeta, .item > .rangetext, .item > .rangetext .imeta { text-align: left; }
+  .item [data-col]::before { content: attr(data-col); display: block; font: 400 var(--text-caption) var(--sans); font-variant-numeric: tabular-nums; color: var(--ink-3); }
+}
 
 /* the deal tables' filter bar: small labeled buttons, a search, the summary at right, a chip per active filter */
 .dealbox { display: flex; flex-direction: column; }

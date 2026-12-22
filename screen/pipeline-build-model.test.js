@@ -398,3 +398,13 @@ for (const { label, doc } of docs) {
     }
   });
 }
+
+test("one deal is a deal: no count on the screen reads 1 deals", async () => {
+  const { dealCount } = await import("./pipeline-build-model.js");
+  assert.deepEqual([1, -1, 0, 2].map(dealCount), ["+1 deal", "−1 deal", "0 deals", "+2 deals"]);
+  const { readdirSync, readFileSync } = await import("node:fs");
+  for (const f of readdirSync(new URL(".", import.meta.url)).filter((x) => x.endsWith("-model.js") || x === "model.js")) {
+    const src = readFileSync(new URL(`./${f}`, import.meta.url), "utf8");
+    assert.doesNotMatch(src, /delta: `\$\{[^}]+\} deals`|signedCount\([^)]*\)\} deals/, f);
+  }
+});

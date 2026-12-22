@@ -37,14 +37,16 @@ A five-minute reading of the demo company is in [docs/walkthrough.md](docs/walkt
 
 ![The funnel grid: segments down, funnel stages across, with actual to date, annual forecast and annual plan in every cell](docs/screenshots/tieout-screen.png)
 
-One page, `screen/`, with a sidebar: Funnel, Deals, Plan assumptions, Forecast accuracy and
-Checks. The Funnel grid has the segments down the side and the funnel across: MQLs,
+One page, `screen/`, with a sidebar: Overview, Funnel, Pipeline, Plan assumptions, Forecast
+accuracy and Checks. It opens on the Overview: bookings against plan by month, what the
+forecast is made of, how the plan becomes the forecast by segment, and each month end's
+forecast re-run with today's model. The Funnel grid has the segments down the side and the funnel across: MQLs,
 opportunities created, win rate, won deals, average deal and bookings (two more columns,
 MQL to opportunity and sales cycle, sit behind the Columns button). Each cell shows the
 actual to date, the annual forecast and the annual plan, and how far the forecast is from
 the plan.
 
-- **Period.** The control at the top right changes what the grid covers: the full year
+- **Period.** The control above the grid changes what the grid covers: the full year
   with forecast, year to date, any fiscal quarter or any month. Cells recompute from their
   monthly figures.
 - **Rows.** Click a segment to open its source groups, and a source group to open its
@@ -68,14 +70,14 @@ the plan.
   switch shows the forecast with that one assumption set to the plan's value, and three
   rows show how much the estimate leans on the wider company where the segment's own
   history is thin.
-- **Deals** lists closed won and open deals, with filters for segment, source, close
+- **Pipeline** charts opportunities by week or month created, and lists open and closed won deals, with filters for segment, source, close
   month, amount and stage, and a search by opportunity ID.
 - **Checks** groups the engine's reconciliation checks by family, with how many passed;
   a failed one would lead the list.
 
 The engine computes every forecast, bridge and what-if; the page only formats them and
 works out shares of target. It reads one JSON document, which the engine writes only if
-every reconciliation check holds (712 of 712 in the demo). A figure the engine cannot
+every reconciliation check holds (1,076 in the demo company, with 16 more listed as not compared). A figure the engine cannot
 support is shown in words with its reason, never as zero. The range around the forecast
 is on the Forecast accuracy page, not yet on the grid.
 

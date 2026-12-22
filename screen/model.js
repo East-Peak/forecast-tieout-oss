@@ -660,6 +660,21 @@ export function labelSide({ cents, left, width, zero, chars }) {
   return fits(outer) || !fits(other) ? outer : other;
 }
 
+const HUNDREDTH = 1e6; // cents in the $0.01M the bridge prints to
+
+/**
+ * The parts' figures to $0.01M so that what is printed adds up to the printed total: each rounded on its own, then the one nearest the
+ * next hundredth moved over, until they tie. The cents behind them are untouched.
+ */
+function tiedCents(parts, total) {
+  const out = parts.map((c) => Math.round(c / HUNDREDTH));
+  for (let off = Math.round(total / HUNDREDTH) - out.reduce((n, x) => n + x, 0); off; off -= Math.sign(off)) {
+    const lag = parts.map((c, i) => (c / HUNDREDTH - out[i]) * Math.sign(off));
+    out[lag.indexOf(Math.max(...lag))] += Math.sign(off);
+  }
+  return out.map((x) => x * HUNDREDTH);
+}
+
 /**
  * The gap bridge as signed steps: each part floats from the running total before it to the running total after it,
  * zero parts left out, then the net as one bar from zero. Positions are fractions (0..1) of one shared dollar axis that
@@ -688,6 +703,7 @@ export function gapSteps(doc, name, { active = null } = {}) {
         note: p.note,
       };
     });
+  if (run === gap) tiedCents(steps.map((s) => s.cents), gap).forEach((cents, i) => (steps[i].text = fmtSignedMillions(cents)));
   const total = { cents: gap, from: 0, to: gap, text: fmtSignedMillions(gap), tone: varianceTone(gap) };
   // the what-if's own gap for this name, drawn on the same scale as the walk; the walk's steps stay the baseline's
   const rowCents = moved ? moved.now.cents : null;

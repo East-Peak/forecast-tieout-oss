@@ -1,5 +1,64 @@
 // Hover values. The browser's own `title` tooltip waits about a second and needs a still pointer, so figures on
-// bars and chart marks were close to unreachable. This shows the same text at once, on hover and on keyboard focus.
+// bars and chart marks were close to unreachable. This shows the same text at once: on hover, on keyboard focus and on a tap.
+
+const TIPPED = "[title], [data-tip]";
+const STOP = "a[href], button, input, select, textarea, summary, [tabindex]";
+const DENSE = 3; // more tips than this in one group are one tab stop, walked with the arrow keys
+
+/** The tab index of each tip, given the group each is in. */
+export function stopsFor(groups) {
+  const size = new Map();
+  for (const g of groups) size.set(g, (size.get(g) ?? 0) + 1);
+  const seen = new Set();
+  return groups.map((g) => {
+    const first = !seen.has(g);
+    seen.add(g);
+    return first || size.get(g) <= DENSE ? 0 : -1;
+  });
+}
+
+/** Where a key moves to in a group of `n`; null for a key that is not ours. */
+export function walk(key, at, n) {
+  if (key === "ArrowDown" || key === "ArrowRight") return Math.min(at + 1, n - 1);
+  if (key === "ArrowUp" || key === "ArrowLeft") return Math.max(at - 1, 0);
+  return key === "Home" ? 0 : key === "End" ? n - 1 : null;
+}
+
+/** Give every tip that is not inside a control a keyboard stop. A table's or a list's cells are one group; elsewhere the parent is. */
+function installReach(doc) {
+  const members = new WeakMap(); // a stop to the group it is walked in
+  const reach = () => {
+    const loose = [];
+    const groups = [];
+    for (const el of doc.querySelectorAll(TIPPED)) {
+      if (el.closest(STOP) || el.closest("svg")) continue;
+      loose.push(el);
+      groups.push(el.closest(".dtable, .cmem") ?? el.parentElement);
+      el.tabIndex = -1; // a tip inside this one is not a second stop
+    }
+    const stops = stopsFor(groups);
+    const lists = new Map();
+    loose.forEach((el, i) => {
+      el.tabIndex = stops[i];
+      if (!el.textContent.trim() && !el.hasAttribute("role")) el.setAttribute("role", "img");
+      if (!lists.has(groups[i])) lists.set(groups[i], []);
+      lists.get(groups[i]).push(el);
+      members.set(el, lists.get(groups[i]));
+    });
+  };
+  new MutationObserver(reach).observe(doc.body, { childList: true, subtree: true });
+  reach();
+  doc.addEventListener("keydown", (e) => {
+    const list = members.get(e.target);
+    if (!list || list.length <= DENSE) return;
+    const to = walk(e.key, list.indexOf(e.target), list.length);
+    if (to === null) return;
+    e.preventDefault();
+    e.target.tabIndex = -1;
+    list[to].tabIndex = 0;
+    list[to].focus();
+  });
+}
 
 const GAP = 6;
 const EDGE = 8;
@@ -39,14 +98,17 @@ export function installInfoClose(doc = document) {
 
 export function installTips(doc = document) {
   installInfoClose(doc);
+  if (typeof MutationObserver !== "undefined") installReach(doc);
   const tip = doc.createElement("div");
   tip.className = "tip";
+  tip.id = "tip";
   tip.setAttribute("role", "tooltip");
   tip.hidden = true;
   doc.body.append(tip);
   let anchor = null;
 
   const hide = () => {
+    if (anchor?.getAttribute("aria-describedby") === tip.id) anchor.removeAttribute("aria-describedby");
     anchor = null;
     tip.hidden = true;
   };
@@ -58,12 +120,12 @@ export function installTips(doc = document) {
   };
   // with a mouse the tip rides just under the pointer; from the keyboard it sits under the focused element
   const atPointer = (e) => ({ left: e.clientX + POINTER, right: e.clientX + POINTER, top: e.clientY - POINTER, bottom: e.clientY + POINTER });
-  const show = (el, rect) => {
+  const show = (el, rect, text = null) => {
     adopt(el);
-    if (!el.dataset.tip) return hide();
+    if (!text && !el.dataset.tip) return hide();
     if (el !== anchor) {
       anchor = el;
-      tip.textContent = el.dataset.tip;
+      tip.textContent = text ?? el.dataset.tip;
       tip.hidden = false;
     }
     move(rect ?? el.getBoundingClientRect());
@@ -85,9 +147,21 @@ export function installTips(doc = document) {
   doc.addEventListener("mouseout", (e) => !e.relatedTarget && hide());
   doc.defaultView?.addEventListener("blur", hide);
   doc.addEventListener("focusin", (e) => {
-    const el = find(e.target);
-    if (el && e.target.matches(":focus-visible")) show(el);
+    if (!e.target.matches?.(":focus-visible")) return;
+    const el = find(e.target) ?? e.target;
+    // a control with no tip of its own says what the marks inside it do
+    const inner = find(e.target) ? null : [...new Set([...e.target.querySelectorAll(TIPPED)].map((x) => x.getAttribute("title") ?? x.dataset.tip))].join("\n");
+    if (inner === "") return;
+    show(el, null, inner);
+    if (anchor === el && !el.hasAttribute("aria-describedby")) el.setAttribute("aria-describedby", tip.id);
   });
+  // a finger has no hover: a tap shows the tip, unless the tap did something else and the page was drawn again
+  let touch = false;
+  doc.addEventListener("pointerdown", (e) => (touch = e.pointerType === "touch"), true);
+  doc.addEventListener("click", (e) => {
+    const el = touch ? find(e.target) : null;
+    if (el) setTimeout(() => el.isConnected && show(el));
+  }, true);
   doc.addEventListener("focusout", hide);
   doc.addEventListener("mousedown", hide);
   doc.addEventListener("scroll", hide, true);

@@ -125,3 +125,13 @@ test("a screen reader hears what a row shows: its figures, its impact and its li
     if (jump) for (const text of [step.note, step.text]) assert.ok(unescape(jump[1]).includes(text), `${where} ${text}`);
   });
 });
+
+test("the gap's visible parts add up to its visible total, each within a hundredth of its own figure; the cents stay exact", () => {
+  const hundredths = (text) => Math.round(Number(text.replace("−", "-").replace(/[+$M]/g, "")) * 100);
+  every((doc, name, where) => {
+    const { steps, total } = gapSteps(doc, name);
+    assert.equal(steps.reduce((n, s) => n + hundredths(s.text), 0), hundredths(total.text), `${where} ${steps.map((s) => s.text)} ${total.text}`);
+    assert.equal(steps.reduce((n, s) => n + s.cents, 0), total.cents, where);
+    for (const s of steps) assert.ok(Math.abs(hundredths(s.text) - s.cents / 1e6) < 1, `${where} ${s.text} for ${s.cents}`);
+  });
+});
