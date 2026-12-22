@@ -226,5 +226,5 @@ test("on All segments an assumption row opens its drawer on the owning segment's
 test("the item click moves to the owning segment's tab when the row names one", () => {
   const src = readFileSync(new URL("./screen.js", import.meta.url), "utf8");
   const body = src.slice(src.indexOf("  item(el) {"), src.indexOf("  deals(el) {"));
-  assert.match(body, /if \(el\.dataset\.segment\) ui\.segment = el\.dataset\.segment;/);
+  assert.match(body, /el\.dataset\.segment \? \{ segment: el\.dataset\.segment \} : \{\}/);
 });
